@@ -3,7 +3,7 @@ WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
-RUN npm run build && npm prune --omit=dev
+RUN BETTER_AUTH_URL=http://localhost:3000 BETTER_AUTH_SECRET=build-only-not-a-runtime-secret-4ad1f2c3 npm run build && npm prune --omit=dev
 
 FROM node:24-bookworm-slim
 WORKDIR /app
