@@ -1,0 +1,48 @@
+# Safar Gold — akses yang tersedia saat ini
+
+Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses produksi. Periksa kembali setiap kali peran atau fitur berubah. `Pemilik` berarti akun admin atau CS yang menjadi penanggung jawab sesi; peran admin tidak memberikan akses otomatis ke sesi milik petugas lain.
+
+| Kemampuan | Admin | CS | Finance | Kios | Pelanggan | Publik |
+| --- | --- | --- | --- | --- | --- | --- |
+| Halaman operasional | Ya | Ya | Ya | Tidak | Tidak | Tidak |
+| Kelola akun dan status CS, Finance, kios | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Kelola antrean dan lihat riwayat antrean hari ini | Ya | Ya | Tidak | Tidak | Tidak | Tidak |
+| Ambil nomor melalui kios | Tidak melalui operasi kios | Tidak melalui operasi kios | Tidak | Ya | Melalui perangkat kios | Tidak |
+| Sesi, data awal, barang, catatan pemeriksaan, draf dan meja | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Ringkasan terbatas untuk sesi terpasang | Tidak |
+| Identitas pelanggan dalam sesi (nama, HP, NIK) | Tidak | CS pemilik sesi | Tidak | Tidak | Tidak | Tidak |
+| Cari sesi berdasarkan nama, nomor HP atau NIK | Tidak | Sesi milik CS sendiri | Tidak | Tidak | Tidak | Tidak |
+| Unggah dan lihat foto barang | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
+| Buat kode pemasangan tablet | Sesi sendiri dan meja aktif | Sesi sendiri dan meja aktif | Tidak | Tidak | Menggunakan kode sekali pakai | Tidak |
+| Cari dan alihkan penanggung jawab sesi | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Terbitkan dan lihat riwayat harga acuan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Lihat harga acuan terbaru | Ya | Ya | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya |
+| Lihat ringkasan antrean admin | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Kelola stok manual dan lihat riwayat | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Simpan, lihat, dan tetapkan naskah persetujuan pemeriksaan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Siapkan penjelasan pemeriksaan untuk tablet | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tidak | Tidak |
+| Lihat keputusan pemeriksaan | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tablet yang terpasang | Tidak |
+| Lihat riwayat permintaan dan naskah pemeriksaan | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tidak | Tidak |
+| Berikan keputusan pemeriksaan | Tidak | Tidak | Tidak | Tidak | Tablet yang terpasang | Tidak |
+| Unggah dan unduh salinan nota sementara | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tidak | Tidak |
+| Unggah dan terbitkan video TV | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Lihat video TV yang diterbitkan | Ya | Ya | Ya | Ya | Ya | Ya |
+| Lihat ringkasan pemeriksaan tertunda seluruh sesi | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Lihat tampilan dan suara antrean TV | Ya | Ya | Ya | Ya | Ya | Ya |
+
+Ringkasan pelanggan hanya memuat data yang dipilih untuk layar pelanggan, bukan catatan internal CS atau foto. Akses perangkat menggunakan token yang disimpan sebagai hash di database; kode pemasangan berlaku 10 menit dan token perangkat maksimal 12 jam. Pembuatan kode baru, pemutusan perangkat atau pelepasan meja mengakhiri akses sebelumnya. Tampilan pelanggan menyembunyikan data ketika pembaruan gagal dan memeriksa ulang saat halaman kembali aktif.
+
+Menonaktifkan akun CS atau Finance mencabut sesi masuk akun tersebut. Sesi pelayanan tetap menjadi tanggung jawab CS sebelumnya hingga dialihkan secara terpisah; sambungan tablet tidak otomatis diputus oleh penonaktifan akun, tetapi diputus ketika admin mengalihkan sesi.
+
+Foto dibatasi pada pemilik sesi dan disimpan di PostgreSQL. Respons foto menggunakan `private, no-store` dan `nosniff`; jenis serta ukuran berkas dibatasi. Pemeriksaan unggah saat ini memeriksa header JPEG/PNG, bukan memvalidasi seluruh struktur gambar atau menghapus metadata. Kebijakan metadata, retensi, kapasitas dan backup foto masih harus ditentukan sebelum penggunaan produksi.
+
+Pada 2 Desember 2026, pengujian lokal dengan data sintetis memeriksa bahwa admin yang bukan pemilik sesi tidak dapat membaca foto maupun nota sementara; kios, Finance dan pengguna anonim juga ditolak. Pengujian stok memeriksa penolakan akses untuk seluruh peran selain admin pada daftar, pembuatan, penyesuaian, pemeriksaan hasil, riwayat dan pratinjau. Pemeriksaan ini tidak menggantikan audit keamanan menyeluruh.
+
+## Belum ditetapkan atau belum diimplementasikan
+
+- Hak akses dan koreksi transaksi, rekening, tanda tangan, dokumen final dan konfirmasi pembayaran masih memerlukan keputusan Safar. Nama, nomor HP dan NIK opsional di sesi hanya dapat dibaca dan diubah CS pemilik; pengalihan sesi memindahkan akses kepada CS pengganti.
+- Safar telah menyetujui review bernilai 1–5 dengan komentar opsional dan hasil hanya dapat dilihat admin. Review belum diimplementasikan dan menunggu penyelesaian pelayanan yang sah. Hak akses laporan transaksi/stok belum ditentukan. Role Finance ada, tetapi fitur Finance belum tersedia.
+- Stok manual tersedia sebagai fondasi terpisah: sesuai keputusan Safar, admin menetapkan satuan setiap barang dan mencatat penambahan/pengurangan dengan riwayat; saldo tidak boleh negatif. Koreksi manual menyimpan pembalik dan pengganti dengan riwayat dan pratinjau. Pergerakan belum terhubung transaksi; aturan penggunaan, ketelitian per satuan dan kesiapan operasional tetap perlu ditinjau.
+- Admin dapat mengalihkan sesi ke CS lain dengan riwayat dan pemasangan tablet ulang; cakupan dan kriteria pengujian dicatat di [spesifikasi pengalihan](../specs/session-transfer.md). Akses umum admin terhadap detail sesi milik orang lain belum tersedia.
+- Tinjau ulang autentikasi, pencabutan sesi, pembatasan percobaan dan perlindungan terhadap penyalahgunaan pada lingkungan produksi. Keberadaan pemeriksaan akses di kode bukan bukti audit keamanan menyeluruh.
+
+Rujukan implementasi: `src/lib/server/graphql.ts`, `src/lib/server/service-session.ts`, `src/lib/server/customer-pairing.ts`, `src/lib/server/item-photos.ts`, `src/routes/api/item-photos/+server.ts` dan `src/routes/admin/users/+page.server.ts`. Pengujian terkait tersedia pada `src/routes/admin/access.test.ts`, `src/lib/server/graphql.queue.test.ts` dan `src/routes/api/item-photos/photos.test.ts`.

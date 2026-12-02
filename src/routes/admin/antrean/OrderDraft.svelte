@@ -1,0 +1,56 @@
+<script lang="ts">
+	let { ticketId, intent, revision, graphql }: { ticketId: string; intent: string | null; revision: number; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
+	type Inspection = { phase: 'initial' | 'validation'; kind: 'magnet' | 'weight' | 'water' | 'xrf'; status: 'pending' | 'recorded'; weight_grams: string | null; purity_percent: string | null; customer_result: string | null };
+	type Draft = { id: string; intent: 'customer_buys' | 'customer_sells' | null; items: { id: string; description: string; inspections: Inspection[] }[] };
+	const kinds = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
+	let draft = $state<Draft | null>(null);
+	let loading = $state(true);
+	let busy = $state(false);
+	let error = $state('');
+	let refreshVersion = 0;
+
+	async function refresh() {
+		const version = ++refreshVersion;
+		loading = true; error = '';
+		try { const result = await graphql('query($ticketId: ID!) { draftOrderReview(ticketId: $ticketId) { id intent items { id description inspections { phase kind status weight_grams purity_percent customer_result } } } }', { ticketId }); if (version === refreshVersion) draft = result.draftOrderReview; }
+		catch { if (version === refreshVersion) error = 'Draf order tidak dapat dimuat. Periksa koneksi dan coba lagi.'; }
+		finally { if (version === refreshVersion) loading = false; }
+	}
+	async function open() {
+		if (busy || !intent) return;
+		busy = true; error = '';
+		try { await graphql('mutation($ticketId: ID!) { openDraftOrder(ticketId: $ticketId) { id } }', { ticketId }); await refresh(); }
+		catch { error = 'Hasil belum dapat dipastikan. Coba lagi atau muat ulang; sistem akan menggunakan draf yang sama.'; }
+		finally { busy = false; }
+	}
+	$effect(() => { intent; revision; void refresh(); });
+</script>
+
+<div class="order">
+	<h2>Draf order</h2>
+	<p>Satu draf untuk sesi ini. Draf belum berisi harga, persetujuan, atau pembayaran.</p>
+	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if loading}<p>Memuat draf order…</p>
+	{:else if !error && draft}<p role="status">Draf order tersedia. Jenis transaksi dan daftar barang mengikuti data sesi yang tersimpan.</p>
+		<p>Keperluan pelanggan: <strong>{draft.intent === 'customer_buys' ? 'Pelanggan membeli' : draft.intent === 'customer_sells' ? 'Pelanggan menjual' : 'Belum ditentukan'}</strong></p>
+		<h3>Barang dalam draf</h3>
+		<p>Daftar dan hasil terbaru masih dapat berubah. Hasil ini bukan keputusan akhir pemeriksaan atau persetujuan transaksi.</p>
+		{#if draft.items.length === 0}<p>Belum ada barang yang dicatat pada sesi.</p>{:else}<ul>{#each draft.items as item (item.id)}<li><strong>{item.description}</strong>{#if item.inspections.length === 0}<p>Belum ada catatan pemeriksaan.</p>{:else}<ul>{#each item.inspections as entry (`${entry.phase}-${entry.kind}`)}<li>{entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · {entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}{#if entry.weight_grams !== null} · {entry.weight_grams} gram{/if}{#if entry.purity_percent !== null} · {entry.purity_percent}%{/if}{#if entry.customer_result} · {entry.customer_result}{/if}</li>{/each}</ul>{/if}</li>{/each}</ul>{/if}
+	{:else if !error}<p>{intent ? 'Jenis transaksi sudah dipilih. Anda dapat menyiapkan draf.' : 'Simpan keperluan pelanggan terlebih dahulu untuk membuat draf.'}</p>
+		<button disabled={busy || !intent} onclick={open}>{busy ? 'Menyiapkan…' : 'Siapkan draf order'}</button>
+	{/if}
+	<button class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang draf</button>
+</div>
+
+<style>
+	.order { margin-top: 24px; padding: 20px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
+	h2 { margin: 0; font-family: Georgia, serif; font-size: 1.25rem; }
+	h3 { margin: 20px 0 0; font-size: 1rem; }
+	p { color: #606060; line-height: 1.5; }
+	li { overflow-wrap: anywhere; margin-bottom: 8px; }
+	button { min-height: 48px; padding: 10px 18px; margin: 0 12px 8px 0; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }
+	button:disabled { opacity: .55; cursor: not-allowed; }
+	.secondary { background: #fff; border: 1px solid #c9c5bb; }
+	button:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	.error { padding: 12px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }
+</style>

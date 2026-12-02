@@ -1,0 +1,252 @@
+import type { Pool } from 'pg';
+
+export type QueueLane = 'lm' | 'perhiasan';
+
+export async function todayQueueSummary(pool: Pool, serviceDate: string | null = null) {
+	if (serviceDate !== null) {
+		if (!/^\d{4}-\d{2}-\d{2}$/.test(serviceDate) || serviceDate.startsWith('0000') || !Number.isFinite(Date.parse(`${serviceDate}T00:00:00Z`)) || new Date(`${serviceDate}T00:00:00Z`).toISOString().slice(0, 10) !== serviceDate) throw new Error('Invalid service date');
+	}
+	const result = await pool.query(`
+		WITH snapshot AS (SELECT COALESCE($1::date, (now() AT TIME ZONE 'Asia/Jakarta')::date) AS service_date, now() AS captured_at)
+		SELECT lanes.lane, snapshot.service_date::text AS service_date,
+		to_char(snapshot.captured_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS captured_at,
+		count(t.id)::int AS total,
+		count(t.id) FILTER (WHERE t.status = 'waiting')::int AS waiting,
+		count(t.id) FILTER (WHERE t.status = 'called')::int AS called,
+		count(t.id) FILTER (WHERE t.status = 'absent')::int AS absent,
+		count(t.id) FILTER (WHERE t.status = 'cancelled')::int AS cancelled,
+		count(s.ticket_id)::int AS sessions_opened
+		FROM (VALUES ('lm'), ('perhiasan')) AS lanes(lane)
+		CROSS JOIN snapshot
+		LEFT JOIN queue_tickets t ON t.lane = lanes.lane AND t.service_date = snapshot.service_date
+		LEFT JOIN service_sessions s ON s.ticket_id = t.id
+		GROUP BY lanes.lane, snapshot.service_date, snapshot.captured_at ORDER BY lanes.lane`, [serviceDate]);
+	return { service_date: result.rows[0].service_date, captured_at: result.rows[0].captured_at, lanes: result.rows };
+}
+
+export async function issueTicket(pool: Pool, id: string, lane: QueueLane) {
+	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+		throw new Error('Invalid ticket identifier');
+	}
+	if (lane !== 'lm' && lane !== 'perhiasan') throw new Error('Invalid queue lane');
+	const client = await pool.connect();
+	try {
+		await client.query('BEGIN');
+		await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [id.toLowerCase()]);
+		const existing = await client.query('SELECT id, lane, number, service_date::text AS service_date, status FROM queue_tickets WHERE id = $1', [id]);
+		if (existing.rows.length) {
+			if (existing.rows[0].lane !== lane) throw new Error('Ticket identifier already used');
+			await client.query('COMMIT');
+			return existing.rows[0];
+		}
+		const counter = await client.query(
+			`INSERT INTO queue_counters (service_date, lane, last_number)
+			 VALUES ((now() AT TIME ZONE 'Asia/Jakarta')::date, $1, 1)
+			 ON CONFLICT (service_date, lane) DO UPDATE SET last_number = queue_counters.last_number + 1
+			 RETURNING service_date::text AS service_date, last_number`, [lane]
+		);
+		const result = await client.query(
+			'INSERT INTO queue_tickets (id, service_date, lane, number) VALUES ($1, $2, $3, $4) RETURNING id, lane, number, service_date::text AS service_date, status',
+			[id, counter.rows[0].service_date, lane, counter.rows[0].last_number]
+		);
+		await client.query('COMMIT');
+		return result.rows[0];
+	} catch (error) {
+		await client.query('ROLLBACK');
+		throw error;
+	} finally {
+		client.release();
+	}
+}
+
+export async function listTodayTickets(pool: Pool) {
+	const result = await pool.query(
+		`SELECT id, lane, number, service_date::text AS service_date, status FROM queue_tickets
+		 WHERE service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+		 ORDER BY created_at DESC, id DESC LIMIT 100`
+	);
+	return result.rows;
+}
+
+export async function queueHistory(pool: Pool, ticketId: string, after: string | null) {
+	const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+	if (!new RegExp(`^${uuid}$`, 'i').test(ticketId) || (after !== null && !new RegExp(`^(call:[0-9]+|(?:recall|absence|cancellation):${uuid})$`, 'i').test(after))) throw new Error('Invalid history cursor');
+	const result = await pool.query(
+		`WITH events AS (
+		 SELECT 'call:' || id::text AS event_id, 'call' AS action, actor_id, called_at AS event_time FROM queue_call_events WHERE ticket_id = $1
+		 UNION ALL SELECT 'recall:' || id::text, 'recall', actor_id, called_at FROM queue_recall_events WHERE ticket_id = $1
+		 UNION ALL SELECT 'absence:' || id::text, CASE action WHEN 'absent' THEN 'absent' ELSE 'absence_restored' END, actor_id, created_at FROM queue_absence_events WHERE ticket_id = $1
+		 UNION ALL SELECT 'cancellation:' || id::text, CASE action WHEN 'cancel' THEN 'cancelled' ELSE 'cancellation_restored' END, actor_id, created_at FROM queue_cancellation_events WHERE ticket_id = $1
+		 ) SELECT e.event_id, e.action, COALESCE(u.name, 'Petugas tidak tersedia') AS actor_name,
+		 to_char(e.event_time AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS occurred_at
+		 FROM events e LEFT JOIN "user" u ON u.id = e.actor_id
+		 WHERE EXISTS (SELECT 1 FROM queue_tickets WHERE id = $1 AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date)
+		 AND ($2::text IS NULL OR (e.event_time, e.event_id) < (SELECT event_time, event_id FROM events WHERE event_id = $2))
+		 ORDER BY e.event_time DESC, e.event_id DESC LIMIT 21`, [ticketId, after]
+	);
+	const events = result.rows.slice(0, 20);
+	return { events, nextCursor: result.rows.length > 20 ? events[events.length - 1].event_id : null };
+}
+
+export async function publicQueueDisplay(pool: Pool) {
+	const result = await pool.query(
+		`WITH ranked AS (
+		 SELECT t.lane, t.number, t.status,
+		 row_number() OVER (PARTITION BY t.lane, t.status
+		   ORDER BY CASE WHEN t.status = 'called' THEN greatest(e.called_at, r.called_at) END DESC,
+		   CASE WHEN t.status = 'waiting' THEN t.number END ASC, t.id) AS position
+		 FROM queue_tickets t LEFT JOIN queue_call_events e ON e.ticket_id = t.id
+		 LEFT JOIN LATERAL (SELECT called_at FROM queue_recall_events WHERE ticket_id = t.id ORDER BY called_at DESC LIMIT 1) r ON true
+		 WHERE t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+		 ) SELECT lane, number, status FROM ranked
+		 WHERE (status = 'called' AND position = 1) OR (status = 'waiting' AND position <= 5)
+		 ORDER BY lane, status, position`
+	);
+	return result.rows;
+}
+
+export async function publicQueueAudio(pool: Pool, after: string | null) {
+	if (after !== null && (!/^(0|[1-9]\d{0,18})$/.test(after) || BigInt(after) > 9223372036854775807n)) throw new Error('Invalid audio cursor');
+	if (after === null) {
+		const result = await pool.query('SELECT COALESCE(max(id), 0)::text AS cursor FROM queue_audio_events');
+		return { cursor: result.rows[0].cursor, calls: [] };
+	}
+	const result = await pool.query(`SELECT id::text AS id, lane, number FROM queue_audio_events
+		WHERE id > $1::bigint AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date ORDER BY queue_audio_events.id LIMIT 20`, [after]);
+	return { cursor: result.rows.at(-1)?.id ?? after, calls: result.rows };
+}
+
+export async function recallTicket(pool: Pool, ticketId: string, requestId: string, actorId: string) {
+	const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+	if (!uuid.test(ticketId) || !uuid.test(requestId)) throw new Error('Invalid identifier');
+	const client = await pool.connect();
+	try {
+		await client.query('BEGIN');
+		const inserted = await client.query(
+			`INSERT INTO queue_recall_events (id, ticket_id, actor_id)
+			 SELECT $1, id, $3 FROM queue_tickets WHERE id = $2 AND status = 'called' AND called_by = $3
+			 AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+			 ON CONFLICT (id) DO NOTHING`, [requestId, ticketId, actorId]
+		);
+		const result = await client.query(
+			`SELECT t.id, t.lane, t.number, t.service_date::text AS service_date, t.status
+			 FROM queue_tickets t JOIN queue_recall_events r ON r.ticket_id = t.id
+			 WHERE r.id = $1 AND t.id = $2 AND r.actor_id = $3 AND t.called_by = $3
+			 AND t.status = 'called' AND t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date`, [requestId, ticketId, actorId]
+		);
+		if (!result.rows.length) throw new Error('Ticket unavailable or request identifier already used');
+		if (inserted.rowCount) {
+			await client.query("SELECT pg_advisory_xact_lock(hashtextextended('safar-queue-audio', 0))");
+			await client.query('INSERT INTO queue_audio_events (ticket_id, service_date, lane, number) SELECT id, service_date, lane, number FROM queue_tickets WHERE id = $1', [ticketId]);
+		}
+		await client.query('COMMIT');
+		return result.rows[0];
+	} catch (error) {
+		await client.query('ROLLBACK');
+		throw error;
+	} finally { client.release(); }
+}
+
+export async function setAbsence(pool: Pool, ticketId: string, requestId: string, action: 'absent' | 'restore', actorId: string) {
+	const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+	if (!uuid.test(ticketId) || !uuid.test(requestId) || !['absent', 'restore'].includes(action)) throw new Error('Invalid request');
+	const client = await pool.connect();
+	try {
+		await client.query('BEGIN');
+		const ticket = await client.query(`SELECT id, lane, number, service_date::text AS service_date, status FROM queue_tickets
+		 WHERE id = $1 AND called_by = $2 AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date FOR UPDATE`, [ticketId, actorId]);
+		if (!ticket.rows.length) throw new Error('Ticket unavailable');
+		const existing = await client.query('SELECT ticket_id, actor_id, action FROM queue_absence_events WHERE id = $1', [requestId]);
+		if (existing.rows.length) {
+			const event = existing.rows[0];
+			if (event.ticket_id !== ticketId || event.actor_id !== actorId || event.action !== action) throw new Error('Request identifier already used');
+		} else {
+			const expected = action === 'absent' ? 'called' : 'absent';
+			if (ticket.rows[0].status !== expected) throw new Error('Ticket unavailable');
+			const sessions = await client.query('SELECT 1 FROM service_sessions WHERE ticket_id = $1', [ticketId]);
+			if (sessions.rows.length) throw new Error('Service already started');
+			const target = action === 'absent' ? 'absent' : 'called';
+			await client.query('INSERT INTO queue_absence_events (id, ticket_id, actor_id, action) VALUES ($1, $2, $3, $4)', [requestId, ticketId, actorId, action]);
+			await client.query('UPDATE queue_tickets SET status = $2 WHERE id = $1', [ticketId, target]);
+			ticket.rows[0].status = target;
+		}
+		await client.query('COMMIT');
+		return ticket.rows[0];
+	} catch (error) { await client.query('ROLLBACK'); throw error; }
+	finally { client.release(); }
+}
+
+export async function setCancellation(pool: Pool, ticketId: string, requestId: string, action: 'cancel' | 'restore', actorId: string) {
+	const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+	if (!uuid.test(ticketId) || !uuid.test(requestId) || !['cancel', 'restore'].includes(action)) throw new Error('Invalid request');
+	const client = await pool.connect();
+	try {
+		await client.query('BEGIN');
+		const ticket = await client.query(`SELECT id, lane, number, service_date::text AS service_date, status FROM queue_tickets
+		 WHERE id = $1 AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date FOR UPDATE`, [ticketId]);
+		if (!ticket.rows.length) throw new Error('Ticket unavailable');
+		const existing = await client.query('SELECT ticket_id, actor_id, action FROM queue_cancellation_events WHERE id = $1', [requestId]);
+		if (existing.rows.length) {
+			const event = existing.rows[0];
+			if (event.ticket_id !== ticketId || event.actor_id !== actorId || event.action !== action) throw new Error('Request identifier already used');
+		} else {
+			if (ticket.rows[0].status !== (action === 'cancel' ? 'waiting' : 'cancelled')) throw new Error('Ticket unavailable');
+			if ((await client.query('SELECT 1 FROM service_sessions WHERE ticket_id = $1', [ticketId])).rows.length) throw new Error('Service already started');
+			const target = action === 'cancel' ? 'cancelled' : 'waiting';
+			await client.query('INSERT INTO queue_cancellation_events (id, ticket_id, actor_id, action) VALUES ($1, $2, $3, $4)', [requestId, ticketId, actorId, action]);
+			await client.query('UPDATE queue_tickets SET status = $2 WHERE id = $1', [ticketId, target]);
+			ticket.rows[0].status = target;
+		}
+		await client.query('COMMIT');
+		return ticket.rows[0];
+	} catch (error) { await client.query('ROLLBACK'); throw error; }
+	finally { client.release(); }
+}
+
+export async function listTodayTicketPage(pool: Pool, after: string | null, actorId: string) {
+	if (after && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(after)) throw new Error('Invalid cursor');
+	const result = await pool.query(
+		`SELECT id, lane, number, service_date::text AS service_date, status,
+		 COALESCE(called_by = $2, false) AS can_open_service,
+		 (COALESCE(called_by = $2, false) AND NOT EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id)) AS can_change_absence,
+		 COALESCE((SELECT owner_id = $2 FROM service_sessions WHERE ticket_id = queue_tickets.id), called_by = $2, false) AS can_start_service FROM queue_tickets
+		 WHERE service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+		 AND ($1::uuid IS NULL OR (created_at, id) < (
+			SELECT created_at, id FROM queue_tickets WHERE id = $1 AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+		 )) ORDER BY created_at DESC, id DESC LIMIT 101`, [after, actorId]
+	);
+	const tickets = result.rows.slice(0, 100);
+	return { tickets, nextCursor: result.rows.length > 100 ? tickets[tickets.length - 1].id : null };
+}
+
+export async function callTicket(pool: Pool, id: string, actorId: string) {
+	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new Error('Invalid ticket identifier');
+	const client = await pool.connect();
+	try {
+		await client.query('BEGIN');
+		const result = await client.query(
+			`UPDATE queue_tickets SET status = 'called', called_by = $2
+			 WHERE id = $1 AND status = 'waiting' AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+			 RETURNING id, lane, number, service_date::text AS service_date, status`, [id, actorId]
+		);
+		if (result.rows.length) {
+			await client.query('INSERT INTO queue_call_events (ticket_id, actor_id) VALUES ($1, $2)', [id, actorId]);
+			await client.query("SELECT pg_advisory_xact_lock(hashtextextended('safar-queue-audio', 0))");
+			await client.query('INSERT INTO queue_audio_events (ticket_id, service_date, lane, number) SELECT id, service_date, lane, number FROM queue_tickets WHERE id = $1', [id]);
+		} else {
+			const existing = await client.query(
+				`SELECT id, lane, number, service_date::text AS service_date, status FROM queue_tickets
+				 WHERE id = $1 AND status = 'called' AND called_by = $2 AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date`, [id, actorId]
+			);
+			if (!existing.rows.length) throw new Error('Ticket unavailable');
+			result.rows = existing.rows;
+		}
+		await client.query('COMMIT');
+		return result.rows[0];
+	} catch (error) {
+		await client.query('ROLLBACK');
+		throw error;
+	} finally {
+		client.release();
+	}
+}

@@ -1,0 +1,471 @@
+﻿<script lang="ts">
+	import { onMount } from 'svelte';
+	import ServiceItems from './ServiceItems.svelte';
+	import DeskAssignment from './DeskAssignment.svelte';
+	import QueueHistory from './QueueHistory.svelte';
+	import OrderDraft from './OrderDraft.svelte';
+	import ReferencePrices from './ReferencePrices.svelte';
+	import ServiceStage from './ServiceStage.svelte';
+	import CustomerIdentity from './CustomerIdentity.svelte';
+	import CustomerSessionSearch from './CustomerSessionSearch.svelte';
+	let { data } = $props();
+	type Lane = 'lm' | 'perhiasan';
+	type Ticket = { id: string; lane: Lane; number: number; service_date: string; status: 'waiting' | 'called' | 'absent' | 'cancelled'; can_open_service: boolean; can_start_service: boolean; can_change_absence: boolean };
+	type ServiceSession = { ticket_id: string; lane: Lane; number: number; service_date: string };
+	type Intake = ServiceSession & { discovery_source: string | null; gold_ownership: string | null; item_count: number | null; intake_version: number; transaction_intent: string | null };
+	type PendingInspection = ServiceSession & { id: string; description: string; phase: string; kind: string; created_at: string };
+	let tickets = $state<Ticket[]>([]);
+	let historyTicket = $state<Ticket | null>(null);
+	let loading = $state(true);
+	let saving = $state(false);
+	let callingId = $state<string | null>(null);
+	let message = $state('');
+	let serviceMessage = $state('');
+	let issued = $state<Ticket | null>(null);
+	let pending = $state<{ id: string; lane: Lane } | null>(null);
+	let pendingRecall = $state<{ requestId: string; ticketId: string } | null>(null);
+	let pendingAbsence = $state<{ requestId: string; ticketId: string; action: 'absent' | 'restore' } | null>(null);
+	let pendingCancellation = $state<{ requestId: string; ticketId: string; action: 'cancel' | 'restore' } | null>(null);
+	let storageError = $state(false);
+	let cursors = $state<(string | null)[]>([null]);
+	let nextCursor = $state<string | null>(null);
+	let sessions = $state<ServiceSession[]>([]);
+	let sessionCursors = $state<(string | null)[]>([null]);
+	let nextSessionCursor = $state<string | null>(null);
+	let sessionsLoading = $state(true);
+	let sessionsError = $state('');
+	let searchDate = $state(''), searchLane = $state<Lane>('lm'), searchNumber = $state<number | undefined>();
+	let searchResult = $state<ServiceSession | null>(null), searchDone = $state(false), searchBusy = $state(false), searchError = $state('');
+	let inspections = $state<PendingInspection[]>([]), inspectionCursors = $state<(string | null)[]>([null]);
+	let nextInspectionCursor = $state<string | null>(null), inspectionsLoading = $state(true), inspectionsError = $state('');
+	let inspectionRequest = 0;
+	const inspectionKinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
+	let selected = $state<Intake | null>(null);
+	let identityDirty = $state(false);
+	let itemRevision = $state(0);
+	let source = $state('');
+	let ownership = $state('');
+	let itemCount = $state<number | undefined>(undefined);
+	let intent = $state('');
+	let intentMessage = $state('');
+	let intentError = $state('');
+	let intakeBusy = $state(false);
+	let intakeMessage = $state('');
+	let intakeError = $state('');
+	const storageKey = 'safar-queue-pending';
+	const recallStorageKey = 'safar-queue-recall-pending';
+	const absenceStorageKey = 'safar-queue-absence-pending';
+	const cancellationStorageKey = 'safar-queue-cancellation-pending';
+
+	async function graphql(query: string, variables: Record<string, unknown> = {}) {
+		const response = await fetch('/api/graphql', {
+			method: 'POST', headers: { 'content-type': 'application/json' },
+			body: JSON.stringify({ query, variables })
+		});
+		const result = await response.json();
+		if (!response.ok || result.errors || !result.data) throw new Error('Request failed');
+		return result.data;
+	}
+
+	async function loadPage(nextCursors: (string | null)[]) {
+		loading = true;
+		try {
+			const after = nextCursors[nextCursors.length - 1];
+			const result = await graphql('query($after: ID) { todayTicketPage(after: $after) { tickets { id lane number service_date status can_open_service can_start_service can_change_absence } nextCursor } }', after ? { after } : {});
+			tickets = result.todayTicketPage.tickets;
+			nextCursor = result.todayTicketPage.nextCursor;
+			cursors = nextCursors;
+		} catch {
+			message = 'Daftar antrean tidak dapat dimuat. Periksa koneksi atau sesi Anda, lalu coba lagi.';
+		} finally {
+			loading = false;
+		}
+	}
+
+	async function refresh() { await loadPage(cursors); }
+
+	async function selectSession(ticketId: string) {
+		if (intakeBusy) return;
+		if (selected && ((identityDirty && selected.ticket_id !== ticketId) || source !== (selected.discovery_source ?? '') || ownership !== (selected.gold_ownership ?? '') || (itemCount ?? null) !== selected.item_count || intent !== (selected.transaction_intent ?? '')) && !window.confirm('Perubahan belum disimpan. Muat sesi dan buang perubahan tersebut?')) return;
+		intakeBusy = true;
+		intakeError = '';
+		intakeMessage = '';
+		intentMessage = ''; intentError = '';
+		try {
+			const result = await graphql('query($ticketId: ID!) { serviceIntake(ticketId: $ticketId) { ticket_id lane number service_date discovery_source gold_ownership item_count intake_version transaction_intent } }', { ticketId });
+			if (!result.serviceIntake) throw new Error('Session unavailable');
+			if (selected?.ticket_id !== ticketId) identityDirty = false;
+			selected = result.serviceIntake;
+			source = selected!.discovery_source ?? '';
+			ownership = selected!.gold_ownership ?? '';
+			itemCount = selected!.item_count ?? undefined;
+			intent = selected!.transaction_intent ?? '';
+		} catch {
+			intakeError = 'Sesi tidak dapat dimuat. Periksa koneksi atau akses Anda, lalu coba lagi.';
+		} finally { intakeBusy = false; }
+	}
+
+	async function saveIntent() {
+		if (!selected || intakeBusy) return;
+		intakeBusy = true; intentError = ''; intentMessage = '';
+		try {
+			const result = await graphql('mutation($ticketId: ID!, $intent: TransactionIntent, $version: Int!) { saveTransactionIntent(ticketId: $ticketId, intent: $intent, version: $version) { transaction_intent intake_version } }', { ticketId: selected.ticket_id, intent: intent || null, version: selected.intake_version });
+			selected = { ...selected, ...result.saveTransactionIntent };
+			intentMessage = 'Jenis transaksi sementara tersimpan.';
+		} catch { intentError = 'Jenis transaksi belum dapat dipastikan tersimpan atau sesi berubah di tab lain. Muat ulang dan periksa sebelum mencoba lagi.'; }
+		finally { intakeBusy = false; }
+	}
+
+	async function saveIntake() {
+		if (!selected || intakeBusy) return;
+		intakeBusy = true;
+		intakeError = '';
+		intakeMessage = '';
+		try {
+			const result = await graphql('mutation($ticketId: ID!, $input: ServiceIntakeInput!) { saveServiceIntake(ticketId: $ticketId, input: $input) { discovery_source gold_ownership item_count intake_version } }', {
+				ticketId: selected.ticket_id, input: { discovery_source: source || null, gold_ownership: ownership || null, item_count: itemCount ?? null, intake_version: selected.intake_version }
+			});
+			selected = { ...selected, ...result.saveServiceIntake };
+			intakeMessage = 'Data awal berhasil disimpan.';
+		} catch {
+			intakeError = 'Data belum dapat dipastikan tersimpan atau telah berubah di tab lain. Catat perubahan Anda, lalu muat ulang sesi dan periksa data sebelum menyimpan kembali.';
+		} finally { intakeBusy = false; }
+	}
+
+	async function loadSessions(nextCursors: (string | null)[]) {
+		sessionsLoading = true;
+		sessionsError = '';
+		try {
+			const after = nextCursors[nextCursors.length - 1];
+			const result = await graphql('query($after: ID) { myServiceSessions(after: $after) { sessions { ticket_id lane number service_date } nextCursor } }', after ? { after } : {});
+			sessions = result.myServiceSessions.sessions;
+			nextSessionCursor = result.myServiceSessions.nextCursor;
+			sessionCursors = nextCursors;
+		} catch {
+			sessionsError = 'Sesi tidak dapat dimuat. Periksa koneksi atau sesi Anda, lalu coba lagi.';
+		} finally {
+			sessionsLoading = false;
+		}
+	}
+
+	async function searchSession() {
+		if (searchBusy || !searchDate || !searchNumber) return;
+		searchBusy = true; searchError = ''; searchDone = false; searchResult = null;
+		try {
+			const result = await graphql('query($date: String!, $lane: QueueLane!, $number: Int!) { myServiceSessionByTicket(date: $date, lane: $lane, number: $number) { ticket_id lane number service_date } }', { date: searchDate, lane: searchLane, number: searchNumber });
+			searchResult = result.myServiceSessionByTicket; searchDone = true;
+		} catch { searchError = 'Pencarian tidak dapat dilakukan. Periksa koneksi atau sesi Anda, lalu coba lagi.'; }
+		finally { searchBusy = false; }
+	}
+	function clearSearchResult() { searchDone = false; searchResult = null; searchError = ''; }
+
+	async function loadPendingInspections(next: (string | null)[]) {
+		const request = ++inspectionRequest;
+		inspectionsLoading = true; inspectionsError = '';
+		try {
+			const result = await graphql('query($after: ID) { myPendingInspections(after: $after) { inspections { id ticket_id lane number service_date description phase kind created_at } nextCursor } }', { after: next[next.length - 1] });
+			if (request !== inspectionRequest) return;
+			inspections = result.myPendingInspections.inspections; nextInspectionCursor = result.myPendingInspections.nextCursor; inspectionCursors = next;
+		} catch { if (request === inspectionRequest) { inspections = []; nextInspectionCursor = null; inspectionsError = 'Pemeriksaan tertunda tidak dapat dimuat. Periksa koneksi atau sesi Anda, lalu coba lagi.'; } }
+		finally { if (request === inspectionRequest) inspectionsLoading = false; }
+	}
+
+	async function issue(lane: Lane) {
+		if (saving || storageError || (pending && pending.lane !== lane)) return;
+		message = '';
+		issued = null;
+		try {
+			if (!pending) {
+				const next = { id: crypto.randomUUID(), lane };
+				sessionStorage.setItem(storageKey, JSON.stringify(next));
+				pending = next;
+			}
+		} catch {
+			message = 'Penyimpanan browser tidak tersedia. Nomor belum diminta; hubungi administrator.';
+			return;
+		}
+		saving = true;
+		try {
+			const result = await graphql(
+				'mutation($id: ID!, $lane: QueueLane!) { issueTicket(id: $id, lane: $lane) { id lane number service_date status } }',
+				{ id: pending.id, lane: pending.lane }
+			);
+			issued = result.issueTicket;
+			sessionStorage.removeItem(storageKey);
+			pending = null;
+			await loadPage([null]);
+		} catch {
+			message = 'Hasil permintaan belum dapat dipastikan. Gunakan tombol coba lagi untuk nomor yang sama.';
+		} finally {
+			saving = false;
+		}
+	}
+
+	async function call(id: string) {
+		if (callingId) return;
+		callingId = id;
+		message = '';
+		try {
+			await graphql('mutation($id: ID!) { callTicket(id: $id) { id status } }', { id });
+			await refresh();
+		} catch {
+			await refresh();
+			message = 'Pemanggilan belum dapat dipastikan atau nomor sudah dipanggil CS lain. Periksa daftar dan coba lagi jika masih menunggu.';
+		} finally {
+			callingId = null;
+		}
+	}
+
+	async function recall(ticketId: string) {
+		if (callingId || (pendingRecall && pendingRecall.ticketId !== ticketId)) return;
+		message = ''; serviceMessage = '';
+		try {
+			if (!pendingRecall) {
+				const next = { ticketId, requestId: crypto.randomUUID() };
+				sessionStorage.setItem(recallStorageKey, JSON.stringify(next));
+				pendingRecall = next;
+			}
+		} catch { message = 'Penyimpanan browser tidak tersedia. Panggilan ulang belum dikirim.'; return; }
+		callingId = ticketId;
+		try {
+			const result = await graphql('mutation($ticketId: ID!, $requestId: ID!) { recallTicket(ticketId: $ticketId, requestId: $requestId) { lane number } }', pendingRecall);
+			sessionStorage.removeItem(recallStorageKey); pendingRecall = null;
+			serviceMessage = `${number(result.recallTicket)} berhasil dipanggil ulang.`;
+		} catch { message = 'Panggilan ulang belum dapat dipastikan. Gunakan Coba lagi untuk permintaan yang sama.'; }
+		finally { callingId = null; }
+	}
+
+	function discardRecall() {
+		if (!window.confirm('Hasil panggilan mungkin sudah tercatat. Hapus permintaan tertunda dari tab ini?')) return;
+		try { sessionStorage.removeItem(recallStorageKey); pendingRecall = null; message = ''; }
+		catch { message = 'Permintaan tertunda tidak dapat dihapus. Periksa penyimpanan browser.'; }
+	}
+
+	async function changeAbsence(ticketId: string, action: 'absent' | 'restore') {
+		if (callingId || (pendingAbsence && (pendingAbsence.ticketId !== ticketId || pendingAbsence.action !== action))) return;
+		if (!pendingAbsence && !window.confirm(action === 'absent' ? 'Tandai pelanggan tidak hadir? Tindakan ini hanya berlaku sebelum sesi dimulai.' : 'Kembalikan nomor ke status dipanggil?')) return;
+		message = ''; serviceMessage = '';
+		try {
+			if (!pendingAbsence) {
+				const next = { ticketId, requestId: crypto.randomUUID(), action };
+				sessionStorage.setItem(absenceStorageKey, JSON.stringify(next)); pendingAbsence = next;
+			}
+		} catch { message = 'Penyimpanan browser tidak tersedia. Perubahan belum dikirim.'; return; }
+		callingId = ticketId;
+		try {
+			const result = await graphql('mutation($ticketId: ID!, $requestId: ID!, $action: AbsenceAction!) { setAbsence(ticketId: $ticketId, requestId: $requestId, action: $action) { lane number status } }', pendingAbsence);
+			sessionStorage.removeItem(absenceStorageKey); pendingAbsence = null;
+			serviceMessage = `Status ${number(result.setAbsence)}: ${result.setAbsence.status === 'absent' ? 'tidak hadir' : 'dipanggil'}.`;
+			await refresh();
+		} catch { message = 'Perubahan belum dapat dipastikan atau sesi sudah dimulai. Coba lagi atau periksa status antrean.'; }
+		finally { callingId = null; }
+	}
+
+	function discardAbsence() {
+		if (!window.confirm('Perubahan mungkin sudah tercatat. Hapus permintaan tertunda dari tab ini?')) return;
+		try { sessionStorage.removeItem(absenceStorageKey); pendingAbsence = null; message = ''; void refresh(); }
+		catch { message = 'Permintaan tertunda tidak dapat dihapus. Periksa penyimpanan browser.'; }
+	}
+
+	async function changeCancellation(ticketId: string, action: 'cancel' | 'restore') {
+		if (callingId || (pendingCancellation && (pendingCancellation.ticketId !== ticketId || pendingCancellation.action !== action))) return;
+		if (!pendingCancellation && !window.confirm(action === 'cancel' ? 'Batalkan nomor yang masih menunggu?' : 'Kembalikan nomor ke daftar menunggu?')) return;
+		message = ''; serviceMessage = '';
+		try {
+			if (!pendingCancellation) {
+				const next = { ticketId, requestId: crypto.randomUUID(), action };
+				sessionStorage.setItem(cancellationStorageKey, JSON.stringify(next)); pendingCancellation = next;
+			}
+		} catch { message = 'Penyimpanan browser tidak tersedia. Perubahan belum dikirim.'; return; }
+		callingId = ticketId;
+		try {
+			const result = await graphql('mutation($ticketId: ID!, $requestId: ID!, $action: CancellationAction!) { setCancellation(ticketId: $ticketId, requestId: $requestId, action: $action) { lane number status } }', pendingCancellation);
+			sessionStorage.removeItem(cancellationStorageKey); pendingCancellation = null;
+			serviceMessage = `Status ${number(result.setCancellation)}: ${result.setCancellation.status === 'cancelled' ? 'dibatalkan' : result.setCancellation.status === 'waiting' ? 'menunggu' : 'berubah'}.`;
+			await refresh();
+		} catch { message = 'Perubahan belum dapat dipastikan atau nomor sudah dipanggil. Coba lagi atau periksa status antrean.'; }
+		finally { callingId = null; }
+	}
+
+	function discardCancellation() {
+		if (!window.confirm('Perubahan mungkin sudah tercatat. Hapus permintaan tertunda dari tab ini?')) return;
+		try { sessionStorage.removeItem(cancellationStorageKey); pendingCancellation = null; message = ''; void refresh(); }
+		catch { message = 'Permintaan tertunda tidak dapat dihapus. Periksa penyimpanan browser.'; }
+	}
+
+	async function openSession(ticket: Ticket) {
+		if (callingId) return;
+		callingId = ticket.id;
+		message = '';
+		serviceMessage = '';
+		try {
+			await graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id started_at } }', { ticketId: ticket.id });
+			tickets = tickets.map((entry) => entry.id === ticket.id ? { ...entry, can_change_absence: false } : entry);
+			serviceMessage = `Sesi ${number(ticket)} tersimpan dan menjadi tanggung jawab Anda. Pilih sesi pada daftar untuk mengisi data awal.`;
+			await loadSessions([null]);
+		} catch {
+			message = 'Sesi belum dapat dibuka. Periksa koneksi dan pastikan Anda CS yang memanggil nomor ini, lalu coba lagi.';
+		} finally {
+			callingId = null;
+		}
+	}
+
+	onMount(() => {
+		try {
+			const savedCancellation = sessionStorage.getItem(cancellationStorageKey);
+			if (savedCancellation) {
+				const value = JSON.parse(savedCancellation);
+				const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+				if (typeof value.requestId !== 'string' || typeof value.ticketId !== 'string' || !uuid.test(value.requestId) || !uuid.test(value.ticketId) || !['cancel', 'restore'].includes(value.action)) throw new Error('Invalid pending cancellation');
+				pendingCancellation = value;
+			}
+			const savedAbsence = sessionStorage.getItem(absenceStorageKey);
+			if (savedAbsence) {
+				const value = JSON.parse(savedAbsence);
+				const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+				if (typeof value.requestId !== 'string' || typeof value.ticketId !== 'string' || !uuid.test(value.requestId) || !uuid.test(value.ticketId) || !['absent', 'restore'].includes(value.action)) throw new Error('Invalid pending absence');
+				pendingAbsence = value;
+			}
+			const savedRecall = sessionStorage.getItem(recallStorageKey);
+			if (savedRecall) {
+				const value = JSON.parse(savedRecall);
+				const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+				if (typeof value.requestId !== 'string' || typeof value.ticketId !== 'string' || !uuid.test(value.requestId) || !uuid.test(value.ticketId)) throw new Error('Invalid pending recall');
+				pendingRecall = value;
+			}
+			const saved = sessionStorage.getItem(storageKey);
+			if (saved) {
+				const value = JSON.parse(saved);
+				if (typeof value.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(value.id) || !['lm', 'perhiasan'].includes(value.lane)) throw new Error('Invalid pending ticket');
+				pending = value;
+			}
+		} catch {
+			storageError = true;
+			message = 'Data permintaan tersimpan tidak dapat dibaca. Hubungi administrator sebelum membuat nomor baru.';
+		}
+		void refresh();
+		void loadSessions([null]);
+		void loadPendingInspections([null]);
+	});
+
+	function label(lane: Lane) { return lane === 'lm' ? 'Logam mulia' : 'Perhiasan'; }
+	function number(ticket: { lane: Lane; number: number }) { return `${ticket.lane === 'lm' ? 'LM' : 'P'}-${String(ticket.number).padStart(3, '0')}`; }
+</script>
+
+<svelte:head><title>Nomor antrean — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
+<main>
+	<header><a href="/admin">← Beranda</a><strong>Safar Gold</strong></header>
+	<section>
+		<h1>Nomor antrean</h1>
+		<p class="intro">Buat nomor dan catat pemanggilan pelanggan. Nomor yang dipanggil ditampilkan di TV.</p>
+		<div class="actions" aria-label="Buat nomor antrean">
+			<button disabled={saving || storageError || (pending !== null && pending.lane !== 'lm')} onclick={() => issue('lm')}>
+				{saving && pending?.lane === 'lm' ? 'Memproses…' : pending?.lane === 'lm' ? 'Coba lagi · Logam mulia' : 'Buat nomor · Logam mulia'}
+			</button>
+			<button disabled={saving || storageError || (pending !== null && pending.lane !== 'perhiasan')} onclick={() => issue('perhiasan')}>
+				{saving && pending?.lane === 'perhiasan' ? 'Memproses…' : pending?.lane === 'perhiasan' ? 'Coba lagi · Perhiasan' : 'Buat nomor · Perhiasan'}
+			</button>
+		</div>
+		{#if message}<p class="message" role="alert">{message}</p>{/if}
+		{#if pendingRecall}<div class="message"><p>Hasil panggilan ulang sebelumnya belum dapat dipastikan.</p><button class="secondary" disabled={callingId !== null} onclick={() => recall(pendingRecall!.ticketId)}>Coba lagi panggilan</button><button class="secondary" disabled={callingId !== null} onclick={discardRecall}>Hapus permintaan tertunda</button></div>{/if}
+		{#if pendingAbsence}<div class="message"><p>Hasil perubahan status sebelumnya belum dapat dipastikan.</p><button class="secondary" disabled={callingId !== null} onclick={() => changeAbsence(pendingAbsence!.ticketId, pendingAbsence!.action)}>Coba lagi perubahan status</button><button class="secondary" disabled={callingId !== null} onclick={discardAbsence}>Hapus permintaan tertunda</button></div>{/if}
+		{#if pendingCancellation}<div class="message"><p>Hasil pembatalan atau pemulihan belum dapat dipastikan.</p><button class="secondary" disabled={callingId !== null} onclick={() => changeCancellation(pendingCancellation!.ticketId, pendingCancellation!.action)}>Coba lagi pembatalan</button><button class="secondary" disabled={callingId !== null} onclick={discardCancellation}>Hapus permintaan tertunda</button></div>{/if}
+		{#if serviceMessage}<p role="status">{serviceMessage}</p>{/if}
+		{#if issued}<div class="issued" role="status"><span>Nomor berhasil dibuat</span><strong>{number(issued)}</strong><span>{label(issued.lane)} · {issued.service_date}</span>{#if issued.status === "waiting" || issued.status === "called"}<a href={`/admin/antrean/tiket/${issued.id}`}>Buka tiket untuk dicetak</a>{/if}</div>{/if}
+		<div class="list-heading"><div><h2>Pemeriksaan tertunda saya</h2><p>Catatan terakhir yang berstatus tertunda, termasuk sesi dari hari sebelumnya. Langkah yang belum dicatat tidak ditampilkan.</p></div><button class="secondary" disabled={inspectionsLoading} onclick={() => loadPendingInspections([null])}>Muat ulang pemeriksaan tertunda</button></div>
+		{#if inspectionsError}<p class="message" role="alert">{inspectionsError}</p>{:else if inspectionsLoading}<p>Memuat pemeriksaan tertunda…</p>{:else if inspections.length === 0}<p>Tidak ada catatan pemeriksaan tertunda.</p>{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Tanggal antrean</th><th>Barang</th><th>Tahap dan pemeriksaan</th><th>Tindakan</th></tr></thead><tbody>{#each inspections as inspection (inspection.id)}<tr><td>{number(inspection)}</td><td>{inspection.service_date}</td><td>{inspection.description}</td><td>{inspection.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {inspectionKinds[inspection.kind]}</td><td><button class="secondary" disabled={intakeBusy} onclick={() => selectSession(inspection.ticket_id)} aria-label={`Buka sesi ${number(inspection)} tanggal ${inspection.service_date}`}>Buka sesi</button></td></tr>{/each}</tbody></table></div>{/if}
+		<nav class="pagination" aria-label="Halaman pemeriksaan tertunda"><button class="secondary" disabled={inspectionsLoading || inspectionCursors.length === 1} onclick={() => loadPendingInspections(inspectionCursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {inspectionCursors.length}</span><button class="secondary" disabled={inspectionsLoading || !nextInspectionCursor} onclick={() => nextInspectionCursor && loadPendingInspections([...inspectionCursors, nextInspectionCursor])}>Berikutnya</button></nav>
+		<div class="list-heading"><div><h2>Sesi saya</h2><p>Daftar sesi yang Anda mulai, termasuk dari hari sebelumnya.</p></div><button class="secondary" disabled={sessionsLoading} onclick={() => loadSessions(sessionCursors)}>Muat ulang sesi</button></div>
+		{#if data.user.role === 'cs'}<CustomerSessionSearch open={selectSession} disabled={intakeBusy} />{/if}
+		<form class="session-search" onsubmit={(event) => { event.preventDefault(); void searchSession(); }}>
+			<label>Tanggal antrean<input type="date" required bind:value={searchDate} disabled={searchBusy} oninput={clearSearchResult} /></label>
+			<label>Jalur<select bind:value={searchLane} disabled={searchBusy} onchange={clearSearchResult}><option value="lm">Logam mulia</option><option value="perhiasan">Perhiasan</option></select></label>
+			<label>Nomor tiket<input type="number" min="1" max="2147483647" step="1" required bind:value={searchNumber} disabled={searchBusy} oninput={clearSearchResult} /></label>
+			<button disabled={searchBusy}>{searchBusy ? 'Mencari…' : 'Cari sesi saya'}</button>
+		</form>
+		{#if searchError}<p class="message" role="alert">{searchError}</p>{:else if searchDone && !searchResult}<p role="status">Sesi tidak ditemukan di daftar sesi Anda. Periksa tanggal, jalur, dan nomor tiket.</p>{:else if searchDone && searchResult}<p role="status">Sesi ditemukan: {number(searchResult)} · {searchResult.service_date}. <button class="secondary" disabled={intakeBusy} onclick={() => searchResult && selectSession(searchResult.ticket_id)}>Buka sesi hasil pencarian</button></p>{/if}
+		{#if sessionsError}<p class="message" role="alert">{sessionsError}</p>
+		{:else if sessionsLoading}<p>Memuat sesi…</p>
+		{:else if sessions.length === 0}<p>Belum ada sesi yang Anda mulai.</p>
+		{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Layanan</th><th>Tanggal antrean</th><th>Tindakan</th></tr></thead><tbody>{#each sessions as session (session.ticket_id)}<tr><td><strong>{number(session)}</strong></td><td>{label(session.lane)}</td><td>{session.service_date}</td><td><button class="secondary" disabled={intakeBusy} onclick={() => selectSession(session.ticket_id)} aria-label={`Buka sesi ${number(session)} tanggal ${session.service_date}`}>Buka sesi</button></td></tr>{/each}</tbody></table></div>{/if}
+		<nav class="pagination" aria-label="Halaman sesi">
+			<button class="secondary" disabled={sessionsLoading || sessionCursors.length === 1} onclick={() => loadSessions(sessionCursors.slice(0, -1))}>Sesi sebelumnya</button>
+			<span>Halaman {sessionCursors.length}</span>
+			<button class="secondary" disabled={sessionsLoading || !nextSessionCursor} onclick={() => nextSessionCursor && loadSessions([...sessionCursors, nextSessionCursor])}>Sesi berikutnya</button>
+		</nav>
+		{#if intakeError}<p class="message" role="alert">{intakeError}</p>{/if}
+		{#if selected}
+			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerIdentity ticketId={selected.ticket_id} onDirtyChange={(dirty) => identityDirty = dirty} />{/key}{/if}
+			{#key selected.ticket_id}<ServiceStage ticketId={selected.ticket_id} {graphql} />{/key}
+			<ReferencePrices />
+			<form class="intake" onsubmit={(event) => { event.preventDefault(); void saveIntent(); }}>
+				<h2>Jenis transaksi · {number(selected)}</h2>
+				<p>Catatan sementara untuk sesi {label(selected.lane)}. Pilihan dapat diperbarui dan belum mencatat pembayaran atau harga.</p>
+				<label>Keperluan pelanggan<select bind:value={intent} disabled={intakeBusy}><option value="">Belum ditentukan</option><option value="customer_buys">Pelanggan membeli</option><option value="customer_sells">Pelanggan menjual</option></select></label>
+				<button type="submit" disabled={intakeBusy || intent === (selected.transaction_intent ?? '')}>Simpan jenis transaksi</button>
+				{#if intentError}<p class="message" role="alert">{intentError}</p>{/if}
+				{#if intentMessage}<p role="status">{intentMessage}</p>{/if}
+			</form>
+			<form class="intake" onsubmit={(event) => { event.preventDefault(); void saveIntake(); }}>
+				<h2>Data awal · {number(selected)}</h2>
+				<p>{label(selected.lane)} · {selected.service_date}. Semua isian boleh dikosongkan jika belum diketahui.</p>
+				<fieldset disabled={intakeBusy}>
+					<label>Sumber mengenal Safar<input maxlength="200" bind:value={source} /></label>
+					<label>Kepemilikan emas<input maxlength="200" bind:value={ownership} /></label>
+					<label>Jumlah barang yang dibawa<input type="number" min="0" max="10000" step="1" bind:value={itemCount} /></label>
+					<div class="actions"><button type="submit">Simpan data awal</button><button type="button" class="secondary" onclick={() => selectSession(selected!.ticket_id)}>Muat ulang data</button></div>
+				</fieldset>
+				{#if intakeMessage}<p role="status">{intakeMessage}</p>{/if}
+			</form>
+			{#key selected.ticket_id}<OrderDraft ticketId={selected.ticket_id} intent={selected.transaction_intent} revision={itemRevision} {graphql} /><DeskAssignment ticketId={selected.ticket_id} /><ServiceItems ticketId={selected.ticket_id} {graphql} onItemsChanged={() => itemRevision++} onInspectionChanged={() => { itemRevision++; void loadPendingInspections([null]); }} />{/key}
+		{/if}
+		<div class="list-heading"><div><h2>Nomor hari ini</h2><p>Urut dari nomor terbaru, hingga 100 nomor per halaman.</p></div><button class="secondary" disabled={loading} onclick={refresh}>Muat ulang</button></div>
+		{#if loading}<p>Memuat antrean…</p>
+		{:else if tickets.length === 0}<p>{cursors.length === 1 ? 'Belum ada nomor yang diterbitkan hari ini.' : 'Tidak ada nomor pada halaman ini. Kembali ke halaman sebelumnya atau muat ulang halaman pertama.'}</p>
+		{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Layanan</th><th>Tanggal</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>{#each tickets as ticket (ticket.id)}<tr><td><strong>{number(ticket)}</strong></td><td>{label(ticket.lane)}</td><td>{ticket.service_date}</td><td>{ticket.status === 'waiting' ? 'Menunggu' : ticket.status === 'absent' ? 'Tidak hadir' : ticket.status === 'cancelled' ? 'Dibatalkan' : 'Dipanggil'}</td><td>{#if ticket.status === 'waiting'}<button class="secondary" disabled={callingId !== null} onclick={() => call(ticket.id)} aria-label={`Panggil ${number(ticket)}`}>{callingId === ticket.id ? 'Memproses…' : 'Panggil'}</button> <button class="secondary" disabled={callingId !== null || pendingCancellation !== null || storageError} onclick={() => changeCancellation(ticket.id, 'cancel')} aria-label={`Batalkan ${number(ticket)}`}>Batalkan nomor</button>{:else if ticket.status === 'cancelled'}<button class="secondary" disabled={callingId !== null || pendingCancellation !== null || storageError} onclick={() => changeCancellation(ticket.id, 'restore')} aria-label={`Pulihkan ${number(ticket)} ke antrean`}>Pulihkan antrean</button>{:else if (ticket.can_open_service || ticket.can_start_service) && ticket.status === 'called'}{#if ticket.can_start_service}<button class="secondary" disabled={callingId !== null} onclick={() => openSession(ticket)} aria-label={`Mulai sesi ${number(ticket)}`}>Mulai sesi</button>{/if} {#if ticket.can_open_service}<button class="secondary" disabled={callingId !== null || pendingRecall !== null || storageError} onclick={() => recall(ticket.id)} aria-label={`Panggil ulang ${number(ticket)}`}>Panggil ulang</button> {#if ticket.can_change_absence}<button class="secondary" disabled={callingId !== null || pendingAbsence !== null || storageError} onclick={() => changeAbsence(ticket.id, 'absent')} aria-label={`Tandai ${number(ticket)} tidak hadir`}>Tidak hadir</button>{/if}{/if}{:else if ticket.can_change_absence && ticket.status === 'absent'}<button class="secondary" disabled={callingId !== null || pendingAbsence !== null || storageError} onclick={() => changeAbsence(ticket.id, 'restore')} aria-label={`Pulihkan ${number(ticket)}`}>Pulihkan status</button>{:else}—{/if} {#if ticket.status === "waiting" || ticket.status === "called"}<a href={`/admin/antrean/tiket/${ticket.id}`} aria-label={`Cetak tiket ${number(ticket)}`}>Cetak tiket</a>{/if} <button class="secondary" onclick={() => historyTicket = ticket} aria-label={`Lihat riwayat ${number(ticket)}`}>Riwayat</button></td></tr>{/each}</tbody></table></div>{/if}
+		{#if historyTicket}{#key historyTicket.id}<QueueHistory ticketId={historyTicket.id} ticketNumber={number(historyTicket)} {graphql} />{/key}{/if}
+		<nav class="pagination" aria-label="Halaman antrean">
+			<button class="secondary" disabled={loading || saving || callingId !== null || cursors.length === 1} onclick={() => loadPage(cursors.slice(0, -1))}>Halaman sebelumnya</button>
+			<span>Halaman {cursors.length}</span>
+			<button class="secondary" disabled={loading || saving || callingId !== null || !nextCursor} onclick={() => nextCursor && loadPage([...cursors, nextCursor])}>Halaman berikutnya</button>
+		</nav>
+	</section>
+</main>
+
+<style>
+	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
+	:global(*) { box-sizing: border-box; }
+	header { display: flex; justify-content: space-between; padding: 22px clamp(20px, 4vw, 48px); background: #fff; border-bottom: 1px solid #e8e4d8; }
+	header a { color: #71520b; text-underline-offset: 4px; }
+	section { max-width: 1050px; margin: auto; padding: 36px clamp(20px, 4vw, 48px); }
+	h1, h2 { font-family: Georgia, serif; }
+	h1 { font-size: 2rem; margin: 0; }
+	h2 { font-size: 1.25rem; margin: 0; }
+	p { color: #606060; line-height: 1.5; }
+	.intro { margin: 10px 0 26px; }
+	.actions { display: flex; flex-wrap: wrap; gap: 12px; }
+	button { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }
+	button:hover:not(:disabled) { background: #e0b547; }
+	button:disabled { opacity: .55; cursor: not-allowed; }
+	button:focus-visible, a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	.secondary { background: #fff; border: 1px solid #c9c5bb; }
+	.message { padding: 12px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }
+	.issued { display: flex; align-items: baseline; flex-wrap: wrap; gap: 12px; margin-top: 22px; padding: 18px; border: 1px solid #d3c49b; border-radius: 8px; background: #fff; }
+	.issued strong { font-size: 1.6rem; font-variant-numeric: tabular-nums; }
+	.list-heading { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 40px; }
+	.list-heading p { margin: 6px 0 16px; font-size: .875rem; }
+	.table-wrap { overflow-x: auto; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
+	.pagination { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
+	.intake { margin-top: 24px; padding: 20px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
+	.session-search { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-bottom: 20px; }
+	fieldset { display: grid; gap: 16px; padding: 0; border: 0; }
+	label { display: grid; gap: 6px; font-weight: 600; }
+	input, select { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; }
+	input:focus-visible, select:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	.intake > button { margin-top: 16px; }
+	table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+	th, td { padding: 14px 16px; border-bottom: 1px solid #eeeae2; }
+	th { color: #606060; font-size: .8rem; }
+	tr:last-child td { border-bottom: 0; }
+	@media (max-width: 600px) { .actions { flex-direction: column; } .actions button { width: 100%; } }
+</style>

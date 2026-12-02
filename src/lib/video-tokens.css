@@ -1,0 +1,13 @@
+:root {
+	--video-paper: #f8f6f0;
+	--video-surface: #fefcf8;
+	--video-ink: #1a1a1a;
+	--video-muted: #606060;
+	--video-border: #e8e4d8;
+	--video-gold: #f5d061;
+	--video-focus: #9b7110;
+	--video-dark: #17130f;
+	--video-error: #8e1e1e;
+	--video-serif: Georgia, serif;
+	--video-sans: system-ui, sans-serif;
+}

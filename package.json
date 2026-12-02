@@ -1,38 +1,37 @@
 {
-  "name": "safar-gold",
-  "version": "0.1.0",
-  "private": true,
-  "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "lint": "eslint",
-    "test": "vitest run",
-    "smoke:v17": "node --env-file-if-exists=.env scripts/smoke-v17.mts",
-    "smoke:v17:anon": "node --env-file-if-exists=.env scripts/smoke-v17.mts --scope=anon",
-    "smoke:v17:roles": "node --env-file-if-exists=.env scripts/smoke-v17.mts --scope=roles"
-  },
-  "dependencies": {
-    "@supabase/ssr": "^0.12.4",
-    "@supabase/supabase-js": "^2.111.0",
-    "chart.js": "^4.5.1",
-    "html2canvas": "^1.4.1",
-    "jspdf": "^4.2.1",
-    "next": "16.3.4",
-    "react": "19.2.4",
-    "react-chartjs-2": "^5.3.1",
-    "react-dom": "19.2.4",
-    "react-google-reviews": "^1.9.0"
-  },
-  "devDependencies": {
-    "@tailwindcss/postcss": "^4",
-    "@types/node": "^20",
-    "@types/react": "^19",
-    "@types/react-dom": "^19",
-    "eslint": "^9",
-    "eslint-config-next": "16.3.4",
-    "tailwindcss": "^4",
-    "typescript": "^5",
-    "vitest": "^4.1.11"
-  }
+	"name": "safar-system",
+	"version": "0.0.1",
+	"private": true,
+	"type": "module",
+	"imports": {
+		"#lib": "./src/lib/index.js",
+		"#lib/*": "./src/lib/*"
+	},
+	"scripts": {
+		"dev": "vite dev",
+		"build": "vite build",
+		"preview": "vite preview",
+		"prepare": "svelte-kit sync || echo ''",
+		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
+		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch"
+	},
+	"devDependencies": {
+		"@sveltejs/adapter-auto": "^8.0.1",
+		"@sveltejs/adapter-node": "^6.0.6",
+		"@sveltejs/kit": "^3.2.0",
+		"@sveltejs/vite-plugin-svelte": "^7.3.1",
+		"@types/pg": "^8.23.1",
+		"svelte": "^5.57.3",
+		"svelte-check": "^4.7.8",
+		"typescript": "^6.0.3",
+		"vite": "^8.3.8",
+		"vitest": "^5.1.2"
+	},
+	"dependencies": {
+		"better-auth": "^1.7.29",
+		"dataloader": "^2.2.3",
+		"graphql": "^17.1.0",
+		"graphql-yoga": "^6.1.1",
+		"pg": "^8.23.1"
+	}
 }

@@ -1,0 +1,21 @@
+name: safar-system-local
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: safar_system_local
+      POSTGRES_USER: safar_system_local
+      POSTGRES_PASSWORD: safar_system_local_only
+    ports:
+      - "127.0.0.1:55440:5432"
+    volumes:
+      - safar_system_local_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U safar_system_local -d safar_system_local"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  safar_system_local_data:

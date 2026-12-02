@@ -1,0 +1,260 @@
+import { createSchema, createYoga } from 'graphql-yoga';
+import { GraphQLError } from 'graphql';
+import { callTicket, issueTicket, listTodayTickets, listTodayTicketPage, queueHistory, recallTicket, setAbsence, setCancellation, todayQueueSummary, type QueueLane } from './queue';
+import { findServiceSession, getServiceIntake, listServiceSessions, openServiceSession, saveServiceIntake, saveTransactionIntent } from './service-session';
+import { addServiceItem, listServiceItems } from './service-items';
+import { addInspectionNote, listInspectionNotes, listPendingInspections, pendingInspectionSummary, type InspectionInput } from './inspection';
+import { activeDesk, assignDesk, releaseDesk } from './service-desks';
+import { createCustomerPairing } from './customer-pairing';
+import { getDraftOrder, listDraftItems, openDraftOrder, reviewDraftOrder } from './order-drafts';
+import { currentReferencePrices, publishReferencePrices, referencePriceHistory } from './reference-prices';
+import { getServiceStage, saveServiceStage } from './service-stage';
+import { inspectionConsentContext, inspectionConsentHistory, createInspectionConsentRequest, resolveInspectionConsentRequest } from './inspection-consent-requests';
+import { findTransferSession, findTransferRecipient, transferHistory, transferSession, resolveTransfer } from './session-transfer';
+import { currentInspectionConsentPublication, listInspectionConsentDrafts, publishInspectionConsentDraft, saveInspectionConsentDraft } from './inspection-consent-drafts';
+import { createStockItem, listStockItems, getStockItem, adjustStock, resolveStockMovement, previewStockAdjustment, previewStockCorrection, correctStockMovement, resolveStockCorrection, stockHistory } from './manual-stock';
+
+async function queueAccess(request: Request) {
+	const { auth, authPool } = await import('./auth');
+	const session = await auth.api.getSession({ headers: request.headers });
+	if (!session) throw new GraphQLError('Silakan masuk.', { extensions: { code: 'UNAUTHENTICATED' } });
+	if (session.user.role !== 'admin' && session.user.role !== 'cs') {
+		throw new GraphQLError('Akses tidak tersedia.', { extensions: { code: 'FORBIDDEN' } });
+	}
+	return { pool: authPool, actorId: session.user.id };
+}
+
+async function kioskAccess(request: Request) {
+	const { auth, authPool } = await import('./auth');
+	const session = await auth.api.getSession({ headers: request.headers });
+	if (!session) throw new GraphQLError('Silakan masuk.', { extensions: { code: 'UNAUTHENTICATED' } });
+	if (session.user.role !== 'kiosk') throw new GraphQLError('Akses tidak tersedia.', { extensions: { code: 'FORBIDDEN' } });
+	return authPool;
+}
+
+async function adminAccess(request: Request) {
+	const { auth, authPool } = await import('./auth');
+	const session = await auth.api.getSession({ headers: request.headers, query: { disableCookieCache: true } });
+	if (!session) throw new GraphQLError('Silakan masuk.', { extensions: { code: 'UNAUTHENTICATED' } });
+	if (session.user.role !== 'admin') throw new GraphQLError('Akses tidak tersedia.', { extensions: { code: 'FORBIDDEN' } });
+	return { pool: authPool, actorId: session.user.id };
+}
+
+export const yoga = createYoga({
+	graphqlEndpoint: '/api/graphql',
+	graphiql: false,
+	context: ({ request }) => ({ request }),
+	schema: createSchema({
+		typeDefs: `
+			enum QueueLane { lm perhiasan }
+			enum QueueStatus { waiting called absent cancelled }
+			enum AbsenceAction { absent restore }
+			enum CancellationAction { cancel restore }
+			type QueueTicket { id: ID!, lane: QueueLane!, number: Int!, service_date: String!, status: QueueStatus!, can_open_service: Boolean, can_start_service: Boolean, can_change_absence: Boolean }
+			type ServiceSession { ticket_id: ID!, started_at: String! }
+			type ServiceSessionEntry { ticket_id: ID!, started_at: String!, lane: QueueLane!, number: Int!, service_date: String! }
+			type ServiceSessionPage { sessions: [ServiceSessionEntry!]!, nextCursor: ID }
+			enum ServiceStage { welcome inspection validation review }
+			type ServiceStageState { stage: ServiceStage, version: Int! }
+			type ServiceStageResult { status: String!, stage: ServiceStage, version: Int! }
+			type DeskAssignment { id: ID!, desk_label: String!, assigned_at: String!, released_at: String }
+			type CustomerPairing { code: String!, expires_at: String! }
+			type DraftOrder { id: ID!, ticket_id: ID!, created_at: String! }
+			type DraftOrderReviewInspection { phase: InspectionPhase!, kind: InspectionKind!, status: InspectionStatus!, weight_grams: String, purity_percent: String, customer_result: String }
+			type DraftOrderReviewItem { id: ID!, description: String!, inspections: [DraftOrderReviewInspection!]! }
+			type DraftOrderReview { id: ID!, intent: TransactionIntent, items: [DraftOrderReviewItem!]! }
+			type ReferencePriceEntry { name: String!, unit: String!, amount: String! }
+			input ReferencePriceInput { name: String!, unit: String!, amount: String! }
+			type ReferencePrices { id: ID!, published_at: String!, entries: [ReferencePriceEntry!]! }
+			type ReferencePricePublication { id: ID!, published_at: String!, publisher_name: String!, entries: [ReferencePriceEntry!]! }
+			type ReferencePriceHistoryPage { publications: [ReferencePricePublication!]!, nextCursor: ID }
+			type PublishReferencePricesResult { status: String!, publication: ReferencePrices }
+			enum TransactionIntent { customer_buys customer_sells }
+			type ServiceIntake { ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, discovery_source: String, gold_ownership: String, item_count: Int, intake_version: Int!, transaction_intent: TransactionIntent }
+			type SavedTransactionIntent { transaction_intent: TransactionIntent, intake_version: Int! }
+			type SavedIntake { ticket_id: ID!, discovery_source: String, gold_ownership: String, item_count: Int, intake_version: Int! }
+			type ServiceItem { id: ID!, description: String! }
+			enum InspectionPhase { initial validation }
+			enum InspectionKind { magnet weight water xrf }
+			enum InspectionStatus { pending recorded }
+			type InspectionNote { id: ID!, item_id: ID!, phase: InspectionPhase!, kind: InspectionKind!, status: InspectionStatus!, note: String!, weight_grams: String, customer_result: String, purity_percent: String, created_at: String! }
+			type PendingInspection { id: ID!, ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, description: String!, phase: InspectionPhase!, kind: InspectionKind!, created_at: String! }
+			type PendingInspectionPage { inspections: [PendingInspection!]!, nextCursor: ID }
+			input InspectionInput { id: ID!, itemId: ID!, phase: InspectionPhase!, kind: InspectionKind!, status: InspectionStatus!, note: String!, weight_grams: String, customer_result: String, purity_percent: String }
+			input ServiceIntakeInput { discovery_source: String, gold_ownership: String, item_count: Int, intake_version: Int! }
+			type QueueTicketPage { tickets: [QueueTicket!]!, nextCursor: ID }
+			type QueueLaneSummary { lane: QueueLane!, total: Int!, waiting: Int!, called: Int!, absent: Int!, cancelled: Int!, sessions_opened: Int! }
+			type QueueSummary { service_date: String!, captured_at: String!, lanes: [QueueLaneSummary!]! }
+			type QueueHistoryEvent { event_id: ID!, action: String!, actor_name: String!, occurred_at: String! }
+			type QueueHistoryPage { events: [QueueHistoryEvent!]!, nextCursor: ID }
+			type TransferSession { ticket_id: ID!, owner_id: ID!, intake_version: Int!, owner_name: String!, service_date: String!, lane: QueueLane!, number: Int! }
+			type TransferRecipient { id: ID!, name: String!, email: String! }
+			type TransferEvent { id: ID!, actor_name: String!, previous_owner_name: String!, new_owner_name: String!, created_at: String! }
+			type TransferResult { id: ID!, ticket_id: ID!, previous_owner_id: ID!, new_owner_id: ID!, actor_id: ID!, created_at: String! }
+			type PendingInspectionLaneSummary { lane: QueueLane!, pending_notes: Int!, affected_sessions: Int! }
+			type PendingInspectionSummary { captured_at: String!, lanes: [PendingInspectionLaneSummary!]! }
+			type InspectionConsentDraft { id: ID!, body: String!, created_at: String!, author: String }
+			type InspectionConsentPublication { id: ID!, draft_id: ID!, body: String!, published_at: String!, publisher: String! }
+			type InspectionConsentRequest { id: ID!, item_description: String!, action_description: String!, created_at: String!, connected: Boolean, decision: String, decided_at: String }
+			type InspectionConsentText { id: ID!, body: String! }
+			type InspectionConsentContext { lane: QueueLane!, publication: InspectionConsentText, request: InspectionConsentRequest }
+			type InspectionConsentRequestCreated { id: ID! }
+			type InspectionConsentHistoryEntry { id: ID!, item_description: String!, action_description: String!, created_at: String!, body: String!, actor_name: String!, decision: String, decided_at: String }
+			type InspectionConsentHistoryPage { entries: [InspectionConsentHistoryEntry!]!, nextCursor: ID }
+			type StockItem { id: ID!, name: String!, unit: String!, balance: String! }
+			type StockItemPage { items: [StockItem!]!, nextCursor: ID }
+			type StockMovement { id: ID!, direction: String!, quantity: String!, reason: String!, balance: String!, created_at: String!, actor_name: String!, kind: String!, corrected: Boolean!, correction_original_id: ID }
+			type StockMovementPage { movements: [StockMovement!]!, nextCursor: ID }
+			type StockAdjustment { id: ID!, balance: String! }
+			input StockCorrectionInput { id: ID!, itemId: ID!, originalId: ID!, reversalId: ID!, replacementId: ID!, quantity: String!, reason: String!, expectedVersion: String! }
+			type StockCorrection { id: ID! }
+			type StockCorrectionPreview { current_balance: String!, resulting_balance: String!, original_quantity: String!, direction: String!, version: String!, allowed: Boolean! }
+			type StockAdjustmentPreview { current_balance: String!, resulting_balance: String!, version: String!, allowed: Boolean! }
+			extend type Query { draftOrderReview(ticketId: ID!): DraftOrderReview, adminStockItems(after: ID): StockItemPage!, adminStockItem(id: ID!): StockItem, adminStockHistory(itemId: ID!, after: ID): StockMovementPage!, adminStockCorrectionPreview(itemId: ID!, originalId: ID!, quantity: String!): StockCorrectionPreview, adminStockAdjustmentPreview(itemId: ID!, direction: String!, quantity: String!): StockAdjustmentPreview }
+			extend type Mutation { createStockItem(id: ID!, name: String!, unit: String!): StockItem!, adjustStock(id: ID!, itemId: ID!, direction: String!, quantity: String!, reason: String!, expectedVersion: String): StockAdjustment!, resolveStockMovement(id: ID!, itemId: ID!): String!, correctStockMovement(input: StockCorrectionInput!): StockCorrection!, resolveStockCorrection(id: ID!, itemId: ID!): String! }
+			type Query { inspectionConsentHistory(ticketId: ID!, after: ID): InspectionConsentHistoryPage!, inspectionConsentContext(ticketId: ID!): InspectionConsentContext, adminInspectionConsentPublication: InspectionConsentPublication, adminInspectionConsentDrafts: [InspectionConsentDraft!]!, adminPendingInspectionSummary: PendingInspectionSummary!, adminTransferSession(date: String!, lane: QueueLane!, number: Int!): TransferSession, adminTransferRecipient(email: String!): TransferRecipient, adminTransferHistory(ticketId: ID!): [TransferEvent!]!, service: String!, todayTickets: [QueueTicket!]!, todayTicketPage(after: ID): QueueTicketPage!, queueHistory(ticketId: ID!, after: ID): QueueHistoryPage!, myServiceSessions(after: ID): ServiceSessionPage!, myServiceSessionByTicket(date: String!, lane: QueueLane!, number: Int!): ServiceSessionEntry, myPendingInspections(after: ID): PendingInspectionPage!, serviceIntake(ticketId: ID!): ServiceIntake, serviceStage(ticketId: ID!): ServiceStageState, serviceItems(ticketId: ID!): [ServiceItem!]!, inspectionNotes(ticketId: ID!): [InspectionNote!]!, activeDesk(ticketId: ID!): DeskAssignment, draftOrder(ticketId: ID!): DraftOrder, draftOrderItems(ticketId: ID!): [ServiceItem!]!, adminReferencePrices: ReferencePrices, adminReferencePriceHistory(after: ID): ReferencePriceHistoryPage!, adminTodayQueueSummary: QueueSummary!, adminQueueSummary(serviceDate: String!): QueueSummary! }
+			type Mutation { resolveInspectionConsentRequest(id: ID!, ticketId: ID!): String!, createInspectionConsentRequest(id: ID!, ticketId: ID!, itemId: ID!, publicationId: ID!, action: String!): InspectionConsentRequestCreated!, publishInspectionConsentDraft(id: ID!, draftId: ID!, expectedId: ID): String!, saveInspectionConsentDraft(id: ID!, body: String!): InspectionConsentDraft!, resolveSessionTransfer(id: ID!, ticketId: ID!, previousOwnerId: ID!, newOwnerId: ID!, expectedVersion: Int!): String!, transferServiceSession(id: ID!, ticketId: ID!, previousOwnerId: ID!, newOwnerId: ID!, expectedVersion: Int!): TransferResult!, issueTicket(id: ID!, lane: QueueLane!): QueueTicket!, issueKioskTicket(id: ID!, lane: QueueLane!): QueueTicket!, callTicket(id: ID!): QueueTicket!, recallTicket(ticketId: ID!, requestId: ID!): QueueTicket!, setAbsence(ticketId: ID!, requestId: ID!, action: AbsenceAction!): QueueTicket!, setCancellation(ticketId: ID!, requestId: ID!, action: CancellationAction!): QueueTicket!, openServiceSession(ticketId: ID!): ServiceSession!, saveServiceIntake(ticketId: ID!, input: ServiceIntakeInput!): SavedIntake!, saveTransactionIntent(ticketId: ID!, intent: TransactionIntent, version: Int!): SavedTransactionIntent!, saveServiceStage(ticketId: ID!, id: ID!, stage: ServiceStage!, version: Int!): ServiceStageResult!, openDraftOrder(ticketId: ID!): DraftOrder!, addServiceItem(ticketId: ID!, id: ID!, description: String!): ServiceItem!, addInspectionNote(ticketId: ID!, input: InspectionInput!): InspectionNote!, assignDesk(ticketId: ID!, id: ID!, label: String!): DeskAssignment, releaseDesk(ticketId: ID!, id: ID!): DeskAssignment!, createCustomerPairing(ticketId: ID!, assignmentId: ID!): CustomerPairing!, publishReferencePrices(id: ID!, expectedId: ID, entries: [ReferencePriceInput!]!): PublishReferencePricesResult! }
+		`,
+		resolvers: {
+			Query: {
+				draftOrderReview: async (_: unknown, args: { ticketId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return reviewDraftOrder(pool, args.ticketId, actorId); },
+				adminStockItems: async (_: unknown, args: { after?: string | null }, { request }: { request: Request }) => listStockItems((await adminAccess(request)).pool, args.after ?? null),
+				adminStockItem: async (_: unknown, args: { id: string }, { request }: { request: Request }) => getStockItem((await adminAccess(request)).pool, args.id),
+				adminStockHistory: async (_: unknown, args: { itemId: string; after?: string | null }, { request }: { request: Request }) => stockHistory((await adminAccess(request)).pool, args.itemId, args.after ?? null),
+				adminStockCorrectionPreview: async (_: unknown, args: { itemId: string; originalId: string; quantity: string }, { request }: { request: Request }) => previewStockCorrection((await adminAccess(request)).pool, args.itemId, args.originalId, args.quantity),
+				adminStockAdjustmentPreview: async (_: unknown, args: { itemId: string; direction: string; quantity: string }, { request }: { request: Request }) => previewStockAdjustment((await adminAccess(request)).pool, args.itemId, args.direction, args.quantity),
+				inspectionConsentContext: async (_: unknown, args: { ticketId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return inspectionConsentContext(pool, args.ticketId, actorId); },
+				inspectionConsentHistory: async (_: unknown, args: { ticketId: string; after?: string | null }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return inspectionConsentHistory(pool, args.ticketId, actorId, args.after ?? null); },
+				adminInspectionConsentPublication: async (_: unknown, _args: unknown, { request }: { request: Request }) => currentInspectionConsentPublication((await adminAccess(request)).pool),
+				adminInspectionConsentDrafts: async (_: unknown, _args: unknown, { request }: { request: Request }) => listInspectionConsentDrafts((await adminAccess(request)).pool),
+				adminPendingInspectionSummary: async (_: unknown, _args: unknown, { request }: { request: Request }) => pendingInspectionSummary((await adminAccess(request)).pool),
+				adminTransferSession: async (_: unknown, args: { date: string; lane: string; number: number }, { request }: { request: Request }) => findTransferSession((await adminAccess(request)).pool, args.date, args.lane, args.number),
+				adminTransferRecipient: async (_: unknown, args: { email: string }, { request }: { request: Request }) => findTransferRecipient((await adminAccess(request)).pool, args.email),
+				adminTransferHistory: async (_: unknown, args: { ticketId: string }, { request }: { request: Request }) => transferHistory((await adminAccess(request)).pool, args.ticketId),
+				serviceStage: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return getServiceStage(pool, ticketId, actorId); },
+				myServiceSessionByTicket: async (_parent: unknown, { date, lane, number }: { date: string; lane: QueueLane; number: number }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return findServiceSession(pool, actorId, date, lane, number); },
+				myPendingInspections: async (_parent: unknown, { after }: { after?: string | null }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return listPendingInspections(pool, actorId, after ?? null); },
+				adminTodayQueueSummary: async (_parent: unknown, _args: unknown, { request }: { request: Request }) => todayQueueSummary((await adminAccess(request)).pool),
+				adminQueueSummary: async (_parent: unknown, { serviceDate }: { serviceDate: string }, { request }: { request: Request }) => todayQueueSummary((await adminAccess(request)).pool, serviceDate),
+				adminReferencePrices: async (_parent: unknown, _args: unknown, { request }: { request: Request }) => currentReferencePrices((await adminAccess(request)).pool),
+				adminReferencePriceHistory: async (_parent: unknown, { after }: { after?: string | null }, { request }: { request: Request }) => referencePriceHistory((await adminAccess(request)).pool, after ?? null),
+				draftOrderItems: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return listDraftItems(pool, ticketId, actorId);
+				},
+				draftOrder: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return getDraftOrder(pool, ticketId, actorId);
+				},
+				service: () => 'Safar Gold',
+				todayTickets: async (_parent: unknown, _args: unknown, { request }: { request: Request }) =>
+					listTodayTickets((await queueAccess(request)).pool),
+				todayTicketPage: async (_parent: unknown, { after }: { after?: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return listTodayTicketPage(pool, after ?? null, actorId);
+				},
+				queueHistory: async (_parent: unknown, { ticketId, after }: { ticketId: string; after?: string }, { request }: { request: Request }) =>
+					queueHistory((await queueAccess(request)).pool, ticketId, after ?? null),
+				myServiceSessions: async (_parent: unknown, { after }: { after?: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return listServiceSessions(pool, actorId, after ?? null);
+				},
+				serviceIntake: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return getServiceIntake(pool, ticketId, actorId);
+				},
+				serviceItems: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return listServiceItems(pool, ticketId, actorId);
+				},
+				inspectionNotes: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return listInspectionNotes(pool, ticketId, actorId);
+				},
+				activeDesk: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return activeDesk(pool, ticketId, actorId);
+				}
+			},
+			Mutation: {
+				createStockItem: async (_: unknown, args: { id: string; name: string; unit: string }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return createStockItem(pool, actorId, args.id, args.name, args.unit); },
+				adjustStock: async (_: unknown, args: { id: string; itemId: string; direction: string; quantity: string; reason: string; expectedVersion?: string | null }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return adjustStock(pool, actorId, args.id, args.itemId, args.direction, args.quantity, args.reason, args.expectedVersion ?? null); },
+				resolveStockMovement: async (_: unknown, args: { id: string; itemId: string }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return resolveStockMovement(pool, actorId, args.id, args.itemId); },
+				correctStockMovement: async (_: unknown, args: { input: { id: string; itemId: string; originalId: string; reversalId: string; replacementId: string; quantity: string; reason: string; expectedVersion: string } }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return correctStockMovement(pool, actorId, args.input); },
+				resolveStockCorrection: async (_: unknown, args: { id: string; itemId: string }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return resolveStockCorrection(pool, actorId, args.id, args.itemId); },
+				resolveInspectionConsentRequest: async (_: unknown, args: { id: string; ticketId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return resolveInspectionConsentRequest(pool, actorId, args.id, args.ticketId); },
+				createInspectionConsentRequest: async (_: unknown, args: { id: string; ticketId: string; itemId: string; publicationId: string; action: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return createInspectionConsentRequest(pool, actorId, args); },
+				publishInspectionConsentDraft: async (_: unknown, args: { id: string; draftId: string; expectedId?: string | null }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return publishInspectionConsentDraft(pool, actorId, args.id, args.draftId, args.expectedId ?? null); },
+				saveInspectionConsentDraft: async (_: unknown, args: { id: string; body: string }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return saveInspectionConsentDraft(pool, actorId, args.id, args.body); },
+				resolveSessionTransfer: async (_: unknown, args: { id: string; ticketId: string; previousOwnerId: string; newOwnerId: string; expectedVersion: number }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return resolveTransfer(pool, actorId, args.id, args.ticketId, args.previousOwnerId, args.newOwnerId, args.expectedVersion); },
+				transferServiceSession: async (_: unknown, args: { id: string; ticketId: string; previousOwnerId: string; newOwnerId: string; expectedVersion: number }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return transferSession(pool, actorId, args.id, args.ticketId, args.previousOwnerId, args.newOwnerId, args.expectedVersion); },
+				saveServiceStage: async (_parent: unknown, { ticketId, id, stage, version }: { ticketId: string; id: string; stage: string; version: number }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return saveServiceStage(pool, ticketId, actorId, id, stage, version); },
+				publishReferencePrices: async (_parent: unknown, { id, expectedId, entries }: { id: string; expectedId?: string | null; entries: { name: string; unit: string; amount: string }[] }, { request }: { request: Request }) => {
+					const { pool, actorId } = await adminAccess(request);
+					return publishReferencePrices(pool, actorId, id, expectedId ?? null, entries);
+				},
+				openDraftOrder: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return openDraftOrder(pool, ticketId, actorId);
+				},
+				saveTransactionIntent: async (_parent: unknown, { ticketId, intent, version }: { ticketId: string; intent?: string | null; version: number }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return saveTransactionIntent(pool, ticketId, actorId, intent ?? null, version);
+				},
+				issueTicket: async (_parent: unknown, { id, lane }: { id: string; lane: QueueLane }, { request }: { request: Request }) =>
+					issueTicket((await queueAccess(request)).pool, id, lane),
+				issueKioskTicket: async (_parent: unknown, { id, lane }: { id: string; lane: QueueLane }, { request }: { request: Request }) => {
+					const pool = await kioskAccess(request);
+					const ticket = await issueTicket(pool, id, lane);
+					const current = await pool.query("SELECT service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date AS today FROM queue_tickets WHERE id = $1", [id]);
+					if (!current.rows[0]?.today) throw new Error('Ticket belongs to a previous day');
+					return ticket;
+				},
+				callTicket: async (_parent: unknown, { id }: { id: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return callTicket(pool, id, actorId);
+				},
+				recallTicket: async (_parent: unknown, { ticketId, requestId }: { ticketId: string; requestId: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return recallTicket(pool, ticketId, requestId, actorId);
+				},
+				setAbsence: async (_parent: unknown, { ticketId, requestId, action }: { ticketId: string; requestId: string; action: 'absent' | 'restore' }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return setAbsence(pool, ticketId, requestId, action, actorId);
+				},
+				setCancellation: async (_parent: unknown, { ticketId, requestId, action }: { ticketId: string; requestId: string; action: 'cancel' | 'restore' }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return setCancellation(pool, ticketId, requestId, action, actorId);
+				},
+				openServiceSession: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return openServiceSession(pool, ticketId, actorId);
+				},
+				saveServiceIntake: async (_parent: unknown, { ticketId, input }: { ticketId: string; input: { discovery_source?: string | null; gold_ownership?: string | null; item_count?: number | null; intake_version: number } }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return saveServiceIntake(pool, ticketId, actorId, { discovery_source: input.discovery_source ?? null, gold_ownership: input.gold_ownership ?? null, item_count: input.item_count ?? null, intake_version: input.intake_version });
+				},
+				addServiceItem: async (_parent: unknown, { ticketId, id, description }: { ticketId: string; id: string; description: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return addServiceItem(pool, ticketId, actorId, id, description);
+				},
+				addInspectionNote: async (_parent: unknown, { ticketId, input }: { ticketId: string; input: InspectionInput }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return addInspectionNote(pool, ticketId, actorId, input);
+				},
+				assignDesk: async (_parent: unknown, { ticketId, id, label }: { ticketId: string; id: string; label: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return assignDesk(pool, ticketId, actorId, id, label);
+				},
+				releaseDesk: async (_parent: unknown, { ticketId, id }: { ticketId: string; id: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return releaseDesk(pool, ticketId, actorId, id);
+				},
+				createCustomerPairing: async (_parent: unknown, { ticketId, assignmentId }: { ticketId: string; assignmentId: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return createCustomerPairing(pool, ticketId, assignmentId, actorId);
+				}
+			}
+		}
+	})
+});

@@ -1,20 +1,21 @@
-name: safar-gold
+name: safar-system
 
 services:
   app:
-    build:
-      context: .
-      args:
-        NEXT_PUBLIC_SUPABASE_URL: ${NEXT_PUBLIC_SUPABASE_URL}
-        NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ${NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}
-        NEXT_PUBLIC_APP_URL: ${NEXT_PUBLIC_APP_URL}
+    build: .
     env_file:
       - .env.production
+    environment:
+      NODE_ENV: production
+      BODY_SIZE_LIMIT: 51M
+      PORTRAIT_VIDEO_DIR: /app/video-data
+    volumes:
+      - safar_video_data:/app/video-data
     restart: unless-stopped
     expose:
       - "3000"
     healthcheck:
-      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))"]
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -24,25 +25,15 @@ services:
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=proxy"
-      - "traefik.http.routers.safar-gold-http.rule=Host(`safargold.com`) || Host(`www.safargold.com`)"
-      - "traefik.http.routers.safar-gold-http.entrypoints=web"
-      - "traefik.http.routers.safar-gold-http.middlewares=safar-gold-https"
-      - "traefik.http.middlewares.safar-gold-https.redirectscheme.scheme=https"
-      - "traefik.http.routers.safar-gold.rule=Host(`safargold.com`)"
-      - "traefik.http.routers.safar-gold.entrypoints=websecure"
-      - "traefik.http.routers.safar-gold.tls=true"
-      - "traefik.http.routers.safar-gold.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.safar-gold-www.rule=Host(`www.safargold.com`)"
-      - "traefik.http.routers.safar-gold-www.entrypoints=websecure"
-      - "traefik.http.routers.safar-gold-www.tls=true"
-      - "traefik.http.routers.safar-gold-www.tls.certresolver=letsencrypt"
-      - "traefik.http.routers.safar-gold-www.middlewares=safar-gold-www"
-      - "traefik.http.routers.safar-gold-www.service=safar-gold"
-      - "traefik.http.middlewares.safar-gold-www.redirectregex.regex=^https://www\\.safargold\\.com/(.*)"
-      - "traefik.http.middlewares.safar-gold-www.redirectregex.replacement=https://safargold.com/$${1}"
-      - "traefik.http.middlewares.safar-gold-www.redirectregex.permanent=true"
-      - "traefik.http.services.safar-gold.loadbalancer.server.port=3000"
+      - "traefik.http.routers.safar-system.rule=Host(`${SAFAR_HOST:?Set SAFAR_HOST}`)"
+      - "traefik.http.routers.safar-system.entrypoints=websecure"
+      - "traefik.http.routers.safar-system.tls=true"
+      - "traefik.http.routers.safar-system.tls.certresolver=letsencrypt"
+      - "traefik.http.services.safar-system.loadbalancer.server.port=3000"
 
 networks:
   proxy:
     external: true
+
+volumes:
+  safar_video_data:

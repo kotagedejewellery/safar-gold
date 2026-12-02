@@ -1,33 +1,95 @@
-name: Deploy Safar Gold Production
+name: Safar Gold checks and deployment
 
 on:
   push:
-    branches:
-      - main
-
-concurrency:
-  group: safar-gold-production
-  cancel-in-progress: false
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: safar-system-deployment
+  cancel-in-progress: false
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: safar_system_local
+          POSTGRES_USER: safar_system_local
+          POSTGRES_PASSWORD: safar_system_local_only
+        ports:
+          - 55440:5432
+        options: >-
+          --health-cmd "pg_isready -U safar_system_local -d safar_system_local"
+          --health-interval 5s --health-timeout 3s --health-retries 12
+    env:
+      DATABASE_URL: postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local
+      QUEUE_TEST_DATABASE_URL: postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local
+      BETTER_AUTH_URL: http://localhost:5173
+      BETTER_AUTH_SECRET: test-only-local-a4b83d7f48c2938e6d7f539b180ad45f
+      PGPASSWORD: safar_system_local_only
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run lint
-      - run: npm test
+      - run: npm run check
+      - name: Prepare isolated test database
+        run: |
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/001_queue.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 --single-transaction -f migrations/002_auth.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/003_queue_calls.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/004_service_sessions.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/005_session_intake.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/006_service_items.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/007_inspection_notes.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/008_inspection_weight.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/009_service_desks.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/010_customer_pairing.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/011_queue_recalls.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/012_customer_inspection_result.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/013_queue_absence.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/014_queue_cancellation.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/015_item_photos.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/016_photo_request_cancellations.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/017_inspection_purity.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/018_transaction_intent.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/019_order_drafts.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/020_reference_prices.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/021_queue_audio_events.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/022_service_stage.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/023_session_transfers.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/024_transfer_version.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/025_transfer_cancellations.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/026_portrait_video.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/027_video_upload_requests.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/028_inspection_consent_drafts.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/029_inspection_consent_publications.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/030_inspection_consent_requests.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/031_inspection_consent_request_cancellations.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/032_inspection_consent_decisions.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/033_temporary_signed_notes.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/034_temporary_signed_notes_pdf.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/035_session_customer_identity.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/036_manual_stock.sql
+          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/037_stock_corrections.sql
+      - run: npx vitest run
+      - run: npm run build
+      - run: docker build -t safar-system-check .
 
   deploy:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: check
     runs-on: ubuntu-latest
+    environment: production
     steps:
       - name: Configure SSH
         env:
@@ -39,8 +101,7 @@ jobs:
           printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_ed25519
           printf '%s\n' "$VPS_SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
           chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
-
-      - name: Deploy tested commit
+      - name: Deploy checked commit
         env:
           DEPLOY_SHA: ${{ github.sha }}
           VPS_HOST: ${{ secrets.VPS_HOST }}
@@ -48,24 +109,17 @@ jobs:
         run: |
           ssh -i ~/.ssh/id_ed25519 "${VPS_USER}@${VPS_HOST}" "DEPLOY_SHA=${DEPLOY_SHA} bash -s" <<'EOF'
           set -Eeuo pipefail
-
-          cd /opt/apps/sistem-safar-gold
+          cd /opt/apps/safar-system
           git fetch --depth=1 origin "$DEPLOY_SHA"
           git checkout --detach "$DEPLOY_SHA"
-
           docker compose --env-file .env.production -f compose.production.yml config -q
-          docker compose --env-file .env.production -f compose.production.yml up -d --build --force-recreate
-
+          docker compose --env-file .env.production -f compose.production.yml up -d --build
           for attempt in {1..24}; do
             container_id=$(docker compose --env-file .env.production -f compose.production.yml ps -q app)
             health=$(docker inspect --format '{{.State.Health.Status}}' "$container_id" 2>/dev/null || true)
-            if [ "$health" = healthy ]; then
-              curl --fail --silent --show-error --head --max-time 20 https://safargold.com
-              exit 0
-            fi
+            if [ "$health" = healthy ]; then exit 0; fi
             sleep 5
           done
-
           docker compose --env-file .env.production -f compose.production.yml ps
           docker compose --env-file .env.production -f compose.production.yml logs --tail=100
           exit 1

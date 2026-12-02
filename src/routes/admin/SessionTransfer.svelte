@@ -1,0 +1,98 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	type Session = { ticket_id: string; owner_id: string; intake_version: number; owner_name: string; service_date: string; lane: string; number: number };
+	type Recipient = { id: string; name: string; email: string };
+	type Transfer = { id: string; ticketId: string; previousOwnerId: string; newOwnerId: string; expectedVersion: number };
+	let date = $state(''), lane = $state('lm'), number = $state<number | undefined>(), email = $state('');
+	let session = $state<Session | null>(null), recipient = $state<Recipient | null>(null);
+	let history = $state<{ id: string; actor_name: string; previous_owner_name: string; new_owner_name: string; created_at: string }[]>([]);
+	let pending = $state<Transfer | null>(null), busy = $state(false), error = $state(''), notice = $state(''), storageError = $state(false);
+	const key = 'safar-session-transfer-pending';
+	async function query(query: string, variables: Record<string, unknown>) {
+		const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }), signal: AbortSignal.timeout(8000) });
+		const result = await response.json();
+		if (!response.ok || result.errors || !result.data) throw new Error('Unavailable');
+		return result.data;
+	}
+	async function searchSession() {
+		busy = true; error = ''; notice = ''; session = null; history = [];
+		try {
+			const data = await query('query($date: String!, $lane: QueueLane!, $number: Int!) { adminTransferSession(date: $date, lane: $lane, number: $number) { ticket_id owner_id intake_version owner_name service_date lane number } }', { date, lane, number });
+			session = data.adminTransferSession;
+			if (!session) { notice = 'Sesi tidak ditemukan.'; return; }
+			history = (await query('query($ticketId: ID!) { adminTransferHistory(ticketId: $ticketId) { id actor_name previous_owner_name new_owner_name created_at } }', { ticketId: session.ticket_id })).adminTransferHistory;
+		} catch { session = null; error = 'Sesi atau riwayat tidak dapat dimuat. Periksa koneksi dan coba lagi.'; }
+		finally { busy = false; }
+	}
+	async function searchRecipient() {
+		busy = true; error = ''; notice = ''; recipient = null;
+		try { recipient = (await query('query($email: String!) { adminTransferRecipient(email: $email) { id name email } }', { email })).adminTransferRecipient; if (!recipient) notice = 'Akun CS aktif tidak ditemukan.'; }
+		catch { error = 'Akun CS tidak dapat diperiksa. Periksa koneksi dan coba lagi.'; }
+		finally { busy = false; }
+	}
+	async function transfer() {
+		if (busy || storageError) return;
+		error = ''; notice = '';
+		if (!pending) {
+			if (!session || !recipient || session.owner_id === recipient.id) return;
+			if (!window.confirm(`Alihkan sesi dari ${session.owner_name} kepada ${recipient.name}? Tablet pelanggan perlu dipasangkan kembali.`)) return;
+			try { const next = { id: crypto.randomUUID(), ticketId: session.ticket_id, previousOwnerId: session.owner_id, newOwnerId: recipient.id, expectedVersion: session.intake_version }; sessionStorage.setItem(key, JSON.stringify(next)); pending = next; }
+			catch { error = 'Penyimpanan browser tidak tersedia. Pengalihan belum dikirim.'; return; }
+		}
+		busy = true;
+		try {
+			await query('mutation($id: ID!, $ticketId: ID!, $previousOwnerId: ID!, $newOwnerId: ID!, $expectedVersion: Int!) { transferServiceSession(id: $id, ticketId: $ticketId, previousOwnerId: $previousOwnerId, newOwnerId: $newOwnerId, expectedVersion: $expectedVersion) { id } }', pending);
+			sessionStorage.removeItem(key); pending = null; session = null; recipient = null; history = [];
+			notice = 'Pengalihan tersimpan. CS penerima perlu memasangkan tablet kembali.';
+		} catch { error = 'Hasil pengalihan belum dapat dipastikan. Coba lagi pada tab ini; jika tetap gagal, hubungi administrator.'; }
+		finally { busy = false; }
+	}
+	async function resolvePending() {
+		if (!pending || busy || storageError) return;
+		busy = true; error = ''; notice = '';
+		try {
+			const result = await query('mutation($id: ID!, $ticketId: ID!, $previousOwnerId: ID!, $newOwnerId: ID!, $expectedVersion: Int!) { resolveSessionTransfer(id: $id, ticketId: $ticketId, previousOwnerId: $previousOwnerId, newOwnerId: $newOwnerId, expectedVersion: $expectedVersion) }', pending);
+			if (!['saved', 'cancelled'].includes(result.resolveSessionTransfer)) throw new Error('Invalid result');
+			sessionStorage.removeItem(key); pending = null; session = null; recipient = null; history = [];
+			notice = result.resolveSessionTransfer === 'saved' ? 'Pengalihan sudah tersimpan. CS penerima perlu memasangkan tablet kembali.' : 'Permintaan dihentikan dan tidak akan diterapkan. Cari ulang sesi sebelum mencoba lagi.';
+		} catch { error = 'Hasil belum dapat diperiksa. Coba periksa kembali pada tab ini.'; }
+		finally { busy = false; }
+	}
+	onMount(() => {
+		try { const raw = sessionStorage.getItem(key); if (raw) { const value = JSON.parse(raw); if (!value || !/^[0-9a-f-]{36}$/i.test(value.id) || !/^[0-9a-f-]{36}$/i.test(value.ticketId) || typeof value.previousOwnerId !== 'string' || typeof value.newOwnerId !== 'string' || !Number.isInteger(value.expectedVersion) || value.expectedVersion < 0 || value.expectedVersion >= 2147483647) throw new Error('Invalid'); pending = value; } }
+		catch { storageError = true; error = 'Permintaan sebelumnya tidak dapat dibaca. Hubungi administrator.'; }
+	});
+</script>
+
+<section class="transfer">
+	<h2>Alihkan sesi CS</h2>
+	<p>Cari sesi dan akun CS penerima. Pengalihan memutus tablet pelanggan; CS penerima perlu memasangkannya kembali.</p>
+	{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if notice}<p role="status">{notice}</p>{/if}
+	{#if pending}<p>Hasil permintaan sebelumnya belum dipastikan. Coba lagi atau periksa dan hentikan permintaan pada tab ini.</p><button disabled={busy || storageError} onclick={transfer}>Coba lagi pengalihan</button> <button disabled={busy || storageError} onclick={resolvePending}>Periksa dan hentikan</button>
+	{:else}
+		<form onsubmit={(event) => { event.preventDefault(); void searchSession(); }}>
+			<label>Tanggal antrean<input type="date" required disabled={busy} bind:value={date} oninput={() => { session = null; history = []; }} /></label>
+			<label>Jalur<select disabled={busy} bind:value={lane} onchange={() => { session = null; history = []; }}><option value="lm">Logam mulia</option><option value="perhiasan">Perhiasan</option></select></label>
+			<label>Nomor antrean<input type="number" min="1" max="2147483647" step="1" required disabled={busy} bind:value={number} oninput={() => { session = null; history = []; }} /></label>
+			<button disabled={busy || storageError}>Cari sesi</button>
+		</form>
+		{#if session}<p>Sesi: {session.lane === 'lm' ? 'LM' : 'P'}-{session.number} · {session.service_date} · CS saat ini: <strong>{session.owner_name}</strong></p>
+			{#if history.length}<h3>Riwayat pengalihan (hingga 100 terbaru)</h3><ul>{#each history as event (event.id)}<li>{event.previous_owner_name} → {event.new_owner_name} · {event.actor_name} · {new Date(event.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</li>{/each}</ul>{/if}
+		{/if}
+		<form onsubmit={(event) => { event.preventDefault(); void searchRecipient(); }}><label>Email CS penerima<input type="email" required maxlength="254" disabled={busy} bind:value={email} oninput={() => { recipient = null; }} /></label><button disabled={busy || storageError}>Cari CS</button></form>
+		{#if recipient}<p>CS penerima: <strong>{recipient.name}</strong> · {recipient.email}</p>{/if}
+		<button disabled={busy || storageError || !session || !recipient || session.owner_id === recipient.id} onclick={transfer}>Alihkan sesi</button>
+	{/if}
+</section>
+
+<style>
+	.transfer { max-width: 720px; margin-top: 32px; padding: 20px; border: 1px solid #e8e4d8; border-radius: 12px; background: white; }
+	h2 { margin: 0; font: 1.25rem Georgia, serif; } h3 { font-size: 1rem; }
+	p, li { color: #606060; line-height: 1.5; overflow-wrap: anywhere; }
+	form, label { display: grid; gap: 10px; } form { margin: 20px 0; } label { font-weight: 600; }
+	input, select { box-sizing: border-box; width: 100%; min-height: 48px; padding: 10px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; }
+	button { justify-self: start; min-height: 48px; padding: 10px 16px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }
+	button:disabled { opacity: .55; cursor: not-allowed; } button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	.error { padding: 12px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }
+</style>

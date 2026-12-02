@@ -1,0 +1,81 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import InspectionConsentHistory from './InspectionConsentHistory.svelte';
+	let { ticketId, items, graphql }: { ticketId: string; items: { id: string; description: string }[]; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
+	type Context = { lane: string; publication: { id: string; body: string } | null; request: { item_description: string; action_description: string; connected: boolean | null; decision: 'agree' | 'decline' | null; decided_at: string | null } | null };
+	type Pending = { id: string; itemId: string; publicationId: string; action: string };
+	let context = $state<Context | null>(null), pending = $state<Pending | null>(null), itemId = $state(''), action = $state('');
+	let loading = $state(true), busy = $state(false), storageError = $state(false), problem = $state(''), message = $state('');
+	const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+	let key = $derived(`safar-inspection-consent-request-${ticketId}`);
+	async function load() {
+		loading = true; if (!storageError) problem = '';
+		try { context = (await graphql('query($ticketId: ID!) { inspectionConsentContext(ticketId: $ticketId) { lane publication { id body } request { id item_description action_description created_at connected decision decided_at } } }', { ticketId })).inspectionConsentContext; }
+		catch { context = null; problem = 'Informasi permintaan tidak dapat dimuat. Periksa koneksi dan muat ulang.'; }
+		finally { loading = false; }
+	}
+	async function send(event: SubmitEvent) {
+		event.preventDefault();
+		if (busy || storageError) return;
+		problem = ''; message = '';
+		if (!pending && (!context?.publication || !items.some((item) => item.id === itemId) || !action.trim() || action.length > 500)) { problem = 'Pilih barang dan jelaskan tindakan pemeriksaan.'; return; }
+		try {
+			if (!pending && context?.publication) { const next = { id: crypto.randomUUID(), itemId, publicationId: context.publication.id, action: action.trim() }; sessionStorage.setItem(key, JSON.stringify(next)); pending = next; }
+		} catch { storageError = true; problem = 'Penyimpanan browser tidak tersedia; permintaan belum dikirim.'; return; }
+		busy = true;
+		try {
+			await graphql('mutation($id: ID!, $ticketId: ID!, $itemId: ID!, $publicationId: ID!, $action: String!) { createInspectionConsentRequest(id: $id, ticketId: $ticketId, itemId: $itemId, publicationId: $publicationId, action: $action) { id } }', { ticketId, ...pending });
+			sessionStorage.removeItem(key); pending = null; itemId = ''; action = ''; message = 'Permintaan disiapkan untuk tablet.'; await load();
+		} catch { problem = 'Hasil permintaan belum dapat dipastikan. Periksa sambungan tablet dan naskah, lalu coba lagi pada tab ini.'; }
+		finally { busy = false; }
+	}
+	async function resolve() {
+		if (!pending || busy || storageError) return;
+		busy = true; problem = ''; message = '';
+		try {
+			const result = (await graphql('mutation($id: ID!, $ticketId: ID!) { resolveInspectionConsentRequest(id: $id, ticketId: $ticketId) }', { id: pending.id, ticketId })).resolveInspectionConsentRequest;
+			if (result !== 'saved' && result !== 'cancelled') throw new Error('Unavailable');
+			sessionStorage.removeItem(key); pending = null; itemId = ''; action = '';
+			message = result === 'saved' ? 'Permintaan sudah tersimpan. Periksa keputusan terbaru di bawah.' : 'Permintaan yang belum tersimpan telah dihentikan.';
+			await load();
+		} catch { problem = 'Hasil belum dapat dipastikan. Periksa koneksi dan coba lagi pada tab ini.'; }
+		finally { busy = false; }
+	}
+	onMount(() => {
+		try {
+			const saved = sessionStorage.getItem(key);
+			if (saved) { const value = JSON.parse(saved); if (![value.id, value.itemId, value.publicationId].every((v) => typeof v === 'string' && uuid.test(v)) || typeof value.action !== 'string' || !value.action.trim() || value.action.length > 500) throw new Error(); pending = value; itemId = value.itemId; action = value.action; }
+		} catch { storageError = true; problem = 'Permintaan tersimpan tidak dapat dibaca. Hubungi administrator.'; }
+		void load();
+	});
+</script>
+
+{#if context?.lane === 'perhiasan' || pending || problem || loading}
+	<section>
+		<h3>Permintaan peninjauan pemeriksaan</h3>
+		<p>Siapkan informasi untuk tablet yang terhubung. Pastikan penjelasan telah dibacakan kepada pelanggan.</p>
+		{#if problem}<p class="error" role="alert">{problem}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
+		{#if loading}<p>Memuat informasi…</p>{:else if context?.request}<p>Permintaan terakhir: {context.request.item_description} — {context.request.action_description}. {context.request.connected ? 'Tablet yang sama masih terhubung.' : 'Tablet terkait tidak lagi terhubung.'}</p>{/if}
+		{#if context?.request}<p role="status">Keputusan pelanggan: {context.request.decision === 'agree' ? 'Setuju' : context.request.decision === 'decline' ? 'Tidak setuju' : 'Belum ada keputusan'}.{#if context.request.decided_at} Dicatat: {context.request.decided_at}.{/if} Muat ulang untuk melihat perubahan.</p>{/if}
+		{#if !pending && context && !context.publication}<p>Admin belum menetapkan naskah untuk ditinjau.</p>{/if}
+		{#if context?.publication || pending}
+			{#if !pending && context?.publication}<p>Naskah yang akan ditampilkan:</p><p class="text">{context.publication.body}</p>{/if}
+			<form onsubmit={send}>
+				<label>Barang<select bind:value={itemId} required disabled={busy || !!pending || storageError}><option value="">Pilih barang</option>{#each items as item (item.id)}<option value={item.id}>{item.description}</option>{/each}</select></label>
+				<label>Tindakan yang akan dijelaskan<textarea bind:value={action} required maxlength="500" rows="3" disabled={busy || !!pending || storageError}></textarea></label>
+				{#if pending}<p>Hasil sebelumnya belum dipastikan. Coba lagi pada tab ini.</p>{/if}
+				<button disabled={busy || storageError || (!pending && (loading || !context?.publication))}>{pending ? 'Coba lagi' : 'Siapkan untuk tablet'}</button>
+				{#if pending}<button type="button" class="secondary" disabled={busy || storageError} onclick={resolve}>Periksa dan hentikan jika belum tersimpan</button>{/if}
+			</form>
+		{/if}
+		<button type="button" class="secondary" disabled={loading || busy} onclick={load}>Muat ulang informasi</button>
+		{#if context?.lane === 'perhiasan'}<InspectionConsentHistory {ticketId} {graphql} />{/if}
+	</section>
+{/if}
+<style>
+	section { margin-top: 24px; border-top: 1px solid #e8e4d8; padding-top: 20px; }
+	h3 { font-family: Georgia, serif; } p { color: #606060; line-height: 1.5; } .text { white-space: pre-wrap; overflow-wrap: anywhere; color: #1a1a1a; }
+	form, label { display: grid; gap: 12px; } select, textarea { width: 100%; padding: 12px; font: inherit; border: 1px solid #c9c5bb; border-radius: 8px; } label { font-weight: 600; }
+	button { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; cursor: pointer; } button:disabled { opacity: .55; cursor: not-allowed; } .secondary { margin-top: 12px; background: white; border: 1px solid #c9c5bb; }
+	button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; } .error { color: #8e1e1e; }
+</style>

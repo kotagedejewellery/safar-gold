@@ -1,5 +1,7 @@
 # Stock Correction
 
+Current Safar V1 implementation: Safar has confirmed that administrators may record manual stock per item, choose its unit when creating it, and record additions and deductions with history while preventing negative balances. The current implementation stores exact decimal quantities; the historical integer-only requirement below describes the old implementation, and precision rules for individual units have not been separately confirmed. Corrections preserve the original and add reversal and replacement movements in one transaction. For an incoming movement, the replacement is recorded before the reversal so an otherwise valid correction does not create a temporary negative balance; for an outgoing movement, the reversal is recorded first. The final balance, displayed preview, and version are verified before commit. A replacement can be corrected again. No transaction-generated stock movement exists yet.
+
 ## Objective
 
 Allow administrators to correct an incorrect manual stock movement without editing or deleting audit history.
