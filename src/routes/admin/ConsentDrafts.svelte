@@ -83,7 +83,7 @@
 	});
 </script>
 
-<details>
+<details data-unsaved={Boolean(body || pending || pendingPublication)}>
 	<summary>Draf naskah persetujuan pemeriksaan</summary>
 	<p>Siapkan dan tinjau redaksi Safar. Penetapan naskah tidak mencatat persetujuan pelanggan atau memberi izin memotong barang.</p>
 	<h3>Naskah yang ditetapkan</h3>

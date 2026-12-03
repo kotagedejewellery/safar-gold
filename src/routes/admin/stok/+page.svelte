@@ -75,8 +75,8 @@
 </script>
 
 <svelte:head><title>Stok manual — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main>
-	<header><a href="/admin">← Beranda</a><strong>Safar Gold</strong></header>
+<main data-unsaved={Boolean(pending || name || unit || quantity || reason || (correcting && (correctionReason || correctionQuantity !== correcting.quantity)))}>
+
 	<section>
 		<h1>Stok manual</h1>
 		<p>Catat barang dan pergerakan stok yang dilakukan admin. Pergerakan ini belum terhubung ke transaksi.</p>
@@ -114,9 +114,8 @@
 
 <style>
 	:global(*) { box-sizing: border-box; } :global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
-	header { display: flex; justify-content: space-between; padding: 22px clamp(20px, 4vw, 48px); background: #fff; border-bottom: 1px solid #e8e4d8; }
-	section { max-width: 900px; margin: auto; padding: 36px clamp(20px, 4vw, 48px); } a { color: #71520b; } h1, h2, h3 { font-family: Georgia, serif; } h2 { margin-top: 32px; } p, li { color: #606060; line-height: 1.5; overflow-wrap: anywhere; }
+	section { max-width: 900px; margin: auto; padding: 36px clamp(20px, 4vw, 48px); } h1, h2, h3 { font-family: Georgia, serif; } h2 { margin-top: 32px; } p, li { color: #606060; line-height: 1.5; overflow-wrap: anywhere; }
 	form, label { display: grid; gap: 12px; } form { max-width: 560px; } label { gap: 6px; font-weight: 600; } input, select { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; }
-	button { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; } button:disabled { opacity: .55; cursor: not-allowed; } button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; } .secondary { background: #fff; border: 1px solid #c9c5bb; }
+	button { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; } button:disabled { opacity: .55; cursor: not-allowed; } button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; } .secondary { background: #fff; border: 1px solid #c9c5bb; }
 	.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; } .table-wrap { overflow-x: auto; border: 1px solid #e8e4d8; border-radius: 12px; background: white; } table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; } th, td { padding: 14px 16px; border-bottom: 1px solid #eeeae2; } .message { border: 1px solid #c9c5bb; border-radius: 8px; padding: 12px; }
 </style>

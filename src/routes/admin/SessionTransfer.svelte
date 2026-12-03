@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { getContext } from 'svelte';
+	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { onMount } from 'svelte';
 	type Session = { ticket_id: string; owner_id: string; intake_version: number; owner_name: string; service_date: string; lane: string; number: number };
 	type Recipient = { id: string; name: string; email: string };
@@ -35,7 +37,7 @@
 		error = ''; notice = '';
 		if (!pending) {
 			if (!session || !recipient || session.owner_id === recipient.id) return;
-			if (!window.confirm(`Alihkan sesi dari ${session.owner_name} kepada ${recipient.name}? Tablet pelanggan perlu dipasangkan kembali.`)) return;
+			if (!(await confirmAction(`Alihkan sesi dari ${session.owner_name} kepada ${recipient.name}? Tablet pelanggan perlu dipasangkan kembali.`))) return;
 			try { const next = { id: crypto.randomUUID(), ticketId: session.ticket_id, previousOwnerId: session.owner_id, newOwnerId: recipient.id, expectedVersion: session.intake_version }; sessionStorage.setItem(key, JSON.stringify(next)); pending = next; }
 			catch { error = 'Penyimpanan browser tidak tersedia. Pengalihan belum dikirim.'; return; }
 		}

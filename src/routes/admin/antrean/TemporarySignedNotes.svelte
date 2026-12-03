@@ -43,7 +43,7 @@
 	});
 </script>
 
-<section>
+<section data-unsaved={Boolean(file || pending)}>
 	<h3>Salinan nota sementara</h3>
 	<p>Unggah foto atau hasil pindai nota bertanda tangan basah. Salinan ini privat dan belum membuktikan transaksi final. JPEG, PNG, atau PDF maksimal 1 MB.</p>
 	{#if message}<p role="status">{message}</p>{/if}

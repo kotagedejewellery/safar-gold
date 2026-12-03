@@ -5,6 +5,7 @@
 	type Publication = Prices & { publisher_name: string };
 	type Pending = { id: string; expectedId: string | null; entries: Entry[] };
 	let entries = $state<Entry[]>([{ name: '', unit: '', amount: '' }]);
+	let savedEntries = $state('');
 	let current = $state<Prices | null>(null);
 	let pending = $state<Pending | null>(null);
 	let review = $state(false), loading = $state(true), busy = $state(false), storageError = $state(false);
@@ -56,6 +57,7 @@
 		try {
 			const result = (await graphql('mutation($id: ID!, $expectedId: ID, $entries: [ReferencePriceInput!]!) { publishReferencePrices(id: $id, expectedId: $expectedId, entries: $entries) { status publication { id published_at entries { name unit amount } } } }', pending)).publishReferencePrices;
 			if (!['published', 'conflict'].includes(result.status)) throw new Error('Invalid response');
+			if (result.status === 'published') savedEntries = JSON.stringify(entries);
 			sessionStorage.removeItem(key); pending = null; review = false;
 			void loadHistory([null]);
 			await loadCurrent();
@@ -78,8 +80,8 @@
 </script>
 
 <svelte:head><title>Harga acuan — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main>
-	<header><a href="/admin">← Beranda</a><strong>Safar Gold</strong></header>
+<main data-unsaved={Boolean(pending || (entries.some((entry) => entry.name || entry.unit || entry.amount) && JSON.stringify(entries) !== savedEntries))}>
+
 	<section>
 		<h1>Harga acuan</h1>
 		<p>Masukkan harga dalam rupiah dan satuannya. Harga ini ditampilkan sebagai acuan dan belum digunakan untuk menghitung transaksi.</p>
@@ -115,8 +117,6 @@
 <style>
 	:global(*) { box-sizing: border-box; }
 	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
-	header { display: flex; justify-content: space-between; gap: 16px; padding: 22px clamp(20px, 4vw, 48px); background: #fff; border-bottom: 1px solid #e8e4d8; }
-	a { color: #71520b; }
 	section { max-width: 760px; margin: auto; padding: 36px clamp(20px, 4vw, 48px); }
 	h1, h2 { font-family: Georgia, serif; }
 	h1 { font-size: 2rem; }
@@ -128,7 +128,7 @@
 	input { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; }
 	button { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }
 	button:disabled { opacity: .55; cursor: not-allowed; }
-	button:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	button:focus-visible, input:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }
 	.actions { display: flex; flex-wrap: wrap; gap: 12px; }
 	.history { padding-left: 24px; font-variant-numeric: tabular-nums; }

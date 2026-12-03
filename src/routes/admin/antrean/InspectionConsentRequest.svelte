@@ -51,7 +51,7 @@
 </script>
 
 {#if context?.lane === 'perhiasan' || pending || problem || loading}
-	<section>
+	<section data-unsaved={Boolean(action || pending)}>
 		<h3>Permintaan peninjauan pemeriksaan</h3>
 		<p>Siapkan informasi untuk tablet yang terhubung. Pastikan penjelasan telah dibacakan kepada pelanggan.</p>
 		{#if problem}<p class="error" role="alert">{problem}</p>{/if}{#if message}<p role="status">{message}</p>{/if}

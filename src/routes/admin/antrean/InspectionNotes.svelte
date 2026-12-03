@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { getContext } from 'svelte';
+	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { onMount } from 'svelte';
 	import { latestInspectionNotes, type InspectionNote } from '../../../lib/inspection-summary';
 	import { validPurity } from '../../../lib/purity';
@@ -26,9 +28,9 @@
 	let itemSelect: HTMLSelectElement;
 	const kinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
 
-	function continueInspection(entry: InspectionNote) {
+	async function continueInspection(entry: InspectionNote) {
 		if (busy || storageError || pending) return;
-		if ((note || weight || purity || customerResult) && !window.confirm('Isian pemeriksaan belum disimpan. Kosongkan isian dan lanjutkan pemeriksaan tertunda?')) return;
+		if ((note || weight || purity || customerResult) && !(await confirmAction('Isian pemeriksaan belum disimpan. Kosongkan isian dan lanjutkan pemeriksaan tertunda?'))) return;
 		itemId = entry.item_id; phase = entry.phase; kind = entry.kind; status = 'recorded';
 		note = ''; weight = ''; purity = ''; customerResult = ''; error = ''; notice = 'Isi hasil pemeriksaan, lalu simpan catatan.';
 		itemSelect?.focus();
@@ -82,7 +84,7 @@
 	});
 </script>
 
-<div class="inspection">
+<div class="inspection" data-unsaved={Boolean(note || weight || purity || customerResult || pending)}>
 	<h3>Catatan pemeriksaan</h3>
 	<p>Catat hasil manual atau pemeriksaan tertunda. Riwayat menyimpan setiap catatan; catatan baru tidak menghapus catatan sebelumnya.</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}

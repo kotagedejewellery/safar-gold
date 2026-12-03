@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import logo from '#lib/assets/safar-logo.webp';
 	import { inspectionComparison, inspectionValue, type CustomerInspection } from '../../lib/customer-inspection';
 	import { serviceStages, type ServiceStage } from '../../lib/service-stage';
 	import { watchCustomerSession } from '../../lib/customer-session-refresh';
@@ -20,7 +21,7 @@
 
 <svelte:head><title>Pelayanan pelanggan — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main>
-	<header><strong>Safar Gold</strong></header>
+	<header><div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><span>Pelayanan pelanggan</span></header>
 	<section>
 		{#if verifying}
 			<h1>Memeriksa sesi</h1>
@@ -81,8 +82,9 @@
 <style>
 	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
 	:global(*) { box-sizing: border-box; }
-	header { padding: 22px clamp(20px, 4vw, 48px); background: #fff; border-bottom: 1px solid #e8e4d8; }
-	section { max-width: 680px; margin: auto; padding: clamp(32px, 6vw, 64px) clamp(20px, 4vw, 48px); }
+	header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px clamp(20px, 4vw, 48px); background: #211c17; color: #fff9ef; border-bottom: 1px solid #51483e; }
+	header span { color: #e5d7bf; font-size: .875rem; } .brand { display: flex; align-items: center; gap: 12px; } .brand img { width: 40px; height: 40px; object-fit: contain; }
+	section { max-width: 900px; margin: auto; padding: clamp(32px, 6vw, 64px) clamp(20px, 4vw, 48px); }
 	h1 { margin: 0; font: 2rem Georgia, serif; }
 	p { color: #606060; line-height: 1.5; }
 	form, label { display: grid; gap: 12px; }
@@ -92,7 +94,7 @@
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }
 	.decisions { display: flex; flex-wrap: wrap; gap: 12px; }
 	input:focus-visible, button:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
-	.ticket { display: grid; gap: 6px; padding: 24px; margin: 24px 0; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
+	.ticket { display: grid; gap: 6px; padding: 24px; margin: 24px 0; border: 1px solid #dfd0b3; border-radius: 12px; background: #fffaf0; }
 	.ticket strong { font-size: 2rem; font-variant-numeric: tabular-nums; }
 	h2 { margin-top: 32px; font: 1.5rem Georgia, serif; }
 	h3 { margin: 0; font-size: 1.1rem; overflow-wrap: anywhere; }

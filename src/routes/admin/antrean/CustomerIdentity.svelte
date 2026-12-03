@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { getContext } from 'svelte';
+	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { onMount } from 'svelte';
 	let { ticketId, onDirtyChange }: { ticketId: string; onDirtyChange: (dirty: boolean) => void } = $props();
 	let name = $state(''), phone = $state(''), nik = $state('');
@@ -9,7 +11,7 @@
 
 	async function load(confirmDiscard = false) {
 		if (busy) return;
-		if (confirmDiscard && (name !== saved.name || phone !== saved.phone || nik !== saved.nik) && !window.confirm('Isian belum disimpan. Muat ulang data dan buang perubahan?')) return;
+		if (confirmDiscard && (name !== saved.name || phone !== saved.phone || nik !== saved.nik) && !(await confirmAction('Isian belum disimpan. Muat ulang data dan buang perubahan?'))) return;
 		busy = true; message = '';
 		try {
 			const response = await fetch(url, { cache: 'no-store' });

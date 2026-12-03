@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { getContext } from 'svelte';
+	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { onMount } from 'svelte';
 	let { ticketId }: { ticketId: string } = $props();
 	type Assignment = { id: string; desk_label: string; released_at: string | null };
@@ -60,7 +62,7 @@
 	}
 
 	async function release() {
-		if (!assignment || busy || !window.confirm(`Lepas ${assignment.desk_label} dari sesi ini? Data sesi tetap tersimpan.`)) return;
+		if (!assignment || busy || !(await confirmAction(`Lepas ${assignment.desk_label} dari sesi ini? Data sesi tetap tersimpan.`))) return;
 		busy = true; message = ''; success = ''; pairCode = '';
 		try {
 			await request('mutation($ticketId: ID!, $id: ID!) { releaseDesk(ticketId: $ticketId, id: $id) { id released_at } }', { ticketId, id: assignment.id });
@@ -71,7 +73,7 @@
 	}
 
 	async function createPairing() {
-		if (!assignment || busy || !window.confirm('Buat kode baru? Tablet pelanggan yang sebelumnya terhubung ke meja ini akan terputus.')) return;
+		if (!assignment || busy || !(await confirmAction('Buat kode baru? Tablet pelanggan yang sebelumnya terhubung ke meja ini akan terputus.'))) return;
 		busy = true; message = ''; success = ''; pairCode = '';
 		try {
 			const result = await request('mutation($ticketId: ID!, $assignmentId: ID!) { createCustomerPairing(ticketId: $ticketId, assignmentId: $assignmentId) { code } }', { ticketId, assignmentId: assignment.id });
@@ -93,7 +95,7 @@
 	});
 </script>
 
-<div class="desk">
+<div class="desk" data-unsaved={Boolean(!assignment && (label || pending))}>
 	<h3>Meja pelayanan</h3>
 	<p>Gunakan nama meja yang sama untuk setiap perangkat di meja tersebut.</p>
 	{#if message}<p class="error" role="alert">{message}</p>{/if}

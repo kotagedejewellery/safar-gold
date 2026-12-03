@@ -1,18 +1,22 @@
 <script lang="ts">
+	import { getContext } from 'svelte';
+	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import type { ActionData, PageData } from './$types';
 	let { data, form }: { data: PageData; form: ActionData } = $props();
+	let createDirty = $state(false);
+	$effect(() => { createDirty = Boolean(form?.name || form?.email); });
 </script>
 
 <svelte:head><title>Pengguna — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main>
-	<header><a href="/admin">← Beranda</a><strong>Safar Gold</strong></header>
+<main data-unsaved={createDirty}>
+
 	<section>
 		<h1>Pengguna</h1>
 		<p>Buat akun CS, Finance, atau kios dan lihat pengguna yang sudah terdaftar.</p>
 		<h2>Buat akun</h2>
 		{#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
 		{#if form?.success}<p class="success" role="status">Akun berhasil dibuat.</p>{/if}
-		<form method="POST">
+		<form method="POST" oninput={() => { createDirty = true; }} onchange={() => { createDirty = true; }} onsubmit={() => { createDirty = false; }}>
 			<label>Nama<input name="name" maxlength="200" required value={form?.name ?? ''} autocomplete="name" /></label>
 			<label>Email<input name="email" type="email" maxlength="254" required value={form?.email ?? ''} autocomplete="email" /></label>
 			<label>Peran<select name="role" required><option value="">Pilih peran</option><option value="cs" selected={form?.role === 'cs'}>CS</option><option value="finance" selected={form?.role === 'finance'}>Finance</option><option value="kiosk" selected={form?.role === 'kiosk'}>Kios</option></select></label>
@@ -26,7 +30,7 @@
 		{#if form?.staffError}<p class="error" role="alert">{form.staffError}</p>{/if}
 		{#if form?.staffMessage}<p class="success" role="status">{form.staffMessage}</p>{/if}
 		{#if data.users.length === 0}<p>Belum ada pengguna pada halaman ini.</p>{:else}
-		<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>{#each data.users as user (user.id)}<tr><td>{user.name}</td><td>{user.email}</td><td>{user.role === 'cs' ? 'CS' : user.role === 'finance' ? 'Finance' : user.role === 'kiosk' ? 'Kios' : user.role === 'admin' ? 'Admin' : (user.role ?? 'Tidak ditetapkan')}</td><td>{user.banned ? 'Nonaktif' : 'Aktif'}</td><td>{#if user.role === 'kiosk' || user.role === 'cs' || user.role === 'finance'}<form method="POST" onsubmit={(event) => { if (!window.confirm(user.banned ? `Aktifkan kembali akun ${user.name}?` : `Nonaktifkan akun ${user.name} dan cabut semua sesi masuknya?${user.role === 'cs' ? ' Sesi pelayanan tetap pada CS ini hingga dialihkan admin. Tablet tetap terhubung sampai sesi dialihkan atau sambungan diputus.' : ''}`)) event.preventDefault(); }}><input type="hidden" name="userId" value={user.id} /><input type="hidden" name="operation" value={user.role === 'kiosk' ? (user.banned ? 'enable-kiosk' : 'disable-kiosk') : (user.banned ? 'enable-staff' : 'disable-staff')} /><button type="submit" class="secondary" aria-label={`${user.banned ? 'Aktifkan' : 'Nonaktifkan'} akun ${user.name}`}>{user.banned ? 'Aktifkan' : 'Nonaktifkan'}</button></form>{:else}—{/if}</td></tr>{/each}</tbody></table></div>{/if}
+		<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>{#each data.users as user (user.id)}<tr><td>{user.name}</td><td>{user.email}</td><td>{user.role === 'cs' ? 'CS' : user.role === 'finance' ? 'Finance' : user.role === 'kiosk' ? 'Kios' : user.role === 'admin' ? 'Admin' : (user.role ?? 'Tidak ditetapkan')}</td><td>{user.banned ? 'Nonaktif' : 'Aktif'}</td><td>{#if user.role === 'kiosk' || user.role === 'cs' || user.role === 'finance'}<form method="POST" onsubmit={async (event) => { event.preventDefault(); const target = event.currentTarget; if (await confirmAction(user.banned ? `Aktifkan kembali akun ${user.name}?` : `Nonaktifkan akun ${user.name} dan cabut semua sesi masuknya?${user.role === 'cs' ? ' Sesi pelayanan tetap pada CS ini hingga dialihkan admin. Tablet tetap terhubung sampai sesi dialihkan atau sambungan diputus.' : ''}`)) target.submit(); }}><input type="hidden" name="userId" value={user.id} /><input type="hidden" name="operation" value={user.role === 'kiosk' ? (user.banned ? 'enable-kiosk' : 'disable-kiosk') : (user.banned ? 'enable-staff' : 'disable-staff')} /><button type="submit" class="secondary" aria-label={`${user.banned ? 'Aktifkan' : 'Nonaktifkan'} akun ${user.name}`}>{user.banned ? 'Aktifkan' : 'Nonaktifkan'}</button></form>{:else}—{/if}</td></tr>{/each}</tbody></table></div>{/if}
 		<nav aria-label="Halaman pengguna"><a aria-disabled={data.page === 1} href={data.page === 1 ? undefined : `?page=${data.page - 1}`}>Sebelumnya</a><span>Halaman {data.page}</span><a aria-disabled={!data.hasNext} href={data.hasNext ? `?page=${data.page + 1}` : undefined}>Berikutnya</a></nav>
 	</section>
 </main>
@@ -34,7 +38,6 @@
 <style>
 	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
 	:global(*) { box-sizing: border-box; }
-	header { display: flex; justify-content: space-between; padding: 22px clamp(20px, 4vw, 48px); background: #fff; border-bottom: 1px solid #e8e4d8; }
 	a { color: #71520b; text-underline-offset: 4px; }
 	section { max-width: 1050px; margin: auto; padding: 36px clamp(20px, 4vw, 48px); }
 	h1, h2 { font-family: Georgia, serif; }

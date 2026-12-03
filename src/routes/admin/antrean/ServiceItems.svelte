@@ -65,7 +65,7 @@
 	});
 </script>
 
-<div class="items">
+<div class="items" data-unsaved={Boolean(description || pending)}>
 	<h3>Barang dalam sesi</h3>
 	<p>Jumlah pada data awal adalah keterangan pelanggan; catat setiap barang secara terpisah di sini.</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}

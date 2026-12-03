@@ -68,7 +68,7 @@
 	});
 </script>
 <svelte:head><title>Video TV | Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main><header><a href="/admin">Beranda</a><strong>Safar Gold</strong></header><section>
+<main data-unsaved={Boolean(selected || pending)}><section>
 	<h1>Video TV portrait</h1><p>Unggah video MP4 hingga 50 MiB, periksa video, lalu terbitkan untuk TV. Hanya satu video aktif pada satu waktu.</p>
 	{#if pending}<p>Unggahan {pending.name} belum dipastikan. Pilih file yang sama untuk mencoba ulang, atau periksa dan hentikan permintaan.</p>{/if}
 	<label>File video <input bind:this={fileInput} type="file" accept="video/mp4" disabled={busy || storageError} onchange={(e) => { selected = e.currentTarget.files?.[0] ?? null; }} /></label>
@@ -85,10 +85,9 @@
 </section></main>
 <style>
 	:global(body) { margin: 0; background: var(--video-paper); color: var(--video-ink); font-family: var(--video-sans); }
-	header { display: flex; justify-content: space-between; padding: 20px clamp(20px,4vw,48px); background: var(--video-surface); border-bottom: 1px solid var(--video-border); }
 	section { max-width: 1050px; padding: 40px clamp(20px,4vw,48px); } h1, h2 { font-family: var(--video-serif); text-wrap: balance; } p { line-height: 1.5; color: var(--video-muted); }
 	label { display: block; margin: 20px 0 12px; } input { display: block; margin-top: 8px; max-width: 100%; }
 	button { min-height: 44px; padding: 12px 16px; background: var(--video-gold); border: 1px solid var(--video-focus); border-radius: 8px; font: inherit; cursor: pointer; } button:disabled { opacity: .55; cursor: not-allowed; } button:active { opacity: .8; }
-	button:focus-visible, a:focus-visible, input:focus-visible { outline: 3px solid var(--video-focus); outline-offset: 3px; } .secondary { background: var(--video-surface); }
+	button:focus-visible, input:focus-visible { outline: 3px solid var(--video-focus); outline-offset: 3px; } .secondary { background: var(--video-surface); }
 	article { padding: 20px 0; border-bottom: 1px solid var(--video-border); } video { display: block; width: min(100%, 300px); max-height: 400px; background: var(--video-dark); margin-bottom: 12px; } .error { color: var(--video-error); }
 </style>

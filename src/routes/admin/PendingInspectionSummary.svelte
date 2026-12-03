@@ -18,15 +18,16 @@
 <section class="summary">
 	<h2>Pemeriksaan tertunda</h2>
 	<p>Jumlah catatan terbaru yang tertunda pada semua sesi, termasuk hari sebelumnya. Langkah yang belum dicatat tidak dihitung; ini bukan jumlah transaksi atau penilaian kelulusan.</p>
-	{#if error}<p class="error" role="alert">{error}</p>{:else if loading}<p>Memuat ringkasan…</p>{:else if summary}
+	{#if error}<p class="error" role="alert">{error}</p>{:else if loading}<div class="loading" role="status"><span>Memuat ringkasan…</span><div aria-hidden="true"></div><div aria-hidden="true"></div></div>{:else if summary}
 		<p>Diperbarui {new Date(summary.captured_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p>
 		<div class="table-wrap"><table><thead><tr><th scope="col">Jalur</th><th scope="col">Catatan tertunda</th><th scope="col">Sesi terkait</th></tr></thead><tbody>{#each summary.lanes as lane (lane.lane)}<tr><th scope="row">{lane.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</th><td>{lane.pending_notes}</td><td>{lane.affected_sessions}</td></tr>{/each}</tbody></table></div>
 	{/if}
-	<button disabled={loading} onclick={load}>Muat ulang pemeriksaan</button>
+	<button disabled={loading} onclick={load}>{error ? 'Coba lagi' : 'Muat ulang pemeriksaan'}</button>
 </section>
 
 <style>
-	.summary { max-width: 1050px; margin-top: 40px; }
+	.summary { min-width: 0; padding: 24px; border: 1px solid #e8e4d8; border-radius: 12px; background: white; }
+	.loading { color: #625c53; } .loading div { height: 30px; margin-top: 12px; background: #f1eee8; border-radius: 5px; }
 	h2 { font: 1.25rem Georgia, serif; }
 	p { color: #606060; line-height: 1.5; }
 	.table-wrap { overflow-x: auto; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }

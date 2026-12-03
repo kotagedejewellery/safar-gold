@@ -1,13 +1,15 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { getContext, onMount } from 'svelte';
 	import { serviceStages, type ServiceStage } from '../../../lib/service-stage';
 	let { ticketId, graphql }: { ticketId: string; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
 	type Pending = { id: string; stage: ServiceStage; version: number };
 	let stage = $state<ServiceStage | null>(null), choice = $state<ServiceStage | ''>('');
 	let version = $state(0), ready = $state(false), loading = $state(true), busy = $state(false), storageError = $state(false);
 	let pending = $state<Pending | null>(null), message = $state(''), error = $state('');
+	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	let key = $derived(`safar-service-stage-${ticketId}`);
-	async function refresh() {
+	async function refresh(confirmDiscard = false) {
+		if (confirmDiscard && !pending && choice !== (stage ?? '') && !(await confirmAction('Pilihan tahap belum disimpan. Muat ulang dan buang perubahan?'))) return;
 		loading = true; error = '';
 		try {
 			const state = (await graphql('query($ticketId: ID!) { serviceStage(ticketId: $ticketId) { stage version } }', { ticketId })).serviceStage;
@@ -49,7 +51,7 @@
 	});
 </script>
 
-<div class="stage">
+<div class="stage" data-unsaved={Boolean(pending || (ready && choice !== (stage ?? '')))}>
 	<h2>Tahap pelayanan</h2>
 	<p>Penanda ini membantu menjelaskan kegiatan saat ini kepada pelanggan. Penanda bukan bukti persetujuan, pemeriksaan selesai, atau pembayaran.</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -58,7 +60,7 @@
 	{#if pending}<p>Hasil permintaan sebelumnya belum dipastikan. Gunakan Coba lagi pada tab ini.</p>{/if}
 	<form onsubmit={(event) => { event.preventDefault(); void save(); }}>
 		<label>Tahap yang ditampilkan<select bind:value={choice} disabled={busy || !!pending || !ready || storageError}><option value="" disabled>Pilih tahap</option>{#each Object.entries(serviceStages) as [value, label]}<option {value}>{label}</option>{/each}</select></label>
-		<div class="actions"><button disabled={busy || loading || storageError || (!pending && (!ready || !choice || choice === stage))}>{pending ? 'Coba lagi' : 'Simpan tahap'}</button><button type="button" class="secondary" disabled={busy || loading} onclick={refresh}>Muat ulang tahap</button></div>
+		<div class="actions"><button disabled={busy || loading || storageError || (!pending && (!ready || !choice || choice === stage))}>{pending ? 'Coba lagi' : 'Simpan tahap'}</button><button type="button" class="secondary" disabled={busy || loading} onclick={() => refresh(true)}>Muat ulang tahap</button></div>
 	</form>
 </div>
 

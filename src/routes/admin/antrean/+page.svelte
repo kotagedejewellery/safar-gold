@@ -1,4 +1,6 @@
 ﻿<script lang="ts">
+	import { getContext } from 'svelte';
+	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { onMount } from 'svelte';
 	import ServiceItems from './ServiceItems.svelte';
 	import DeskAssignment from './DeskAssignment.svelte';
@@ -86,7 +88,7 @@
 
 	async function selectSession(ticketId: string) {
 		if (intakeBusy) return;
-		if (selected && ((identityDirty && selected.ticket_id !== ticketId) || source !== (selected.discovery_source ?? '') || ownership !== (selected.gold_ownership ?? '') || (itemCount ?? null) !== selected.item_count || intent !== (selected.transaction_intent ?? '')) && !window.confirm('Perubahan belum disimpan. Muat sesi dan buang perubahan tersebut?')) return;
+		if (selected && document.querySelector('[data-unsaved="true"]') && !(await confirmAction('Perubahan belum disimpan. Muat sesi dan buang perubahan tersebut?'))) return;
 		intakeBusy = true;
 		intakeError = '';
 		intakeMessage = '';
@@ -235,15 +237,15 @@
 		finally { callingId = null; }
 	}
 
-	function discardRecall() {
-		if (!window.confirm('Hasil panggilan mungkin sudah tercatat. Hapus permintaan tertunda dari tab ini?')) return;
+	async function discardRecall() {
+		if (!(await confirmAction('Hasil panggilan mungkin sudah tercatat. Hapus permintaan tertunda dari tab ini?'))) return;
 		try { sessionStorage.removeItem(recallStorageKey); pendingRecall = null; message = ''; }
 		catch { message = 'Permintaan tertunda tidak dapat dihapus. Periksa penyimpanan browser.'; }
 	}
 
 	async function changeAbsence(ticketId: string, action: 'absent' | 'restore') {
 		if (callingId || (pendingAbsence && (pendingAbsence.ticketId !== ticketId || pendingAbsence.action !== action))) return;
-		if (!pendingAbsence && !window.confirm(action === 'absent' ? 'Tandai pelanggan tidak hadir? Tindakan ini hanya berlaku sebelum sesi dimulai.' : 'Kembalikan nomor ke status dipanggil?')) return;
+		if (!pendingAbsence && !(await confirmAction(action === 'absent' ? 'Tandai pelanggan tidak hadir? Tindakan ini hanya berlaku sebelum sesi dimulai.' : 'Kembalikan nomor ke status dipanggil?'))) return;
 		message = ''; serviceMessage = '';
 		try {
 			if (!pendingAbsence) {
@@ -261,15 +263,15 @@
 		finally { callingId = null; }
 	}
 
-	function discardAbsence() {
-		if (!window.confirm('Perubahan mungkin sudah tercatat. Hapus permintaan tertunda dari tab ini?')) return;
+	async function discardAbsence() {
+		if (!(await confirmAction('Perubahan mungkin sudah tercatat. Hapus permintaan tertunda dari tab ini?'))) return;
 		try { sessionStorage.removeItem(absenceStorageKey); pendingAbsence = null; message = ''; void refresh(); }
 		catch { message = 'Permintaan tertunda tidak dapat dihapus. Periksa penyimpanan browser.'; }
 	}
 
 	async function changeCancellation(ticketId: string, action: 'cancel' | 'restore') {
 		if (callingId || (pendingCancellation && (pendingCancellation.ticketId !== ticketId || pendingCancellation.action !== action))) return;
-		if (!pendingCancellation && !window.confirm(action === 'cancel' ? 'Batalkan nomor yang masih menunggu?' : 'Kembalikan nomor ke daftar menunggu?')) return;
+		if (!pendingCancellation && !(await confirmAction(action === 'cancel' ? 'Batalkan nomor yang masih menunggu?' : 'Kembalikan nomor ke daftar menunggu?'))) return;
 		message = ''; serviceMessage = '';
 		try {
 			if (!pendingCancellation) {
@@ -287,8 +289,8 @@
 		finally { callingId = null; }
 	}
 
-	function discardCancellation() {
-		if (!window.confirm('Perubahan mungkin sudah tercatat. Hapus permintaan tertunda dari tab ini?')) return;
+	async function discardCancellation() {
+		if (!(await confirmAction('Perubahan mungkin sudah tercatat. Hapus permintaan tertunda dari tab ini?'))) return;
 		try { sessionStorage.removeItem(cancellationStorageKey); pendingCancellation = null; message = ''; void refresh(); }
 		catch { message = 'Permintaan tertunda tidak dapat dihapus. Periksa penyimpanan browser.'; }
 	}
@@ -353,8 +355,8 @@
 </script>
 
 <svelte:head><title>Nomor antrean — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main>
-	<header><a href="/admin">← Beranda</a><strong>Safar Gold</strong></header>
+<main data-unsaved={Boolean(selected && (identityDirty || source !== (selected.discovery_source ?? '') || ownership !== (selected.gold_ownership ?? '') || (itemCount ?? null) !== selected.item_count || intent !== (selected.transaction_intent ?? '')))}>
+
 	<section>
 		<h1>Nomor antrean</h1>
 		<p class="intro">Buat nomor dan catat pemanggilan pelanggan. Nomor yang dipanggil ditampilkan di TV.</p>
@@ -372,10 +374,10 @@
 		{#if pendingCancellation}<div class="message"><p>Hasil pembatalan atau pemulihan belum dapat dipastikan.</p><button class="secondary" disabled={callingId !== null} onclick={() => changeCancellation(pendingCancellation!.ticketId, pendingCancellation!.action)}>Coba lagi pembatalan</button><button class="secondary" disabled={callingId !== null} onclick={discardCancellation}>Hapus permintaan tertunda</button></div>{/if}
 		{#if serviceMessage}<p role="status">{serviceMessage}</p>{/if}
 		{#if issued}<div class="issued" role="status"><span>Nomor berhasil dibuat</span><strong>{number(issued)}</strong><span>{label(issued.lane)} · {issued.service_date}</span>{#if issued.status === "waiting" || issued.status === "called"}<a href={`/admin/antrean/tiket/${issued.id}`}>Buka tiket untuk dicetak</a>{/if}</div>{/if}
-		<div class="list-heading"><div><h2>Pemeriksaan tertunda saya</h2><p>Catatan terakhir yang berstatus tertunda, termasuk sesi dari hari sebelumnya. Langkah yang belum dicatat tidak ditampilkan.</p></div><button class="secondary" disabled={inspectionsLoading} onclick={() => loadPendingInspections([null])}>Muat ulang pemeriksaan tertunda</button></div>
+		<div class="list-heading" id="pemeriksaan-tertunda"><div><h2>Pemeriksaan tertunda saya</h2><p>Catatan terakhir yang berstatus tertunda, termasuk sesi dari hari sebelumnya. Langkah yang belum dicatat tidak ditampilkan.</p></div><button class="secondary" disabled={inspectionsLoading} onclick={() => loadPendingInspections([null])}>Muat ulang pemeriksaan tertunda</button></div>
 		{#if inspectionsError}<p class="message" role="alert">{inspectionsError}</p>{:else if inspectionsLoading}<p>Memuat pemeriksaan tertunda…</p>{:else if inspections.length === 0}<p>Tidak ada catatan pemeriksaan tertunda.</p>{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Tanggal antrean</th><th>Barang</th><th>Tahap dan pemeriksaan</th><th>Tindakan</th></tr></thead><tbody>{#each inspections as inspection (inspection.id)}<tr><td>{number(inspection)}</td><td>{inspection.service_date}</td><td>{inspection.description}</td><td>{inspection.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {inspectionKinds[inspection.kind]}</td><td><button class="secondary" disabled={intakeBusy} onclick={() => selectSession(inspection.ticket_id)} aria-label={`Buka sesi ${number(inspection)} tanggal ${inspection.service_date}`}>Buka sesi</button></td></tr>{/each}</tbody></table></div>{/if}
 		<nav class="pagination" aria-label="Halaman pemeriksaan tertunda"><button class="secondary" disabled={inspectionsLoading || inspectionCursors.length === 1} onclick={() => loadPendingInspections(inspectionCursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {inspectionCursors.length}</span><button class="secondary" disabled={inspectionsLoading || !nextInspectionCursor} onclick={() => nextInspectionCursor && loadPendingInspections([...inspectionCursors, nextInspectionCursor])}>Berikutnya</button></nav>
-		<div class="list-heading"><div><h2>Sesi saya</h2><p>Daftar sesi yang Anda mulai, termasuk dari hari sebelumnya.</p></div><button class="secondary" disabled={sessionsLoading} onclick={() => loadSessions(sessionCursors)}>Muat ulang sesi</button></div>
+		<div class="list-heading" id="sesi-saya"><div><h2>Sesi saya</h2><p>Daftar sesi yang Anda mulai, termasuk dari hari sebelumnya.</p></div><button class="secondary" disabled={sessionsLoading} onclick={() => loadSessions(sessionCursors)}>Muat ulang sesi</button></div>
 		{#if data.user.role === 'cs'}<CustomerSessionSearch open={selectSession} disabled={intakeBusy} />{/if}
 		<form class="session-search" onsubmit={(event) => { event.preventDefault(); void searchSession(); }}>
 			<label>Tanggal antrean<input type="date" required bind:value={searchDate} disabled={searchBusy} oninput={clearSearchResult} /></label>
@@ -435,8 +437,6 @@
 <style>
 	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
 	:global(*) { box-sizing: border-box; }
-	header { display: flex; justify-content: space-between; padding: 22px clamp(20px, 4vw, 48px); background: #fff; border-bottom: 1px solid #e8e4d8; }
-	header a { color: #71520b; text-underline-offset: 4px; }
 	section { max-width: 1050px; margin: auto; padding: 36px clamp(20px, 4vw, 48px); }
 	h1, h2 { font-family: Georgia, serif; }
 	h1 { font-size: 2rem; margin: 0; }

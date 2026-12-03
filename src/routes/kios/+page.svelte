@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import logo from '#lib/assets/safar-logo.webp';
 	type Lane = 'lm' | 'perhiasan';
 	type Ticket = { lane: Lane; number: number; service_date: string; status: 'waiting' | 'called' | 'absent' | 'cancelled' };
 	let pending = $state<{ id: string; lane: Lane } | null>(null);
@@ -66,7 +67,7 @@
 
 <svelte:head><title>Ambil nomor — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main>
-	<header><strong>Safar Gold</strong></header>
+	<header><div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><span>Layanan antrean</span></header>
 	<section>
 		{#if connection !== 'active'}
 			<h1>{connection === 'checking' ? 'Memeriksa sesi kios' : connection === 'offline' ? 'Koneksi terputus' : 'Kios tidak aktif'}</h1>
@@ -89,13 +90,15 @@
 <style>
 	:global(*) { box-sizing: border-box; }
 	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
-	header { padding: 24px clamp(24px, 5vw, 64px); border-bottom: 1px solid #e8e4d8; background: #fff; font-size: 1.25rem; }
-	section { max-width: 920px; margin: auto; padding: clamp(40px, 7vw, 96px) clamp(24px, 5vw, 64px); }
+	header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px clamp(24px, 5vw, 64px); border-bottom: 1px solid #e8e4d8; background: #211c17; color: #fff9ef; font-size: 1.15rem; }
+	header span { color: #dfd2bc; font-size: .9rem; } .brand { display: flex; align-items: center; gap: 12px; } .brand img { width: 40px; height: 40px; object-fit: contain; }
+	section { max-width: 1050px; margin: auto; padding: clamp(40px, 7vw, 96px) clamp(24px, 5vw, 64px); }
 	h1 { margin: 0; font: clamp(2rem, 4vw, 3.5rem) Georgia, serif; }
 	p { color: #606060; font-size: 1.2rem; line-height: 1.5; }
 	.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 36px; }
 	button { min-height: 64px; padding: 16px 24px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-size: 1.2rem; font-weight: 650; cursor: pointer; }
-	.choices button { min-height: 120px; }
+	.choices button { min-height: 150px; text-align: left; padding: 28px; border: 1px solid #d4c5a6; background: #fff; color: #3a2b18; font: 600 1.5rem Georgia, serif; }
+	.choices button:hover:not(:disabled) { background: #fbf6eb; border-color: #9b7110; } .choices button:active:not(:disabled) { background: #f2e7d0; }
 	button:disabled { opacity: .55; cursor: not-allowed; }
 	button:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; }
 	.ticket { padding: 28px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }

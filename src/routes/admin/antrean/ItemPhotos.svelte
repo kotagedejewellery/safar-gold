@@ -74,7 +74,7 @@
 	});
 </script>
 
-<div class="photos">
+<div class="photos" data-unsaved={Boolean(file || pending)}>
 	<h3>Foto barang</h3>
 	<p>Foto disimpan untuk sesi ini dan hanya tersedia bagi petugas yang menanganinya. Pilih JPEG atau PNG hingga 1 MB.</p>
 	{#if message}<p role="status">{message}</p>{/if}

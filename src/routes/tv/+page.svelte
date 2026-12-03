@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import QueueAudio from './QueueAudio.svelte';
+	import logo from '#lib/assets/safar-logo.webp';
 	type Ticket = { lane: 'lm' | 'perhiasan'; number: number; status: 'waiting' | 'called' };
 	let tickets = $state<Ticket[]>([]);
 	let connectionState = $state<'loading' | 'ready' | 'offline'>('loading');
@@ -38,7 +39,7 @@
 
 <svelte:head><title>Antrean — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main>
-	<header><strong>Safar Gold</strong><span>Informasi antrean</span></header>
+	<header><div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><span>Informasi antrean</span></header>
 	<QueueAudio />
 	{#if connectionState === 'loading'}
 		<p class="notice" role="status">Memuat antrean…</p>
@@ -54,7 +55,7 @@
 					<h2>{lane.name}</h2>
 					<p class="label">Panggilan terakhir</p>
 					<p class="number">{called ? format(lane.prefix, called.number) : '—'}</p>
-					<p class="label">Menunggu</p>
+					<p class="label">Lima nomor berikutnya</p>
 					<p class="waiting">{waiting.length ? waiting.map((ticket) => format(lane.prefix, ticket.number)).join('  ·  ') : 'Belum ada antrean'}</p>
 				</section>
 			{/each}
@@ -72,12 +73,12 @@
 <style>
 	:global(*) { box-sizing: border-box; }
 	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
-	header { display: flex; justify-content: space-between; gap: 16px; padding: 24px clamp(20px, 4vw, 64px); background: white; border-bottom: 1px solid #e8e4d8; font-size: clamp(1rem, 1.5vw, 1.4rem); }
-	header span { color: #606060; }
+	header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px clamp(20px, 4vw, 64px); background: #211c17; color: #fff9ef; border-bottom: 1px solid #51483e; font-size: clamp(1rem, 1.5vw, 1.4rem); }
+	header span { color: #e5d7bf; } .brand { display: flex; align-items: center; gap: 14px; } .brand img { width: clamp(40px, 3.5vw, 56px); height: clamp(40px, 3.5vw, 56px); object-fit: contain; }
 	main { min-height: 100vh; }
 	h1 { margin: clamp(28px, 4vw, 60px) clamp(20px, 4vw, 64px) 24px; font: clamp(2rem, 3vw, 3.5rem) Georgia, serif; }
 	.lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding: 0 clamp(20px, 4vw, 64px) 48px; }
-	section { padding: clamp(24px, 3vw, 48px); border: 1px solid #e8e4d8; border-radius: 12px; background: white; }
+	section { min-width: 0; padding: clamp(24px, 3vw, 48px); border: 1px solid #ded6c8; border-radius: 12px; background: white; }
 	h2 { margin: 0 0 32px; font: clamp(1.5rem, 2.2vw, 2.5rem) Georgia, serif; }
 	.label { margin: 24px 0 8px; color: #606060; font-size: clamp(1rem, 1.4vw, 1.4rem); }
 	.number { margin: 0; color: #9b7110; font-size: clamp(3rem, 7vw, 6rem); font-weight: 700; font-variant-numeric: tabular-nums; }
