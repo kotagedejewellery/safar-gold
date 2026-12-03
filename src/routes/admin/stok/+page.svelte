@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '#lib/admin-workspace.css';
 	import { onMount } from 'svelte';
 	type Item = { id: string; name: string; unit: string; balance: string };
 	type Movement = { id: string; direction: string; quantity: string; reason: string; balance: string; actor_name: string; created_at: string; kind: string; corrected: boolean; correction_original_id: string | null };
@@ -77,21 +78,22 @@
 <svelte:head><title>Stok manual — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main data-unsaved={Boolean(pending || name || unit || quantity || reason || (correcting && (correctionReason || correctionQuantity !== correcting.quantity)))}>
 
-	<section>
+	<section class="admin-workspace">
 		<h1>Stok manual</h1>
 		<p>Catat barang dan pergerakan stok yang dilakukan admin. Pergerakan ini belum terhubung ke transaksi.</p>
 		{#if message}<p role="status" class="message">{message}</p>{/if}
 		{#if pending}<p>Permintaan sebelumnya belum dipastikan. Gunakan tab ini untuk mencoba lagi{pending.kind !== 'create' ? ' atau memeriksa dan menghentikannya jika belum tersimpan' : ''}.</p><div class="actions"><button disabled={busy || storageError} onclick={() => pending && submit(pending)}>Coba lagi</button>{#if pending.kind !== 'create'}<button class="secondary" disabled={busy || storageError} onclick={resolve}>Periksa hasil</button>{/if}</div>{/if}
-		<h2>Tambah barang</h2>
+		<div class="page-grid"><div class="page-panel"><h2>Tambah barang</h2>
 		<form onsubmit={(event) => { event.preventDefault(); if (!name.trim() || !unit.trim()) { message = 'Isi nama barang dan satuan.'; return; } void submit({ kind: 'create', id: crypto.randomUUID(), name: name.trim(), unit: unit.trim() }); }}>
 			<label>Nama barang<input bind:value={name} required maxlength="200" disabled={busy || !!pending || storageError} /></label>
 			<label>Satuan<input bind:value={unit} required maxlength="40" disabled={busy || !!pending || storageError} placeholder="Contoh: pcs atau gram" /></label>
 			<button disabled={busy || !!pending || storageError}>Tambah barang</button>
 		</form>
-		<h2>Daftar stok</h2>
+		</div><div class="page-panel"><h2>Daftar stok</h2>
 		{#if loading}<p>Memuat stok…</p>{:else if items.length === 0}<p>Belum ada barang pada halaman ini.</p>{:else}<div class="table-wrap"><table><thead><tr><th>Barang</th><th>Saldo</th><th>Tindakan</th></tr></thead><tbody>{#each items as item (item.id)}<tr><td>{item.name}</td><td>{item.balance} {item.unit}</td><td><button class="secondary" disabled={busy || historyLoading || !!pending} onclick={() => loadHistory(item, [null])}>Pilih barang</button></td></tr>{/each}</tbody></table></div>{/if}
 		<nav class="actions" aria-label="Halaman stok"><button class="secondary" disabled={loading || pages.length === 1} onclick={() => loadItems(pages.slice(0, -1))}>Sebelumnya</button><span>Halaman {pages.length}</span><button class="secondary" disabled={loading || !next} onclick={() => next && loadItems([...pages, next])}>Berikutnya</button><button class="secondary" disabled={loading} onclick={() => loadItems(pages)}>Muat ulang</button></nav>
-		{#if selected}
+		</div></div>
+		{#if selected}<div class="page-panel selected-panel">
 		<h2>Pergerakan · {selected.name}</h2><p>Saldo terakhir dimuat: {selected.balance} {selected.unit}. Jumlah tidak dibulatkan.</p>
 		<form onsubmit={(event) => { event.preventDefault(); void prepareAdjustment(); }}>
 			<label>Pergerakan<select bind:value={direction} disabled={busy || !!pending || storageError}><option value="in">Tambah stok</option><option value="out">Kurangi stok</option></select></label>
@@ -108,7 +110,7 @@
 		{#if correcting}<form onsubmit={(event) => { event.preventDefault(); void prepareCorrection(); }}><h3>Koreksi pergerakan</h3><p>Jumlah awal {correcting.quantity} {selected.unit}; riwayat lama tetap tersimpan.</p><label>Jumlah pengganti<input bind:value={correctionQuantity} required maxlength="30" inputmode="decimal" disabled={busy || !!pending} /></label><label>Alasan koreksi<input bind:value={correctionReason} required maxlength="500" disabled={busy || !!pending} /></label><div class="actions"><button disabled={busy || !!pending}>Tinjau koreksi</button><button type="button" class="secondary" disabled={busy || !!pending} onclick={() => { correcting = null; preview = null; }}>Batalkan</button></div></form>
 		{#if preview && preview.quantity === correctionQuantity && preview.reason === correctionReason.trim()}<p>Saldo saat ditinjau: {preview.current_balance} {selected.unit}; saldo setelah koreksi: {preview.resulting_balance} {selected.unit}.</p><p>{preview.allowed ? 'Periksa jumlah dan alasan sebelum menyimpan.' : 'Koreksi tidak tersedia: jumlah sama atau saldo akan negatif.'}</p><button disabled={busy || !!pending || !preview.allowed || storageError} onclick={() => selected && correcting && preview && submit({ kind: 'correction', id: crypto.randomUUID(), itemId: selected.id, originalId: correcting.id, reversalId: crypto.randomUUID(), replacementId: crypto.randomUUID(), quantity: preview.quantity, reason: preview.reason, expectedVersion: preview.version })}>Simpan koreksi</button>{/if}{/if}
 		<nav class="actions" aria-label="Halaman riwayat stok"><button class="secondary" disabled={historyLoading || historyPages.length === 1} onclick={() => selected && loadHistory(selected, historyPages.slice(0, -1))}>Sebelumnya</button><span>Halaman {historyPages.length}</span><button class="secondary" disabled={historyLoading || !historyNext} onclick={() => selected && historyNext && loadHistory(selected, [...historyPages, historyNext])}>Berikutnya</button></nav>
-		{/if}
+		</div>{/if}
 	</section>
 </main>
 
@@ -118,4 +120,8 @@
 	form, label { display: grid; gap: 12px; } form { max-width: 560px; } label { gap: 6px; font-weight: 600; } input, select { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; }
 	button { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; } button:disabled { opacity: .55; cursor: not-allowed; } button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; } .secondary { background: #fff; border: 1px solid #c9c5bb; }
 	.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; } .table-wrap { overflow-x: auto; border: 1px solid #e8e4d8; border-radius: 12px; background: white; } table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; } th, td { padding: 14px 16px; border-bottom: 1px solid #eeeae2; } .message { border: 1px solid #c9c5bb; border-radius: 8px; padding: 12px; }
+
+
+	.selected-panel { margin-top: 24px; }
+
 </style>

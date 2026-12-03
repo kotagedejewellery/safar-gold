@@ -1,0 +1,14 @@
+/* Shared controls for administrative dashboard tasks. */
+.dashboard-tool.dashboard-tool { min-width: 0; width: 100%; max-width: none; margin: 0; padding: 24px; border: 1px solid #e9e1d2; border-radius: 16px; background: #fffcf6; color: #202b3a; }
+.dashboard-tool h2, .dashboard-tool h3, .dashboard-tool summary { color: #202b3a; font-family: system-ui, sans-serif; font-weight: 700; }
+.dashboard-tool p, .dashboard-tool li { color: #526070; line-height: 1.5; overflow-wrap: anywhere; }
+.dashboard-tool label { color: #202b3a; font-weight: 650; }
+.dashboard-tool input, .dashboard-tool select, .dashboard-tool textarea { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #bfc6ce; border-radius: 8px; background: #fff; color: #202b3a; font: inherit; }
+.dashboard-tool input:hover:not(:disabled), .dashboard-tool select:hover:not(:disabled), .dashboard-tool textarea:hover:not(:disabled) { border-color: #8c7860; }
+.dashboard-tool input:disabled, .dashboard-tool select:disabled, .dashboard-tool textarea:disabled { background: #f2f1ed; color: #596577; }
+.dashboard-tool button { min-height: 48px; padding: 10px 16px; border: 1px solid #202b3a; border-radius: 8px; background: #202b3a; color: #fff; font: inherit; font-weight: 650; cursor: pointer; }
+.dashboard-tool button:hover:not(:disabled) { background: #344255; }
+.dashboard-tool button:disabled { opacity: .55; cursor: not-allowed; }
+.dashboard-tool button:focus-visible, .dashboard-tool input:focus-visible, .dashboard-tool select:focus-visible, .dashboard-tool textarea:focus-visible, .dashboard-tool summary:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+.dashboard-tool .error { color: #8e1e1e; }
+@container dashboard (max-width: 600px) { .dashboard-tool.dashboard-tool { padding: 18px; } }

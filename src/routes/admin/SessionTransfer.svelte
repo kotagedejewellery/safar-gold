@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
+	import '#lib/dashboard-controls.css';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { onMount } from 'svelte';
 	type Session = { ticket_id: string; owner_id: string; intake_version: number; owner_name: string; service_date: string; lane: string; number: number };
@@ -66,7 +67,7 @@
 	});
 </script>
 
-<section class="transfer">
+<section class="transfer dashboard-tool">
 	<h2>Alihkan sesi CS</h2>
 	<p>Cari sesi dan akun CS penerima. Pengalihan memutus tablet pelanggan; CS penerima perlu memasangkannya kembali.</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -74,6 +75,7 @@
 	{#if pending}<p>Hasil permintaan sebelumnya belum dipastikan. Coba lagi atau periksa dan hentikan permintaan pada tab ini.</p><button disabled={busy || storageError} onclick={transfer}>Coba lagi pengalihan</button> <button disabled={busy || storageError} onclick={resolvePending}>Periksa dan hentikan</button>
 	{:else}
 		<form onsubmit={(event) => { event.preventDefault(); void searchSession(); }}>
+			<h3>Cari sesi yang akan dialihkan</h3>
 			<label>Tanggal antrean<input type="date" required disabled={busy} bind:value={date} oninput={() => { session = null; history = []; }} /></label>
 			<label>Jalur<select disabled={busy} bind:value={lane} onchange={() => { session = null; history = []; }}><option value="lm">Logam mulia</option><option value="perhiasan">Perhiasan</option></select></label>
 			<label>Nomor antrean<input type="number" min="1" max="2147483647" step="1" required disabled={busy} bind:value={number} oninput={() => { session = null; history = []; }} /></label>
@@ -82,9 +84,9 @@
 		{#if session}<p>Sesi: {session.lane === 'lm' ? 'LM' : 'P'}-{session.number} · {session.service_date} · CS saat ini: <strong>{session.owner_name}</strong></p>
 			{#if history.length}<h3>Riwayat pengalihan (hingga 100 terbaru)</h3><ul>{#each history as event (event.id)}<li>{event.previous_owner_name} → {event.new_owner_name} · {event.actor_name} · {new Date(event.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</li>{/each}</ul>{/if}
 		{/if}
-		<form onsubmit={(event) => { event.preventDefault(); void searchRecipient(); }}><label>Email CS penerima<input type="email" required maxlength="254" disabled={busy} bind:value={email} oninput={() => { recipient = null; }} /></label><button disabled={busy || storageError}>Cari CS</button></form>
+		<form onsubmit={(event) => { event.preventDefault(); void searchRecipient(); }}><h3>Cari CS penerima</h3><label>Email CS penerima<input type="email" required maxlength="254" disabled={busy} bind:value={email} oninput={() => { recipient = null; }} /></label><button disabled={busy || storageError}>Cari CS</button></form>
 		{#if recipient}<p>CS penerima: <strong>{recipient.name}</strong> · {recipient.email}</p>{/if}
-		<button disabled={busy || storageError || !session || !recipient || session.owner_id === recipient.id} onclick={transfer}>Alihkan sesi</button>
+		<div class="transfer-final"><h3>Konfirmasi pengalihan</h3><p>Tablet pelanggan akan terputus dan perlu dipasangkan kembali oleh CS penerima.</p><button disabled={busy || storageError || !session || !recipient || session.owner_id === recipient.id} onclick={transfer}>Alihkan sesi</button></div>
 	{/if}
 </section>
 
@@ -97,4 +99,5 @@
 	button { justify-self: start; min-height: 48px; padding: 10px 16px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }
 	button:disabled { opacity: .55; cursor: not-allowed; } button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.error { padding: 12px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }
+	form h3 { margin: 0; } .transfer-final { border-top: 1px solid #e9e1d2; margin-top: 22px; padding-top: 18px; } .transfer-final h3 { margin: 0; }
 </style>

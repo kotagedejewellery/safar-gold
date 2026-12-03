@@ -1,0 +1,92 @@
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+
+const base = new URL(process.env.SAFAR_UI_TEST_URL ?? 'http://127.0.0.1:4178');
+if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(base.hostname)) throw new Error('Loopback test server required');
+const { SAFAR_UI_KIOSK_EMAIL: email, SAFAR_UI_KIOSK_PASSWORD: password } = process.env;
+if (!email || !password) throw new Error('Synthetic kiosk account required');
+const session = `safar-kiosk-ui-${randomUUID()}`;
+function run(...args) {
+	const result = spawnSync(process.env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', session, ...args], { encoding: 'utf8', windowsHide: true });
+	if (result.error || result.status) throw new Error(`${args[0]}: ${result.error ?? result.stderr ?? result.stdout}`);
+	return result.stdout;
+}
+function ref(snapshot, label) {
+	const match = snapshot.split('\n').find(line => line.includes(label))?.match(/\bref=(e\d+)\]/);
+	if (!match) throw new Error(`Missing ${label}`);
+	return `@${match[1]}`;
+}
+try {
+	run('open', new URL('/login', base).href);
+	let snapshot = run('snapshot', '-i');
+	run('fill', ref(snapshot, 'textbox "Email"'), email);
+	run('fill', ref(snapshot, 'textbox "Kata sandi"'), password);
+	run('click', ref(snapshot, 'button "Masuk"'));
+	run('wait', '--url', '**/kios');
+	run('wait', '--text', 'Logam mulia');
+	if (process.env.SAFAR_UI_WELCOME_SCREENSHOT) { run('set', 'viewport', '1366', '800'); run('screenshot', process.env.SAFAR_UI_WELCOME_SCREENSHOT); }
+	run('press', 'Tab');
+	if (!run('eval', 'document.activeElement?.textContent?.includes("Logam mulia")').includes('true')) throw new Error('First kiosk choice is not reachable by keyboard');
+	for (const [width, height] of [[1440, 900], [768, 1024], [320, 640], [1024, 600]]) {
+		run('set', 'viewport', String(width), String(height));
+		const state = JSON.parse(run('eval', 'JSON.stringify({overflow:document.documentElement.scrollWidth > innerWidth,buttons:[...document.querySelectorAll(".choices button")].map(b => ({width:b.offsetWidth,height:b.offsetHeight}))})'));
+		const geometry = typeof state === 'string' ? JSON.parse(state) : state;
+		if (geometry.overflow || geometry.buttons.length !== 2 || geometry.buttons.some(b => b.width < 44 || b.height < 44)) throw new Error(`Kiosk choice layout failed at ${width}x${height}`);
+	}
+	run('network', 'route', '**/api/graphql', '--body', JSON.stringify({ data: { issueKioskTicket: { lane: 'lm', number: 12, service_date: '2026-12-03', status: 'waiting' } } }));
+	snapshot = run('snapshot', '-i');
+	run('click', ref(snapshot, 'button "Logam mulia"'));
+	run('wait', '--text', 'LM-012');
+	run('wait', '--text', '3 Desember 2026');
+	for (const [width, height] of [[1366, 800], [1024, 600], [768, 1024]]) {
+		run('set', 'viewport', String(width), String(height));
+		const result = JSON.parse(run('eval', 'JSON.stringify({overflow:document.documentElement.scrollHeight > innerHeight || document.documentElement.scrollWidth > innerWidth,help:document.querySelector(".print-help").getBoundingClientRect().bottom,top:document.querySelector(".ticket-view").getBoundingClientRect().top - document.querySelector("header").getBoundingClientRect().bottom,bottom:innerHeight - document.querySelector(".ticket-view").getBoundingClientRect().bottom,buttons:[...document.querySelectorAll(".actions button")].map(b => ({height:b.offsetHeight,bottom:b.getBoundingClientRect().bottom}))})'));
+		const geometry = typeof result === 'string' ? JSON.parse(result) : result;
+		if (geometry.overflow || geometry.help > height || geometry.buttons.some(b => b.height < 44 || b.bottom > height)) throw new Error(`Ticket does not fit at ${width}x${height}`);
+		if (Math.abs(geometry.top - geometry.bottom) > 2) throw new Error(`Ticket spacing is unbalanced at ${width}x${height}`);
+	}
+	run('set', 'viewport', '320', '400');
+	run('eval', 'window.__originalInstruction = document.querySelector(".ticket-instruction").textContent; document.querySelector(".ticket-instruction").textContent = "Pesan pemeriksaan panjang. ".repeat(30)');
+	if (!run('eval', 'document.documentElement.scrollHeight > innerHeight').includes('true')) throw new Error('Long content should remain scrollable on small screens');
+	run('eval', 'document.querySelector(".ticket-instruction").textContent = window.__originalInstruction');
+	run('set', 'viewport', '1366', '800');
+	if (process.env.SAFAR_UI_SCREENSHOT) run('screenshot', process.env.SAFAR_UI_SCREENSHOT);
+	if (process.env.SAFAR_UI_PRINT_PDF) run('pdf', process.env.SAFAR_UI_PRINT_PDF);
+	snapshot = run('snapshot', '-i');
+	if (!snapshot.includes('button "Cetak nomor"') || !snapshot.includes('button "Selesai"')) throw new Error('Ticket actions missing');
+	run('eval', 'window.print = () => { window.__safarPrintCalled = true; }');
+	run('click', ref(snapshot, 'button "Cetak nomor"'));
+	if (!run('eval', 'window.__safarPrintCalled === true').includes('true')) throw new Error('Print action did not invoke browser printing');
+	snapshot = run('snapshot', '-i');
+	run('click', ref(snapshot, 'button "Selesai"'));
+	run('network', 'unroute', '**/api/graphql');
+	run('network', 'route', '**/api/graphql', '--abort');
+	run('eval', 'window.__safarRequests = []; { const original = window.fetch; window.fetch = function(input, init) { if (String(input).endsWith("/api/graphql")) window.__safarRequests.push(JSON.parse(init.body).variables); return original.apply(this, arguments); }; }');
+	snapshot = run('snapshot', '-i');
+	run('click', ref(snapshot, 'button "Perhiasan"'));
+	run('wait', '--text', 'Nomor belum dapat dipastikan');
+	snapshot = run('snapshot', '-i');
+	if (!snapshot.includes('Coba lagi · Perhiasan') || !snapshot.includes('button "Logam mulia" [disabled')) throw new Error('Retry or disabled alternate lane missing');
+	const pendingBefore = run('eval', 'sessionStorage.getItem("safar-kiosk-ticket-pending")');
+	run('network', 'unroute', '**/api/graphql');
+	run('network', 'route', '**/api/graphql', '--body', JSON.stringify({ data: { issueKioskTicket: { lane: 'perhiasan', number: 7, service_date: '2026-12-03', status: 'called' } } }));
+	run('click', ref(snapshot, 'button "Coba lagi · Perhiasan"'));
+	run('wait', '--text', 'P-007');
+	run('wait', '--text', 'Nomor ini sudah dipanggil.');
+	if (run('eval', 'sessionStorage.getItem("safar-kiosk-ticket-pending")') !== pendingBefore) throw new Error('Retry changed the pending request');
+	const sent = JSON.parse(run('eval', 'JSON.stringify(window.__safarRequests)')); const requests = typeof sent === 'string' ? JSON.parse(sent) : sent;
+	if (requests.length !== 2 || requests[0].id !== requests[1].id || requests[0].lane !== 'perhiasan' || requests[1].lane !== 'perhiasan') throw new Error('Retry did not reuse the original request');
+	snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Selesai"'));
+	for (const status of ['absent', 'cancelled']) {
+		run('network', 'unroute', '**/api/graphql');
+		run('network', 'route', '**/api/graphql', '--body', JSON.stringify({ data: { issueKioskTicket: { lane: 'lm', number: 12, service_date: '2026-12-03', status } } }));
+		snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Logam mulia"'));
+		run('wait', '--text', 'Nomor ini tidak lagi aktif.'); snapshot = run('snapshot', '-i');
+		if (!snapshot.includes('button "Cetak nomor" [disabled')) throw new Error(`${status} ticket can be printed`);
+		run('click', ref(snapshot, 'button "Selesai"'));
+	}
+	run('network', 'route', '**/kios/state', '--abort'); run('wait', '--text', 'Koneksi terputus');
+	run('network', 'unroute', '**/kios/state'); run('network', 'route', '**/kios/state', '--body', JSON.stringify({ active: false })); run('wait', '--text', 'Kios tidak aktif');
+	run('network', 'unroute', '**/kios/state'); run('wait', '--text', 'Logam mulia');
+	console.log('Kiosk UI passed: responsive choices, two lanes, ticket states, retry, connection recovery and print action.');
+} finally { try { run('close'); } catch {} }

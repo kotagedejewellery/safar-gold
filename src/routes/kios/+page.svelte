@@ -11,6 +11,7 @@
 	let connection = $state<'checking' | 'active' | 'offline' | 'expired'>('checking');
 	const key = 'safar-kiosk-ticket-pending';
 	let number = $derived(ticket ? `${ticket.lane === 'lm' ? 'LM' : 'P'}-${String(ticket.number).padStart(3, '0')}` : '');
+	let ticketDate = $derived(ticket ? new Date(`${ticket.service_date}T12:00:00Z`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '');
 	async function issue(lane: Lane) {
 		if (connection !== 'active' || busy || (pending && pending.lane !== lane)) return;
 		error = '';
@@ -66,8 +67,10 @@
 </script>
 
 <svelte:head><title>Ambil nomor — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main>
+<main class:showing-ticket={connection === 'active' && ready && !!ticket}>
 	<header><div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><span>Layanan antrean</span></header>
+	<img class="watermark" src={logo} alt="" aria-hidden="true" />
+	<img class="watermark watermark-top" src={logo} alt="" aria-hidden="true" />
 	<section>
 		{#if connection !== 'active'}
 			<h1>{connection === 'checking' ? 'Memeriksa sesi kios' : connection === 'offline' ? 'Koneksi terputus' : 'Kios tidak aktif'}</h1>
@@ -75,14 +78,18 @@
 			{#if connection === 'expired'}<a href="/login">Masuk kembali</a>{/if}
 		{:else if !ready}<h1>Menyiapkan kios</h1><p>{error || 'Mohon tunggu…'}</p>
 		{:else if ticket}
-			<article class="ticket" aria-label={`Nomor antrean ${number}`}><h1>Nomor antrean Anda</h1><p class="number">{number}</p><p>{ticket.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'} · {ticket.service_date}</p><p>{ticket.status === 'waiting' ? 'Mohon menunggu hingga nomor Anda dipanggil.' : ticket.status === 'called' ? 'Nomor ini sudah dipanggil. Silakan hubungi petugas.' : 'Nomor ini tidak lagi aktif. Silakan hubungi petugas.'}</p></article>
+			<div class="ticket-view"><h1>Nomor antrean Anda</h1>
+			<article class="ticket" aria-label={`Nomor antrean ${number}`}><div class="ticket-brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><p class="number">{number}</p><p class="ticket-lane">{ticket.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</p><p class="ticket-date">{ticketDate}</p><p class="ticket-instruction">{ticket.status === 'waiting' ? 'Mohon menunggu hingga nomor Anda dipanggil.' : ticket.status === 'called' ? 'Nomor ini sudah dipanggil. Silakan hubungi petugas.' : 'Nomor ini tidak lagi aktif. Silakan hubungi petugas.'}</p></article>
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
-			<div class="actions"><button class="secondary" disabled={ticket.status === 'absent' || ticket.status === 'cancelled'} onclick={() => window.print()}>Cetak nomor</button><button onclick={finish}>Selesai</button></div>
-			<p class="print-help">Jika tiket tidak tercetak, coba cetak lagi atau hubungi petugas sebelum menekan Selesai.</p>
+			<div class="actions"><button disabled={ticket.status === 'absent' || ticket.status === 'cancelled'} onclick={() => window.print()}>Cetak nomor</button><button class="secondary" onclick={finish}>Selesai</button></div>
+			<p class="print-help">Jika tiket tidak tercetak, coba cetak lagi atau hubungi petugas sebelum menekan Selesai.</p></div>
 		{:else}
-			<h1>Selamat datang</h1><p>Pilih layanan untuk mengambil nomor antrean.</p>
+			<div class="welcome"><h1>Selamat datang di Safar Gold</h1><p>Pilih layanan untuk mengambil nomor antrean.</p></div>
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
-			<div class="choices"><button disabled={busy || (pending !== null && pending.lane !== 'lm')} onclick={() => issue('lm')}>{busy && pending?.lane === 'lm' ? 'Memproses…' : pending?.lane === 'lm' ? 'Coba lagi · Logam mulia' : 'Logam mulia'}</button><button disabled={busy || (pending !== null && pending.lane !== 'perhiasan')} onclick={() => issue('perhiasan')}>{busy && pending?.lane === 'perhiasan' ? 'Memproses…' : pending?.lane === 'perhiasan' ? 'Coba lagi · Perhiasan' : 'Perhiasan'}</button></div>
+			<div class="choices">
+				<button disabled={busy || (pending !== null && pending.lane !== 'lm')} onclick={() => issue('lm')}><span class="choice-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M11 18h26l4 16H7l4-16Z"/><path d="m11 18 5-7h16l5 7M7 34h34M16 11l-2 7m18-7 2 7"/></svg></span><span class="choice-name">{busy && pending?.lane === 'lm' ? 'Memproses…' : pending?.lane === 'lm' ? 'Coba lagi · Logam mulia' : 'Logam mulia'}</span><span class="choice-action" aria-hidden="true">Pilih layanan <span>→</span></span></button>
+				<button disabled={busy || (pending !== null && pending.lane !== 'perhiasan')} onclick={() => issue('perhiasan')}><span class="choice-icon" aria-hidden="true"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><circle cx="24" cy="30" r="11"/><path d="m17 13 4-5h6l4 5-7 7-7-7Zm0 0h14m-10-5 3 12 3-12"/></svg></span><span class="choice-name">{busy && pending?.lane === 'perhiasan' ? 'Memproses…' : pending?.lane === 'perhiasan' ? 'Coba lagi · Perhiasan' : 'Perhiasan'}</span><span class="choice-action" aria-hidden="true">Pilih layanan <span>→</span></span></button>
+			</div><p class="help">Butuh bantuan memilih layanan? Hubungi petugas.</p>
 		{/if}
 	</section>
 </main>
@@ -90,23 +97,52 @@
 <style>
 	:global(*) { box-sizing: border-box; }
 	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
-	header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px clamp(24px, 5vw, 64px); border-bottom: 1px solid #e8e4d8; background: #211c17; color: #fff9ef; font-size: 1.15rem; }
+	main { position: relative; isolation: isolate; overflow-x: clip; min-height: 100dvh; }
+	main.showing-ticket { display: flex; flex-direction: column; }
+	.showing-ticket section { display: flex; align-items: center; flex: 1 0 auto; width: 100%; }
+	.watermark { position: fixed; z-index: -1; right: -70px; bottom: -85px; width: clamp(240px, 29vw, 400px); height: auto; opacity: .065; pointer-events: none; user-select: none; }
+	.watermark-top { right: auto; bottom: auto; left: -35px; top: 105px; width: clamp(150px, 17vw, 225px); opacity: .04; }
+	header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px clamp(24px, 5vw, 64px); border-bottom: 1px solid #354255; background: #182332; color: #fff9ef; font-size: 1.15rem; }
 	header span { color: #dfd2bc; font-size: .9rem; } .brand { display: flex; align-items: center; gap: 12px; } .brand img { width: 40px; height: 40px; object-fit: contain; }
-	section { max-width: 1050px; margin: auto; padding: clamp(40px, 7vw, 96px) clamp(24px, 5vw, 64px); }
-	h1 { margin: 0; font: clamp(2rem, 4vw, 3.5rem) Georgia, serif; }
+	section { max-width: 1120px; margin: auto; padding: clamp(40px, 7vh, 80px) clamp(24px, 5vw, 64px); }
+	h1 { margin: 0; color: #202b3a; font: 700 clamp(2rem, 4vw, 3.5rem) system-ui, sans-serif; }
 	p { color: #606060; font-size: 1.2rem; line-height: 1.5; }
-	.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 36px; }
+	.welcome { text-align: center; } .welcome h1 { font-size: clamp(2rem, 3.2vw, 3rem); } .welcome p { margin: 12px 0 0; color: #475467; }
+	.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 40px; }
 	button { min-height: 64px; padding: 16px 24px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-size: 1.2rem; font-weight: 650; cursor: pointer; }
-	.choices button { min-height: 150px; text-align: left; padding: 28px; border: 1px solid #d4c5a6; background: #fff; color: #3a2b18; font: 600 1.5rem Georgia, serif; }
-	.choices button:hover:not(:disabled) { background: #fbf6eb; border-color: #9b7110; } .choices button:active:not(:disabled) { background: #f2e7d0; }
+	.choices button { display: flex; flex-direction: column; align-items: flex-start; gap: 20px; min-height: 260px; text-align: left; padding: clamp(24px, 3vw, 36px); border: 1px solid #e2d6bf; border-radius: 16px; background: #fffcf6; color: #202b3a; font: inherit; }
+	.choices button:nth-child(2) { background: #faf5e9; }
+	.choices button:hover:not(:disabled) { background: #fff8e9; border-color: #9b7110; } .choices button:active:not(:disabled) { background: #f2e7d0; }
+	.choice-icon { display: grid; place-items: center; width: 76px; height: 76px; border-radius: 14px; background: #f6ead0; color: #795914; } .choice-icon svg { width: 48px; height: 48px; }
+	.choice-name { font-size: clamp(1.35rem, 2.2vw, 1.8rem); font-weight: 700; } .choice-action { display: flex; justify-content: space-between; align-items: center; gap: 16px; width: 100%; margin-top: auto; color: #765713; font-size: 1rem; font-weight: 650; } .choice-action span { font-size: 1.4rem; }
+	.help { margin-top: 28px; text-align: center; color: #475467; font-size: 1rem; }
 	button:disabled { opacity: .55; cursor: not-allowed; }
 	button:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; }
-	.ticket { padding: 28px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
-	.ticket h1 { font-size: 1.7rem; }
-	.number { margin: 12px 0; color: #1a1a1a; font-size: clamp(3rem, 8vw, 5rem); font-weight: 700; font-variant-numeric: tabular-nums; }
-	.actions { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 24px; }
+	.ticket-view { width: 100%; max-width: 520px; margin: auto; text-align: center; } .ticket-view h1 { margin-bottom: 24px; font-size: clamp(1.6rem, 3vw, 2rem); }
+	.ticket { padding: clamp(28px, 4vw, 42px); border: 1px solid #e0d5c1; border-radius: 16px; background: #fffcf6; text-align: center; }
+	.ticket-brand { display: flex; justify-content: center; align-items: center; gap: 10px; color: #202b3a; font-weight: 700; } .ticket-brand img { width: 32px; height: 32px; object-fit: contain; }
+	.number { margin: 28px 0 8px; color: #202b3a; font-size: clamp(3.5rem, 9vw, 6rem); line-height: 1.05; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+	.ticket-lane { margin: 0; color: #765713; font-weight: 700; } .ticket-date { margin: 6px 0 0; font-size: 1rem; }
+	.ticket-instruction { margin: 28px 0 0; padding-top: 22px; border-top: 1px solid #e9e1d2; font-size: 1rem; }
+	.actions { display: grid; grid-template-columns: 1fr; gap: 10px; margin-top: 20px; }
+	.print-help { max-width: 42ch; margin: 18px auto 0; font-size: .95rem; }
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }
 	.error { padding: 16px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }
-	@media (max-width: 600px) { .choices { grid-template-columns: 1fr; } }
-	@media print { :global(body) { background: white; color: black; } header, .actions, .print-help { display: none; } section { width: 100%; padding: 0; } .ticket { border: 0; padding: 4mm 0; text-align: center; } .number { font-size: 28pt; } p { color: black; font-size: 11pt; } }
+	@media (max-width: 600px), (max-width: 900px) and (orientation: portrait) { .choices { grid-template-columns: 1fr; margin-top: 28px; } .choices button { min-height: 190px; } header span { font-size: .8rem; } }
+	@media (max-width: 600px) { .watermark { display: none; } }
+	@media (max-height: 900px) and (orientation: landscape) { section { padding-top: 24px; padding-bottom: 24px; } .ticket-view h1 { margin-bottom: clamp(12px, calc(6vh - 24px), 24px); } .ticket { padding: 20px; } .number { margin-top: clamp(14px, calc(5vh - 16px), 24px); margin-bottom: clamp(8px, calc(2vh - 4px), 12px); font-size: clamp(3rem, 7vw, 4rem); } .ticket-instruction { margin-top: clamp(14px, calc(5vh - 16px), 24px); padding-top: clamp(12px, calc(4vh - 12px), 20px); } .actions { grid-template-columns: 1fr 1fr; margin-top: clamp(12px, calc(4vh - 12px), 20px); gap: 12px; } .actions button { min-height: 52px; } .print-help { margin-top: clamp(10px, calc(4vh - 14px), 18px); } }
+	@media print {
+		:global(body) { background: #fff; color: #000; }
+		header, .actions, .print-help, .watermark, .ticket-view h1, .ticket-brand img { display: none; }
+		main.showing-ticket { display: block; min-height: 0; }
+		.showing-ticket section { display: block; width: 100%; padding: 0; }
+		.ticket-view { width: 100%; max-width: 60mm; margin: 0 auto; }
+		.ticket { padding: 2mm 0; border: 0; border-radius: 0; background: #fff; color: #000; }
+		.ticket-brand { display: flex; flex-direction: column; gap: 2mm; color: #000; font-size: 11pt; }
+		.ticket-brand::after { content: 'NOMOR ANTREAN'; font-size: 9pt; font-weight: 600; }
+		.number { margin: 3mm 0 2mm; color: #000; font-size: 28pt; line-height: 1; }
+		.ticket-lane, .ticket-date, .ticket-instruction { color: #000; font-size: 10pt; line-height: 1.3; }
+		.ticket-lane { margin: 0; } .ticket-date { margin: 1mm 0 0; }
+		.ticket-instruction { margin: 4mm 0 0; padding: 0; border: 0; }
+	}
 </style>

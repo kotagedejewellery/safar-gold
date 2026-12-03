@@ -2,9 +2,13 @@
 	import { beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { setContext, tick } from 'svelte';
+	import logo from '#lib/assets/safar-logo.webp';
 	import type { LayoutData } from './$types';
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
 	let menuOpen = $state(false);
+	let accountOpen = $state(false);
+	let accountDetails: HTMLDetailsElement;
+	let accountTrigger: HTMLElement;
 	let signingOut = $state(false);
 	let signOutError = $state('');
 	let signedOut = $state(false);
@@ -26,7 +30,7 @@
 	let menuButton: HTMLButtonElement;
 	let closeMenuButton: HTMLButtonElement;
 	async function openMenu() { menuOpen = true; await tick(); closeMenuButton?.focus(); }
-	async function closeMenu() { menuOpen = false; await tick(); if (window.innerWidth <= 900) menuButton?.focus(); }
+	async function closeMenu() { menuOpen = false; await tick(); if (window.matchMedia('(max-width: 900px), (max-height: 600px)').matches) menuButton?.focus(); }
 	function hasUnsavedChanges() { return document.querySelector('[data-unsaved="true"]') !== null; }
 	function confirmDiscard() { return !hasUnsavedChanges() || window.confirm('Ada isian yang belum disimpan. Tinggalkan halaman dan buang perubahan?'); }
 	beforeNavigate((navigation) => {
@@ -44,6 +48,23 @@
 		{ href: '/admin/video', label: 'Video TV', roles: ['admin'] }
 	];
 	let current = $derived(links.findLast((link) => page.url.pathname === link.href || (link.href !== '/admin' && page.url.pathname.startsWith(`${link.href}/`)))?.label ?? 'Dashboard');
+	const groups = [
+		{ label: 'Dashboard', paths: ['/admin'] },
+		{ label: 'Operasional', paths: ['/admin/antrean'] },
+		{ label: 'Pengelolaan', paths: ['/admin/harga', '/admin/stok'] },
+		{ label: 'Media', paths: ['/admin/video'] },
+		{ label: 'Administrasi', paths: ['/admin/users'] }
+	];
+	let navigation = $derived(groups.map(group => ({ ...group, items: links.filter(link => group.paths.includes(link.href) && link.roles.includes(data.user.role)) })).filter(group => group.items.length));
+	let activeGroup = $derived(navigation.find(group => group.items.some(link => link.label === current)));
+	let groupOverride = $state<string | null>(null);
+	let expandedGroup = $derived(groupOverride ?? (activeGroup && activeGroup.items.length > 1 ? activeGroup.label : ''));
+	let groupButton = $state<HTMLButtonElement>();
+	$effect(() => {
+		const path = page.url.pathname;
+		groupOverride = null;
+	});
+	async function collapseGroup() { groupOverride = ''; await tick(); groupButton?.focus(); }
 	async function signOut() {
 		if (signingOut) return;
 		if (!signedOut && !confirmDiscard()) return;
@@ -60,24 +81,62 @@
 	}
 </script>
 
-<svelte:window onkeydown={(event) => { if (event.key === 'Escape' && menuOpen) void closeMenu(); }} onresize={() => { if (window.innerWidth > 900 && menuOpen) void closeMenu(); }} />
+{#snippet menuIcon(href: string)}
+<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+						{#if href === '/admin'}<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
+						{:else if href === '/admin/antrean'}<path d="M4 5h16v4a3 3 0 0 0 0 6v4H4v-4a3 3 0 0 0 0-6z"/><path d="M12 7v2m0 3v2m0 3v1"/>
+						{:else if href === '/admin/users'}<circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v1"/>
+						{:else if href === '/admin/harga'}<path d="M20 13 13 20a2 2 0 0 1-2.8 0L4 13.8V4h9.8L20 10.2a2 2 0 0 1 0 2.8Z"/><circle cx="8.5" cy="8.5" r="1"/>
+						{:else if href === '/admin/stok'}<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>
+						{:else}<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>{/if}
+					</svg>
+{/snippet}
+
+<svelte:window onkeydown={(event) => {
+	if (event.key !== 'Escape' || logoutDialog?.open || actionDialog?.open) return;
+	if (accountOpen) { accountOpen = false; accountTrigger?.focus(); }
+	else if (menuOpen) void closeMenu();
+	else if (expandedGroup) void collapseGroup();
+}} onpointerdown={(event) => { if (accountOpen && !accountDetails?.contains(event.target as Node)) accountOpen = false; }} onresize={() => { if (window.innerWidth > 900 && window.innerHeight > 600 && menuOpen) void closeMenu(); }} />
 <div class="shell">
 	{#if menuOpen}<button class="scrim" tabindex="-1" aria-label="Tutup menu" onclick={closeMenu}></button>{/if}
-	<aside id="admin-menu" class:open={menuOpen} aria-label="Navigasi Safar Gold">
-		<button class="close-menu" bind:this={closeMenuButton} onclick={closeMenu}>Tutup menu</button>
-		<a class="brand" href="/admin" onclick={() => menuOpen = false}><span class="brand-mark">S</span><span>Safar Gold<small>Sistem operasional</small></span></a>
-		<nav aria-label="Menu utama">
-			<p>MENU UTAMA</p>
-			{#each links.filter((link) => link.roles.includes(data.user.role)) as link}
-				<a href={link.href} class:active={current === link.label} aria-current={current === link.label ? 'page' : undefined} onclick={() => menuOpen = false}>{link.label}</a>
-			{/each}
-		</nav>
-		<div class="sidebar-foot">Safar Gold <span>·</span> Operasional</div>
+	<aside id="admin-menu" class:open={menuOpen} class:with-panel={expandedGroup !== ''} aria-label="Navigasi Safar Gold">
+		<div class="rail">
+			<button class="close-menu" bind:this={closeMenuButton} onclick={closeMenu}>Tutup menu</button>
+			<a class="brand" href="/admin" aria-label="Safar Gold - Dashboard" onclick={() => menuOpen = false}><img class="brand-logo" src={logo} alt="" /><span class="brand-label">Safar Gold<small>Sistem operasional</small></span></a>
+			<nav aria-label="Menu utama">
+				{#each navigation as group}
+					<div class="nav-group">
+						{#if group.items.length === 1}
+							<a class="rail-control" href={group.items[0].href} aria-label={group.label} class:active={activeGroup?.label === group.label} aria-current={activeGroup?.label === group.label ? 'page' : undefined} onclick={() => menuOpen = false}>
+								{@render menuIcon(group.items[0].href)}<span class="nav-label">{group.label}</span>
+							</a>
+						{:else}
+							<button class="rail-control" bind:this={groupButton} aria-label={group.label} class:active={activeGroup?.label === group.label} aria-expanded={expandedGroup === group.label} aria-controls="management-menu" onclick={() => groupOverride = expandedGroup === group.label ? '' : group.label}>
+								{@render menuIcon('/admin/stok')}<span class="nav-label">{group.label}</span><svg class="submenu-indicator" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 2 4 4-4 4" /></svg>
+							</button>
+							{#if expandedGroup === group.label}
+								<section class="subpanel" id="management-menu" aria-label={group.label}>
+									<div class="panel-heading"><h2>{group.label}</h2><button aria-label="Tutup submenu" onclick={collapseGroup}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button></div>
+									{#each group.items as link}
+										<a class="sub-link" href={link.href} aria-current={current === link.label ? 'page' : undefined} onclick={() => menuOpen = false}>{@render menuIcon(link.href)}<span>{link.label}</span></a>
+									{/each}
+								</section>
+							{/if}
+						{/if}
+					</div>
+				{/each}
+			</nav>
+			<div class="sidebar-foot"><button class="rail-control rail-logout" aria-label="Keluar dari akun" onclick={() => { signOutError = ''; logoutDialog.showModal(); }}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5v16h5m4-4 4-4-4-4m4 4H9"/></svg><span class="nav-label">Keluar</span></button></div>
+		</div>
 	</aside>
 	<div class="workspace" inert={menuOpen}>
 		<header class="topbar">
-			<div class="heading"><button class="menu" bind:this={menuButton} aria-label="Buka menu" aria-controls="admin-menu" aria-expanded={menuOpen} onclick={openMenu}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button><span class="crumb">Safar Gold <span>/</span> <strong>{current}</strong></span></div>
-			<div class="account"><span class="avatar" aria-hidden="true">{data.user.name.slice(0, 1).toUpperCase()}</span><span class="account-name">{data.user.name}<small>{data.user.role === 'cs' ? 'CS' : data.user.role === 'finance' ? 'Finance' : 'Admin'}</small></span><button class="logout" onclick={() => { signOutError = ''; logoutDialog.showModal(); }}>Keluar</button></div>
+			<div class="heading"><button class="menu" bind:this={menuButton} aria-label="Buka menu" aria-controls="admin-menu" aria-expanded={menuOpen} onclick={openMenu}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button><div class="page-heading"><strong>{current}</strong><span class="crumb">Safar Gold <span>/</span> {#if activeGroup && activeGroup.items.length > 1}{activeGroup.label}<span>/</span>{/if}{current}</span></div></div>
+			<details class="account" bind:this={accountDetails} bind:open={accountOpen}>
+				<summary class="account-trigger" bind:this={accountTrigger} aria-label={`Menu akun ${data.user.name}`}><span class="avatar" aria-hidden="true">{data.user.name.slice(0, 1).toUpperCase()}</span><span class="account-name">{data.user.name}<small>{data.user.role === 'cs' ? 'CS' : data.user.role === 'finance' ? 'Finance' : 'Admin'}</small></span><svg class="account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+				<div class="account-menu"><a href="/admin#keamanan" onclick={(event) => { accountOpen = false; if (page.url.pathname === '/admin' && page.url.hash === '#keamanan') { event.preventDefault(); const security = document.getElementById('keamanan') as HTMLDetailsElement | null; if (security) { security.open = true; security.scrollIntoView(); security.querySelector('summary')?.focus(); } } }}>Ubah kata sandi</a><button onclick={() => { accountOpen = false; signOutError = ''; logoutDialog.showModal(); }}>Keluar</button></div>
+			</details>
 		</header>
 		<div class="content">{@render children()}</div>
 	</div>
@@ -97,26 +156,98 @@
 </dialog>
 
 <style>
-	:global(body) { margin: 0; background: #f8f6f0; color: #211d19; font-family: system-ui, sans-serif; }
+	:global(body) { margin: 0; background: #f8f6f0; color: #242321; font-family: system-ui, sans-serif; }
 	:global(*) { box-sizing: border-box; }
-	.shell { display: flex; min-height: 100vh; }
-	aside { width: 238px; flex: 0 0 238px; background: #211c17; color: #f5efe3; display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh; }
-	.brand { display: flex; align-items: center; gap: 12px; padding: 24px 20px; color: #fff9ef; font: 600 1.2rem Georgia, serif; text-decoration: none; }
-	.brand-mark { display: grid; place-items: center; width: 38px; height: 38px; border: 1px solid #ba9650; color: #e4c27c; font-size: 1.3rem; }
-	.brand small, .account-name small { display: block; margin-top: 4px; color: #c9bda9; font: 400 .72rem system-ui, sans-serif; }
-	nav { padding: 20px 12px; } nav p { margin: 0 12px 12px; color: #c1b5a4; font-size: .68rem; font-weight: 700; letter-spacing: .08em; }
-	nav a { display: block; padding: 12px 14px; margin: 3px 0; border-radius: 7px; color: #eee7dc; text-decoration: none; font-size: .91rem; }
-	nav a:hover { background: #393128; } nav a.active { background: #4c3b22; color: #f7dda3; font-weight: 650; }
-	.sidebar-foot { margin: auto 24px 24px; padding-top: 18px; border-top: 1px solid #51483e; color: #c1b5a4; font-size: .75rem; } .sidebar-foot span { color: #d8ba7a; }
-	.workspace { min-width: 0; flex: 1; } .topbar { min-height: 76px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px clamp(20px, 3vw, 40px); background: #fff; border-bottom: 1px solid #e8e4d8; }
-	.heading, .account { display: flex; align-items: center; gap: 12px; } .crumb { color: #665f56; font-size: .875rem; } .crumb span { margin: 0 8px; color: #a69d90; } .crumb strong { color: #211d19; }
-	.avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: #eee4d0; color: #664b17; font-weight: 700; } .account-name { font-size: .85rem; font-weight: 650; } .account-name small { color: #665f56; }
-	button { font: inherit; cursor: pointer; } .menu, .logout, .dialog-actions button { min-height: 44px; padding: 9px 15px; border: 1px solid #d5cec2; border-radius: 8px; background: white; color: #29231c; } .menu { display: none; font-size: 1.1rem; } .logout { font-size: .85rem; }
-	button:focus-visible, a:focus-visible { outline: 3px solid #bd8e28; outline-offset: 3px; } button:disabled { opacity: .6; cursor: not-allowed; }
-	dialog { width: min(440px, calc(100% - 32px)); padding: 26px; border: 0; border-radius: 12px; color: #211d19; box-shadow: 0 16px 50px #0003; } dialog::backdrop { background: #17120cc0; } dialog h2 { margin: 0; font: 600 1.35rem Georgia, serif; } dialog p { color: #5d564d; line-height: 1.5; } dialog .error { color: #8e1e1e; } .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; } .dialog-actions .primary { background: #c89116; border-color: #c89116; color: #1a1a1a; font-weight: 700; }
-	.scrim, .close-menu { display: none; }
-	@media (max-width: 900px) { aside { position: fixed; z-index: 21; left: 0; visibility: hidden; transform: translateX(-100%); transition: transform .18s ease, visibility .18s; } aside.open { visibility: visible; transform: translateX(0); } .menu { display: inline-block; } .close-menu { display: block; align-self: flex-end; margin: 12px 12px 0; padding: 10px; border: 1px solid #6f6251; border-radius: 7px; background: transparent; color: #fff; } .scrim { display: block; position: fixed; z-index: 20; inset: 0; border: 0; background: #17120c99; } }
-	@media (max-width: 540px) { .account-name, .avatar { display: none; } .topbar { padding-inline: 16px; } }
+	.shell { --navy: #182332; --gold: #e7c77f; display: flex; gap: 12px; min-height: 100dvh; padding: 12px; }
+	aside { position: sticky; top: 12px; z-index: 20; flex: 0 0 80px; width: 80px; height: calc(100dvh - 24px); color: #ede9e1; }
+	aside.with-panel { flex-basis: 320px; width: 320px; }
+	.rail { width: 80px; height: 100%; display: flex; flex-direction: column; align-items: center; padding: 0 10px; background: var(--navy); border-radius: 18px; }
+	.brand { display: flex; justify-content: center; align-items: center; color: #ede9e1; text-decoration: none; flex: 0 0 76px; padding: 0; }
+	.brand-logo { width: 36px; height: 36px; object-fit: contain; }
+	.brand-label { display: none; }
+	nav { display: flex; flex-direction: column; gap: 8px; width: 100%; flex: 1; padding-top: 12px; border-top: 1px solid #354255; }
+	.rail-control { position: relative; display: flex; align-items: center; justify-content: center; width: 52px; min-height: 48px; padding: 0; margin: 0 auto; border: 1px solid transparent; border-radius: 14px; color: #ede9e1; background: transparent; text-decoration: none; }
+	svg { width: 22px; height: 22px; flex-shrink: 0; }
+	.rail-control:hover { background: #344255; color: #fffdf8; }
+	.rail-control[aria-expanded="true"] { border-color: var(--gold); }
+	.rail-control.active { background: var(--gold); color: #182332; border-radius: 12px; }
+	.rail-control.active:hover { background: #f0d99e; }
+	.submenu-indicator { position: absolute; right: 3px; bottom: 5px; width: 10px; height: 10px; }
+	.rail-control[aria-expanded="true"] .submenu-indicator { transform: rotate(90deg); }
+	.nav-label { position: absolute; z-index: 25; left: calc(100% + 18px); top: 50%; transform: translateY(-50%); padding: 10px 14px; background: #182332; border-radius: 8px; color: #ede9e1; font-size: .85rem; font-weight: 600; white-space: nowrap; visibility: hidden; opacity: 0; pointer-events: none; }
+	.rail-control:hover .nav-label, .rail-control:focus-visible .nav-label { visibility: visible; opacity: 1; }
+	@media (min-width: 901px) and (min-height: 601px) {
+		.with-panel .rail { border-radius: 18px 0 0 18px; }
+		.with-panel .rail-control .nav-label { left: calc(100% + 258px); }
+		.with-panel .rail-control[aria-expanded="true"] .nav-label { display: none; }
+		.nav-label::before { content: ''; position: absolute; left: -6px; top: calc(50% - 6px); width: 12px; height: 12px; background: #182332; transform: rotate(45deg); }
+	}
+	.sidebar-foot { display: grid; place-items: center; width: 100%; flex: 0 0 72px; border-top: 1px solid #354255; }
+	.avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--gold); color: #242321; font-weight: 700; flex-shrink: 0; }
+	.subpanel { position: absolute; top: 0; bottom: 0; left: 80px; width: 240px; overflow-y: auto; padding: 0 16px 16px; background: #202e3e; border-left: 1px solid #354255; border-radius: 0 18px 18px 0; scrollbar-width: thin; scrollbar-color: #aab3bf #202e3e; }
+	.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 76px; margin-bottom: 12px; border-bottom: 1px solid #354255; }
+	.panel-heading h2 { margin: 0; color: #fffaf0; font-size: 1rem; font-weight: 700; }
+	.panel-heading button { display: grid; place-items: center; min-width: 44px; min-height: 44px; border: 0; border-radius: 8px; color: #b9c3ce; background: transparent; }
+	.panel-heading button svg { width: 18px; height: 18px; }
+	.panel-heading button:hover { background: #405169; }
+	.sub-link { position: relative; display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 12px; margin-bottom: 6px; color: #f5f0e8; border: 1px solid transparent; border-radius: 8px; text-decoration: none; font-size: .9rem; font-weight: 550; }
+	.sub-link svg { width: 20px; height: 20px; }
+	.sub-link:hover { background: #405169; }
+	.sub-link:focus-visible, .panel-heading button:focus-visible { outline: 3px solid #f5d488; outline-offset: -3px; }
+	.sub-link[aria-current="page"] { background: #35465a; color: #fffaf0; font-weight: 700; }
+	.sub-link[aria-current="page"]::before { content: ''; position: absolute; left: 0; top: 11px; bottom: 11px; width: 2px; border-radius: 2px; background: var(--gold); }
+	.sub-link[aria-current="page"]:hover { background: #405169; }
+	.workspace { min-width: 0; flex: 1; }
+	.topbar { position: sticky; top: 12px; z-index: 10; min-height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 24px; background: #fffcf5; color: #242321; border: 1px solid #e9e1d2; border-radius: 12px; }
+	.heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
+	.page-heading { display: grid; gap: 2px; min-width: 0; } .page-heading > strong { font-size: .95rem; color: #202b3a; }
+	.crumb { font-size: .8rem; color: #625c53; line-height: 1.5; }
+	.crumb span { margin: 0 8px; color: #806225; }
+	.account { position: relative; flex-shrink: 0; }
+	.account-trigger { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 5px 8px; border-radius: 9px; cursor: pointer; list-style: none; }
+	.account-trigger::-webkit-details-marker { display: none; } .account-trigger:hover, .account[open] .account-trigger { background: #f3eee3; }
+	.account-trigger:focus-visible { outline: 3px solid #bd8e28; outline-offset: 2px; }
+	.account-chevron { width: 16px; height: 16px; } .account[open] .account-chevron { transform: rotate(180deg); }
+	.account-menu { position: absolute; z-index: 30; right: 0; top: calc(100% + 10px); min-width: 210px; padding: 6px; border: 1px solid #e9e1d2; border-radius: 10px; background: #fffcf5; box-shadow: 0 12px 28px #18233226; }
+	.account-menu a, .account-menu button { display: block; width: 100%; padding: 12px; border: 0; border-radius: 7px; background: transparent; color: #202b3a; text-align: left; text-decoration: none; font: inherit; font-size: .875rem; }
+	.account-menu a:hover, .account-menu button:hover { background: #f3eee3; }
+	.account-name { font-size: .875rem; font-weight: 650; max-width: 200px; overflow-wrap: anywhere; }
+	.brand small { display: block; margin-top: 4px; color: #d4cabb; font-size: .75rem; font-weight: 400; }
+	.account-name small { display: block; margin-top: 4px; color: #625c53; font-size: .75rem; font-weight: 400; }
+	button { font: inherit; cursor: pointer; }
+	button:focus-visible, a:focus-visible { outline: 3px solid #bd8e28; outline-offset: 3px; }
+	button:disabled { opacity: .6; cursor: not-allowed; }
+	.menu, .close-menu { display: none; }
+	.scrim { display: none; }
+	dialog { width: min(440px, calc(100% - 32px)); padding: 26px; border: 0; border-radius: 12px; color: #242321; box-shadow: 0 16px 50px #0003; }
+	dialog::backdrop { background: #17120cc0; }
+	dialog h2 { margin: 0; font: 600 1.35rem system-ui, sans-serif; }
+	dialog p { color: #5d564d; line-height: 1.5; }
+	dialog .error { color: #8e1e1e; }
+	.dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }
+	.dialog-actions button { min-height: 44px; padding: 9px 15px; border: 1px solid #d5cec2; border-radius: 8px; background: white; color: #29231c; }
+	.dialog-actions .primary { background: #e7c77f; border-color: #e7c77f; color: #242321; font-weight: 700; }
+	@media (max-width: 900px), (max-height: 600px) {
+		.shell { padding: 8px; gap: 0; }
+		aside, aside.with-panel { position: fixed; top: 8px; bottom: 8px; left: 8px; width: min(320px, calc(100vw - 32px)); height: calc(100dvh - 16px); visibility: hidden; transform: translateX(calc(-100% - 16px)); transition: transform .18s ease, visibility .18s; }
+		aside.open { visibility: visible; transform: translateX(0); }
+		.rail { width: 100%; padding: 16px; border-radius: 18px; align-items: stretch; background: var(--navy); }
+		.close-menu { display: block; align-self: flex-end; min-height: 44px; padding: 8px 12px; border: 1px solid #847862; border-radius: 8px; background: transparent; color: #ede9e1; }
+		.brand { justify-content: flex-start; gap: 12px; flex: 0 0 auto; padding: 12px 0 24px; }
+		.brand-label { display: block; font-weight: 650; }
+		nav { overflow-y: auto; min-height: 0; padding-top: 12px; }
+		.submenu-indicator { position: static; width: 16px; height: 16px; margin-left: auto; }
+		.rail-control { justify-content: flex-start; gap: 14px; width: 100%; padding: 12px; }
+		.nav-label { position: static; transform: none; padding: 0; background: none; color: inherit; visibility: visible; opacity: 1; white-space: normal; }
+		.subpanel { position: static; width: auto; margin: 8px 0 0 24px; padding: 8px; border-radius: 12px; overflow: visible; }
+		.panel-heading { display: none; }
+		.sidebar-foot { display: flex; align-items: center; flex: 0 0 auto; padding: 16px 0 0; }
+		.rail-logout { width: auto; flex: 1; }
+		.scrim { display: block; position: fixed; z-index: 19; inset: 0; border: 0; background: #17120c99; }
+		.topbar { top: 8px; padding: 12px 16px; }
+		.menu { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 8px; border: 1px solid #c9beaa; border-radius: 8px; background: transparent; color: #242321; }
+	}
+	@media (max-width: 540px) { .account-name { display: none; } .topbar { gap: 8px; padding-inline: 12px; } .crumb { font-size: .78rem; } .crumb span { margin: 0 4px; } }
 	@media (prefers-reduced-motion: reduce) { aside { transition: none; } }
-	@media print { aside, .topbar, .scrim { display: none !important; } .shell { display: block; min-height: 0; } }
+	@media print { aside, .topbar, .scrim { display: none !important; } .shell { display: block; min-height: 0; padding: 0; } }
 </style>

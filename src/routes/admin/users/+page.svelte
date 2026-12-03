@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '#lib/admin-workspace.css';
 	import { getContext } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import type { ActionData, PageData } from './$types';
@@ -10,10 +11,10 @@
 <svelte:head><title>Pengguna — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main data-unsaved={createDirty}>
 
-	<section>
+	<section class="admin-workspace">
 		<h1>Pengguna</h1>
 		<p>Buat akun CS, Finance, atau kios dan lihat pengguna yang sudah terdaftar.</p>
-		<h2>Buat akun</h2>
+		<div class="page-grid"><div class="page-panel"><h2>Buat akun</h2>
 		{#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
 		{#if form?.success}<p class="success" role="status">Akun berhasil dibuat.</p>{/if}
 		<form method="POST" oninput={() => { createDirty = true; }} onchange={() => { createDirty = true; }} onsubmit={() => { createDirty = false; }}>
@@ -24,7 +25,7 @@
 			<p id="password-help">Minimal 12 karakter. Sampaikan kata sandi awal kepada petugas melalui cara yang aman.</p>
 			<button type="submit">Buat akun</button>
 		</form>
-		<h2>Daftar pengguna</h2>
+		</div><div class="page-panel user-list"><h2>Daftar pengguna</h2>
 		{#if form?.kioskError}<p class="error" role="alert">{form.kioskError}</p>{/if}
 		{#if form?.kioskMessage}<p class="success" role="status">{form.kioskMessage}</p>{/if}
 		{#if form?.staffError}<p class="error" role="alert">{form.staffError}</p>{/if}
@@ -32,6 +33,7 @@
 		{#if data.users.length === 0}<p>Belum ada pengguna pada halaman ini.</p>{:else}
 		<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>{#each data.users as user (user.id)}<tr><td>{user.name}</td><td>{user.email}</td><td>{user.role === 'cs' ? 'CS' : user.role === 'finance' ? 'Finance' : user.role === 'kiosk' ? 'Kios' : user.role === 'admin' ? 'Admin' : (user.role ?? 'Tidak ditetapkan')}</td><td>{user.banned ? 'Nonaktif' : 'Aktif'}</td><td>{#if user.role === 'kiosk' || user.role === 'cs' || user.role === 'finance'}<form method="POST" onsubmit={async (event) => { event.preventDefault(); const target = event.currentTarget; if (await confirmAction(user.banned ? `Aktifkan kembali akun ${user.name}?` : `Nonaktifkan akun ${user.name} dan cabut semua sesi masuknya?${user.role === 'cs' ? ' Sesi pelayanan tetap pada CS ini hingga dialihkan admin. Tablet tetap terhubung sampai sesi dialihkan atau sambungan diputus.' : ''}`)) target.submit(); }}><input type="hidden" name="userId" value={user.id} /><input type="hidden" name="operation" value={user.role === 'kiosk' ? (user.banned ? 'enable-kiosk' : 'disable-kiosk') : (user.banned ? 'enable-staff' : 'disable-staff')} /><button type="submit" class="secondary" aria-label={`${user.banned ? 'Aktifkan' : 'Nonaktifkan'} akun ${user.name}`}>{user.banned ? 'Aktifkan' : 'Nonaktifkan'}</button></form>{:else}—{/if}</td></tr>{/each}</tbody></table></div>{/if}
 		<nav aria-label="Halaman pengguna"><a aria-disabled={data.page === 1} href={data.page === 1 ? undefined : `?page=${data.page - 1}`}>Sebelumnya</a><span>Halaman {data.page}</span><a aria-disabled={!data.hasNext} href={data.hasNext ? `?page=${data.page + 1}` : undefined}>Berikutnya</a></nav>
+		</div></div>
 	</section>
 </main>
 
@@ -61,4 +63,6 @@
 	tr:last-child td { border-bottom: 0; }
 	nav { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin-top: 18px; }
 	a[aria-disabled="true"] { color: #777; text-decoration: none; }
+
+
 </style>

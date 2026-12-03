@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '#lib/admin-workspace.css';
 	import { onMount } from 'svelte';
 	type Entry = { name: string; unit: string; amount: string };
 	type Prices = { id: string; published_at: string; entries: Entry[] };
@@ -82,15 +83,15 @@
 <svelte:head><title>Harga acuan — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main data-unsaved={Boolean(pending || (entries.some((entry) => entry.name || entry.unit || entry.amount) && JSON.stringify(entries) !== savedEntries))}>
 
-	<section>
+	<section class="admin-workspace">
 		<h1>Harga acuan</h1>
 		<p>Masukkan harga dalam rupiah dan satuannya. Harga ini ditampilkan sebagai acuan dan belum digunakan untuk menghitung transaksi.</p>
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		{#if message}<p role="status">{message}</p>{/if}
-		<h2>Harga yang dipublikasikan</h2>
+		<div class="page-grid"><div class="page-panel"><h2>Harga yang dipublikasikan</h2>
 		{#if loading}<p>Memuat harga…</p>{:else if !currentReady}<p>Harga saat ini belum dapat dipastikan.</p>{:else if !current}<p>Belum ada harga acuan.</p>{:else}<p>Diperbarui {new Date(current.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p><ul>{#each current.entries as entry}<li>{entry.name}: Rp {entry.amount} / {entry.unit}</li>{/each}</ul>{/if}
 		{#if !loading && !currentReady}<button class="secondary" onclick={() => { error = ''; void loadCurrent().catch(() => {}); }}>Muat ulang harga</button>{/if}
-		<h2>Siapkan harga baru</h2>
+		</div><div class="page-panel"><h2>Siapkan harga baru</h2>
 		<p>Daftar baru menggantikan seluruh daftar yang ditampilkan. Periksa setiap baris sebelum menerbitkan.</p>
 		{#if review}
 			<h3>Tinjau harga</h3><ul>{#each entries as entry}<li>{entry.name}: Rp {entry.amount} / {entry.unit}</li>{/each}</ul>
@@ -105,12 +106,13 @@
 				<div class="actions"><button type="button" class="secondary" disabled={entries.length >= 20} onclick={() => entries = [...entries, { name: '', unit: '', amount: '' }]}>Tambah harga</button><button disabled={loading || storageError || !currentReady}>Tinjau harga</button></div>
 			</form>
 		{/if}
-		<h2>Riwayat publikasi</h2>
+		</div></div><div class="page-panel history-panel"><h2>Riwayat publikasi</h2>
 		<p>Nama penerbit mengikuti nama akun saat ini. Harga dalam riwayat adalah daftar yang diterbitkan pada waktu tersebut.</p>
 		{#if historyError}<p class="error" role="alert">{historyError}</p>{:else if historyLoading}<p>Memuat riwayat…</p>{:else if publications.length === 0}<p>Belum ada publikasi harga.</p>{:else}
 			<ol class="history">{#each publications as publication (publication.id)}<li><strong>{new Date(publication.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB · {publication.publisher_name}</strong><ul>{#each publication.entries as entry}<li>{entry.name}: Rp {entry.amount} / {entry.unit}</li>{/each}</ul></li>{/each}</ol>
 		{/if}
 		<nav class="actions" aria-label="Halaman riwayat harga"><button class="secondary" disabled={historyLoading || historyCursors.length === 1} onclick={() => loadHistory(historyCursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {historyCursors.length}</span><button class="secondary" disabled={historyLoading || !historyNext} onclick={() => historyNext && loadHistory([...historyCursors, historyNext])}>Berikutnya</button><button class="secondary" disabled={historyLoading} onclick={() => loadHistory([null])}>Muat ulang riwayat</button></nav>
+		</div>
 	</section>
 </main>
 
@@ -135,4 +137,8 @@
 	.history > li { padding: 12px 0; border-bottom: 1px solid #e8e4d8; }
 	.history strong { color: #1a1a1a; }
 	.error { padding: 12px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }
+
+
+	.history-panel { margin-top: 24px; }
+
 </style>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import '#lib/dashboard-controls.css';
 	type Draft = { id: string; body: string; created_at: string; author: string };
 	type Pending = { id: string; body: string };
 	type Publication = { id: string; draft_id: string; body: string; published_at: string; publisher: string };
@@ -83,7 +84,7 @@
 	});
 </script>
 
-<details data-unsaved={Boolean(body || pending || pendingPublication)}>
+<details class="dashboard-tool" data-unsaved={Boolean(body || pending || pendingPublication)}>
 	<summary>Draf naskah persetujuan pemeriksaan</summary>
 	<p>Siapkan dan tinjau redaksi Safar. Penetapan naskah tidak mencatat persetujuan pelanggan atau memberi izin memotong barang.</p>
 	<h3>Naskah yang ditetapkan</h3>
@@ -118,7 +119,7 @@
 </details>
 <style>
 	details { margin-top: 36px; max-width: 720px; }
-	summary { cursor: pointer; font-weight: 600; }
+	summary { cursor: pointer; font-weight: 700; font-size: 1.1rem; }
 	p { color: #606060; line-height: 1.5; }
 	form { display: grid; gap: 12px; }
 	textarea { width: 100%; box-sizing: border-box; padding: 12px; font: inherit; border: 1px solid #c9c5bb; border-radius: 8px; resize: vertical; }

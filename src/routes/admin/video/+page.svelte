@@ -1,4 +1,5 @@
 <script lang="ts">
+	import '#lib/admin-workspace.css';
 	import { onMount } from 'svelte';
 	import '../../../lib/video-tokens.css';
 	import logo from '#lib/assets/safar-logo.webp';
@@ -68,20 +69,21 @@
 	});
 </script>
 <svelte:head><title>Video TV | Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main data-unsaved={Boolean(selected || pending)}><section>
+<main data-unsaved={Boolean(selected || pending)}><section class="admin-workspace">
 	<h1>Video TV portrait</h1><p>Unggah video MP4 hingga 50 MiB, periksa video, lalu terbitkan untuk TV. Hanya satu video aktif pada satu waktu.</p>
-	{#if pending}<p>Unggahan {pending.name} belum dipastikan. Pilih file yang sama untuk mencoba ulang, atau periksa dan hentikan permintaan.</p>{/if}
+	<div class="page-grid"><div class="page-panel">{#if pending}<p>Unggahan {pending.name} belum dipastikan. Pilih file yang sama untuk mencoba ulang, atau periksa dan hentikan permintaan.</p>{/if}
 	<label>File video <input bind:this={fileInput} type="file" accept="video/mp4" disabled={busy || storageError} onchange={(e) => { selected = e.currentTarget.files?.[0] ?? null; }} /></label>
 	<button onclick={upload} disabled={!selected || busy || storageError}>{pending ? 'Coba unggah lagi' : 'Unggah video'}</button>
 	{#if pending}<button class="secondary" onclick={resolve} disabled={busy || storageError}>Periksa dan hentikan jika belum tersimpan</button>{/if}
 	{#if problem}<p role="alert" class="error">{problem}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
-	<h2>Video tersimpan</h2><button class="secondary" onclick={load} disabled={loading || busy}>Muat ulang daftar</button>
+	</div><div class="page-panel"><h2>Video tersimpan</h2><button class="secondary" onclick={load} disabled={loading || busy}>Muat ulang daftar</button>
 	{#if loading}<p>Memuat video…</p>{:else if ready && !videos.length}<p>Belum ada video yang diunggah.</p>{:else if ready}
 		{#each videos as video (video.id)}<article><h3>{video.filename}</h3><p>{video.active ? 'Video aktif untuk TV' : 'Belum aktif'}</p>
 			<!-- svelte-ignore a11y_media_has_caption: Captions are provided in the uploaded content when available. -->
 			<video controls preload="metadata" poster={logo} src={`/api/portrait-video/${video.id}`} aria-label={`Pratinjau ${video.filename}`}></video>
 			<button disabled={busy || !ready || video.active} onclick={() => publish(video.id)}>Terbitkan untuk TV</button></article>{/each}
 	{/if}
+	</div></div>
 </section></main>
 <style>
 	:global(body) { margin: 0; background: var(--video-paper); color: var(--video-ink); font-family: var(--video-sans); }
@@ -90,4 +92,8 @@
 	button { min-height: 44px; padding: 12px 16px; background: var(--video-gold); border: 1px solid var(--video-focus); border-radius: 8px; font: inherit; cursor: pointer; } button:disabled { opacity: .55; cursor: not-allowed; } button:active { opacity: .8; }
 	button:focus-visible, input:focus-visible { outline: 3px solid var(--video-focus); outline-offset: 3px; } .secondary { background: var(--video-surface); }
 	article { padding: 20px 0; border-bottom: 1px solid var(--video-border); } video { display: block; width: min(100%, 300px); max-height: 400px; background: var(--video-dark); margin-bottom: 12px; } .error { color: var(--video-error); }
+
+
+	article video { width: min(100%, 225px); height: auto; max-height: none; aspect-ratio: 9 / 16; object-fit: contain; }
+
 </style>

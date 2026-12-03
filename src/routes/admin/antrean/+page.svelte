@@ -1,4 +1,5 @@
 ﻿<script lang="ts">
+	import '#lib/admin-workspace.css';
 	import { getContext } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { onMount } from 'svelte';
@@ -357,7 +358,7 @@
 <svelte:head><title>Nomor antrean — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main data-unsaved={Boolean(selected && (identityDirty || source !== (selected.discovery_source ?? '') || ownership !== (selected.gold_ownership ?? '') || (itemCount ?? null) !== selected.item_count || intent !== (selected.transaction_intent ?? '')))}>
 
-	<section>
+	<section class="admin-workspace">
 		<h1>Nomor antrean</h1>
 		<p class="intro">Buat nomor dan catat pemanggilan pelanggan. Nomor yang dipanggil ditampilkan di TV.</p>
 		<div class="actions" aria-label="Buat nomor antrean">
@@ -374,10 +375,10 @@
 		{#if pendingCancellation}<div class="message"><p>Hasil pembatalan atau pemulihan belum dapat dipastikan.</p><button class="secondary" disabled={callingId !== null} onclick={() => changeCancellation(pendingCancellation!.ticketId, pendingCancellation!.action)}>Coba lagi pembatalan</button><button class="secondary" disabled={callingId !== null} onclick={discardCancellation}>Hapus permintaan tertunda</button></div>{/if}
 		{#if serviceMessage}<p role="status">{serviceMessage}</p>{/if}
 		{#if issued}<div class="issued" role="status"><span>Nomor berhasil dibuat</span><strong>{number(issued)}</strong><span>{label(issued.lane)} · {issued.service_date}</span>{#if issued.status === "waiting" || issued.status === "called"}<a href={`/admin/antrean/tiket/${issued.id}`}>Buka tiket untuk dicetak</a>{/if}</div>{/if}
-		<div class="list-heading" id="pemeriksaan-tertunda"><div><h2>Pemeriksaan tertunda saya</h2><p>Catatan terakhir yang berstatus tertunda, termasuk sesi dari hari sebelumnya. Langkah yang belum dicatat tidak ditampilkan.</p></div><button class="secondary" disabled={inspectionsLoading} onclick={() => loadPendingInspections([null])}>Muat ulang pemeriksaan tertunda</button></div>
+		<div class="page-grid queue-grid"><div class="page-panel"><div class="list-heading" id="pemeriksaan-tertunda"><div><h2>Pemeriksaan tertunda saya</h2><p>Catatan terakhir yang berstatus tertunda, termasuk sesi dari hari sebelumnya. Langkah yang belum dicatat tidak ditampilkan.</p></div><button class="secondary" disabled={inspectionsLoading} onclick={() => loadPendingInspections([null])}>Muat ulang pemeriksaan tertunda</button></div>
 		{#if inspectionsError}<p class="message" role="alert">{inspectionsError}</p>{:else if inspectionsLoading}<p>Memuat pemeriksaan tertunda…</p>{:else if inspections.length === 0}<p>Tidak ada catatan pemeriksaan tertunda.</p>{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Tanggal antrean</th><th>Barang</th><th>Tahap dan pemeriksaan</th><th>Tindakan</th></tr></thead><tbody>{#each inspections as inspection (inspection.id)}<tr><td>{number(inspection)}</td><td>{inspection.service_date}</td><td>{inspection.description}</td><td>{inspection.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {inspectionKinds[inspection.kind]}</td><td><button class="secondary" disabled={intakeBusy} onclick={() => selectSession(inspection.ticket_id)} aria-label={`Buka sesi ${number(inspection)} tanggal ${inspection.service_date}`}>Buka sesi</button></td></tr>{/each}</tbody></table></div>{/if}
 		<nav class="pagination" aria-label="Halaman pemeriksaan tertunda"><button class="secondary" disabled={inspectionsLoading || inspectionCursors.length === 1} onclick={() => loadPendingInspections(inspectionCursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {inspectionCursors.length}</span><button class="secondary" disabled={inspectionsLoading || !nextInspectionCursor} onclick={() => nextInspectionCursor && loadPendingInspections([...inspectionCursors, nextInspectionCursor])}>Berikutnya</button></nav>
-		<div class="list-heading" id="sesi-saya"><div><h2>Sesi saya</h2><p>Daftar sesi yang Anda mulai, termasuk dari hari sebelumnya.</p></div><button class="secondary" disabled={sessionsLoading} onclick={() => loadSessions(sessionCursors)}>Muat ulang sesi</button></div>
+		</div><div class="page-panel"><div class="list-heading" id="sesi-saya"><div><h2>Sesi saya</h2><p>Daftar sesi yang Anda mulai, termasuk dari hari sebelumnya.</p></div><button class="secondary" disabled={sessionsLoading} onclick={() => loadSessions(sessionCursors)}>Muat ulang sesi</button></div>
 		{#if data.user.role === 'cs'}<CustomerSessionSearch open={selectSession} disabled={intakeBusy} />{/if}
 		<form class="session-search" onsubmit={(event) => { event.preventDefault(); void searchSession(); }}>
 			<label>Tanggal antrean<input type="date" required bind:value={searchDate} disabled={searchBusy} oninput={clearSearchResult} /></label>
@@ -395,8 +396,11 @@
 			<span>Halaman {sessionCursors.length}</span>
 			<button class="secondary" disabled={sessionsLoading || !nextSessionCursor} onclick={() => nextSessionCursor && loadSessions([...sessionCursors, nextSessionCursor])}>Sesi berikutnya</button>
 		</nav>
+		</div></div>
 		{#if intakeError}<p class="message" role="alert">{intakeError}</p>{/if}
 		{#if selected}
+			<nav class="session-jump" aria-label="Navigasi pelayanan"><button type="button" class="secondary" onclick={() => document.getElementById('pelayanan-aktif')?.scrollIntoView()}>Pelayanan aktif</button><button type="button" class="secondary" onclick={() => document.getElementById('nomor-hari-ini')?.scrollIntoView()}>Nomor hari ini</button></nav>
+			<div id="pelayanan-aktif">
 			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerIdentity ticketId={selected.ticket_id} onDirtyChange={(dirty) => identityDirty = dirty} />{/key}{/if}
 			{#key selected.ticket_id}<ServiceStage ticketId={selected.ticket_id} {graphql} />{/key}
 			<ReferencePrices />
@@ -420,8 +424,9 @@
 				{#if intakeMessage}<p role="status">{intakeMessage}</p>{/if}
 			</form>
 			{#key selected.ticket_id}<OrderDraft ticketId={selected.ticket_id} intent={selected.transaction_intent} revision={itemRevision} {graphql} /><DeskAssignment ticketId={selected.ticket_id} /><ServiceItems ticketId={selected.ticket_id} {graphql} onItemsChanged={() => itemRevision++} onInspectionChanged={() => { itemRevision++; void loadPendingInspections([null]); }} />{/key}
+			</div>
 		{/if}
-		<div class="list-heading"><div><h2>Nomor hari ini</h2><p>Urut dari nomor terbaru, hingga 100 nomor per halaman.</p></div><button class="secondary" disabled={loading} onclick={refresh}>Muat ulang</button></div>
+		<div class="queue-today" id="nomor-hari-ini">{#if selected}<button type="button" class="secondary" onclick={() => document.getElementById('pelayanan-aktif')?.scrollIntoView()}>Kembali ke pelayanan aktif</button>{/if}<div class="list-heading"><div><h2>Nomor hari ini</h2><p>Urut dari nomor terbaru, hingga 100 nomor per halaman.</p></div><button class="secondary" disabled={loading} onclick={refresh}>Muat ulang</button></div>
 		{#if loading}<p>Memuat antrean…</p>
 		{:else if tickets.length === 0}<p>{cursors.length === 1 ? 'Belum ada nomor yang diterbitkan hari ini.' : 'Tidak ada nomor pada halaman ini. Kembali ke halaman sebelumnya atau muat ulang halaman pertama.'}</p>
 		{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Layanan</th><th>Tanggal</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>{#each tickets as ticket (ticket.id)}<tr><td><strong>{number(ticket)}</strong></td><td>{label(ticket.lane)}</td><td>{ticket.service_date}</td><td>{ticket.status === 'waiting' ? 'Menunggu' : ticket.status === 'absent' ? 'Tidak hadir' : ticket.status === 'cancelled' ? 'Dibatalkan' : 'Dipanggil'}</td><td>{#if ticket.status === 'waiting'}<button class="secondary" disabled={callingId !== null} onclick={() => call(ticket.id)} aria-label={`Panggil ${number(ticket)}`}>{callingId === ticket.id ? 'Memproses…' : 'Panggil'}</button> <button class="secondary" disabled={callingId !== null || pendingCancellation !== null || storageError} onclick={() => changeCancellation(ticket.id, 'cancel')} aria-label={`Batalkan ${number(ticket)}`}>Batalkan nomor</button>{:else if ticket.status === 'cancelled'}<button class="secondary" disabled={callingId !== null || pendingCancellation !== null || storageError} onclick={() => changeCancellation(ticket.id, 'restore')} aria-label={`Pulihkan ${number(ticket)} ke antrean`}>Pulihkan antrean</button>{:else if (ticket.can_open_service || ticket.can_start_service) && ticket.status === 'called'}{#if ticket.can_start_service}<button class="secondary" disabled={callingId !== null} onclick={() => openSession(ticket)} aria-label={`Mulai sesi ${number(ticket)}`}>Mulai sesi</button>{/if} {#if ticket.can_open_service}<button class="secondary" disabled={callingId !== null || pendingRecall !== null || storageError} onclick={() => recall(ticket.id)} aria-label={`Panggil ulang ${number(ticket)}`}>Panggil ulang</button> {#if ticket.can_change_absence}<button class="secondary" disabled={callingId !== null || pendingAbsence !== null || storageError} onclick={() => changeAbsence(ticket.id, 'absent')} aria-label={`Tandai ${number(ticket)} tidak hadir`}>Tidak hadir</button>{/if}{/if}{:else if ticket.can_change_absence && ticket.status === 'absent'}<button class="secondary" disabled={callingId !== null || pendingAbsence !== null || storageError} onclick={() => changeAbsence(ticket.id, 'restore')} aria-label={`Pulihkan ${number(ticket)}`}>Pulihkan status</button>{:else}—{/if} {#if ticket.status === "waiting" || ticket.status === "called"}<a href={`/admin/antrean/tiket/${ticket.id}`} aria-label={`Cetak tiket ${number(ticket)}`}>Cetak tiket</a>{/if} <button class="secondary" onclick={() => historyTicket = ticket} aria-label={`Lihat riwayat ${number(ticket)}`}>Riwayat</button></td></tr>{/each}</tbody></table></div>{/if}
@@ -431,6 +436,7 @@
 			<span>Halaman {cursors.length}</span>
 			<button class="secondary" disabled={loading || saving || callingId !== null || !nextCursor} onclick={() => nextCursor && loadPage([...cursors, nextCursor])}>Halaman berikutnya</button>
 		</nav>
+		</div>
 	</section>
 </main>
 
@@ -468,4 +474,14 @@
 	th { color: #606060; font-size: .8rem; }
 	tr:last-child td { border-bottom: 0; }
 	@media (max-width: 600px) { .actions { flex-direction: column; } .actions button { width: 100%; } }
+
+
+	.page-panel .list-heading { margin-top: 0; align-items: start; flex-wrap: wrap; }
+	.page-panel .list-heading button { flex-shrink: 0; }
+	.queue-today { margin-top: 24px; padding: 24px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
+	.queue-today .list-heading { margin-top: 0; }
+	@media (max-width: 600px) { .page-panel .list-heading { flex-wrap: wrap; } .queue-today { padding: 18px; } }
+
+	.session-jump { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0; }
+	#pelayanan-aktif, #nomor-hari-ini { scroll-margin-top: 100px; }
 </style>

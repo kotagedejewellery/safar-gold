@@ -73,13 +73,13 @@
 <style>
 	:global(*) { box-sizing: border-box; }
 	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
-	header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px clamp(20px, 4vw, 64px); background: #211c17; color: #fff9ef; border-bottom: 1px solid #51483e; font-size: clamp(1rem, 1.5vw, 1.4rem); }
+	header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px clamp(20px, 4vw, 64px); background: #182332; color: #fff9ef; border-bottom: 1px solid #354255; font-size: clamp(1rem, 1.5vw, 1.4rem); }
 	header span { color: #e5d7bf; } .brand { display: flex; align-items: center; gap: 14px; } .brand img { width: clamp(40px, 3.5vw, 56px); height: clamp(40px, 3.5vw, 56px); object-fit: contain; }
 	main { min-height: 100vh; }
-	h1 { margin: clamp(28px, 4vw, 60px) clamp(20px, 4vw, 64px) 24px; font: clamp(2rem, 3vw, 3.5rem) Georgia, serif; }
+	h1 { margin: clamp(28px, 4vw, 60px) clamp(20px, 4vw, 64px) 24px; color: #202b3a; font: 700 clamp(2rem, 3vw, 3.5rem) system-ui, sans-serif; }
 	.lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding: 0 clamp(20px, 4vw, 64px) 48px; }
 	section { min-width: 0; padding: clamp(24px, 3vw, 48px); border: 1px solid #ded6c8; border-radius: 12px; background: white; }
-	h2 { margin: 0 0 32px; font: clamp(1.5rem, 2.2vw, 2.5rem) Georgia, serif; }
+	h2 { margin: 0 0 32px; color: #202b3a; font: 700 clamp(1.5rem, 2.2vw, 2.5rem) system-ui, sans-serif; }
 	.label { margin: 24px 0 8px; color: #606060; font-size: clamp(1rem, 1.4vw, 1.4rem); }
 	.number { margin: 0; color: #9b7110; font-size: clamp(3rem, 7vw, 6rem); font-weight: 700; font-variant-numeric: tabular-nums; }
 	.waiting { min-height: 2em; margin: 0; font-size: clamp(1.15rem, 1.7vw, 1.8rem); line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
