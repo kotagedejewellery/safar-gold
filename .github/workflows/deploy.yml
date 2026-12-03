@@ -81,9 +81,12 @@ jobs:
           psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/035_session_customer_identity.sql
           psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/036_manual_stock.sql
           psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/037_stock_corrections.sql
-      - run: npx vitest run
+      - run: npx vitest run --silent=passed-only
       - run: npm run build
       - run: docker build -t safar-system-check .
+      - run: node scripts/test-production-migrations.mjs safar-system-check
+      - run: node scripts/test-production-compose.mjs safar-system-check
+      - run: node scripts/test-deploy-production.mjs safar-system-check
 
   deploy:
     if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
@@ -107,20 +110,4 @@ jobs:
           VPS_HOST: ${{ secrets.VPS_HOST }}
           VPS_USER: ${{ secrets.VPS_USER }}
         run: |
-          ssh -i ~/.ssh/id_ed25519 "${VPS_USER}@${VPS_HOST}" "DEPLOY_SHA=${DEPLOY_SHA} bash -s" <<'EOF'
-          set -Eeuo pipefail
-          cd /opt/apps/safar-system
-          git fetch --depth=1 origin "$DEPLOY_SHA"
-          git checkout --detach "$DEPLOY_SHA"
-          docker compose --env-file .env.production -f compose.production.yml config -q
-          docker compose --env-file .env.production -f compose.production.yml up -d --build
-          for attempt in {1..24}; do
-            container_id=$(docker compose --env-file .env.production -f compose.production.yml ps -q app)
-            health=$(docker inspect --format '{{.State.Health.Status}}' "$container_id" 2>/dev/null || true)
-            if [ "$health" = healthy ]; then exit 0; fi
-            sleep 5
-          done
-          docker compose --env-file .env.production -f compose.production.yml ps
-          docker compose --env-file .env.production -f compose.production.yml logs --tail=100
-          exit 1
-          EOF
+          ssh -i ~/.ssh/id_ed25519 "${VPS_USER}@${VPS_HOST}" "DEPLOY_SHA=${DEPLOY_SHA} bash -s" < scripts/deploy-production.sh

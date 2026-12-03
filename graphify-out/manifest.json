@@ -330,21 +330,21 @@
     "semantic_hash": ""
   },
   ".github/workflows/deploy.yml": {
-    "mtime": 1796195148.9694853,
-    "seen": 1796195360.953661,
-    "ast_hash": "7f753f4419044cc8078512bb4162a78e",
+    "mtime": 1796260967.9165554,
+    "seen": 1796261205.0835898,
+    "ast_hash": "15ad30acfb51a88ba970ac9365c48dd2",
     "semantic_hash": ""
   },
   "compose.production.yml": {
-    "mtime": 1796115918.71586,
-    "seen": 1796116679.0239542,
-    "ast_hash": "0394631a088c223c90494c02fb123b2d",
+    "mtime": 1796260693.7176101,
+    "seen": 1796261205.0836039,
+    "ast_hash": "dc1b993b0dd2ba20b7214d4c2e05c296",
     "semantic_hash": ""
   },
   "docs/deployment.md": {
-    "mtime": 1796195340.6797895,
-    "seen": 1796195360.9536836,
-    "ast_hash": "cba042bc1f738aaeaf83ff5ae190f8a2",
+    "mtime": 1796261176.512791,
+    "seen": 1796261205.0836132,
+    "ast_hash": "b39c237ba08c7991c15ce05b097fbb89",
     "semantic_hash": ""
   },
   "src/routes/admin/+layout.server.ts": {
@@ -888,9 +888,9 @@
     "semantic_hash": ""
   },
   "docs/backup-restore.md": {
-    "mtime": 1796201687.1290126,
-    "seen": 1796201702.6148825,
-    "ast_hash": "959881cb29aef825142b1a8a08e2b6a3",
+    "mtime": 1796261238.958649,
+    "seen": 1796261312.106466,
+    "ast_hash": "124fa058ae3819fff6807f60d3583697",
     "semantic_hash": ""
   },
   "specs/portrait-video.md": {
@@ -1149,6 +1149,60 @@
     "mtime": 1796195206.46741,
     "seen": 1796195360.9534087,
     "ast_hash": "b78e11ac8a9b104f5a0eb4d10a94cc76",
+    "semantic_hash": ""
+  },
+  "scripts/create-first-admin.mjs": {
+    "mtime": 1796260077.9693139,
+    "seen": 1796260333.2596643,
+    "ast_hash": "035452e3adf37ebcaa27c494824f0fad",
+    "semantic_hash": ""
+  },
+  "scripts/migrate-production.mjs": {
+    "mtime": 1796260856.9219248,
+    "seen": 1796261205.0832074,
+    "ast_hash": "44947b467805f9fdb39dd87168455070",
+    "semantic_hash": ""
+  },
+  "scripts/test-production-migrations.mjs": {
+    "mtime": 1796261006.8743904,
+    "seen": 1796261205.0832164,
+    "ast_hash": "d97ee5874c0d76783d90de54fda8c57c",
+    "semantic_hash": ""
+  },
+  "scripts/deploy-production.sh": {
+    "mtime": 1796261255.4098206,
+    "seen": 1796261312.1062605,
+    "ast_hash": "26b7a68a54a123a2333c6edb678c0c8e",
+    "semantic_hash": ""
+  },
+  "scripts/test-deploy-production.mjs": {
+    "mtime": 1796261283.7390368,
+    "seen": 1796261312.1062663,
+    "ast_hash": "eeef54160640afe8e69632fd2c461f77",
+    "semantic_hash": ""
+  },
+  "scripts/test-production-compose.mjs": {
+    "mtime": 1796260888.0922687,
+    "seen": 1796261205.0832133,
+    "ast_hash": "5adfb66fe0dfb34c4b8c65821237f0c3",
+    "semantic_hash": ""
+  },
+  "src/routes/api/health/+server.ts": {
+    "mtime": 1796260691.5318341,
+    "seen": 1796261205.083541,
+    "ast_hash": "98cd67ff208959ceb292a9d914480d9c",
+    "semantic_hash": ""
+  },
+  "src/routes/api/health/health.test.ts": {
+    "mtime": 1796261126.6188655,
+    "seen": 1796261205.0835433,
+    "ast_hash": "ffd55845815c2debbc1f90b7200ecaab",
+    "semantic_hash": ""
+  },
+  "compose.preflight.yml": {
+    "mtime": 1796260706.7583473,
+    "seen": 1796261205.0836022,
+    "ast_hash": "95c4f3c582510e60088acab9e6b37b79",
     "semantic_hash": ""
   }
 }
