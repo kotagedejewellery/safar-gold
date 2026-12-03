@@ -6,8 +6,8 @@ if (!image) throw new Error('Provide the application image to test');
 const script = readFileSync(new URL('./deploy-production.sh', import.meta.url)).toString('base64');
 const fixture = `
 set -eu
-mkdir -p /opt/apps/safar-system /tmp/safar-bin
-cd /opt/apps/safar-system
+mkdir -p /opt/apps/sistem-safar-gold /tmp/safar-bin
+cd /opt/apps/sistem-safar-gold
 mkdir .git
 printf 'SAFAR_HOST=safargold.com\\n' > .env.production
 printf '%s' '${script}' | base64 -d > /tmp/deploy.sh

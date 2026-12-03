@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 set -Eeuo pipefail
 
-if [ ! -e /opt/apps/safar-system ]; then
-  git clone --no-checkout https://github.com/kotagedejewellery/safar-gold.git /opt/apps/safar-system
+if [ ! -e /opt/apps/sistem-safar-gold ]; then
+  git clone --no-checkout https://github.com/kotagedejewellery/safar-gold.git /opt/apps/sistem-safar-gold
 fi
-cd /opt/apps/safar-system
+cd /opt/apps/sistem-safar-gold
 test -d .git || { echo 'Safar checkout is not a Git repository' >&2; exit 1; }
 origin=$(git remote get-url origin)
 case "$origin" in
