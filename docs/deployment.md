@@ -1,6 +1,6 @@
 # Deployment Safar Gold
 
-Status: konfigurasi disiapkan untuk ditinjau; sistem belum siap production dan workflow belum diuji pada VPS. Pemeriksaan berjalan pada push ke `main` dan pull request. Job deploy hanya berjalan saat workflow dijalankan secara manual dari `main` dan setelah job check berhasil. Atur GitHub environment `production` dengan reviewer yang berwenang jika approval pada GitHub diperlukan. Jangan jalankan deploy sampai fitur, keamanan, perangkat, migrasi, backup/restore, dan cutover disetujui.
+Pemeriksaan berjalan pada push ke `main` dan pull request. Push ke `main` memulai deployment setelah job check berhasil; workflow juga dapat dijalankan secara manual dari `main`. Jika GitHub environment `production` memiliki aturan reviewer, deployment tetap menunggu persetujuan tersebut. Sistem belum siap untuk transaksi produksi sampai fitur dan aturan Safar disetujui.
 
 Tinjau [peta akses saat ini](access-matrix.md), putuskan akses data sensitif dan selesaikan implementasi pengalihan CS yang telah disetujui sebelum penggunaan produksi.
 Jalankan dan catat hasil [uji perangkat toko](device-acceptance.md) setelah perangkat dipilih.
@@ -24,10 +24,10 @@ Konfigurasikan secrets pada environment `production`: `VPS_HOST`, `VPS_USER`, `V
 
 ## Migrasi dan deploy
 
-Sebelum memulai deployment manual, ingatkan pemilik sistem untuk memberikan rumus pembelian dan penjualan emas serta contoh BAST, akad, invoice pelanggan, dan invoice internal yang sebelumnya ditunda. Verifikasi bahwa aturan dan dokumen tersebut sudah diimplementasikan dan disetujui sebelum penggunaan transaksi produksi; catatan ini bukan pengingat otomatis terjadwal.
+Sebelum penggunaan transaksi produksi, ingatkan pemilik sistem untuk memberikan rumus pembelian dan penjualan emas serta contoh BAST, akad, invoice pelanggan, dan invoice internal yang sebelumnya ditunda. Verifikasi bahwa aturan dan dokumen tersebut sudah diimplementasikan dan disetujui; catatan ini bukan pengingat otomatis terjadwal.
 
 1. Verifikasi lingkungan, database, hostname, backup, dan rencana cutover. Saat Compose dijalankan, layanan `migrate` menunggu PostgreSQL sehat, memeriksa target khusus Safar dan menjalankan migrasi yang belum diterapkan sebelum aplikasi dimulai. Riwayat dan checksum disimpan di `safar_schema_migrations`; jika database sudah berisi objek tanpa riwayat, atau riwayat berubah, proses berhenti untuk pemeriksaan manual. Jangan menghapus volume atau reset database untuk melewati pemeriksaan.
-2. Pastikan commit berada di `main` dan job check berhasil, lalu jalankan workflow secara manual. Jika container lama yang identitas Compose-nya cocok masih berjalan, workflow memulai Safar baru dengan router dinonaktifkan dan menunggu health check, lalu menghentikan hanya container Safar lama dan mengaktifkan router baru. Jika cutover atau pemeriksaan publik gagal, workflow mencoba menghentikan aplikasi baru dan memulai kembali container lama; hasilnya tetap harus diperiksa. Deployment berikutnya tidak memiliki rollback otomatis ke image baru sebelumnya.
+2. Push commit ke `main`; workflow menjalankan deploy setelah job check berhasil. Alternatifnya, jalankan workflow secara manual dari `main`. Jika container lama yang identitas Compose-nya cocok masih berjalan, workflow memulai Safar baru dengan router dinonaktifkan dan menunggu health check, lalu menghentikan hanya container Safar lama dan mengaktifkan router baru. Jika cutover atau pemeriksaan publik gagal, workflow mencoba menghentikan aplikasi baru dan memulai kembali container lama; hasilnya tetap harus diperiksa. Deployment berikutnya tidak memiliki rollback otomatis ke image baru sebelumnya.
 3. Uji hostname, autentikasi, transaksi yang relevan, dan integrasi secara terpisah; catat hasil. Health check memeriksa database dan tabel dasar, tetapi tidak membuktikan login, printer, atau transaksi berfungsi.
 
 ## Membuat admin pertama

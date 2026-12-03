@@ -8,4 +8,4 @@
 
 Aplikasi Next.js lama telah dihapus dari workspace atas permintaan pengguna. Landing page akan dibuat ulang pada tahap akhir. Sistem baru belum siap production; status deployment dan data di VPS tidak berubah oleh perubahan lokal ini.
 
-Pemeriksaan CI berjalan pada push ke `main` dan pull request. Deployment ke VPS hanya dijalankan melalui `workflow_dispatch` pada `main` setelah persiapan dan persetujuan operasional; lihat [panduan deployment](docs/deployment.md). Migrasi tidak dijalankan oleh workflow atau startup.
+Pemeriksaan CI berjalan pada push ke `main` dan pull request. Push ke `main` melanjutkan deployment ke VPS setelah pemeriksaan berhasil; deployment juga dapat dijalankan secara manual dari `main`. Migrasi non-destruktif dijalankan oleh layanan Compose sebelum aplikasi dimulai; lihat [panduan deployment](docs/deployment.md).

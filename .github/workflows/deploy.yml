@@ -89,7 +89,7 @@ jobs:
       - run: node scripts/test-deploy-production.mjs safar-system-check
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+    if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     needs: check
     runs-on: ubuntu-latest
     environment: production
