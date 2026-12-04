@@ -1,25 +1,36 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import QueueAudio from './QueueAudio.svelte';
+	import QueueIcon from '#lib/QueueIcon.svelte';
+	import { nextPriceIndex } from './price-rotation';
 	import logo from '#lib/assets/safar-logo.webp';
 	type Ticket = { lane: 'lm' | 'perhiasan'; number: number; status: 'waiting' | 'called' };
 	let tickets = $state<Ticket[]>([]);
 	let connectionState = $state<'loading' | 'ready' | 'offline'>('loading');
 	let prices = $state<{ published_at: string; entries: { name: string; unit: string; amount: string }[] } | null>(null);
 	let priceState = $state<'loading' | 'ready' | 'offline'>('loading');
+	let priceIndex = $state(0);
+	let currentPrice = $derived(prices?.entries[priceIndex % prices.entries.length]);
 	let lanes = [{ id: 'lm', name: 'Logam mulia', prefix: 'LM' }, { id: 'perhiasan', name: 'Perhiasan', prefix: 'P' }] as const;
 	const format = (prefix: string, number: number) => `${prefix}-${String(number).padStart(3, '0')}`;
 	onMount(() => {
 		let stopped = false;
 		let timer: ReturnType<typeof setTimeout>;
 		let priceTimer: ReturnType<typeof setTimeout>;
+		let rotation: ReturnType<typeof setInterval>;
 		async function refreshPrices() {
 			try {
 				const response = await fetch('/api/reference-prices', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
 				if (!response.ok) throw new Error('Unavailable');
 				const next = await response.json();
-				if (!stopped) { prices = next; priceState = 'ready'; }
-			} catch { if (!stopped) { prices = null; priceState = 'offline'; } }
+				if (!stopped) {
+					if (prices?.published_at !== next?.published_at || priceState !== 'ready') {
+						clearInterval(rotation); priceIndex = 0;
+						if (next?.entries.length) rotation = setInterval(() => { priceIndex = nextPriceIndex(priceIndex, prices?.entries.length ?? 0); }, 10000);
+					}
+					prices = next; priceState = 'ready';
+				}
+			} catch { if (!stopped) { clearInterval(rotation); prices = null; priceState = 'offline'; } }
 			if (!stopped) priceTimer = setTimeout(refreshPrices, 5000);
 		}
 		async function refresh() {
@@ -33,62 +44,76 @@
 		}
 		void refresh();
 		void refreshPrices();
-		return () => { stopped = true; clearTimeout(timer); clearTimeout(priceTimer); };
+		return () => { stopped = true; clearTimeout(timer); clearTimeout(priceTimer); clearInterval(rotation); };
 	});
 </script>
 
 <svelte:head><title>Antrean — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main>
-	<header><div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><span>Informasi antrean</span></header>
-	<QueueAudio />
-	{#if connectionState === 'loading'}
-		<p class="notice" role="status">Memuat antrean…</p>
-	{:else if connectionState === 'offline'}
-		<p class="notice" role="alert">Antrean belum dapat diperbarui. Periksa koneksi; layar akan mencoba kembali.</p>
-	{:else}
-		<h1>Nomor antrean</h1>
-		<div class="lanes">
-			{#each lanes as lane}
-				{@const called = tickets.find((ticket) => ticket.lane === lane.id && ticket.status === 'called')}
-				{@const waiting = tickets.filter((ticket) => ticket.lane === lane.id && ticket.status === 'waiting')}
-				<section aria-label={lane.name}>
-					<h2>{lane.name}</h2>
-					<p class="label">Panggilan terakhir</p>
-					<p class="number">{called ? format(lane.prefix, called.number) : '—'}</p>
-					<p class="label">Lima nomor berikutnya</p>
-					<p class="waiting">{waiting.length ? waiting.map((ticket) => format(lane.prefix, ticket.number)).join('  ·  ') : 'Belum ada antrean'}</p>
-				</section>
-			{/each}
-		</div>
-	{/if}
-	<div class="prices">
-		<h2>Harga acuan</h2>
-		{#if priceState === 'loading'}<p>Memuat harga…</p>
-		{:else if priceState === 'offline'}<p role="alert">Harga belum dapat diperbarui. Periksa koneksi.</p>
-		{:else if !prices}<p>Harga acuan belum dipublikasikan.</p>
-		{:else}<p>Diperbarui {new Date(prices.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p><ul>{#each prices.entries as entry}<li><span>{entry.name}</span><strong>Rp {entry.amount} / {entry.unit}</strong></li>{/each}</ul>{/if}
+	<header>
+		<div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong><span class="divider" aria-hidden="true"></span><span>Informasi antrean</span></div>
+		<QueueAudio />
+	</header>
+	<div class="content">
+		{#if connectionState === 'loading'}
+			<p class="notice" role="status">Memuat antrean...</p>
+		{:else if connectionState === 'offline'}
+			<p class="notice" role="alert"><QueueIcon name="wifi-off" /> Antrean belum dapat diperbarui. Periksa koneksi; layar akan mencoba kembali.</p>
+		{:else}
+			<div class="lanes" aria-label="Nomor antrean">
+				{#each lanes as lane}
+					{@const called = tickets.find((ticket) => ticket.lane === lane.id && ticket.status === 'called')}
+					{@const waiting = tickets.filter((ticket) => ticket.lane === lane.id && ticket.status === 'waiting')}
+					<section class="lane" class:has-call={!!called} aria-label={lane.name}>
+						<h1><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{#if lane.id === 'lm'}<path d="M7.5 11 9 6h6l1.5 5Zm-5 7L4 13h6l1.5 5Zm10 0 1.5-5h6l1.5 5Z" />{:else}<circle cx="12" cy="15" r="6" /><path d="M9 5.5 10.5 3h3L15 5.5 12 9Z" />{/if}</svg>{lane.name}</h1>
+						<div class="call">{#if called}<p class="label">Panggilan terakhir</p><p class="number">{format(lane.prefix, called.number)}</p>{:else}<p class="number empty"><QueueIcon name="clock" /> <span>Belum ada panggilan</span></p>{/if}</div>
+						<div class="next"><p class="label">Nomor berikutnya</p><div class="waiting">{#if waiting.length}{#each waiting as ticket}<span>{format(lane.prefix, ticket.number)}</span>{/each}{:else}<span class="no-waiting">Belum ada antrean</span>{/if}</div></div>
+					</section>
+				{/each}
+			</div>
+		{/if}
+		<section class="prices" aria-label="Harga acuan">
+			<div class="price-heading"><h2>Harga acuan</h2>
+				{#if prices && priceState === 'ready'}<p>Diperbarui {new Date(prices.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p>{/if}
+			</div>
+			{#if priceState === 'loading'}<p class="price-message">Memuat harga...</p>
+			{:else if priceState === 'offline'}<p class="price-message" role="alert"><QueueIcon name="wifi-off" /> Harga belum dapat diperbarui. Periksa koneksi.</p>
+			{:else if !prices || !currentPrice}<p class="price-message">Harga acuan belum dipublikasikan.</p>
+			{:else}
+				<div class="price-entry"><span>{currentPrice.name}</span><strong>Rp {currentPrice.amount} / {currentPrice.unit}</strong></div>
+				{#if prices.entries.length > 1}<p class="price-count">{priceIndex % prices.entries.length + 1} / {prices.entries.length}</p>{/if}
+			{/if}
+		</section>
 	</div>
 </main>
 
 <style>
 	:global(*) { box-sizing: border-box; }
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
-	header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 20px clamp(20px, 4vw, 64px); background: #182332; color: #fff9ef; border-bottom: 1px solid #354255; font-size: clamp(1rem, 1.5vw, 1.4rem); }
-	header span { color: #e5d7bf; } .brand { display: flex; align-items: center; gap: 14px; } .brand img { width: clamp(40px, 3.5vw, 56px); height: clamp(40px, 3.5vw, 56px); object-fit: contain; }
-	main { min-height: 100vh; }
-	h1 { margin: clamp(28px, 4vw, 60px) clamp(20px, 4vw, 64px) 24px; color: #202b3a; font: 700 clamp(2rem, 3vw, 3.5rem) system-ui, sans-serif; }
-	.lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; padding: 0 clamp(20px, 4vw, 64px) 48px; }
-	section { min-width: 0; padding: clamp(24px, 3vw, 48px); border: 1px solid #ded6c8; border-radius: 12px; background: white; }
-	h2 { margin: 0 0 32px; color: #202b3a; font: 700 clamp(1.5rem, 2.2vw, 2.5rem) system-ui, sans-serif; }
-	.label { margin: 24px 0 8px; color: #606060; font-size: clamp(1rem, 1.4vw, 1.4rem); }
-	.number { margin: 0; color: #9b7110; font-size: clamp(3rem, 7vw, 6rem); font-weight: 700; font-variant-numeric: tabular-nums; }
-	.waiting { min-height: 2em; margin: 0; font-size: clamp(1.15rem, 1.7vw, 1.8rem); line-height: 1.5; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-	.notice { margin: 48px clamp(20px, 4vw, 64px); font-size: clamp(1.25rem, 2vw, 2rem); }
-	.prices { margin: 0 clamp(20px, 4vw, 64px) 48px; padding: 24px; border: 1px solid #e8e4d8; border-radius: 12px; background: white; }
-	.prices h2 { margin: 0; }
-	.prices p { color: #606060; }
-	.prices ul { padding: 0; list-style: none; }
-	.prices li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; padding: 12px 0; border-top: 1px solid #e8e4d8; font-size: clamp(1.1rem, 1.7vw, 1.8rem); overflow-wrap: anywhere; }
-	.prices strong { font-variant-numeric: tabular-nums; }
-	@media (max-width: 700px) { .lanes { grid-template-columns: 1fr; } header { flex-wrap: wrap; } }
+	:global(body) { margin: 0; background: #182332; font-family: system-ui, sans-serif; }
+	main { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; background: #f8f6f0; color: #202b3a; }
+	header { min-height: 66px; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 10px clamp(20px, 3vw, 48px); background: #182332; color: #fff9ef; }
+	.brand { display: flex; align-items: center; gap: 14px; min-width: 0; font-size: clamp(1.1rem, 1.8vw, 1.8rem); }
+	.brand img { width: clamp(34px, 3vw, 48px); height: clamp(34px, 3vw, 48px); object-fit: contain; }
+	.brand span:not(.divider) { color: #e5d7bf; }
+	.divider { height: 28px; width: 1px; background: #768293; }
+	.content { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) minmax(100px, max-content); gap: clamp(10px, 1.5vh, 18px); padding: clamp(12px, 2vh, 24px) clamp(20px, 3vw, 48px); }
+	.lanes { min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(10px, 1.5vw, 20px); }
+	.lane { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: clamp(16px, 2.4vw, 32px); border: 1px solid #c7a65d; border-radius: 12px; background: #fffcf6; color: #182332; } .lane.has-call { background: #182332; color: #fff9ef; }
+	.lane h1 { display: flex; align-items: center; gap: 12px; margin: 0; color: #182332; font-size: clamp(1.4rem, 2.8vw, 3rem); } .lane h1 svg { flex: none; width: clamp(40px, 4vw, 68px); height: clamp(40px, 4vw, 68px); } .lane.has-call h1 { color: #e7c77f; }
+	.call { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+	.label { margin: 0 0 8px; color: #475467; font-size: clamp(.95rem, 1.35vw, 1.3rem); }
+	.number { margin: 0; color: #182332; font-size: clamp(3rem, 8vw, 8rem); line-height: 1.08; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+	.number.empty { display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 1.5vh, 16px); color: #182332; font-size: clamp(1.2rem, 2.1vw, 2.4rem); font-weight: 650; } .number.empty :global(svg) { width: clamp(56px, 6vw, 100px); height: clamp(56px, 6vw, 100px); }
+	.has-call .label { color: #e5d7bf; } .has-call .number { color: #fff9ef; }
+	.next { padding-top: clamp(10px, 2vh, 20px); border-top: 1px solid #c7a65d; }
+	.waiting { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0; font-size: clamp(.9rem, 1.55vw, 1.6rem); line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; } .waiting span { min-width: 0; padding: clamp(8px, 1.2vh, 14px) 3px; border: 1px solid currentColor; border-radius: 6px; text-align: center; overflow-wrap: anywhere; } .waiting .no-waiting { grid-column: 1 / -1; border: 0; padding-left: 0; text-align: left; font-weight: 400; }
+	.notice { align-self: center; margin: 0; padding: 24px; color: #8e1e1e; font-size: clamp(1.25rem, 2vw, 2rem); }
+	.prices { min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(150px, 24%) minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: clamp(10px, 1.2vw, 18px) clamp(12px, 2vw, 24px); border: 1px solid #ded6c8; border-radius: 12px; background: #fffcf6; }
+	.price-heading h2 { margin: 0; font-size: clamp(1.15rem, 1.8vw, 1.8rem); }
+	.price-heading p { margin: 6px 0 0; color: #606060; font-size: clamp(.75rem, 1vw, 1rem); }
+	.price-entry { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 16px; font-size: clamp(.85rem, 1.3vw, 1.25rem); line-height: 1.25; overflow-wrap: anywhere; }
+	.price-entry strong { color: #765713; font-variant-numeric: tabular-nums; }
+	.price-message { color: #606060; font-size: clamp(1rem, 1.4vw, 1.4rem); }
+	.price-count { color: #606060; font-variant-numeric: tabular-nums; white-space: nowrap; }
+	@media (max-width: 700px) { header { gap: 8px; padding-inline: 12px; } .brand span:not(.divider), .divider { display: none; } .content { padding-inline: 12px; } .lane { padding: 12px; } .prices { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; } .price-heading { grid-column: 1 / -1; } .price-heading p { display: inline; } .price-entry { font-size: .85rem; } }
 </style>

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import QueueIcon from '#lib/QueueIcon.svelte';
 	type Call = { id: string; lane: 'lm' | 'perhiasan'; number: number };
 	let enabled = $state(false), starting = $state(false);
 	let feed = $state<'idle' | 'loading' | 'ready' | 'offline'>('idle');
@@ -77,15 +78,15 @@
 </script>
 
 <div class="audio-control">
-	{#if enabled}<button onclick={stop}>Nonaktifkan suara</button><span role="status">{feed === 'ready' ? 'Suara aktif' : feed === 'offline' ? 'Koneksi suara terputus' : 'Menghubungkan suara…'}</span>
-	{:else}<button disabled={starting} onclick={activate}>{starting ? 'Menyiapkan suara…' : 'Aktifkan suara panggilan'}</button>{/if}
-	{#if notice}<p role="alert">{notice}</p>{/if}
+	{#if enabled}<button onclick={stop}><QueueIcon name="volume-off" /> Nonaktifkan suara</button><span role="status">{feed === 'ready' ? 'Suara aktif' : feed === 'offline' ? 'Koneksi suara terputus' : 'Menghubungkan suara…'}</span>
+	{:else}<button disabled={starting} onclick={activate}><QueueIcon name="volume" /> {starting ? 'Menyiapkan suara…' : 'Aktifkan suara panggilan'}</button>{/if}
+	{#if notice}<p role="alert"><QueueIcon name="alert" /> {notice}</p>{/if}
 </div>
 
 <style>
-	.audio-control { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 16px clamp(20px, 4vw, 64px); }
-	button { min-height: 48px; padding: 10px 16px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; color: #1a1a1a; font: inherit; font-weight: 600; cursor: pointer; }
+	.audio-control { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0; justify-content: flex-end; color: #fff9ef; }
+	button { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 10px 16px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; color: #1a1a1a; font: inherit; font-weight: 600; cursor: pointer; }
 	button:disabled { opacity: .55; cursor: not-allowed; }
 	button:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
-	p { flex-basis: 100%; margin: 0; color: #8e1e1e; }
+	p { flex-basis: 100%; margin: 0; color: #fff9ef; text-align: right; font-size: .875rem; }
 </style>
