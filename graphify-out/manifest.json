@@ -6,9 +6,9 @@
     "semantic_hash": ""
   },
   "DESIGN.md": {
-    "mtime": 1796358843.6306224,
-    "seen": 1796358907.056461,
-    "ast_hash": "9c1749bf0da543895a2fcee8a8d2a670",
+    "mtime": 1796365361.9177358,
+    "seen": 1796365427.1250925,
+    "ast_hash": "ce847248a7205d9ceffda7c7a90cdf9e",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260903_045738_analisa_codegraph_dan_graphify_untuk_project_ini_d.md": {
@@ -330,9 +330,9 @@
     "semantic_hash": ""
   },
   ".github/workflows/deploy.yml": {
-    "mtime": 1796350124.3664613,
-    "seen": 1796350623.9447784,
-    "ast_hash": "40a32b9d5238118438be379e93d7c289",
+    "mtime": 1796366187.612291,
+    "seen": 1796366252.0878105,
+    "ast_hash": "07e76775130d88c306b5965ba500e87b",
     "semantic_hash": ""
   },
   "compose.production.yml": {
@@ -366,9 +366,9 @@
     "semantic_hash": ""
   },
   "src/routes/login/+page.svelte": {
-    "mtime": 1796027926.937124,
-    "seen": 1796028127.123929,
-    "ast_hash": "69d90817df446802be6f949d89399b7b",
+    "mtime": 1796366629.3201625,
+    "seen": 1796366679.8784063,
+    "ast_hash": "a06b9c722689a3200fbc6ddbd85c2dd7",
     "semantic_hash": ""
   },
   "PRODUCT.md": {
@@ -546,9 +546,9 @@
     "semantic_hash": ""
   },
   "src/routes/tv/+page.svelte": {
-    "mtime": 1796358075.134859,
-    "seen": 1796358103.3795154,
-    "ast_hash": "cac8befa63b65b8d9f5e23f0f1f7dc7f",
+    "mtime": 1796365361.9172268,
+    "seen": 1796365427.125033,
+    "ast_hash": "9b0a045a4a74c91e3c66955b5b9371cb",
     "semantic_hash": ""
   },
   "migrations/011_queue_recalls.sql": {
@@ -606,9 +606,9 @@
     "semantic_hash": ""
   },
   "src/routes/kios/+page.svelte": {
-    "mtime": 1796358686.8972025,
-    "seen": 1796358907.0564022,
-    "ast_hash": "36cc4ffa86886da0b63b163e5664db9b",
+    "mtime": 1796365575.7241755,
+    "seen": 1796365729.828241,
+    "ast_hash": "49442985efeaefc00b506c0f4047c160",
     "semantic_hash": ""
   },
   "src/routes/kios/state/+server.ts": {
@@ -840,9 +840,9 @@
     "semantic_hash": ""
   },
   "docs/device-acceptance.md": {
-    "mtime": 1796116354.3599887,
-    "seen": 1796116679.0239704,
-    "ast_hash": "c85cc4ffeba2f08db1365c0484eaaf39",
+    "mtime": 1796366081.6461263,
+    "seen": 1796366166.6752505,
+    "ast_hash": "0dea3f18fb63e0b810a7be57f66c2a81",
     "semantic_hash": ""
   },
   "specs/session-transfer.md": {
@@ -1248,9 +1248,9 @@
     "semantic_hash": ""
   },
   "scripts/test-kiosk-ui.mjs": {
-    "mtime": 1796358935.6168003,
-    "seen": 1796358957.1397235,
-    "ast_hash": "fad08663c1fc2d78928953d67c87416c",
+    "mtime": 1796365051.8182828,
+    "seen": 1796365202.4706178,
+    "ast_hash": "c17f5c797a0d67d409678204dd8f0a46",
     "semantic_hash": ""
   },
   "src/lib/assets/safar-favicon.png": {
@@ -1344,9 +1344,9 @@
     "semantic_hash": ""
   },
   "scripts/test-kiosk-password-visibility.mjs": {
-    "mtime": 1796355048.6013827,
-    "seen": 1796355136.8339968,
-    "ast_hash": "f6fb5db36205f33d6d63c1cffde46162",
+    "mtime": 1796364419.5900738,
+    "seen": 1796364486.2246745,
+    "ast_hash": "e5d071226c5103dea57c825eb2319517",
     "semantic_hash": ""
   },
   "scripts/test-kiosk-ticket-guidance.mjs": {
@@ -1395,6 +1395,24 @@
     "mtime": 1796356082.5748875,
     "seen": 1796356168.752323,
     "ast_hash": "d2826cf1f8f4da7442aa0f7b103d6d00",
+    "semantic_hash": ""
+  },
+  "src/lib/assets/fonts/manrope-OFL.txt": {
+    "mtime": 1796364634.25029,
+    "seen": 1796364819.0737867,
+    "ast_hash": "a216ac8723e9b95b204d3bc619ebcabd",
+    "semantic_hash": ""
+  },
+  "src/lib/assets/fonts/playfair-display-OFL.txt": {
+    "mtime": 1796364634.5363467,
+    "seen": 1796364819.0737903,
+    "ast_hash": "b1c322433789a92e0e60359dcbfb96e3",
+    "semantic_hash": ""
+  },
+  "scripts/test-kiosk-print.mjs": {
+    "mtime": 1796365927.528283,
+    "seen": 1796366166.6747355,
+    "ast_hash": "308043fb84a270a5c7442ef899fc5b1a",
     "semantic_hash": ""
   }
 }

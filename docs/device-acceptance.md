@@ -4,6 +4,13 @@ Status: skenario disiapkan; belum ada hasil uji perangkat fisik. Lakukan pada li
 
 Catat tanggal, petugas, lingkungan, model dan OS tiap perangkat, versi browser, jenis koneksi, langkah yang dijalankan, hasil aktual, kendala, dan bukti yang tidak memuat data pelanggan nyata.
 
+Untuk penerimaan kios, TV dan printer:
+
+1. Pada tablet kios, periksa logo, font, header, kedua kartu, modal Petugas, dan tombol sentuh dalam orientasi yang digunakan toko. Ambil nomor contoh dari setiap layanan dan periksa halaman konfirmasi.
+2. Di TV, periksa seluruh panel dan harga tanpa scroll atau konten terpotong, termasuk saat antrean penuh dan harga panjang. Aktifkan suara, lakukan panggilan dan panggilan ulang dari CS, lalu dengarkan melalui speaker yang digunakan di toko.
+3. Pada printer yang dipilih, tentukan ukuran kertas sesuai printer di dialog atau driver; aplikasi mengikuti ukuran halaman yang diberikan browser dan tidak dapat mendeteksi lebar cetak fisik secara otomatis. Cetak tiket contoh, ukur kecocokan dengan kertas dan periksa nomor, logo, keterbacaan, potongan serta header/footer browser. Nonaktifkan header/footer di pengaturan browser jika muncul. Catat model printer, ukuran kertas dan pengaturan yang berhasil.
+4. Batalkan atau gagalkan cetak, lalu coba cetak ulang dan pastikan nomor tetap sama. Catat hasil aktual serta setiap perbedaan pada perangkat sebelum digunakan di toko.
+
 | Skenario | Hasil yang diharapkan | Hasil aktual |
 | --- | --- | --- |
 | Pilih masing-masing jalur pada kios touchscreen | Satu nomor pada jalur yang dipilih muncul dan sesuai dengan tiket fisik. | Belum diuji |

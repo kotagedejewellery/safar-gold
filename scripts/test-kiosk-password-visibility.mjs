@@ -24,6 +24,7 @@ try {
 	snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Petugas"')); snapshot = run('snapshot', '-i');
 	check('!!document.querySelector(".password-toggle svg[aria-hidden=true]")', 'Password icon missing');
 	check('document.querySelector("#kiosk-password").type === "password"', 'Password is not hidden initially');
+	check('(() => { const input = document.querySelector("#kiosk-password").getBoundingClientRect(); const button = document.querySelector(".password-toggle").getBoundingClientRect(); return button.left >= input.left && button.right <= input.right && button.top >= input.top && button.bottom <= input.bottom; })()', 'Visibility control is not inside the input');
 	run('set', 'viewport', '320', '640');
 	check('(() => { const input = document.querySelector("#kiosk-password").getBoundingClientRect(); const button = document.querySelector(".password-toggle").getBoundingClientRect(); return input.width > 0 && button.width >= 44 && button.height >= 44 && button.right <= innerWidth; })()', 'Password controls do not fit or are too small');
 	run('focus', '#kiosk-password'); run('press', 'Tab');

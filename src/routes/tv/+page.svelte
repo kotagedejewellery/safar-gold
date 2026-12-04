@@ -88,18 +88,21 @@
 </main>
 
 <style>
+	@font-face { font-family: 'Safar Playfair'; src: url('../../lib/assets/fonts/playfair-display-latin.woff2') format('woff2'); font-style: normal; font-weight: 600 700; font-display: swap; }
+	@font-face { font-family: 'Safar Manrope'; src: url('../../lib/assets/fonts/manrope-latin.woff2') format('woff2'); font-style: normal; font-weight: 400 700; font-display: swap; }
 	:global(*) { box-sizing: border-box; }
-	:global(body) { margin: 0; background: #182332; font-family: system-ui, sans-serif; }
+	:global(body) { margin: 0; background: #152534; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	main { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; background: #f8f6f0; color: #202b3a; }
-	header { min-height: 66px; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 10px clamp(20px, 3vw, 48px); background: #182332; color: #fff9ef; }
+	header { min-height: 66px; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 10px clamp(20px, 3vw, 48px); border-bottom: 1px solid #a78a4d; background: #152534; color: #fff9ef; }
 	.brand { display: flex; align-items: center; gap: 14px; min-width: 0; font-size: clamp(1.1rem, 1.8vw, 1.8rem); }
+	.brand strong { font-family: 'Safar Playfair', Georgia, serif; font-weight: 700; white-space: nowrap; }
 	.brand img { width: clamp(34px, 3vw, 48px); height: clamp(34px, 3vw, 48px); object-fit: contain; }
 	.brand span:not(.divider) { color: #e5d7bf; }
 	.divider { height: 28px; width: 1px; background: #768293; }
 	.content { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) minmax(100px, max-content); gap: clamp(10px, 1.5vh, 18px); padding: clamp(12px, 2vh, 24px) clamp(20px, 3vw, 48px); }
 	.lanes { min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(10px, 1.5vw, 20px); }
-	.lane { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: clamp(16px, 2.4vw, 32px); border: 1px solid #c7a65d; border-radius: 12px; background: #fffcf6; color: #182332; } .lane.has-call { background: #182332; color: #fff9ef; }
-	.lane h1 { display: flex; align-items: center; gap: 12px; margin: 0; color: #182332; font-size: clamp(1.4rem, 2.8vw, 3rem); } .lane h1 svg { flex: none; width: clamp(40px, 4vw, 68px); height: clamp(40px, 4vw, 68px); } .lane.has-call h1 { color: #e7c77f; }
+	.lane { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: clamp(16px, 2.4vw, 32px); border: 1px solid #c7a65d; border-radius: 12px; background: #fffcf6; color: #182332; } .lane.has-call { background: #152534; color: #fff9ef; }
+	.lane h1 { display: flex; align-items: center; gap: 12px; margin: 0; color: #182332; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.4rem, 2.8vw, 3rem); } .lane h1 svg { flex: none; width: clamp(40px, 4vw, 68px); height: clamp(40px, 4vw, 68px); } .lane.has-call h1 { color: #e7c77f; }
 	.call { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 	.label { margin: 0 0 8px; color: #475467; font-size: clamp(.95rem, 1.35vw, 1.3rem); }
 	.number { margin: 0; color: #182332; font-size: clamp(3rem, 8vw, 8rem); line-height: 1.08; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -109,7 +112,7 @@
 	.waiting { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0; font-size: clamp(.9rem, 1.55vw, 1.6rem); line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; } .waiting span { min-width: 0; padding: clamp(8px, 1.2vh, 14px) 3px; border: 1px solid currentColor; border-radius: 6px; text-align: center; overflow-wrap: anywhere; } .waiting .no-waiting { grid-column: 1 / -1; border: 0; padding-left: 0; text-align: left; font-weight: 400; }
 	.notice { align-self: center; margin: 0; padding: 24px; color: #8e1e1e; font-size: clamp(1.25rem, 2vw, 2rem); }
 	.prices { min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(150px, 24%) minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: clamp(10px, 1.2vw, 18px) clamp(12px, 2vw, 24px); border: 1px solid #ded6c8; border-radius: 12px; background: #fffcf6; }
-	.price-heading h2 { margin: 0; font-size: clamp(1.15rem, 1.8vw, 1.8rem); }
+	.price-heading h2 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.15rem, 1.8vw, 1.8rem); }
 	.price-heading p { margin: 6px 0 0; color: #606060; font-size: clamp(.75rem, 1vw, 1rem); }
 	.price-entry { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 16px; font-size: clamp(.85rem, 1.3vw, 1.25rem); line-height: 1.25; overflow-wrap: anywhere; }
 	.price-entry strong { color: #765713; font-variant-numeric: tabular-nums; }

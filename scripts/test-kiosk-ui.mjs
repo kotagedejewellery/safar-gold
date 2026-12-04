@@ -22,7 +22,12 @@ try {
 	run('fill', ref(snapshot, 'textbox "Email"'), email);
 	run('fill', ref(snapshot, 'textbox "Kata sandi"'), password);
 	run('click', ref(snapshot, 'button "Masuk"'));
-	run('wait', '--url', '**/kios');
+	try { run('wait', '--url', '**/kios'); }
+	catch (error) {
+		let state = 'unavailable';
+		try { state = run('eval', 'JSON.stringify({path:location.pathname, message:document.querySelector("form [role=alert]")?.textContent ?? null})').trim(); } catch {}
+		throw new Error(`Kiosk login did not reach /kios; page state: ${state}`, { cause: error });
+	}
 	run('wait', '--text', 'Logam mulia');
 	if (process.env.SAFAR_UI_WELCOME_SCREENSHOT) { run('set', 'viewport', '1366', '800'); run('screenshot', process.env.SAFAR_UI_WELCOME_SCREENSHOT); }
 	run('press', 'Tab');

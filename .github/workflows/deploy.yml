@@ -97,13 +97,14 @@ jobs:
           node scripts/setup-kiosk-ui-test.mjs
           npm run dev -- --host localhost --port 5173 > /tmp/safar-kiosk-ci.log 2>&1 &
           server_pid=$!
-          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          trap 'status=$?; if [ "$status" -ne 0 ]; then cat /tmp/safar-kiosk-ci.log; fi; kill "$server_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 30); do
-            if curl -fsS "$SAFAR_UI_TEST_URL/api/health" >/dev/null; then break; fi
-            if [ "$attempt" -eq 30 ]; then cat /tmp/safar-kiosk-ci.log; exit 1; fi
+            if curl -fs "$SAFAR_UI_TEST_URL/api/health" >/dev/null; then break; fi
+            if [ "$attempt" -eq 30 ]; then exit 1; fi
             sleep 1
           done
           node scripts/test-kiosk-ui.mjs
+          SAFAR_CHROME_BIN="$(command -v google-chrome || find "$HOME/.agent-browser/browsers" -type f -name chrome -print -quit)" node scripts/test-kiosk-print.mjs
       - run: npm run build
       - run: docker build -t safar-system-check .
       - run: node scripts/test-production-migrations.mjs safar-system-check
