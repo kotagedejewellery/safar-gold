@@ -9744,7 +9744,7 @@
       "node_kind": "heading",
       "norm_label": "buttons",
       "source_file": "DESIGN.md",
-      "source_location": "L52"
+      "source_location": "L54"
     },
     {
       "id": "design_component_vocabulary",
@@ -9756,7 +9756,7 @@
       "node_kind": "heading",
       "norm_label": "component vocabulary",
       "source_file": "DESIGN.md",
-      "source_location": "L86"
+      "source_location": "L88"
     },
     {
       "id": "design_design_md_safar_gold_atelier",
@@ -9780,7 +9780,7 @@
       "node_kind": "heading",
       "norm_label": "design tokens",
       "source_file": "DESIGN.md",
-      "source_location": "L15"
+      "source_location": "L17"
     },
     {
       "id": "design_fonts",
@@ -9792,7 +9792,7 @@
       "node_kind": "heading",
       "norm_label": "fonts",
       "source_file": "DESIGN.md",
-      "source_location": "L34"
+      "source_location": "L36"
     },
     {
       "id": "design_layout_shell",
@@ -9804,7 +9804,7 @@
       "node_kind": "heading",
       "norm_label": "layout / shell",
       "source_file": "DESIGN.md",
-      "source_location": "L73"
+      "source_location": "L75"
     },
     {
       "id": "design_radius_scale",
@@ -9816,7 +9816,7 @@
       "node_kind": "heading",
       "norm_label": "radius scale",
       "source_file": "DESIGN.md",
-      "source_location": "L39"
+      "source_location": "L41"
     },
     {
       "id": "design_shadows",
@@ -9828,7 +9828,7 @@
       "node_kind": "heading",
       "norm_label": "shadows",
       "source_file": "DESIGN.md",
-      "source_location": "L46"
+      "source_location": "L48"
     },
     {
       "id": "design_state_patterns",
@@ -9840,7 +9840,7 @@
       "node_kind": "heading",
       "norm_label": "state patterns",
       "source_file": "DESIGN.md",
-      "source_location": "L79"
+      "source_location": "L81"
     },
     {
       "id": "design_typography_conventions",
@@ -9852,7 +9852,7 @@
       "node_kind": "heading",
       "norm_label": "typography conventions",
       "source_file": "DESIGN.md",
-      "source_location": "L66"
+      "source_location": "L68"
     },
     {
       "id": "docs_usulan_desain_tv_antrean",
@@ -20229,7 +20229,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "DESIGN.md",
-      "source_location": "L15",
+      "source_location": "L17",
       "weight": 1.0
     },
     {
@@ -20240,7 +20240,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "DESIGN.md",
-      "source_location": "L39",
+      "source_location": "L41",
       "weight": 1.0
     },
     {
@@ -20251,7 +20251,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "DESIGN.md",
-      "source_location": "L46",
+      "source_location": "L48",
       "weight": 1.0
     },
     {
@@ -20262,7 +20262,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "DESIGN.md",
-      "source_location": "L52",
+      "source_location": "L54",
       "weight": 1.0
     },
     {
@@ -20273,7 +20273,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "DESIGN.md",
-      "source_location": "L66",
+      "source_location": "L68",
       "weight": 1.0
     },
     {
@@ -20284,7 +20284,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "DESIGN.md",
-      "source_location": "L73",
+      "source_location": "L75",
       "weight": 1.0
     },
     {
@@ -20295,7 +20295,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "DESIGN.md",
-      "source_location": "L79",
+      "source_location": "L81",
       "weight": 1.0
     },
     {
@@ -20306,7 +20306,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "DESIGN.md",
-      "source_location": "L86",
+      "source_location": "L88",
       "weight": 1.0
     },
     {
@@ -20317,7 +20317,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "DESIGN.md",
-      "source_location": "L34",
+      "source_location": "L36",
       "weight": 1.0
     },
     {
@@ -27912,6 +27912,15 @@
     },
     {
       "source": "src_routes_login_page",
+      "target": "queueicon_svelte",
+      "relation": "imports_from",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "src/routes/login/+page.svelte"
+    },
+    {
+      "source": "src_routes_login_page",
       "target": "safar_logo_webp",
       "relation": "imports_from",
       "_origin": "ast",
@@ -29822,5 +29831,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "d4c285c496d2ff0691cf873e91671df0d2f73cea"
+  "built_at_commit": "b7336c41aaf5b2f309898b297584a01bee0cfde2"
 }

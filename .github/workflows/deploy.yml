@@ -103,6 +103,7 @@ jobs:
             if [ "$attempt" -eq 30 ]; then exit 1; fi
             sleep 1
           done
+          node scripts/test-login-ui.mjs
           node scripts/test-kiosk-ui.mjs
           SAFAR_CHROME_BIN="$(command -v google-chrome || find "$HOME/.agent-browser/browsers" -type f -name chrome -print -quit)" node scripts/test-kiosk-print.mjs
       - run: npm run build

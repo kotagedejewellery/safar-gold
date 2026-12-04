@@ -11,6 +11,8 @@ Untuk penerimaan kios, TV dan printer:
 3. Pada printer yang dipilih, tentukan ukuran kertas sesuai printer di dialog atau driver; aplikasi mengikuti ukuran halaman yang diberikan browser dan tidak dapat mendeteksi lebar cetak fisik secara otomatis. Cetak tiket contoh, ukur kecocokan dengan kertas dan periksa nomor, logo, keterbacaan, potongan serta header/footer browser. Nonaktifkan header/footer di pengaturan browser jika muncul. Catat model printer, ukuran kertas dan pengaturan yang berhasil.
 4. Batalkan atau gagalkan cetak, lalu coba cetak ulang dan pastikan nomor tetap sama. Catat hasil aktual serta setiap perbedaan pada perangkat sebelum digunakan di toko.
 
+Untuk halaman login pada tablet dan perangkat petugas, catat model dan browser lalu periksa tampilan saat layar diputar, keyboard virtual muncul, dan ukuran teks diperbesar. Coba autofill atau password manager yang digunakan toko, periksa agar kontrol kata sandi tidak tertutup, serta pastikan tombol dan pesan kesalahan tetap dapat dijangkau. Jika menggunakan screen reader, periksa pembacaan label, tombol tampilkan/sembunyikan dan pesan kesalahan. Gunakan akun uji dan catat hasil aktual; pemeriksaan ini belum dilakukan pada perangkat fisik.
+
 | Skenario | Hasil yang diharapkan | Hasil aktual |
 | --- | --- | --- |
 | Pilih masing-masing jalur pada kios touchscreen | Satu nomor pada jalur yang dipilih muncul dan sesuai dengan tiket fisik. | Belum diuji |
