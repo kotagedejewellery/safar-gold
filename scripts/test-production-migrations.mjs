@@ -53,7 +53,8 @@ try {
 	const ddl = `import pg from 'pg'; const pool = new pg.Pool({connectionString:process.env.DATABASE_URL}); try { await pool.query('CREATE TABLE must_not_exist (id integer)'); throw new Error('Application role may create tables'); } catch (error) { if (error.code !== '42501') throw error; } finally { await pool.end(); }`;
 	docker(['run', '--rm', '--network', network, '-e', `DATABASE_URL=${appUrl}`, image, 'node', '--input-type=module', '-e', ddl]);
 	const before = sql('SELECT count(*) FROM safar_schema_migrations;');
-	const failure = "printf 'BEGIN;\\nCREATE TABLE synthetic_failure (id integer);\\nSELECT 1 / 0;\\nCOMMIT;\\n' > /app/migrations/038_synthetic_failure.sql; node scripts/migrate-production.mjs";
+	const nextMigration = String(Number(before) + 1).padStart(3, '0');
+	const failure = `printf 'BEGIN;\\nCREATE TABLE synthetic_failure (id integer);\\nSELECT 1 / 0;\\nCOMMIT;\\n' > /app/migrations/${nextMigration}_synthetic_failure.sql; node scripts/migrate-production.mjs`;
 	const failedMigration = docker(['run', '--rm', '--network', network, '-e', `DATABASE_URL=${url}`, '-e', `SAFAR_APP_PASSWORD=${appPassword}`, image, 'sh', '-c', failure], undefined, true);
 	if (failedMigration.status === 0 || !failedMigration.stderr.includes('division by zero') || sql("SELECT coalesce(to_regclass('public.synthetic_failure')::text, 'absent');") !== 'absent' || sql('SELECT count(*) FROM safar_schema_migrations;') !== before) throw new Error('Failed migration did not roll back atomically');
 	migrate();

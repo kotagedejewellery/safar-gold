@@ -29,7 +29,7 @@ async function kioskAccess(request: Request) {
 	const session = await auth.api.getSession({ headers: request.headers });
 	if (!session) throw new GraphQLError('Silakan masuk.', { extensions: { code: 'UNAUTHENTICATED' } });
 	if (session.user.role !== 'kiosk') throw new GraphQLError('Akses tidak tersedia.', { extensions: { code: 'FORBIDDEN' } });
-	return authPool;
+	return { pool: authPool, userId: session.user.id, sessionId: session.session.id };
 }
 
 async function adminAccess(request: Request) {
@@ -204,8 +204,8 @@ export const yoga = createYoga({
 				issueTicket: async (_parent: unknown, { id, lane }: { id: string; lane: QueueLane }, { request }: { request: Request }) =>
 					issueTicket((await queueAccess(request)).pool, id, lane),
 				issueKioskTicket: async (_parent: unknown, { id, lane }: { id: string; lane: QueueLane }, { request }: { request: Request }) => {
-					const pool = await kioskAccess(request);
-					const ticket = await issueTicket(pool, id, lane);
+					const { pool, ...kiosk } = await kioskAccess(request);
+					const ticket = await issueTicket(pool, id, lane, kiosk);
 					const current = await pool.query("SELECT service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date AS today FROM queue_tickets WHERE id = $1", [id]);
 					if (!current.rows[0]?.today) throw new Error('Ticket belongs to a previous day');
 					return ticket;

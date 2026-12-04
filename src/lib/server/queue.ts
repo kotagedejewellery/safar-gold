@@ -24,7 +24,7 @@ export async function todayQueueSummary(pool: Pool, serviceDate: string | null =
 	return { service_date: result.rows[0].service_date, captured_at: result.rows[0].captured_at, lanes: result.rows };
 }
 
-export async function issueTicket(pool: Pool, id: string, lane: QueueLane) {
+export async function issueTicket(pool: Pool, id: string, lane: QueueLane, kiosk?: { userId: string; sessionId: string }) {
 	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
 		throw new Error('Invalid ticket identifier');
 	}
@@ -32,10 +32,19 @@ export async function issueTicket(pool: Pool, id: string, lane: QueueLane) {
 	const client = await pool.connect();
 	try {
 		await client.query('BEGIN');
+		if (kiosk) {
+			await client.query("SELECT pg_advisory_xact_lock(hashtextextended('kiosk:' || $1, 0))", [kiosk.userId]);
+			const active = await client.query('SELECT 1 FROM "session" WHERE id = $1 AND "userId" = $2 AND "expiresAt" > now()', [kiosk.sessionId, kiosk.userId]);
+			if (!active.rowCount) throw new Error('Kiosk session expired');
+			if ((await client.query('SELECT 1 FROM kiosk_completed_tickets WHERE user_id = $1 AND ticket_id = $2', [kiosk.userId, id])).rowCount) throw new Error('Kiosk ticket already completed');
+			const pending = await client.query('SELECT ticket_id, lane FROM kiosk_pending_tickets WHERE user_id = $1', [kiosk.userId]);
+			if (pending.rowCount && (pending.rows[0].ticket_id !== id.toLowerCase() || pending.rows[0].lane !== lane)) throw new Error('Kiosk ticket awaiting completion');
+		}
 		await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [id.toLowerCase()]);
 		const existing = await client.query('SELECT id, lane, number, service_date::text AS service_date, status FROM queue_tickets WHERE id = $1', [id]);
 		if (existing.rows.length) {
 			if (existing.rows[0].lane !== lane) throw new Error('Ticket identifier already used');
+			if (kiosk) await client.query('INSERT INTO kiosk_pending_tickets (user_id, ticket_id, lane) VALUES ($1, $2, $3) ON CONFLICT (user_id) DO NOTHING', [kiosk.userId, id, lane]);
 			await client.query('COMMIT');
 			return existing.rows[0];
 		}
@@ -49,6 +58,7 @@ export async function issueTicket(pool: Pool, id: string, lane: QueueLane) {
 			'INSERT INTO queue_tickets (id, service_date, lane, number) VALUES ($1, $2, $3, $4) RETURNING id, lane, number, service_date::text AS service_date, status',
 			[id, counter.rows[0].service_date, lane, counter.rows[0].last_number]
 		);
+		if (kiosk) await client.query('INSERT INTO kiosk_pending_tickets (user_id, ticket_id, lane) VALUES ($1, $2, $3) ON CONFLICT (user_id) DO NOTHING', [kiosk.userId, id, lane]);
 		await client.query('COMMIT');
 		return result.rows[0];
 	} catch (error) {

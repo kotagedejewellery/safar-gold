@@ -2,13 +2,19 @@
 	import { onMount } from 'svelte';
 	import logo from '#lib/assets/safar-logo.webp';
 	type Lane = 'lm' | 'perhiasan';
-	type Ticket = { lane: Lane; number: number; service_date: string; status: 'waiting' | 'called' | 'absent' | 'cancelled' };
+	type Ticket = { lane: Lane; number: number; service_date: string; status: 'waiting' | 'called' | 'absent' | 'cancelled' | 'expired' };
 	let pending = $state<{ id: string; lane: Lane } | null>(null);
 	let ticket = $state<Ticket | null>(null);
 	let busy = $state(false);
+	let finishing = $state(false);
 	let ready = $state(false);
 	let error = $state('');
 	let connection = $state<'checking' | 'active' | 'offline' | 'expired'>('checking');
+	let staffDialog: HTMLDialogElement;
+	let staffPassword = $state('');
+	let staffError = $state('');
+	let signingOut = $state(false);
+	let logoutBlocked = $derived(!ready || busy || pending !== null || ticket !== null || connection !== 'active');
 	const key = 'safar-kiosk-ticket-pending';
 	let number = $derived(ticket ? `${ticket.lane === 'lm' ? 'LM' : 'P'}-${String(ticket.number).padStart(3, '0')}` : '');
 	let ticketDate = $derived(ticket ? new Date(`${ticket.service_date}T12:00:00Z`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '');
@@ -18,7 +24,7 @@
 		try {
 			if (!pending) {
 				const next = { id: crypto.randomUUID(), lane };
-				sessionStorage.setItem(key, JSON.stringify(next)); pending = next;
+				localStorage.setItem(key, JSON.stringify(next)); pending = next;
 			}
 		} catch { error = 'Nomor belum diminta. Hubungi petugas.'; return; }
 		busy = true;
@@ -30,17 +36,45 @@
 		} catch { error = 'Nomor belum dapat dipastikan. Coba lagi atau hubungi petugas.'; }
 		finally { busy = false; }
 	}
-	function finish() {
-		try { sessionStorage.removeItem(key); pending = null; ticket = null; error = ''; }
-		catch { error = 'Tidak dapat menyelesaikan permintaan. Hubungi petugas.'; }
+	async function finish() {
+		if (!pending || busy) return;
+		try { localStorage.setItem(key, JSON.stringify({ ...pending, finishing: true })); finishing = true; }
+		catch { error = 'Penyelesaian belum dimulai. Hubungi petugas.'; return; }
+		busy = true;
+		try {
+			const response = await fetch('/kios/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: pending.id }), signal: AbortSignal.timeout(8000) });
+			if (!response.ok) throw new Error('Unavailable');
+			localStorage.removeItem(key); sessionStorage.removeItem(key); pending = null; ticket = null; finishing = false; error = '';
+		} catch { error = 'Penyelesaian belum dapat dipastikan. Coba lagi atau hubungi petugas.'; }
+		finally { busy = false; }
+	}
+	function closeStaff() {
+		if (signingOut) return;
+		staffPassword = ''; staffError = ''; staffDialog.close();
+	}
+	async function signOut() {
+		if (logoutBlocked || signingOut || !staffPassword) return;
+		signingOut = true; staffError = '';
+		try {
+			const response = await fetch('/api/auth/kiosk-sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: staffPassword }), signal: AbortSignal.timeout(8000) });
+			staffPassword = '';
+			if (response.status === 429) { staffError = 'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.'; return; }
+			if (response.status === 409) { staffError = 'Ada tiket yang belum diselesaikan. Muat ulang kios dan selesaikan tiket tersebut.'; return; }
+			if (response.status === 400 || response.status === 401 || response.status === 403) { staffError = 'Kata sandi tidak sesuai atau sesi kios tidak aktif. Periksa kembali sesi dan kata sandi.'; return; }
+			if (!response.ok) throw new Error('Unavailable');
+			window.location.assign('/login');
+		} catch { staffPassword = ''; staffError = 'Koneksi belum dapat dipastikan. Periksa sesi kios sebelum mencoba lagi.'; }
+		finally { signingOut = false; }
 	}
 	onMount(() => {
 		try {
-			const saved = sessionStorage.getItem(key);
+			const saved = localStorage.getItem(key) ?? sessionStorage.getItem(key);
 			if (saved) {
 				const value = JSON.parse(saved);
 				if (typeof value.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.id) || !['lm', 'perhiasan'].includes(value.lane)) throw new Error('Invalid request');
 				pending = value;
+				finishing = value.finishing === true;
+				localStorage.setItem(key, JSON.stringify({ ...pending, ...(finishing ? { finishing: true } : {}) }));
 			}
 			ready = true;
 		} catch { error = 'Permintaan sebelumnya tidak dapat dibaca. Hubungi petugas.'; }
@@ -54,9 +88,19 @@
 				const state = await response.json();
 				if (stopped) return;
 				connection = state.active === true ? 'active' : 'expired';
+				if (connection === 'active' && !finishing && pending && state.pending?.id === pending.id && state.pending.previous_day) {
+					ticket = { lane: state.pending.lane, number: state.pending.number, service_date: state.pending.service_date, status: 'expired' };
+				}
 				if (connection === 'active' && resume && ready) {
+					if (state.pending) {
+						if (pending && (pending.id !== state.pending.id || pending.lane !== state.pending.lane)) { ready = false; error = 'Permintaan kios tidak sesuai. Hubungi petugas.'; if (!stopped) timer = setTimeout(checkSession, 5000); return; }
+						pending = { id: state.pending.id, lane: state.pending.lane };
+						localStorage.setItem(key, JSON.stringify({ ...pending, ...(finishing ? { finishing: true } : {}) }));
+						if (state.pending.previous_day) ticket = { lane: state.pending.lane, number: state.pending.number, service_date: state.pending.service_date, status: 'expired' };
+					}
 					resume = false;
-					if (pending) void issue(pending.lane);
+					if (finishing && pending) void finish();
+					else if (pending && !ticket) void issue(pending.lane);
 				}
 			} catch { if (!stopped) connection = 'offline'; }
 			if (!stopped) timer = setTimeout(checkSession, 5000);
@@ -68,7 +112,7 @@
 
 <svelte:head><title>Ambil nomor — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main class:showing-ticket={connection === 'active' && ready && !!ticket}>
-	<header><div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><span>Layanan antrean</span></header>
+	<header><div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><div class="header-tools"><span>Layanan antrean</span><button class="staff-button" onclick={() => { staffError = ''; staffDialog.showModal(); }}>Petugas</button></div></header>
 	<img class="watermark" src={logo} alt="" aria-hidden="true" />
 	<img class="watermark watermark-top" src={logo} alt="" aria-hidden="true" />
 	<section>
@@ -77,11 +121,13 @@
 			<p role="status">{connection === 'checking' ? 'Mohon tunggu…' : connection === 'offline' ? 'Koneksi belum dapat dipastikan. Mohon tunggu atau hubungi petugas.' : 'Sesi kios tidak aktif. Hubungi petugas untuk masuk kembali.'}</p>
 			{#if connection === 'expired'}<a href="/login">Masuk kembali</a>{/if}
 		{:else if !ready}<h1>Menyiapkan kios</h1><p>{error || 'Mohon tunggu…'}</p>
+		{:else if finishing}
+			<div class="ticket-view"><h1>Menyelesaikan tiket</h1><p>{error || 'Mohon tunggu hingga penyelesaian dapat dipastikan.'}</p>{#if error}<button disabled={busy} onclick={finish}>Coba lagi</button>{/if}</div>
 		{:else if ticket}
 			<div class="ticket-view"><h1>Nomor antrean Anda</h1>
-			<article class="ticket" aria-label={`Nomor antrean ${number}`}><div class="ticket-brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><p class="number">{number}</p><p class="ticket-lane">{ticket.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</p><p class="ticket-date">{ticketDate}</p><p class="ticket-instruction">{ticket.status === 'waiting' ? 'Mohon menunggu hingga nomor Anda dipanggil.' : ticket.status === 'called' ? 'Nomor ini sudah dipanggil. Silakan hubungi petugas.' : 'Nomor ini tidak lagi aktif. Silakan hubungi petugas.'}</p></article>
+			<article class="ticket" aria-label={`Nomor antrean ${number}`}><div class="ticket-brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><p class="number">{number}</p><p class="ticket-lane">{ticket.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</p><p class="ticket-date">{ticketDate}</p><p class="ticket-instruction">{ticket.status === 'waiting' ? 'Mohon menunggu hingga nomor Anda dipanggil.' : ticket.status === 'called' ? 'Nomor ini sudah dipanggil. Silakan hubungi petugas.' : ticket.status === 'expired' ? 'Nomor ini dari hari sebelumnya. Silakan hubungi petugas.' : 'Nomor ini tidak lagi aktif. Silakan hubungi petugas.'}</p></article>
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
-			<div class="actions"><button disabled={ticket.status === 'absent' || ticket.status === 'cancelled'} onclick={() => window.print()}>Cetak nomor</button><button class="secondary" onclick={finish}>Selesai</button></div>
+			<div class="actions"><button disabled={busy || ticket.status === 'absent' || ticket.status === 'cancelled' || ticket.status === 'expired'} onclick={() => window.print()}>Cetak nomor</button><button class="secondary" disabled={busy} onclick={finish}>{busy ? 'Memproses…' : 'Selesai'}</button></div>
 			<p class="print-help">Jika tiket tidak tercetak, coba cetak lagi atau hubungi petugas sebelum menekan Selesai.</p></div>
 		{:else}
 			<div class="welcome"><h1>Selamat datang di Safar Gold</h1><p>Pilih layanan untuk mengambil nomor antrean.</p></div>
@@ -93,6 +139,20 @@
 		{/if}
 	</section>
 </main>
+<dialog bind:this={staffDialog} oncancel={(event) => { event.preventDefault(); closeStaff(); }} aria-labelledby="staff-title">
+	<form onsubmit={(event) => { event.preventDefault(); void signOut(); }}>
+		<h2 id="staff-title">Keluar dari kios</h2>
+		{#if logoutBlocked}
+			<p>Pastikan koneksi aktif dan selesaikan atau pulihkan permintaan antrean sebelum keluar.</p>
+		{:else}
+			<p>Masukkan kata sandi akun kios untuk mengakhiri sesi perangkat ini.</p>
+			<label for="kiosk-password">Kata sandi kios</label>
+			<input id="kiosk-password" type="password" autocomplete="current-password" bind:value={staffPassword} disabled={signingOut} required />
+		{/if}
+		{#if staffError}<p class="error" role="alert">{staffError}</p>{/if}
+		<div class="dialog-actions"><button type="button" class="secondary" disabled={signingOut} onclick={closeStaff}>Batal</button>{#if !logoutBlocked}<button type="submit" disabled={signingOut}>{signingOut ? 'Memproses…' : 'Keluar dari kios'}</button>{/if}</div>
+	</form>
+</dialog>
 
 <style>
 	:global(*) { box-sizing: border-box; }
@@ -104,6 +164,9 @@
 	.watermark-top { right: auto; bottom: auto; left: -35px; top: 105px; width: clamp(150px, 17vw, 225px); opacity: .04; }
 	header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px clamp(24px, 5vw, 64px); border-bottom: 1px solid #354255; background: #182332; color: #fff9ef; font-size: 1.15rem; }
 	header span { color: #dfd2bc; font-size: .9rem; } .brand { display: flex; align-items: center; gap: 12px; } .brand img { width: 40px; height: 40px; object-fit: contain; }
+	.header-tools { display: flex; align-items: center; gap: 20px; } .staff-button { min-height: 44px; padding: 8px 14px; border: 1px solid #768293; background: transparent; color: #fff9ef; font-size: .9rem; }
+	dialog { width: min(440px, calc(100% - 32px)); padding: 28px; border: 1px solid #e0d5c1; border-radius: 16px; background: #fffcf6; color: #202b3a; }
+	dialog::backdrop { background: rgb(15 23 35 / .6); } dialog h2 { margin: 0; font-size: 1.4rem; } dialog p { font-size: 1rem; } dialog label { display: block; margin-bottom: 8px; font-weight: 650; } dialog input { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #b7b1a6; border-radius: 8px; font: inherit; } dialog input:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; } .dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 22px; } .dialog-actions button { min-height: 48px; font-size: 1rem; }
 	section { max-width: 1120px; margin: auto; padding: clamp(40px, 7vh, 80px) clamp(24px, 5vw, 64px); }
 	h1 { margin: 0; color: #202b3a; font: 700 clamp(2rem, 4vw, 3.5rem) system-ui, sans-serif; }
 	p { color: #606060; font-size: 1.2rem; line-height: 1.5; }
@@ -133,7 +196,7 @@
 	@media (max-height: 900px) and (orientation: landscape) { section { padding-top: 24px; padding-bottom: 24px; } .ticket-view h1 { margin-bottom: clamp(12px, calc(6vh - 24px), 24px); } .ticket { padding: 20px; } .number { margin-top: clamp(14px, calc(5vh - 16px), 24px); margin-bottom: clamp(8px, calc(2vh - 4px), 12px); font-size: clamp(3rem, 7vw, 4rem); } .ticket-instruction { margin-top: clamp(14px, calc(5vh - 16px), 24px); padding-top: clamp(12px, calc(4vh - 12px), 20px); } .actions { grid-template-columns: 1fr 1fr; margin-top: clamp(12px, calc(4vh - 12px), 20px); gap: 12px; } .actions button { min-height: 52px; } .print-help { margin-top: clamp(10px, calc(4vh - 14px), 18px); } }
 	@media print {
 		:global(body) { background: #fff; color: #000; }
-		header, .actions, .print-help, .watermark, .ticket-view h1, .ticket-brand img { display: none; }
+		header, dialog, .actions, .print-help, .watermark, .ticket-view h1, .ticket-brand img { display: none; }
 		main.showing-ticket { display: block; min-height: 0; }
 		.showing-ticket section { display: block; width: 100%; padding: 0; }
 		.ticket-view { width: 100%; max-width: 60mm; margin: 0 auto; }

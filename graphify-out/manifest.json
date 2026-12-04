@@ -240,9 +240,9 @@
     "semantic_hash": ""
   },
   "src/lib/server/auth.ts": {
-    "mtime": 1796027921.948369,
-    "seen": 1796028127.1238117,
-    "ast_hash": "ec89a8ba104f395328d4bcfb95178b55",
+    "mtime": 1796348059.838719,
+    "seen": 1796348323.8908818,
+    "ast_hash": "e4eab28327ec67c6e22b8ec270ec2981",
     "semantic_hash": ""
   },
   "src/lib/server/graphql.test.ts": {
@@ -252,9 +252,9 @@
     "semantic_hash": ""
   },
   "src/lib/server/graphql.ts": {
-    "mtime": 1796200120.9874432,
-    "seen": 1796200156.7609375,
-    "ast_hash": "a20fcfda11626384052d08987e56215c",
+    "mtime": 1796347713.746642,
+    "seen": 1796348035.9436426,
+    "ast_hash": "fbac25be1b856affa22c2c372926e8a2",
     "semantic_hash": ""
   },
   "src/lib/server/queue.test.ts": {
@@ -264,15 +264,15 @@
     "semantic_hash": ""
   },
   "src/lib/server/queue.ts": {
-    "mtime": 1796200116.8974195,
-    "seen": 1796200156.7609925,
-    "ast_hash": "9988942492da108d4410eadf6b8c0e97",
+    "mtime": 1796348373.2247088,
+    "seen": 1796348626.0672677,
+    "ast_hash": "793e28c408308653c5e27c27c0b4e7bf",
     "semantic_hash": ""
   },
   "src/routes/+layout.svelte": {
-    "mtime": 1796001625.8235261,
-    "seen": 1796004523.4517388,
-    "ast_hash": "38d1c3c2aee03eb5c81c14173d25dcd6",
+    "mtime": 1796345775.1017008,
+    "seen": 1796345822.886493,
+    "ast_hash": "4d4b420d717b6a754a04e58990f41a06",
     "semantic_hash": ""
   },
   "src/routes/+page.svelte": {
@@ -330,9 +330,9 @@
     "semantic_hash": ""
   },
   ".github/workflows/deploy.yml": {
-    "mtime": 1796264149.046661,
-    "seen": 1796264188.2350564,
-    "ast_hash": "8a2949c809e3d1d6e5fc2d295652e480",
+    "mtime": 1796348370.4666774,
+    "seen": 1796348626.0676422,
+    "ast_hash": "a0bce9f8d2b5ac5d166e81d3a52ec484",
     "semantic_hash": ""
   },
   "compose.production.yml": {
@@ -606,15 +606,15 @@
     "semantic_hash": ""
   },
   "src/routes/kios/+page.svelte": {
-    "mtime": 1796292096.3508482,
-    "seen": 1796292166.2531788,
-    "ast_hash": "1629e770aacbd1c1376c2e0f4c512a10",
+    "mtime": 1796348686.5256324,
+    "seen": 1796348726.8566175,
+    "ast_hash": "0faeb8d743c7c7602230a77bb59069b1",
     "semantic_hash": ""
   },
   "src/routes/kios/state/+server.ts": {
-    "mtime": 1796029798.8158424,
-    "seen": 1796029867.0331364,
-    "ast_hash": "dcadae27ff8e26f2d049a78893d4c342",
+    "mtime": 1796348085.8302329,
+    "seen": 1796348323.891088,
+    "ast_hash": "149d2f0feed70188dba653bed453329c",
     "semantic_hash": ""
   },
   "migrations/015_item_photos.sql": {
@@ -1164,9 +1164,9 @@
     "semantic_hash": ""
   },
   "scripts/test-production-migrations.mjs": {
-    "mtime": 1796261006.8743904,
-    "seen": 1796261205.0832164,
-    "ast_hash": "d97ee5874c0d76783d90de54fda8c57c",
+    "mtime": 1796347654.3633988,
+    "seen": 1796348035.9435399,
+    "ast_hash": "2af197d461d9f8eabe181fc298d156d3",
     "semantic_hash": ""
   },
   "scripts/deploy-production.sh": {
@@ -1248,9 +1248,57 @@
     "semantic_hash": ""
   },
   "scripts/test-kiosk-ui.mjs": {
-    "mtime": 1796291466.0830069,
-    "seen": 1796291555.4857051,
-    "ast_hash": "0913058dd4c7ff25bd43d628557b5a55",
+    "mtime": 1796348696.9442663,
+    "seen": 1796348726.8563795,
+    "ast_hash": "0b69892f9ddd5b5af1690693bb3ff183",
+    "semantic_hash": ""
+  },
+  "src/lib/assets/safar-favicon.png": {
+    "mtime": 1785229881.827487,
+    "seen": 1796345822.8868482,
+    "ast_hash": "d16552a943cc1664a45bfb250367d37a",
+    "semantic_hash": ""
+  },
+  "scripts/test-kiosk-logout.mjs": {
+    "mtime": 1796346950.3507273,
+    "seen": 1796346978.619954,
+    "ast_hash": "1c70c55b03883967db60ae00dd4bf666",
+    "semantic_hash": ""
+  },
+  "migrations/038_kiosk_logout_attempts.sql": {
+    "mtime": 1796347431.5545242,
+    "seen": 1796348035.9435074,
+    "ast_hash": "a4bf2d3f283067ed16a8c3a99b084cba",
+    "semantic_hash": ""
+  },
+  "migrations/039_kiosk_pending_tickets.sql": {
+    "mtime": 1796347703.500075,
+    "seen": 1796348035.9435103,
+    "ast_hash": "dc9dec82245fe69feaade41a65f480e4",
+    "semantic_hash": ""
+  },
+  "scripts/setup-kiosk-ui-test.mjs": {
+    "mtime": 1796347936.93479,
+    "seen": 1796348035.9435248,
+    "ast_hash": "fe3dd2b08ed08fbd6328abd2e23fd65b",
+    "semantic_hash": ""
+  },
+  "src/lib/server/kiosk-logout.test.ts": {
+    "mtime": 1796348383.473565,
+    "seen": 1796348626.0672307,
+    "ast_hash": "51f4fa7b63e1a7ac5d8c3e7f6af316e1",
+    "semantic_hash": ""
+  },
+  "src/routes/kios/request/+server.ts": {
+    "mtime": 1796348376.8668587,
+    "seen": 1796348626.0675106,
+    "ast_hash": "66ff6ca778abb53b476619a05918776c",
+    "semantic_hash": ""
+  },
+  "migrations/040_kiosk_completed_tickets.sql": {
+    "mtime": 1796348366.7931898,
+    "seen": 1796348626.0670762,
+    "ast_hash": "b48ead2e312f462eb6ee7704bcba4bd1",
     "semantic_hash": ""
   }
 }
