@@ -15,7 +15,7 @@ describe.skipIf(!local)('queue audio feed', () => {
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid PRIMARY KEY, service_date date, lane text, number int, status text DEFAULT \'waiting\', called_by text)');
 			await client.query('CREATE TEMP TABLE queue_call_events (id bigint GENERATED ALWAYS AS IDENTITY, ticket_id uuid UNIQUE, actor_id text)');
 			await client.query('CREATE TEMP TABLE queue_recall_events (id uuid PRIMARY KEY, ticket_id uuid, actor_id text, called_at timestamptz DEFAULT clock_timestamp())');
-			await client.query('CREATE TEMP TABLE queue_audio_events (id bigint GENERATED ALWAYS AS IDENTITY, ticket_id uuid, service_date date, lane text, number int)');
+			await client.query('CREATE TEMP TABLE queue_audio_events (id bigint GENERATED ALWAYS AS IDENTITY, ticket_id uuid, service_date date, lane text, number int, desk_label text)');
 			const connection = { query: client.query.bind(client), release: () => {} };
 			const pool = { query: client.query.bind(client), connect: async () => connection } as unknown as Pool;
 			const actor = 'test-owner', ids = [randomUUID(), randomUUID()], numbers = [1, 2];

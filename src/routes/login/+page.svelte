@@ -82,7 +82,8 @@
 	:global(*) { box-sizing: border-box; }
 	::selection { background: #e7c77f; color: #182332; }
 	/* The gold photograph spans the whole screen; the login card stands on it as a full-height panel. */
-	.login-shell { position: relative; isolation: isolate; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) clamp(440px, 36%, 620px); gap: 24px; padding: 24px; background: #122331 url('../../lib/assets/kiosk-logam-mulia.png') 30% 70% / cover no-repeat; }
+	.login-shell { position: relative; isolation: isolate; min-height: 100dvh; display: grid; grid-template-columns: minmax(0, 1fr) clamp(440px, 36%, 620px); gap: 24px; padding: 24px; background: #122331 url('../../lib/assets/kiosk-logam-mulia.png') 92% 62% / max(100%, 256dvh) auto no-repeat; }
+	/* The 2:1 photo is enlarged (at least 128% of the height) and shifted so the large bar's engraving stays left of the card. */
 	.login-shell::before { content: ''; position: absolute; z-index: -1; inset: 0; background: linear-gradient(90deg, rgba(18, 35, 49, .97) 0%, rgba(18, 35, 49, .92) 28%, rgba(18, 35, 49, .6) 46%, rgba(18, 35, 49, .12) 64%, rgba(18, 35, 49, .18) 100%); }
 	.identity { position: relative; isolation: isolate; overflow: hidden; display: flex; flex-direction: column; padding: clamp(16px, 2.5vw, 40px); color: #fffcf5; }
 	.brand { display: flex; align-items: center; gap: 14px; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.5rem; font-weight: 700; }
@@ -129,12 +130,22 @@
 	@media (prefers-reduced-motion: reduce) { .submit { transition: none; } }
 	@media (max-width: 900px), (max-height: 600px) {
 		/* The photograph becomes a short header; the card fills the width below it. */
-		.login-shell { display: flex; flex-direction: column; gap: 0; padding: 0; background-position: center 60%; }
+		.login-shell { display: flex; flex-direction: column; gap: 0; padding: 0; background-position: center 60%; background-size: cover; }
 		.login-shell::before { background: linear-gradient(180deg, rgba(18, 35, 49, .92), rgba(18, 35, 49, .75)); }
 		.identity { padding: 18px 24px 34px; }
 		.brand { font-size: 1.25rem; }
 		.brand img { width: 38px; height: 38px; }
 		.identity-content, .watermark { display: none; }
 		.login-panel { flex: 1; margin-top: -16px; padding: 32px 24px 24px; border-radius: 16px 16px 0 0; box-shadow: none; }
+	}
+	/* Short landscape screens (for example 1024x600): tighter spacing so the whole form fits without scrolling. */
+	@media (max-height: 600px) {
+		.identity { padding: 12px 24px 26px; }
+		.login-panel { padding: 20px 24px 16px; }
+		.panel-content { padding: 0; }
+		h1 { font-size: 1.75rem; }
+		.description { margin: 6px 0 16px; padding-bottom: 14px; }
+		input, .password-field { margin-bottom: 14px; }
+		.help { margin-top: 14px; padding: 10px 14px; }
 	}
 </style>

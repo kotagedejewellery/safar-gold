@@ -3,6 +3,7 @@
 	import QueueAudio from './QueueAudio.svelte';
 	import QueueIcon from '#lib/QueueIcon.svelte';
 	import { nextPriceIndex } from './price-rotation';
+	import { detectNewCalls, serviceDay, type SeenCalls } from './call-highlight';
 	import logo from '#lib/assets/safar-logo.webp';
 	type Ticket = { lane: 'lm' | 'perhiasan'; number: number; status: 'waiting' | 'called'; desk?: string };
 	const HIGHLIGHT_MS = 8000;
@@ -21,17 +22,17 @@
 		let priceTimer: ReturnType<typeof setTimeout>;
 		let rotation: ReturnType<typeof setInterval>;
 		// The first successful load is the baseline, so opening the screen never flashes an old call.
-		let lastCalled: Record<string, number | undefined> | null = null;
+		let seenCalls: SeenCalls | null = null;
 		const highlightTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 		function markNewCalls(next: Ticket[]) {
 			const called = Object.fromEntries(lanes.map((lane) => [lane.id, next.find((ticket) => ticket.lane === lane.id && ticket.status === 'called')?.number]));
-			if (lastCalled) for (const lane of lanes) {
-				if (called[lane.id] === undefined || called[lane.id] === lastCalled[lane.id]) continue;
-				clearTimeout(highlightTimers[lane.id]);
-				fresh = { ...fresh, [lane.id]: true };
-				highlightTimers[lane.id] = setTimeout(() => { fresh = { ...fresh, [lane.id]: false }; }, HIGHLIGHT_MS);
+			const result = detectNewCalls(seenCalls, called, serviceDay());
+			seenCalls = result.seen;
+			for (const lane of result.lanes) {
+				clearTimeout(highlightTimers[lane]);
+				fresh = { ...fresh, [lane]: true };
+				highlightTimers[lane] = setTimeout(() => { fresh = { ...fresh, [lane]: false }; }, HIGHLIGHT_MS);
 			}
-			lastCalled = called;
 		}
 		async function refreshPrices() {
 			try {

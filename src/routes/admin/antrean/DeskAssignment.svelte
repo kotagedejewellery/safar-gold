@@ -104,7 +104,8 @@
 	{#if pairCode}<p>Kode sekali pakai (berlaku 10 menit): <strong class="code">{pairCode}</strong></p><p>Masukkan kode pada halaman tablet pelanggan. Jangan bagikan kepada orang lain.</p>{/if}
 	{#if loaded && (!assignment || pending)}
 		<form onsubmit={(event) => { event.preventDefault(); void assign(); }}>
-			<label>Nama meja<input required maxlength="40" bind:value={label} disabled={busy || storageError || pending !== null} /></label>
+			<label>Nama meja<input required maxlength="40" placeholder="Contoh: Meja 2" aria-describedby="desk-public-note" bind:value={label} disabled={busy || storageError || pending !== null} /></label>
+			<p id="desk-public-note" class="public-note">Nama meja tampil di TV antrean dan dibacakan oleh suara panggilan. Jangan tulis nama atau data pelanggan.</p>
 			<button disabled={loading || busy || storageError}>{pending ? 'Coba lagi' : 'Tempatkan meja'}</button>
 		</form>
 	{/if}
@@ -123,5 +124,6 @@
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }
 	button:focus-visible, input:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.error { padding: 12px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }
+	.public-note { margin: 0; color: #5b4a1d; font-size: .875rem; }
 	.code { color: #1a1a1a; overflow-wrap: anywhere; letter-spacing: .04em; }
 </style>

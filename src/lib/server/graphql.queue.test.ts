@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
 import { yoga } from './graphql';
-import { callTicket, issueTicket, publicQueueDisplay, recallTicket } from './queue';
+import { callTicket, issueTicket, publicQueueAudio, publicQueueDisplay, recallTicket } from './queue';
 import { openServiceSession, saveTransactionIntent } from './service-session';
 import { openDraftOrder } from './order-drafts';
 import { addServiceItem } from './service-items';
@@ -225,6 +225,26 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect(await publicQueueDisplay(authPool)).toContainEqual({ lane: 'perhiasan', number: ticket.number, status: 'called', desk: label });
 		await releaseDesk(authPool, ticketId, actor, deskId);
 		expect(await publicQueueDisplay(authPool)).toContainEqual({ lane: 'perhiasan', number: ticket.number, status: 'called' });
+	}, 30000);
+	it('announces a new desk assignment once on the TV audio feed with the desk label', async () => {
+		const cs = await signIn('cs');
+		const actor = (await auth.api.getSession({ headers: new Headers({ cookie: cs }) }))!.user.id;
+		const ticketId = randomUUID();
+		const ticket = await issueTicket(authPool, ticketId, 'lm');
+		await callTicket(authPool, ticketId, actor);
+		await openServiceSession(authPool, ticketId, actor);
+		const baseline = (await publicQueueAudio(authPool, null)).cursor;
+		const deskId = randomUUID();
+		const label = `Meja ${randomUUID().slice(0, 8)}`;
+		await assignDesk(authPool, ticketId, actor, deskId, label);
+		await assignDesk(authPool, ticketId, actor, deskId, label);
+		const feed = await publicQueueAudio(authPool, baseline);
+		const announced = feed.calls.filter((call) => call.number === ticket.number && call.lane === 'lm');
+		expect(announced).toHaveLength(1);
+		expect(Object.keys(announced[0]).sort()).toEqual(['desk', 'id', 'lane', 'number']);
+		expect(announced[0].desk).toBe(label);
+		await releaseDesk(authPool, ticketId, actor, deskId);
+		expect((await publicQueueAudio(authPool, feed.cursor)).calls.filter((call) => call.number === ticket.number && call.lane === 'lm')).toEqual([]);
 	}, 30000);
 	it('reopens the same printable ticket without issuing a new number and denies Finance', async () => {
 		const ticketId = randomUUID();

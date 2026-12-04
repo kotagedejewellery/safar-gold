@@ -124,9 +124,11 @@ export async function publicQueueAudio(pool: Pool, after: string | null) {
 		const result = await pool.query('SELECT COALESCE(max(id), 0)::text AS cursor FROM queue_audio_events');
 		return { cursor: result.rows[0].cursor, calls: [] };
 	}
-	const result = await pool.query(`SELECT id::text AS id, lane, number FROM queue_audio_events
+	const result = await pool.query(`SELECT id::text AS id, lane, number, desk_label FROM queue_audio_events
 		WHERE id > $1::bigint AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date ORDER BY queue_audio_events.id LIMIT 20`, [after]);
-	return { cursor: result.rows.at(-1)?.id ?? after, calls: result.rows };
+	// Calls and recalls keep the id/lane/number shape; a desk assignment adds the desk to announce.
+	const calls = result.rows.map(({ desk_label, ...call }) => (desk_label ? { ...call, desk: desk_label } : call));
+	return { cursor: result.rows.at(-1)?.id ?? after, calls };
 }
 
 export async function recallTicket(pool: Pool, ticketId: string, requestId: string, actorId: string) {

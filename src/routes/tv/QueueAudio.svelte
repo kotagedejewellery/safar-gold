@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import QueueIcon from '#lib/QueueIcon.svelte';
-	type Call = { id: string; lane: 'lm' | 'perhiasan'; number: number };
+	type Call = { id: string; lane: 'lm' | 'perhiasan'; number: number; desk?: string };
 	let enabled = $state(false), starting = $state(false);
 	let feed = $state<'idle' | 'loading' | 'ready' | 'offline'>('idle');
 	let notice = $state('');
@@ -52,7 +52,7 @@
 			const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
 			if (!response.ok) throw new Error('Unavailable');
 			const data: { cursor: string; calls: Call[] } = await response.json();
-			if (typeof data.cursor !== 'string' || !/^(0|[1-9]\d{0,18})$/.test(data.cursor) || !Array.isArray(data.calls) || data.calls.some((call) => !call || !/^[1-9]\d{0,18}$/.test(call.id) || !['lm', 'perhiasan'].includes(call.lane) || !Number.isInteger(call.number) || call.number < 1)) throw new Error('Invalid audio feed');
+			if (typeof data.cursor !== 'string' || !/^(0|[1-9]\d{0,18})$/.test(data.cursor) || !Array.isArray(data.calls) || data.calls.some((call) => !call || !/^[1-9]\d{0,18}$/.test(call.id) || !['lm', 'perhiasan'].includes(call.lane) || !Number.isInteger(call.number) || call.number < 1 || (call.desk !== undefined && (typeof call.desk !== 'string' || !call.desk.trim() || call.desk.length > 40)))) throw new Error('Invalid audio feed');
 			if (stopped || !enabled || epoch !== current) return;
 			if (cursor !== null && Date.now() - lastSuccess > 15000) {
 				cursor = null; epoch++; current = epoch; window.speechSynthesis.cancel();
@@ -63,7 +63,7 @@
 			cursor = data.cursor; lastSuccess = Date.now(); feed = 'ready';
 			if (!baseline) for (const call of data.calls) {
 				const digits = String(call.number).padStart(3, '0').split('').join(' ');
-				say(`Nomor antrean ${call.lane === 'lm' ? 'L M' : 'P'} ${digits}, silakan menuju petugas.`);
+				say(`Nomor antrean ${call.lane === 'lm' ? 'L M' : 'P'} ${digits}, silakan menuju ${call.desk ?? 'petugas'}.`);
 			}
 		} catch {
 			if (stopped || !enabled || epoch !== current) return;
