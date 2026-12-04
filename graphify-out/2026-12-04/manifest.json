@@ -606,9 +606,9 @@
     "semantic_hash": ""
   },
   "src/routes/kios/+page.svelte": {
-    "mtime": 1796348379.674419,
-    "seen": 1796348626.0675073,
-    "ast_hash": "7af179eda68daeb84636924f52800844",
+    "mtime": 1796348686.5256324,
+    "seen": 1796348726.8566175,
+    "ast_hash": "0faeb8d743c7c7602230a77bb59069b1",
     "semantic_hash": ""
   },
   "src/routes/kios/state/+server.ts": {
@@ -1248,9 +1248,9 @@
     "semantic_hash": ""
   },
   "scripts/test-kiosk-ui.mjs": {
-    "mtime": 1796348177.8346992,
-    "seen": 1796348323.8908296,
-    "ast_hash": "f0663976099b8f6ce13ffea72c6691bd",
+    "mtime": 1796348696.9442663,
+    "seen": 1796348726.8563795,
+    "ast_hash": "0b69892f9ddd5b5af1690693bb3ff183",
     "semantic_hash": ""
   },
   "src/lib/assets/safar-favicon.png": {

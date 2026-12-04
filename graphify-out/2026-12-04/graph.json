@@ -187,7 +187,7 @@
       "file_type": "code",
       "norm_label": "global()",
       "source_file": "src/routes/kios/+page.svelte",
-      "source_location": "L196"
+      "source_location": "L198"
     },
     {
       "id": "src_routes_kios_page_if",
@@ -25252,7 +25252,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/routes/kios/+page.svelte",
-      "source_location": "L196",
+      "source_location": "L198",
       "weight": 1.0
     },
     {
@@ -25263,7 +25263,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/routes/kios/+page.svelte",
-      "source_location": "L93",
+      "source_location": "L95",
       "weight": 1.0
     },
     {

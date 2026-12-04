@@ -1,7 +1,7 @@
 # Graph Report - safar-gold  (2026-12-04)
 
 ## Corpus Check
-- 201 files · ~111,272 words
+- 201 files · ~111,368 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 7 file(s) not represented in the graph (top: (none) 4, .css 2, .example 1)
 

@@ -330,9 +330,9 @@
     "semantic_hash": ""
   },
   ".github/workflows/deploy.yml": {
-    "mtime": 1796348370.4666774,
-    "seen": 1796348626.0676422,
-    "ast_hash": "a0bce9f8d2b5ac5d166e81d3a52ec484",
+    "mtime": 1796350124.3664613,
+    "seen": 1796350623.9447784,
+    "ast_hash": "40a32b9d5238118438be379e93d7c289",
     "semantic_hash": ""
   },
   "compose.production.yml": {
@@ -1248,9 +1248,9 @@
     "semantic_hash": ""
   },
   "scripts/test-kiosk-ui.mjs": {
-    "mtime": 1796348696.9442663,
-    "seen": 1796348726.8563795,
-    "ast_hash": "0b69892f9ddd5b5af1690693bb3ff183",
+    "mtime": 1796350778.1111078,
+    "seen": 1796350862.4619696,
+    "ast_hash": "e8833fb825e7d59d5fba893178ccd431",
     "semantic_hash": ""
   },
   "src/lib/assets/safar-favicon.png": {
@@ -1299,6 +1299,18 @@
     "mtime": 1796348366.7931898,
     "seen": 1796348626.0670762,
     "ast_hash": "b48ead2e312f462eb6ee7704bcba4bd1",
+    "semantic_hash": ""
+  },
+  "docs/analisis-kios-monitoring-antrean.md": {
+    "mtime": 1796349560.8131814,
+    "seen": 1796350623.9448144,
+    "ast_hash": "9a40e8a80b887364620d7d13f755cae7",
+    "semantic_hash": ""
+  },
+  "docs/brief-analisis-proyek.md": {
+    "mtime": 1796349393.0180657,
+    "seen": 1796350623.9448214,
+    "ast_hash": "6c18c2152be4f73140dbd09034675840",
     "semantic_hash": ""
   }
 }

@@ -100,14 +100,15 @@ try {
 	if (run('eval', 'localStorage.getItem("safar-kiosk-ticket-pending")') !== pendingBefore) throw new Error('Retry changed the pending request');
 	const sent = JSON.parse(run('eval', 'JSON.stringify(window.__safarRequests)')); const requests = typeof sent === 'string' ? JSON.parse(sent) : sent;
 	if (requests.length !== 2 || requests[0].id !== requests[1].id || requests[0].lane !== 'perhiasan' || requests[1].lane !== 'perhiasan') throw new Error('Retry did not reuse the original request');
-	snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Selesai"'));
+	run('eval', '{ const original = window.fetch; window.fetch = async function(input, init) { if (String(input).endsWith("/kios/request")) await new Promise(resolve => setTimeout(resolve, 1000)); return original.apply(this, arguments); }; }');
+	snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Selesai"')); run('wait', '--text', 'Selamat datang di Safar Gold');
 	for (const status of ['absent', 'cancelled']) {
 		run('network', 'unroute', '**/api/graphql');
 		run('network', 'route', '**/api/graphql', '--body', JSON.stringify({ data: { issueKioskTicket: { lane: 'lm', number: 12, service_date: '2026-12-03', status } } }));
 		snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Logam mulia"'));
 		run('wait', '--text', 'Nomor ini tidak lagi aktif.'); snapshot = run('snapshot', '-i');
 		if (!snapshot.includes('button "Cetak nomor" [disabled')) throw new Error(`${status} ticket can be printed`);
-		run('click', ref(snapshot, 'button "Selesai"'));
+		run('click', ref(snapshot, 'button "Selesai"')); run('wait', '--text', 'Selamat datang di Safar Gold');
 	}
 	run('network', 'route', '**/kios/state', '--abort'); run('wait', '--text', 'Koneksi terputus');
 	run('network', 'unroute', '**/kios/state'); run('network', 'route', '**/kios/state', '--body', JSON.stringify({ active: false })); run('wait', '--text', 'Kios tidak aktif');
