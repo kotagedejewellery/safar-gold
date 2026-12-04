@@ -205,12 +205,27 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		await callTicket(authPool, ticketId, 'display-test');
 		const display = await publicQueueDisplay(authPool);
 		expect(display).toContainEqual({ lane: 'lm', number: ticket.number, status: 'called' });
-		for (const row of display) expect(Object.keys(row).sort()).toEqual(['lane', 'number', 'status']);
+		for (const row of display) expect(Object.keys(row).sort()).toEqual(row.status === 'called' && 'desk' in row ? ['desk', 'lane', 'number', 'status'] : ['lane', 'number', 'status']);
 		for (const lane of ['lm', 'perhiasan']) {
 			expect(display.filter((row) => row.lane === lane && row.status === 'called').length).toBeLessThanOrEqual(1);
 			expect(display.filter((row) => row.lane === lane && row.status === 'waiting').length).toBeLessThanOrEqual(5);
 		}
 	});
+	it('shows only the active desk label of the last called number on the public display', async () => {
+		const cs = await signIn('cs');
+		const actor = (await auth.api.getSession({ headers: new Headers({ cookie: cs }) }))!.user.id;
+		const ticketId = randomUUID();
+		const ticket = await issueTicket(authPool, ticketId, 'perhiasan');
+		await callTicket(authPool, ticketId, actor);
+		expect(await publicQueueDisplay(authPool)).toContainEqual({ lane: 'perhiasan', number: ticket.number, status: 'called' });
+		await openServiceSession(authPool, ticketId, actor);
+		const deskId = randomUUID();
+		const label = `Meja ${randomUUID().slice(0, 8)}`;
+		await assignDesk(authPool, ticketId, actor, deskId, label);
+		expect(await publicQueueDisplay(authPool)).toContainEqual({ lane: 'perhiasan', number: ticket.number, status: 'called', desk: label });
+		await releaseDesk(authPool, ticketId, actor, deskId);
+		expect(await publicQueueDisplay(authPool)).toContainEqual({ lane: 'perhiasan', number: ticket.number, status: 'called' });
+	}, 30000);
 	it('reopens the same printable ticket without issuing a new number and denies Finance', async () => {
 		const ticketId = randomUUID();
 		const ticket = await issueTicket(authPool, ticketId, 'lm');

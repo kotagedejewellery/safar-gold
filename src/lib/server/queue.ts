@@ -101,18 +101,21 @@ export async function queueHistory(pool: Pool, ticketId: string, after: string |
 export async function publicQueueDisplay(pool: Pool) {
 	const result = await pool.query(
 		`WITH ranked AS (
-		 SELECT t.lane, t.number, t.status,
+		 SELECT t.id, t.lane, t.number, t.status,
 		 row_number() OVER (PARTITION BY t.lane, t.status
 		   ORDER BY CASE WHEN t.status = 'called' THEN greatest(e.called_at, r.called_at) END DESC,
 		   CASE WHEN t.status = 'waiting' THEN t.number END ASC, t.id) AS position
 		 FROM queue_tickets t LEFT JOIN queue_call_events e ON e.ticket_id = t.id
 		 LEFT JOIN LATERAL (SELECT called_at FROM queue_recall_events WHERE ticket_id = t.id ORDER BY called_at DESC LIMIT 1) r ON true
 		 WHERE t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
-		 ) SELECT lane, number, status FROM ranked
+		 ) SELECT lane, number, status,
+		 CASE WHEN status = 'called' THEN (SELECT d.desk_label FROM service_desk_assignments d WHERE d.ticket_id = ranked.id AND d.released_at IS NULL) END AS desk
+		 FROM ranked
 		 WHERE (status = 'called' AND position = 1) OR (status = 'waiting' AND position <= 5)
 		 ORDER BY lane, status, position`
 	);
-	return result.rows;
+	// Only the active desk of the last called number is public; other rows keep the lane/number/status shape.
+	return result.rows.map(({ desk, ...row }) => (desk ? { ...row, desk } : row));
 }
 
 export async function publicQueueAudio(pool: Pool, after: string | null) {

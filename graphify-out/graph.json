@@ -475,7 +475,7 @@
       "file_type": "code",
       "norm_label": "listtodayticketpage()",
       "source_file": "src/lib/server/queue.ts",
-      "source_location": "L216"
+      "source_location": "L219"
     },
     {
       "id": "src_lib_server_queue_listtodaytickets",
@@ -499,7 +499,7 @@
       "file_type": "code",
       "norm_label": "publicqueueaudio()",
       "source_file": "src/lib/server/queue.ts",
-      "source_location": "L118"
+      "source_location": "L121"
     },
     {
       "id": "src_lib_server_queue_queuehistory",
@@ -523,7 +523,7 @@
       "file_type": "code",
       "norm_label": "recallticket()",
       "source_file": "src/lib/server/queue.ts",
-      "source_location": "L129"
+      "source_location": "L132"
     },
     {
       "id": "src_lib_server_queue_setabsence",
@@ -535,7 +535,7 @@
       "file_type": "code",
       "norm_label": "setabsence()",
       "source_file": "src/lib/server/queue.ts",
-      "source_location": "L160"
+      "source_location": "L163"
     },
     {
       "id": "src_lib_server_queue_setcancellation",
@@ -547,7 +547,7 @@
       "file_type": "code",
       "norm_label": "setcancellation()",
       "source_file": "src/lib/server/queue.ts",
-      "source_location": "L189"
+      "source_location": "L192"
     },
     {
       "id": "src_lib_server_queue_todayqueuesummary",
@@ -907,7 +907,7 @@
       "file_type": "code",
       "norm_label": "callticket()",
       "source_file": "src/lib/server/queue.ts",
-      "source_location": "L232"
+      "source_location": "L235"
     },
     {
       "id": "src_lib_server_service_desks_activedesk",
@@ -25162,7 +25162,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/lib/server/queue.ts",
-      "source_location": "L118",
+      "source_location": "L121",
       "weight": 1.0
     },
     {
@@ -25173,7 +25173,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/lib/server/queue.ts",
-      "source_location": "L129",
+      "source_location": "L132",
       "weight": 1.0
     },
     {
@@ -25184,7 +25184,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/lib/server/queue.ts",
-      "source_location": "L160",
+      "source_location": "L163",
       "weight": 1.0
     },
     {
@@ -25195,7 +25195,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/lib/server/queue.ts",
-      "source_location": "L189",
+      "source_location": "L192",
       "weight": 1.0
     },
     {
@@ -25206,7 +25206,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/lib/server/queue.ts",
-      "source_location": "L216",
+      "source_location": "L219",
       "weight": 1.0
     },
     {
@@ -25217,7 +25217,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/lib/server/queue.ts",
-      "source_location": "L232",
+      "source_location": "L235",
       "weight": 1.0
     },
     {
@@ -29958,5 +29958,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "b7336c41aaf5b2f309898b297584a01bee0cfde2"
+  "built_at_commit": "2aee160aeddca634b8e1be918440c8333dd808f2"
 }

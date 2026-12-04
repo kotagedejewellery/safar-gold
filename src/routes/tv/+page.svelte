@@ -4,8 +4,10 @@
 	import QueueIcon from '#lib/QueueIcon.svelte';
 	import { nextPriceIndex } from './price-rotation';
 	import logo from '#lib/assets/safar-logo.webp';
-	type Ticket = { lane: 'lm' | 'perhiasan'; number: number; status: 'waiting' | 'called' };
+	type Ticket = { lane: 'lm' | 'perhiasan'; number: number; status: 'waiting' | 'called'; desk?: string };
+	const HIGHLIGHT_MS = 8000;
 	let tickets = $state<Ticket[]>([]);
+	let fresh = $state<Record<string, boolean>>({});
 	let connectionState = $state<'loading' | 'ready' | 'offline'>('loading');
 	let prices = $state<{ published_at: string; entries: { name: string; unit: string; amount: string }[] } | null>(null);
 	let priceState = $state<'loading' | 'ready' | 'offline'>('loading');
@@ -18,6 +20,19 @@
 		let timer: ReturnType<typeof setTimeout>;
 		let priceTimer: ReturnType<typeof setTimeout>;
 		let rotation: ReturnType<typeof setInterval>;
+		// The first successful load is the baseline, so opening the screen never flashes an old call.
+		let lastCalled: Record<string, number | undefined> | null = null;
+		const highlightTimers: Record<string, ReturnType<typeof setTimeout>> = {};
+		function markNewCalls(next: Ticket[]) {
+			const called = Object.fromEntries(lanes.map((lane) => [lane.id, next.find((ticket) => ticket.lane === lane.id && ticket.status === 'called')?.number]));
+			if (lastCalled) for (const lane of lanes) {
+				if (called[lane.id] === undefined || called[lane.id] === lastCalled[lane.id]) continue;
+				clearTimeout(highlightTimers[lane.id]);
+				fresh = { ...fresh, [lane.id]: true };
+				highlightTimers[lane.id] = setTimeout(() => { fresh = { ...fresh, [lane.id]: false }; }, HIGHLIGHT_MS);
+			}
+			lastCalled = called;
+		}
 		async function refreshPrices() {
 			try {
 				const response = await fetch('/api/reference-prices', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
@@ -38,13 +53,13 @@
 				const response = await fetch('/api/queue-display', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
 				if (!response.ok) throw new Error('Unavailable');
 				const next: Ticket[] = await response.json();
-				if (!stopped) { tickets = next; connectionState = 'ready'; }
+				if (!stopped) { markNewCalls(next); tickets = next; connectionState = 'ready'; }
 			} catch { if (!stopped) connectionState = 'offline'; }
 			if (!stopped) timer = setTimeout(refresh, 5000);
 		}
 		void refresh();
 		void refreshPrices();
-		return () => { stopped = true; clearTimeout(timer); clearTimeout(priceTimer); clearInterval(rotation); };
+		return () => { stopped = true; clearTimeout(timer); clearTimeout(priceTimer); clearInterval(rotation); Object.values(highlightTimers).forEach(clearTimeout); };
 	});
 </script>
 
@@ -64,15 +79,15 @@
 				{#each lanes as lane}
 					{@const called = tickets.find((ticket) => ticket.lane === lane.id && ticket.status === 'called')}
 					{@const waiting = tickets.filter((ticket) => ticket.lane === lane.id && ticket.status === 'waiting')}
-					<section class="lane" class:has-call={!!called} aria-label={lane.name}>
-						<h1><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{#if lane.id === 'lm'}<path d="M7.5 11 9 6h6l1.5 5Zm-5 7L4 13h6l1.5 5Zm10 0 1.5-5h6l1.5 5Z" />{:else}<circle cx="12" cy="15" r="6" /><path d="M9 5.5 10.5 3h3L15 5.5 12 9Z" />{/if}</svg>{lane.name}</h1>
-						<div class="call">{#if called}<p class="label">Panggilan terakhir</p><p class="number">{format(lane.prefix, called.number)}</p>{:else}<p class="number empty"><QueueIcon name="clock" /> <span>Belum ada panggilan</span></p>{/if}</div>
+					<section class="lane lane-{lane.id}" class:fresh={!!called && fresh[lane.id]} aria-label={lane.name}>
+						<h1><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{#if lane.id === 'lm'}<path d="M7.5 11 9 6h6l1.5 5Zm-5 7L4 13h6l1.5 5Zm10 0 1.5-5h6l1.5 5Z" />{:else}<circle cx="12" cy="15" r="6" /><path d="M9 5.5 10.5 3h3L15 5.5 12 9Z" />{/if}</svg>{lane.name}<span class="prefix" aria-hidden="true">{lane.prefix}</span></h1>
+						<div class="call">{#if called}<p class="label">{fresh[lane.id] ? 'Panggilan baru' : 'Panggilan terakhir'}</p>{#key called.number}<p class="number">{format(lane.prefix, called.number)}</p>{/key}{#if called.desk}<p class="desk">Silakan menuju <strong>{called.desk}</strong></p>{/if}{:else}<p class="number empty"><QueueIcon name="clock" /> <span>Belum ada panggilan</span></p>{/if}</div>
 						<div class="next"><p class="label">Nomor berikutnya</p><div class="waiting">{#if waiting.length}{#each waiting as ticket}<span>{format(lane.prefix, ticket.number)}</span>{/each}{:else}<span class="no-waiting">Belum ada antrean</span>{/if}</div></div>
 					</section>
 				{/each}
 			</div>
 		{/if}
-		<section class="prices" aria-label="Harga acuan">
+		<section class="prices" class:compact={priceState !== 'ready' || !currentPrice} aria-label="Harga acuan">
 			<div class="price-heading"><h2>Harga acuan</h2>
 				{#if prices && priceState === 'ready'}<p>Diperbarui {new Date(prices.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p>{/if}
 			</div>
@@ -99,24 +114,36 @@
 	.brand img { width: clamp(34px, 3vw, 48px); height: clamp(34px, 3vw, 48px); object-fit: contain; }
 	.brand span:not(.divider) { color: #e5d7bf; }
 	.divider { height: 28px; width: 1px; background: #768293; }
-	.content { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) minmax(100px, max-content); gap: clamp(10px, 1.5vh, 18px); padding: clamp(12px, 2vh, 24px) clamp(20px, 3vw, 48px); }
+	.content { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: clamp(10px, 1.5vh, 18px); padding: clamp(12px, 2vh, 24px) clamp(20px, 3vw, 48px); }
 	.lanes { min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(10px, 1.5vw, 20px); }
-	.lane { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: clamp(16px, 2.4vw, 32px); border: 1px solid #c7a65d; border-radius: 12px; background: #fffcf6; color: #182332; } .lane.has-call { background: #152534; color: #fff9ef; }
-	.lane h1 { display: flex; align-items: center; gap: 12px; margin: 0; color: #182332; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.4rem, 2.8vw, 3rem); } .lane h1 svg { flex: none; width: clamp(40px, 4vw, 68px); height: clamp(40px, 4vw, 68px); } .lane.has-call h1 { color: #e7c77f; }
-	.call { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
-	.label { margin: 0 0 8px; color: #475467; font-size: clamp(.95rem, 1.35vw, 1.3rem); }
-	.number { margin: 0; color: #182332; font-size: clamp(3rem, 8vw, 8rem); line-height: 1.08; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-	.number.empty { display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 1.5vh, 16px); color: #182332; font-size: clamp(1.2rem, 2.1vw, 2.4rem); font-weight: 650; } .number.empty :global(svg) { width: clamp(56px, 6vw, 100px); height: clamp(56px, 6vw, 100px); }
-	.has-call .label { color: #e5d7bf; } .has-call .number { color: #fff9ef; }
-	.next { padding-top: clamp(10px, 2vh, 20px); border-top: 1px solid #c7a65d; }
-	.waiting { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0; font-size: clamp(.9rem, 1.55vw, 1.6rem); line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; } .waiting span { min-width: 0; padding: clamp(8px, 1.2vh, 14px) 3px; border: 1px solid currentColor; border-radius: 6px; text-align: center; overflow-wrap: anywhere; } .waiting .no-waiting { grid-column: 1 / -1; border: 0; padding-left: 0; text-align: left; font-weight: 400; }
+	.lane { --pad: clamp(16px, 2.4vw, 32px); min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--lane-line); border-radius: 12px; background: var(--lane-bg); color: #182332; }
+	.lane-lm { --lane-bg: #f6e7b4; --lane-band: #c89116; --lane-band-text: #182332; --lane-line: #c9a24b; --lane-muted: #5b4a1d; --lane-chip: #fbf1cf; }
+	.lane-perhiasan { --lane-bg: #dbe4f5; --lane-band: #2f4f8f; --lane-band-text: #fff9ef; --lane-line: #7f97c6; --lane-muted: #2c3f66; --lane-chip: #ebf0fa; }
+	.lane h1 { display: flex; align-items: center; gap: 12px; margin: 0; padding: clamp(10px, 1.4vw, 20px) var(--pad); background: var(--lane-band); color: var(--lane-band-text); font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.4rem, 2.8vw, 3rem); } .lane h1 svg { flex: none; width: clamp(40px, 4vw, 68px); height: clamp(40px, 4vw, 68px); }
+	.prefix { margin-left: auto; padding: .15em .5em; border-radius: 6px; background: var(--lane-band-text); color: var(--lane-band); font-family: 'Safar Manrope', system-ui, sans-serif; font-size: .55em; font-weight: 700; line-height: 1.2; }
+	.call { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 var(--pad); text-align: center; }
+	.label { margin: 0 0 8px; color: var(--lane-muted); font-size: clamp(1.1rem, 1.6vw, 2rem); }
+	.number { margin: 0; color: #182332; font-size: clamp(3rem, min(10vw, 20vh), 12rem); line-height: 1.08; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+	.number.empty { display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 1.5vh, 16px); color: var(--lane-muted); font-size: clamp(1.2rem, 2.1vw, 2.4rem); font-weight: 650; } .number.empty :global(svg) { width: clamp(56px, 6vw, 100px); height: clamp(56px, 6vw, 100px); }
+	.desk { margin: clamp(8px, 1.6vh, 20px) 0 0; color: var(--lane-muted); font-size: clamp(1.2rem, 2.2vw, 2.6rem); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+	.desk strong { display: inline-block; padding: .05em .45em; border-radius: 8px; background: var(--lane-band); color: var(--lane-band-text); font-weight: 750; }
+	/* A new call holds a ring in the lane's band color and a "Panggilan baru" label for a few seconds; motion only reinforces it. */
+	.lane.fresh { box-shadow: inset 0 0 0 6px var(--lane-band); animation: call-ring 1s cubic-bezier(.16, 1, .3, 1) 3; }
+	.fresh .call .label { padding: .15em .7em; border-radius: 999px; background: var(--lane-band); color: var(--lane-band-text); font-weight: 700; }
+	.fresh .number { animation: number-in .7s cubic-bezier(.16, 1, .3, 1); }
+	@keyframes call-ring { from { box-shadow: inset 0 0 0 18px var(--lane-band); } to { box-shadow: inset 0 0 0 6px var(--lane-band); } }
+	@keyframes number-in { from { transform: scale(.9); opacity: .35; } to { transform: none; opacity: 1; } }
+	@media (prefers-reduced-motion: reduce) { .lane.fresh, .fresh .number { animation: none; } }
+	.next { margin: 0 var(--pad); padding: clamp(10px, 2vh, 20px) 0 var(--pad); border-top: 1px solid var(--lane-line); }
+	.waiting { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0; font-size: clamp(.9rem, 1.55vw, 1.6rem); line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; } .waiting span { min-width: 0; padding: clamp(8px, 1.2vh, 14px) 3px; border: 1px solid var(--lane-line); border-radius: 6px; background: var(--lane-chip); text-align: center; overflow-wrap: anywhere; } .waiting .no-waiting { grid-column: 1 / -1; border: 0; background: none; padding-left: 0; text-align: left; font-weight: 400; }
 	.notice { align-self: center; margin: 0; padding: 24px; color: #8e1e1e; font-size: clamp(1.25rem, 2vw, 2rem); }
-	.prices { min-height: 0; min-width: 0; display: grid; grid-template-columns: minmax(150px, 24%) minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: clamp(10px, 1.2vw, 18px) clamp(12px, 2vw, 24px); border: 1px solid #ded6c8; border-radius: 12px; background: #fffcf6; }
+	.prices.compact { min-height: 0; padding-block: clamp(8px, .8vw, 12px); } .prices.compact .price-message { margin: 0; }
+	.prices { min-height: 100px; min-width: 0; display: grid; grid-template-columns: minmax(150px, 24%) minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: clamp(10px, 1.2vw, 18px) clamp(12px, 2vw, 24px); border: 1px solid #ded6c8; border-radius: 12px; background: #fffcf6; }
 	.price-heading h2 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.15rem, 1.8vw, 1.8rem); }
 	.price-heading p { margin: 6px 0 0; color: #606060; font-size: clamp(.75rem, 1vw, 1rem); }
 	.price-entry { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 16px; font-size: clamp(.85rem, 1.3vw, 1.25rem); line-height: 1.25; overflow-wrap: anywhere; }
 	.price-entry strong { color: #765713; font-variant-numeric: tabular-nums; }
 	.price-message { color: #606060; font-size: clamp(1rem, 1.4vw, 1.4rem); }
 	.price-count { color: #606060; font-variant-numeric: tabular-nums; white-space: nowrap; }
-	@media (max-width: 700px) { header { gap: 8px; padding-inline: 12px; } .brand span:not(.divider), .divider { display: none; } .content { padding-inline: 12px; } .lane { padding: 12px; } .prices { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; } .price-heading { grid-column: 1 / -1; } .price-heading p { display: inline; } .price-entry { font-size: .85rem; } }
+	@media (max-width: 700px) { header { gap: 8px; padding-inline: 12px; } .brand span:not(.divider), .divider { display: none; } .content { padding-inline: 12px; } .lane { --pad: 12px; } .prefix { display: none; } .number { font-size: 9vw; white-space: nowrap; overflow-wrap: normal; } .waiting { grid-template-columns: repeat(auto-fill, minmax(4.6em, 1fr)); font-size: .85rem; } .waiting span { white-space: nowrap; overflow-wrap: normal; } .prices { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; } .price-heading { grid-column: 1 / -1; } .price-heading p { display: inline; } .price-entry { font-size: .85rem; } }
 </style>

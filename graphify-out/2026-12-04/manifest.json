@@ -6,9 +6,9 @@
     "semantic_hash": ""
   },
   "DESIGN.md": {
-    "mtime": 1796367133.5083785,
-    "seen": 1796367153.5050075,
-    "ast_hash": "1c8a00d1d415c8db45d23b04e74409db",
+    "mtime": 1796375058.5293863,
+    "seen": 1796375271.5694404,
+    "ast_hash": "7732142983f2d43c78f5224282563941",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260903_045738_analisa_codegraph_dan_graphify_untuk_project_ini_d.md": {
@@ -330,9 +330,9 @@
     "semantic_hash": ""
   },
   ".github/workflows/deploy.yml": {
-    "mtime": 1796366187.612291,
-    "seen": 1796366252.0878105,
-    "ast_hash": "07e76775130d88c306b5965ba500e87b",
+    "mtime": 1796367320.378072,
+    "seen": 1796367489.084667,
+    "ast_hash": "5476b8c48bbd756d3d58ff1f7bb7b7d1",
     "semantic_hash": ""
   },
   "compose.production.yml": {
@@ -366,9 +366,9 @@
     "semantic_hash": ""
   },
   "src/routes/login/+page.svelte": {
-    "mtime": 1796367077.0358508,
-    "seen": 1796367153.5049832,
-    "ast_hash": "b091d5944bcff65f0773ddf04eca85e1",
+    "mtime": 1796367584.8326075,
+    "seen": 1796367675.879157,
+    "ast_hash": "740bc9bcc15af952a7ad1ed284953270",
     "semantic_hash": ""
   },
   "PRODUCT.md": {
@@ -546,9 +546,9 @@
     "semantic_hash": ""
   },
   "src/routes/tv/+page.svelte": {
-    "mtime": 1796365361.9172268,
-    "seen": 1796365427.125033,
-    "ast_hash": "9b0a045a4a74c91e3c66955b5b9371cb",
+    "mtime": 1796375218.0834422,
+    "seen": 1796375271.5694273,
+    "ast_hash": "0bea8eb5b8adaaf3e5a85987f36a37a6",
     "semantic_hash": ""
   },
   "migrations/011_queue_recalls.sql": {
@@ -840,9 +840,9 @@
     "semantic_hash": ""
   },
   "docs/device-acceptance.md": {
-    "mtime": 1796366081.6461263,
-    "seen": 1796366166.6752505,
-    "ast_hash": "0dea3f18fb63e0b810a7be57f66c2a81",
+    "mtime": 1796367414.919056,
+    "seen": 1796367489.084714,
+    "ast_hash": "70f23e11167ea43f7f26da1fa576eae5",
     "semantic_hash": ""
   },
   "specs/session-transfer.md": {
@@ -1413,6 +1413,12 @@
     "mtime": 1796365927.528283,
     "seen": 1796366166.6747355,
     "ast_hash": "308043fb84a270a5c7442ef899fc5b1a",
+    "semantic_hash": ""
+  },
+  "scripts/test-login-ui.mjs": {
+    "mtime": 1796367420.6946707,
+    "seen": 1796367489.0842466,
+    "ast_hash": "182275726d8fff345a744e61068366b4",
     "semantic_hash": ""
   }
 }
