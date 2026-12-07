@@ -66,8 +66,18 @@ fi
 
 "${compose[@]}" up -d --build
 wait_health
-curl --fail --silent --show-error --max-time 20 https://safargold.com/api/health >/dev/null
-redirect=$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{redirect_url}' https://www.safargold.com/api/health)
-[ "$redirect" = 'https://safargold.com/api/health' ] || { echo 'Unexpected www redirect' >&2; false; }
+# Traefik only routes to the new container after it sees the healthy status, which can lag
+# Docker's health check by a few seconds, so the public checks are retried before failing.
+verify_public() {
+  local redirect
+  curl --fail --silent --show-error --max-time 20 https://safargold.com/api/health >/dev/null || return 1
+  redirect=$(curl --silent --show-error --max-time 20 --output /dev/null --write-out '%{redirect_url}' https://www.safargold.com/api/health) || return 1
+  [ "$redirect" = 'https://safargold.com/api/health' ] || { echo 'Unexpected www redirect' >&2; return 1; }
+}
+for attempt in {1..20}; do
+  verify_public && break
+  [ "$attempt" -lt 20 ] || { echo 'Safar public verification failed' >&2; false; }
+  sleep 3
+done
 old_stopped=0
 echo 'Safar deployment passed health verification.'

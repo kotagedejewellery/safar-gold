@@ -1,14 +1,33 @@
 /* Shared controls for administrative dashboard tasks. */
 .dashboard-tool.dashboard-tool { min-width: 0; width: 100%; max-width: none; margin: 0; padding: 24px; border: 1px solid #e9e1d2; border-radius: 16px; background: #fffcf6; color: #202b3a; }
-.dashboard-tool h2, .dashboard-tool h3, .dashboard-tool summary { color: #202b3a; font-family: system-ui, sans-serif; font-weight: 700; }
+.dashboard-tool h2 { color: #182332; font-family: 'Safar Playfair', Georgia, serif; font-weight: 700; }
+.dashboard-tool h3, .dashboard-tool summary { color: #182332; font-family: 'Safar Manrope', system-ui, sans-serif; font-weight: 700; }
 .dashboard-tool p, .dashboard-tool li { color: #526070; line-height: 1.5; overflow-wrap: anywhere; }
 .dashboard-tool label { color: #202b3a; font-weight: 650; }
 .dashboard-tool input, .dashboard-tool select, .dashboard-tool textarea { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #bfc6ce; border-radius: 8px; background: #fff; color: #202b3a; font: inherit; }
 .dashboard-tool input:hover:not(:disabled), .dashboard-tool select:hover:not(:disabled), .dashboard-tool textarea:hover:not(:disabled) { border-color: #8c7860; }
 .dashboard-tool input:disabled, .dashboard-tool select:disabled, .dashboard-tool textarea:disabled { background: #f2f1ed; color: #596577; }
-.dashboard-tool button { min-height: 48px; padding: 10px 16px; border: 1px solid #202b3a; border-radius: 8px; background: #202b3a; color: #fff; font: inherit; font-weight: 650; cursor: pointer; }
-.dashboard-tool button:hover:not(:disabled) { background: #344255; }
+.dashboard-tool button { min-height: 48px; padding: 10px 16px; border: 1px solid #c89116; border-radius: 8px; background: #c89116; color: #182332; font: inherit; font-weight: 700; cursor: pointer; }
+.dashboard-tool button:hover:not(:disabled) { border-color: #d9a42e; background: #d9a42e; }
 .dashboard-tool button:disabled { opacity: .55; cursor: not-allowed; }
 .dashboard-tool button:focus-visible, .dashboard-tool input:focus-visible, .dashboard-tool select:focus-visible, .dashboard-tool textarea:focus-visible, .dashboard-tool summary:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 .dashboard-tool .error { color: #8e1e1e; }
 @container dashboard (max-width: 600px) { .dashboard-tool.dashboard-tool { padding: 18px; } }
+/* Collapsible task cards: the summary is the card header, and an open card spans the whole grid row. */
+.tool-card.tool-card { padding: 0; overflow: hidden; }
+.tool-card > summary { display: flex; align-items: center; gap: 14px; min-height: 88px; padding: 18px 22px; list-style: none; cursor: pointer; }
+.tool-card > summary::-webkit-details-marker { display: none; }
+.tool-card > summary:hover { background: #fbf5e7; }
+.tool-card > summary:focus-visible { outline: 3px solid #9b7110; outline-offset: -3px; }
+.tool-card[open] { grid-column: 1 / -1; }
+.tool-card[open] > summary { border-bottom: 1px solid #e9e1d2; }
+.tool-icon { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 10px; background: #182332; color: #e7c77f; }
+.tool-icon svg { width: 22px; height: 22px; }
+.tool-title { display: grid; gap: 3px; min-width: 0; }
+.tool-title strong { color: #182332; font-size: 1rem; }
+.tool-title small { color: #526070; font-size: .85rem; font-weight: 500; line-height: 1.4; }
+.tool-toggle { margin-left: auto; color: #71520b; font-size: .875rem; font-weight: 700; white-space: nowrap; }
+.tool-toggle::before { content: 'Buka'; }
+.tool-card[open] .tool-toggle::before { content: 'Tutup'; }
+.tool-body { max-width: 760px; padding: 6px 24px 24px; }
+@container dashboard (max-width: 600px) { .tool-card > summary { padding: 16px; } .tool-body { padding: 4px 16px 18px; } }

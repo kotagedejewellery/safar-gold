@@ -29,13 +29,13 @@
 	</form>
 	{#if message}<p role="alert">{message}</p>{:else if busy}<p>Memuat hasil…</p>{:else if searched && sessions.length === 0}<p role="status">Tidak ada sesi yang cocok di daftar Anda.</p>{:else if searched}
 		<ul>{#each sessions as session (session.ticket_id)}<li><span>{session.name ?? 'Nama belum dicatat'} · {session.lane === 'lm' ? 'LM' : 'Perhiasan'} {session.number} · {session.service_date}</span> <button type="button" class="secondary" {disabled} onclick={() => open(session.ticket_id)}>Buka sesi</button></li>{/each}</ul>
-		<div class="actions"><button type="button" class="secondary" disabled={busy || cursors.length === 1} onclick={() => query && search(query, cursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {cursors.length}</span><button type="button" class="secondary" disabled={busy || !next} onclick={() => query && next && search(query, [...cursors, next])}>Berikutnya</button></div>
+		{#if cursors.length > 1 || next}<div class="actions"><button type="button" class="secondary" disabled={busy || cursors.length === 1} onclick={() => query && search(query, cursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {cursors.length}</span><button type="button" class="secondary" disabled={busy || !next} onclick={() => query && next && search(query, [...cursors, next])}>Berikutnya</button></div>{/if}
 	{/if}
 </div>
 
 <style>
 	.customer-search { margin: 20px 0; }
-	h3 { font-family: Georgia, serif; font-size: 1.1rem; }
+	h3 { font-family: 'Safar Playfair', Georgia, serif; font-size: 1.1rem; }
 	p, li { color: #606060; line-height: 1.5; }
 	form, label { display: grid; gap: 12px; }
 	label { gap: 6px; font-weight: 600; }

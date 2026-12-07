@@ -52,8 +52,8 @@ try {
 	run('click', ref(snapshot, 'button "Pengelolaan"'));
 	run('open', new URL('/admin', base).href);
 	run('set', 'viewport', '1000', '900');
-	const columns = run('eval', 'getComputedStyle(document.querySelector(".shortcut-links")).gridTemplateColumns').trim().replaceAll('"', '').split(/\s+/);
-	if (columns.length !== 2) throw new Error('Dashboard shortcuts should use two columns at intermediate widths');
+	const columns = run('eval', 'getComputedStyle(document.querySelector(".tools-grid")).gridTemplateColumns').trim().replaceAll('"', '').split(/\s+/);
+	if (columns.length !== 1) throw new Error('Dashboard admin tools should stack in one column at intermediate widths');
 	run('set', 'viewport', '1440', '900');
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Pengelolaan"'));
@@ -111,7 +111,7 @@ try {
 	run('wait', '--url', '**/admin#keamanan');
 	snapshot = run('snapshot', '-i');
 	if (!snapshot.includes('textbox "Kata sandi saat ini"')) throw new Error('Password form did not open from account menu');
-	run('click', ref(snapshot, 'DisclosureTriangle "Ubah kata sandi"'));
+	run('click', ref(snapshot, 'DisclosureTriangle "Ubah kata sandi'));
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'DisclosureTriangle "Menu akun'));
 	snapshot = run('snapshot', '-i');
@@ -135,7 +135,7 @@ try {
 			run('wait', '.admin-workspace h1');
 			const raw = JSON.parse(run('eval', 'JSON.stringify({panel:!!document.querySelector(".admin-workspace .page-panel"),overflow:document.documentElement.scrollWidth > innerWidth,heading:getComputedStyle(document.querySelector(".admin-workspace h1")).color})'));
 			const result = typeof raw === 'string' ? JSON.parse(raw) : raw;
-			if (!result.panel || result.overflow || result.heading !== 'rgb(32, 43, 58)') throw new Error(`Admin workspace layout failed at ${path} (${width}px)`);
+			if (!result.panel || result.overflow || result.heading !== 'rgb(24, 35, 50)') throw new Error(`Admin workspace layout failed at ${path} (${width}px)`);
 		}
 	}
 	console.log('Admin UI passed: nested navigation, direct route, sticky header, full-height rail, unsaved price, tablet accordion, Escape and cancelled logout.');

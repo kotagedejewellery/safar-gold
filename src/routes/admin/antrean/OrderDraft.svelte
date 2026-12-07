@@ -44,7 +44,7 @@
 
 <style>
 	.order { margin-top: 24px; padding: 20px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
-	h2 { margin: 0; font-family: Georgia, serif; font-size: 1.25rem; }
+	h2 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.25rem; }
 	h3 { margin: 20px 0 0; font-size: 1rem; }
 	p { color: #606060; line-height: 1.5; }
 	li { overflow-wrap: anywhere; margin-bottom: 8px; }

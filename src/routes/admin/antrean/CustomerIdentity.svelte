@@ -54,7 +54,7 @@
 
 <style>
 	.identity { margin-top: 24px; padding-top: 20px; border-top: 1px solid #e8e4d8; }
-	h3 { margin: 0; font-family: Georgia, serif; font-size: 1.25rem; }
+	h3 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.25rem; }
 	p { color: #606060; line-height: 1.5; }
 	form, label { display: grid; gap: 12px; }
 	label { gap: 6px; font-weight: 600; }

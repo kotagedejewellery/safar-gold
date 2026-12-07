@@ -37,7 +37,17 @@ cat > /tmp/safar-bin/curl <<'EOF'
 #!/bin/sh
 printf 'curl\\n' >> /tmp/safar-trace
 [ "\${MODE}" != cutover-fail ] || exit 1
+if [ "\${MODE}" = proxy-delay ]; then
+  count=$(cat /tmp/safar-curl-count 2>/dev/null || printf 0)
+  count=$((count + 1))
+  printf '%s' "$count" > /tmp/safar-curl-count
+  [ "$count" -gt 2 ] || exit 22
+fi
 case "$*" in *www.safargold.com*) printf '%s' 'https://safargold.com/api/health' ;; esac
+EOF
+cat > /tmp/safar-bin/sleep <<'EOF'
+#!/bin/sh
+exit 0
 EOF
 cat > /tmp/safar-bin/openssl <<'EOF'
 #!/bin/sh
@@ -56,14 +66,18 @@ MODE=success bash /tmp/deploy.sh >/dev/null
 env_checksum=$(sha256sum .env.production)
 MODE=success bash /tmp/deploy.sh >/dev/null
 [ "$(sha256sum .env.production)" = "$env_checksum" ]
-for mode in success preflight-fail cutover-fail; do
-  : > /tmp/safar-trace
+for mode in success proxy-delay preflight-fail cutover-fail; do
+  : > /tmp/safar-trace; rm -f /tmp/safar-curl-count
   export MODE="$mode"
   if bash /tmp/deploy.sh; then outcome=ok; else outcome=failed; fi
   case "$mode" in
     success)
       [ "$outcome" = ok ]
       grep -q '^stop safar-gold-app-1$' /tmp/safar-trace
+      ! grep -q '^start safar-gold-app-1$' /tmp/safar-trace ;;
+    proxy-delay)
+      [ "$outcome" = ok ]
+      [ "$(grep -c '^curl$' /tmp/safar-trace)" = 4 ]
       ! grep -q '^start safar-gold-app-1$' /tmp/safar-trace ;;
     preflight-fail)
       [ "$outcome" = failed ]
@@ -74,7 +88,7 @@ for mode in success preflight-fail cutover-fail; do
       grep -q '^start safar-gold-app-1$' /tmp/safar-trace ;;
   esac
 done
-echo 'Cutover tests passed: success, preflight failure, and rollback.'
+echo 'Cutover tests passed: success, delayed proxy routing, preflight failure, and rollback.'
 `;
 const result = spawnSync('docker', ['run', '-i', '--rm', '--network', 'none', '--user', 'root', '--entrypoint', 'bash', image, '-s'], { input: fixture, encoding: 'utf8' });
 if (result.error || result.status !== 0) throw new Error(`Cutover test failed: ${result.error?.message ?? result.stderr}`);

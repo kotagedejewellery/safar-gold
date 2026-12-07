@@ -74,7 +74,7 @@
 {/if}
 <style>
 	section { margin-top: 24px; border-top: 1px solid #e8e4d8; padding-top: 20px; }
-	h3 { font-family: Georgia, serif; } p { color: #606060; line-height: 1.5; } .text { white-space: pre-wrap; overflow-wrap: anywhere; color: #1a1a1a; }
+	h3 { font-family: 'Safar Playfair', Georgia, serif; } p { color: #606060; line-height: 1.5; } .text { white-space: pre-wrap; overflow-wrap: anywhere; color: #1a1a1a; }
 	form, label { display: grid; gap: 12px; } select, textarea { width: 100%; padding: 12px; font: inherit; border: 1px solid #c9c5bb; border-radius: 8px; } label { font-weight: 600; }
 	button { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; cursor: pointer; } button:disabled { opacity: .55; cursor: not-allowed; } .secondary { margin-top: 12px; background: white; border: 1px solid #c9c5bb; }
 	button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; } .error { color: #8e1e1e; }

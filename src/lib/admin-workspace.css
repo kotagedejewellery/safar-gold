@@ -4,13 +4,16 @@
 .admin-workspace .queue-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .admin-workspace .page-panel { min-width: 0; padding: 26px; border: 1px solid #e9e1d2; border-radius: 16px; background: #fffcf6; }
 .admin-workspace .page-panel h2:first-child { margin-top: 0; }
-.admin-workspace.admin-workspace h1 { margin: 0; color: #202b3a; font: 700 clamp(2rem, 2.8vw, 2.8rem) system-ui, sans-serif; letter-spacing: -.025em; }
-.admin-workspace.admin-workspace h2 { color: #202b3a; font: 700 1.2rem system-ui, sans-serif; }
+.admin-workspace.admin-workspace h1 { margin: 0; color: #182332; font: 700 clamp(2rem, 2.8vw, 2.8rem)/1.15 'Safar Playfair', Georgia, serif; letter-spacing: 0; }
+/* The short gold rule under each page title matches the login and kiosk identity. */
+.admin-workspace.admin-workspace > h1::after { content: ''; display: block; width: 72px; height: 2px; margin-top: 14px; background: #c89116; }
+.admin-workspace.admin-workspace h2 { color: #182332; font: 700 1.3rem/1.3 'Safar Playfair', Georgia, serif; }
 .admin-workspace.admin-workspace > h1 + p { max-width: none; margin: 10px 0 0; padding-bottom: 24px; border-bottom: 1px solid #e9e1d2; color: #526070; line-height: 1.5; }
 .admin-workspace.admin-workspace input:not([type='checkbox']):not([type='radio']):not([type='hidden']), .admin-workspace.admin-workspace select, .admin-workspace.admin-workspace textarea { border: 1px solid #bfc6ce; border-radius: 8px; background: #fff; color: #202b3a; }
 .admin-workspace.admin-workspace input:hover:not(:disabled), .admin-workspace.admin-workspace select:hover:not(:disabled), .admin-workspace.admin-workspace textarea:hover:not(:disabled) { border-color: #8c7860; }
-.admin-workspace.admin-workspace button:not(.secondary) { border: 1px solid #202b3a; background: #202b3a; color: #fffdf6; }
-.admin-workspace.admin-workspace button:not(.secondary):hover:not(:disabled) { background: #344255; }
+/* Primary actions use brand gold with navy text, as on the login and kiosk; navy stays for structure. */
+.admin-workspace.admin-workspace button:not(.secondary) { border: 1px solid #c89116; background: #c89116; color: #182332; }
+.admin-workspace.admin-workspace button:not(.secondary):hover:not(:disabled) { border-color: #d9a42e; background: #d9a42e; }
 .admin-workspace.admin-workspace button.secondary { border: 1px solid #c9c5bb; background: #fffdf6; color: #202b3a; }
 .admin-workspace.admin-workspace button.secondary:hover:not(:disabled) { background: #f5efe2; }
 .admin-workspace.admin-workspace :is(button, input, select, textarea, a):focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }

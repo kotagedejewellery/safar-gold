@@ -48,7 +48,7 @@
 	<p>Unggah foto atau hasil pindai nota bertanda tangan basah. Salinan ini privat dan belum membuktikan transaksi final. JPEG, PNG, atau PDF maksimal 1 MB.</p>
 	{#if message}<p role="status">{message}</p>{/if}
 	{#if listError}<p role="alert">{listError}</p>{:else if loading}<p>Memuat dokumen…</p>{:else if notes.length === 0}<p>Belum ada salinan.</p>{:else}<ul>{#each notes as note (note.id)}<li><a href={`${base}&id=${note.id}`}>Unduh salinan · {new Date(note.created_at).toLocaleString('id-ID', { timeZone:'Asia/Jakarta' })} WIB</a></li>{/each}</ul>{/if}
-	<div class="actions"><button type="button" class="secondary" disabled={loading || busy || cursors.length === 1} onclick={() => refresh(cursors.slice(0,-1))}>Sebelumnya</button><span>Halaman {cursors.length}</span><button type="button" class="secondary" disabled={loading || busy || !nextCursor} onclick={() => nextCursor && refresh([...cursors,nextCursor])}>Berikutnya</button></div>
+	{#if cursors.length > 1 || nextCursor}<div class="actions"><button type="button" class="secondary" disabled={loading || busy || cursors.length === 1} onclick={() => refresh(cursors.slice(0,-1))}>Sebelumnya</button><span>Halaman {cursors.length}</span><button type="button" class="secondary" disabled={loading || busy || !nextCursor} onclick={() => nextCursor && refresh([...cursors,nextCursor])}>Berikutnya</button></div>{/if}
 	<form onsubmit={(event) => { event.preventDefault(); void upload(); }}>
 		<label>Berkas nota<input type="file" accept="image/jpeg,image/png,application/pdf" required bind:this={fileInput} disabled={busy || storageError} onchange={(event) => { file = event.currentTarget.files?.[0] ?? null; }} /></label>
 		{#if pending}<p>Pilih berkas yang sama untuk mencoba lagi atau periksa hasil unggah.</p><button type="button" class="secondary" disabled={busy || storageError} onclick={resolve}>Periksa hasil unggah</button>{/if}
@@ -56,7 +56,7 @@
 	</form>
 </section>
 <style>
-	section { margin-top:24px; padding-top:20px; border-top:1px solid #e8e4d8; } h3 { margin:0; font:1.25rem Georgia,serif; } p,li { color:#606060; line-height:1.5; overflow-wrap:anywhere; }
+	section { margin-top:24px; padding-top:20px; border-top:1px solid #e8e4d8; } h3 { margin:0; font:1.25rem 'Safar Playfair', Georgia, serif; } p,li { color:#606060; line-height:1.5; overflow-wrap:anywhere; }
 	form,label { display:grid; gap:12px; } label { gap:6px; font-weight:600; } input { width:100%; min-height:48px; padding:10px 12px; border:1px solid #c9c5bb; border-radius:8px; font:inherit; }
 	.actions { display:flex; flex-wrap:wrap; gap:12px; } button { min-height:48px; padding:10px 18px; border:0; border-radius:8px; background:#c89116; color:#1a1a1a; font:inherit; font-weight:650; cursor:pointer; } button:disabled { opacity:.55; cursor:not-allowed; } .secondary { background:#fff; border:1px solid #c9c5bb; } button:focus-visible,input:focus-visible,a:focus-visible { outline:3px solid #9b7110; outline-offset:2px; }
 </style>

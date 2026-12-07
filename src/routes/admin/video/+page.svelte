@@ -86,9 +86,12 @@
 	</div></div>
 </section></main>
 <style>
-	:global(body) { margin: 0; background: var(--video-paper); color: var(--video-ink); font-family: var(--video-sans); }
-	section { max-width: 1050px; padding: 40px clamp(20px,4vw,48px); } h1, h2 { font-family: var(--video-serif); text-wrap: balance; } p { line-height: 1.5; color: var(--video-muted); }
+	:global(body) { margin: 0; background: var(--video-paper); color: var(--video-ink); font-family: 'Safar Manrope', system-ui, sans-serif; }
+	section { max-width: 1050px; padding: 40px clamp(20px,4vw,48px); } h1, h2 { font-family: 'Safar Playfair', Georgia, serif; text-wrap: balance; } p { line-height: 1.5; color: var(--video-muted); }
 	label { display: block; margin: 20px 0 12px; } input { display: block; margin-top: 8px; max-width: 100%; }
+	input[type='file'] { box-sizing: border-box; width: min(100%, 420px); min-height: 48px; padding: 6px; border: 1px solid #bfc6ce; border-radius: 8px; background: #fff; color: #526070; font: inherit; font-size: .9rem; }
+	input[type='file']::file-selector-button { min-height: 34px; margin-right: 12px; padding: 6px 14px; border: 1px solid #c9c5bb; border-radius: 6px; background: #fffdf6; color: #202b3a; font: inherit; font-weight: 650; cursor: pointer; }
+	input[type='file']:hover:not(:disabled)::file-selector-button { background: #f5efe2; }
 	button { min-height: 44px; padding: 12px 16px; background: var(--video-gold); border: 1px solid var(--video-focus); border-radius: 8px; font: inherit; cursor: pointer; } button:disabled { opacity: .55; cursor: not-allowed; } button:active { opacity: .8; }
 	button:focus-visible, input:focus-visible { outline: 3px solid var(--video-focus); outline-offset: 3px; } .secondary { background: var(--video-surface); }
 	article { padding: 20px 0; border-bottom: 1px solid var(--video-border); } video { display: block; width: min(100%, 300px); max-height: 400px; background: var(--video-dark); margin-bottom: 12px; } .error { color: var(--video-error); }

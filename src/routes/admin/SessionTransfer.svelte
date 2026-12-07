@@ -10,6 +10,7 @@
 	let session = $state<Session | null>(null), recipient = $state<Recipient | null>(null);
 	let history = $state<{ id: string; actor_name: string; previous_owner_name: string; new_owner_name: string; created_at: string }[]>([]);
 	let pending = $state<Transfer | null>(null), busy = $state(false), error = $state(''), notice = $state(''), storageError = $state(false);
+	let open = $state(false);
 	const key = 'safar-session-transfer-pending';
 	async function query(query: string, variables: Record<string, unknown>) {
 		const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }), signal: AbortSignal.timeout(8000) });
@@ -64,11 +65,14 @@
 	onMount(() => {
 		try { const raw = sessionStorage.getItem(key); if (raw) { const value = JSON.parse(raw); if (!value || !/^[0-9a-f-]{36}$/i.test(value.id) || !/^[0-9a-f-]{36}$/i.test(value.ticketId) || typeof value.previousOwnerId !== 'string' || typeof value.newOwnerId !== 'string' || !Number.isInteger(value.expectedVersion) || value.expectedVersion < 0 || value.expectedVersion >= 2147483647) throw new Error('Invalid'); pending = value; } }
 		catch { storageError = true; error = 'Permintaan sebelumnya tidak dapat dibaca. Hubungi administrator.'; }
+		// Unresolved work from an earlier attempt must stay visible, so the card opens itself.
+		if (pending || storageError) open = true;
 	});
 </script>
 
-<section class="transfer dashboard-tool">
-	<h2>Alihkan sesi CS</h2>
+<details class="transfer dashboard-tool tool-card" bind:open>
+	<summary><span class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h14l-3-3M20 16H6l3 3"/></svg></span><span class="tool-title"><strong>Alihkan sesi CS</strong><small>Pindahkan sesi pelanggan ke CS lain</small></span><span class="tool-toggle" aria-hidden="true"></span></summary>
+	<div class="tool-body">
 	<p>Cari sesi dan akun CS penerima. Pengalihan memutus tablet pelanggan; CS penerima perlu memasangkannya kembali.</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if notice}<p role="status">{notice}</p>{/if}
@@ -88,11 +92,11 @@
 		{#if recipient}<p>CS penerima: <strong>{recipient.name}</strong> · {recipient.email}</p>{/if}
 		<div class="transfer-final"><h3>Konfirmasi pengalihan</h3><p>Tablet pelanggan akan terputus dan perlu dipasangkan kembali oleh CS penerima.</p><button disabled={busy || storageError || !session || !recipient || session.owner_id === recipient.id} onclick={transfer}>Alihkan sesi</button></div>
 	{/if}
-</section>
+	</div>
+</details>
 
 <style>
-	.transfer { max-width: 720px; margin-top: 32px; padding: 20px; border: 1px solid #e8e4d8; border-radius: 12px; background: white; }
-	h2 { margin: 0; font: 1.25rem Georgia, serif; } h3 { font-size: 1rem; }
+	h3 { font-size: 1rem; }
 	p, li { color: #606060; line-height: 1.5; overflow-wrap: anywhere; }
 	form, label { display: grid; gap: 10px; } form { margin: 20px 0; } label { font-weight: 600; }
 	input, select { box-sizing: border-box; width: 100%; min-height: 48px; padding: 10px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; }

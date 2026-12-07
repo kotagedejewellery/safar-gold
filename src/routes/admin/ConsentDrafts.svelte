@@ -9,6 +9,7 @@
 	let loading = $state(true), busy = $state(false), storageError = $state(false), problem = $state(''), message = $state('');
 	let current = $state<Publication | null>(null), currentReady = $state(false), review = $state<{ draft: Draft; expectedId: string | null } | null>(null);
 	let pendingPublication = $state<PendingPublication | null>(null), publicationStorageError = $state(false);
+	let open = $state(false);
 	const key = 'safar-inspection-consent-draft-pending';
 	const publicationKey = 'safar-inspection-consent-publication-pending';
 	const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -79,13 +80,16 @@
 				pendingPublication = value;
 			}
 		} catch { publicationStorageError = true; problem = 'Penetapan tertunda tidak dapat dibaca. Hubungi administrator.'; }
+		// Unresolved work from an earlier attempt must stay visible, so the card opens itself.
+		if (pending || pendingPublication || storageError || publicationStorageError) open = true;
 		void load();
 		void loadCurrent();
 	});
 </script>
 
-<details class="dashboard-tool" data-unsaved={Boolean(body || pending || pendingPublication)}>
-	<summary>Draf naskah persetujuan pemeriksaan</summary>
+<details class="dashboard-tool tool-card" bind:open data-unsaved={Boolean(body || pending || pendingPublication)}>
+	<summary><span class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/></svg></span><span class="tool-title"><strong>Naskah persetujuan</strong><small>Draf dan penetapan redaksi pemeriksaan</small></span><span class="tool-toggle" aria-hidden="true"></span></summary>
+	<div class="tool-body">
 	<p>Siapkan dan tinjau redaksi Safar. Penetapan naskah tidak mencatat persetujuan pelanggan atau memberi izin memotong barang.</p>
 	<h3>Naskah yang ditetapkan</h3>
 	{#if !currentReady}<p>Naskah aktif belum dapat dipastikan.</p>{:else if !current}<p>Belum ada naskah yang ditetapkan.</p>{:else}
@@ -116,16 +120,15 @@
 			<article><p>Oleh {draft.author} pada {new Date(draft.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p><p class="text">{draft.body}</p><button type="button" onclick={() => { problem = ''; message = ''; review = { draft, expectedId: current?.id ?? null }; }} disabled={busy || !currentReady || !!pendingPublication || publicationStorageError}>Tinjau untuk ditetapkan</button></article>
 		{/each}
 	{/if}
+	</div>
 </details>
 <style>
-	details { margin-top: 36px; max-width: 720px; }
-	summary { cursor: pointer; font-weight: 700; font-size: 1.1rem; }
 	p { color: #606060; line-height: 1.5; }
 	form { display: grid; gap: 12px; }
 	textarea { width: 100%; box-sizing: border-box; padding: 12px; font: inherit; border: 1px solid #c9c5bb; border-radius: 8px; resize: vertical; }
 	button { justify-self: start; min-height: 44px; padding: 10px 16px; background: white; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; cursor: pointer; }
 	button:disabled { opacity: .55; cursor: not-allowed; }
-	button:focus-visible, textarea:focus-visible, summary:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; }
+	button:focus-visible, textarea:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; }
 	article { border-bottom: 1px solid #e8e4d8; padding: 8px 0; }
 	.text { white-space: pre-wrap; overflow-wrap: anywhere; color: #1a1a1a; }
 	.error { color: #8e1e1e; }

@@ -31,7 +31,7 @@
 	.summary { min-width: 0; padding: 24px; border: 1px solid #e9e1d2; border-radius: 16px; background: #fff; }
 	.heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
 	.heading button { margin: 0; }
-	.heading h2 { margin: 0; color: #202b3a; font: 700 1.2rem system-ui, sans-serif; }
+	.heading h2 { margin: 0; color: #182332; font: 700 1.3rem 'Safar Playfair', Georgia, serif; }
 	.heading span { padding: 6px 9px; border-radius: 6px; background: #f8efd8; color: #70530e; font-size: .76rem; font-weight: 700; }
 	.pending-total { display: flex; align-items: center; gap: 16px; padding: 18px 20px; margin-top: 20px; border-radius: 12px; background: #f3f2ed; color: #202b3a; }
 	.pending-total.has-pending { background: #f8efd9; }
@@ -40,7 +40,7 @@
 	.updated { font-size: .85rem; }
 	.note { font-size: .82rem; }
 	.loading { color: #625c53; } .loading div { height: 30px; margin-top: 12px; background: #f1eee8; border-radius: 5px; }
-	h2 { font: 1.25rem Georgia, serif; }
+	h2 { font: 1.25rem 'Safar Playfair', Georgia, serif; }
 	p { color: #606060; line-height: 1.5; }
 	.table-wrap { overflow-x: auto; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
 	table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }

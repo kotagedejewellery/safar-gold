@@ -32,17 +32,17 @@
 		{#if form?.staffMessage}<p class="success" role="status">{form.staffMessage}</p>{/if}
 		{#if data.users.length === 0}<p>Belum ada pengguna pada halaman ini.</p>{:else}
 		<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>{#each data.users as user (user.id)}<tr><td>{user.name}</td><td>{user.email}</td><td>{user.role === 'cs' ? 'CS' : user.role === 'finance' ? 'Finance' : user.role === 'kiosk' ? 'Kios' : user.role === 'admin' ? 'Admin' : (user.role ?? 'Tidak ditetapkan')}</td><td>{user.banned ? 'Nonaktif' : 'Aktif'}</td><td>{#if user.role === 'kiosk' || user.role === 'cs' || user.role === 'finance'}<form method="POST" onsubmit={async (event) => { event.preventDefault(); const target = event.currentTarget; if (await confirmAction(user.banned ? `Aktifkan kembali akun ${user.name}?` : `Nonaktifkan akun ${user.name} dan cabut semua sesi masuknya?${user.role === 'cs' ? ' Sesi pelayanan tetap pada CS ini hingga dialihkan admin. Tablet tetap terhubung sampai sesi dialihkan atau sambungan diputus.' : ''}`)) target.submit(); }}><input type="hidden" name="userId" value={user.id} /><input type="hidden" name="operation" value={user.role === 'kiosk' ? (user.banned ? 'enable-kiosk' : 'disable-kiosk') : (user.banned ? 'enable-staff' : 'disable-staff')} /><button type="submit" class="secondary" aria-label={`${user.banned ? 'Aktifkan' : 'Nonaktifkan'} akun ${user.name}`}>{user.banned ? 'Aktifkan' : 'Nonaktifkan'}</button></form>{:else}—{/if}</td></tr>{/each}</tbody></table></div>{/if}
-		<nav aria-label="Halaman pengguna"><a aria-disabled={data.page === 1} href={data.page === 1 ? undefined : `?page=${data.page - 1}`}>Sebelumnya</a><span>Halaman {data.page}</span><a aria-disabled={!data.hasNext} href={data.hasNext ? `?page=${data.page + 1}` : undefined}>Berikutnya</a></nav>
+		{#if data.page > 1 || data.hasNext}<nav aria-label="Halaman pengguna"><a aria-disabled={data.page === 1} href={data.page === 1 ? undefined : `?page=${data.page - 1}`}>Sebelumnya</a><span>Halaman {data.page}</span><a aria-disabled={!data.hasNext} href={data.hasNext ? `?page=${data.page + 1}` : undefined}>Berikutnya</a></nav>{/if}
 		</div></div>
 	</section>
 </main>
 
 <style>
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
+	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	:global(*) { box-sizing: border-box; }
 	a { color: #71520b; text-underline-offset: 4px; }
 	section { max-width: 1050px; margin: auto; padding: 36px clamp(20px, 4vw, 48px); }
-	h1, h2 { font-family: Georgia, serif; }
+	h1, h2 { font-family: 'Safar Playfair', Georgia, serif; }
 	h1 { margin: 0; font-size: 2rem; }
 	h2 { margin: 32px 0 16px; font-size: 1.25rem; }
 	p { color: #606060; line-height: 1.5; }
@@ -51,7 +51,7 @@
 	input, select { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; font: inherit; }
 	form p { margin: 0; }
 	button { min-height: 48px; justify-self: start; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }
-	button:hover { background: #e0b547; }
+	button:hover { background: #d9a42e; }
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }
 	button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.error, .success { padding: 12px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }

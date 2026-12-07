@@ -35,7 +35,7 @@
 
 <style>
 	.prices { margin-top: 24px; padding: 20px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
-	h2 { margin: 0; font: 1.25rem Georgia, serif; }
+	h2 { margin: 0; font: 1.25rem 'Safar Playfair', Georgia, serif; }
 	p { color: #606060; line-height: 1.5; }
 	ul { padding: 0; list-style: none; }
 	li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-top: 1px solid #e8e4d8; overflow-wrap: anywhere; }

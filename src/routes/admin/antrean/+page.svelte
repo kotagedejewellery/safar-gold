@@ -362,10 +362,10 @@
 		<h1>Nomor antrean</h1>
 		<p class="intro">Buat nomor dan catat pemanggilan pelanggan. Nomor yang dipanggil ditampilkan di TV.</p>
 		<div class="actions" aria-label="Buat nomor antrean">
-			<button disabled={saving || storageError || (pending !== null && pending.lane !== 'lm')} onclick={() => issue('lm')}>
+			<button class="lane-button lane-lm" disabled={saving || storageError || (pending !== null && pending.lane !== 'lm')} onclick={() => issue('lm')}>
 				{saving && pending?.lane === 'lm' ? 'Memproses…' : pending?.lane === 'lm' ? 'Coba lagi · Logam mulia' : 'Buat nomor · Logam mulia'}
 			</button>
-			<button disabled={saving || storageError || (pending !== null && pending.lane !== 'perhiasan')} onclick={() => issue('perhiasan')}>
+			<button class="lane-button lane-perhiasan" disabled={saving || storageError || (pending !== null && pending.lane !== 'perhiasan')} onclick={() => issue('perhiasan')}>
 				{saving && pending?.lane === 'perhiasan' ? 'Memproses…' : pending?.lane === 'perhiasan' ? 'Coba lagi · Perhiasan' : 'Buat nomor · Perhiasan'}
 			</button>
 		</div>
@@ -377,7 +377,7 @@
 		{#if issued}<div class="issued" role="status"><span>Nomor berhasil dibuat</span><strong>{number(issued)}</strong><span>{label(issued.lane)} · {issued.service_date}</span>{#if issued.status === "waiting" || issued.status === "called"}<a href={`/admin/antrean/tiket/${issued.id}`}>Buka tiket untuk dicetak</a>{/if}</div>{/if}
 		<div class="page-grid queue-grid"><div class="page-panel"><div class="list-heading" id="pemeriksaan-tertunda"><div><h2>Pemeriksaan tertunda saya</h2><p>Catatan terakhir yang berstatus tertunda, termasuk sesi dari hari sebelumnya. Langkah yang belum dicatat tidak ditampilkan.</p></div><button class="secondary" disabled={inspectionsLoading} onclick={() => loadPendingInspections([null])}>Muat ulang pemeriksaan tertunda</button></div>
 		{#if inspectionsError}<p class="message" role="alert">{inspectionsError}</p>{:else if inspectionsLoading}<p>Memuat pemeriksaan tertunda…</p>{:else if inspections.length === 0}<p>Tidak ada catatan pemeriksaan tertunda.</p>{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Tanggal antrean</th><th>Barang</th><th>Tahap dan pemeriksaan</th><th>Tindakan</th></tr></thead><tbody>{#each inspections as inspection (inspection.id)}<tr><td>{number(inspection)}</td><td>{inspection.service_date}</td><td>{inspection.description}</td><td>{inspection.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {inspectionKinds[inspection.kind]}</td><td><button class="secondary" disabled={intakeBusy} onclick={() => selectSession(inspection.ticket_id)} aria-label={`Buka sesi ${number(inspection)} tanggal ${inspection.service_date}`}>Buka sesi</button></td></tr>{/each}</tbody></table></div>{/if}
-		<nav class="pagination" aria-label="Halaman pemeriksaan tertunda"><button class="secondary" disabled={inspectionsLoading || inspectionCursors.length === 1} onclick={() => loadPendingInspections(inspectionCursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {inspectionCursors.length}</span><button class="secondary" disabled={inspectionsLoading || !nextInspectionCursor} onclick={() => nextInspectionCursor && loadPendingInspections([...inspectionCursors, nextInspectionCursor])}>Berikutnya</button></nav>
+		{#if inspectionCursors.length > 1 || nextInspectionCursor}<nav class="pagination" aria-label="Halaman pemeriksaan tertunda"><button class="secondary" disabled={inspectionsLoading || inspectionCursors.length === 1} onclick={() => loadPendingInspections(inspectionCursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {inspectionCursors.length}</span><button class="secondary" disabled={inspectionsLoading || !nextInspectionCursor} onclick={() => nextInspectionCursor && loadPendingInspections([...inspectionCursors, nextInspectionCursor])}>Berikutnya</button></nav>{/if}
 		</div><div class="page-panel"><div class="list-heading" id="sesi-saya"><div><h2>Sesi saya</h2><p>Daftar sesi yang Anda mulai, termasuk dari hari sebelumnya.</p></div><button class="secondary" disabled={sessionsLoading} onclick={() => loadSessions(sessionCursors)}>Muat ulang sesi</button></div>
 		{#if data.user.role === 'cs'}<CustomerSessionSearch open={selectSession} disabled={intakeBusy} />{/if}
 		<form class="session-search" onsubmit={(event) => { event.preventDefault(); void searchSession(); }}>
@@ -391,11 +391,11 @@
 		{:else if sessionsLoading}<p>Memuat sesi…</p>
 		{:else if sessions.length === 0}<p>Belum ada sesi yang Anda mulai.</p>
 		{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Layanan</th><th>Tanggal antrean</th><th>Tindakan</th></tr></thead><tbody>{#each sessions as session (session.ticket_id)}<tr><td><strong>{number(session)}</strong></td><td>{label(session.lane)}</td><td>{session.service_date}</td><td><button class="secondary" disabled={intakeBusy} onclick={() => selectSession(session.ticket_id)} aria-label={`Buka sesi ${number(session)} tanggal ${session.service_date}`}>Buka sesi</button></td></tr>{/each}</tbody></table></div>{/if}
-		<nav class="pagination" aria-label="Halaman sesi">
+		{#if sessionCursors.length > 1 || nextSessionCursor}<nav class="pagination" aria-label="Halaman sesi">
 			<button class="secondary" disabled={sessionsLoading || sessionCursors.length === 1} onclick={() => loadSessions(sessionCursors.slice(0, -1))}>Sesi sebelumnya</button>
 			<span>Halaman {sessionCursors.length}</span>
 			<button class="secondary" disabled={sessionsLoading || !nextSessionCursor} onclick={() => nextSessionCursor && loadSessions([...sessionCursors, nextSessionCursor])}>Sesi berikutnya</button>
-		</nav>
+		</nav>{/if}
 		</div></div>
 		{#if intakeError}<p class="message" role="alert">{intakeError}</p>{/if}
 		{#if selected}
@@ -431,27 +431,31 @@
 		{:else if tickets.length === 0}<p>{cursors.length === 1 ? 'Belum ada nomor yang diterbitkan hari ini.' : 'Tidak ada nomor pada halaman ini. Kembali ke halaman sebelumnya atau muat ulang halaman pertama.'}</p>
 		{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Layanan</th><th>Tanggal</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>{#each tickets as ticket (ticket.id)}<tr><td><strong>{number(ticket)}</strong></td><td>{label(ticket.lane)}</td><td>{ticket.service_date}</td><td>{ticket.status === 'waiting' ? 'Menunggu' : ticket.status === 'absent' ? 'Tidak hadir' : ticket.status === 'cancelled' ? 'Dibatalkan' : 'Dipanggil'}</td><td>{#if ticket.status === 'waiting'}<button class="secondary" disabled={callingId !== null} onclick={() => call(ticket.id)} aria-label={`Panggil ${number(ticket)}`}>{callingId === ticket.id ? 'Memproses…' : 'Panggil'}</button> <button class="secondary" disabled={callingId !== null || pendingCancellation !== null || storageError} onclick={() => changeCancellation(ticket.id, 'cancel')} aria-label={`Batalkan ${number(ticket)}`}>Batalkan nomor</button>{:else if ticket.status === 'cancelled'}<button class="secondary" disabled={callingId !== null || pendingCancellation !== null || storageError} onclick={() => changeCancellation(ticket.id, 'restore')} aria-label={`Pulihkan ${number(ticket)} ke antrean`}>Pulihkan antrean</button>{:else if (ticket.can_open_service || ticket.can_start_service) && ticket.status === 'called'}{#if ticket.can_start_service}<button class="secondary" disabled={callingId !== null} onclick={() => openSession(ticket)} aria-label={`Mulai sesi ${number(ticket)}`}>Mulai sesi</button>{/if} {#if ticket.can_open_service}<button class="secondary" disabled={callingId !== null || pendingRecall !== null || storageError} onclick={() => recall(ticket.id)} aria-label={`Panggil ulang ${number(ticket)}`}>Panggil ulang</button> {#if ticket.can_change_absence}<button class="secondary" disabled={callingId !== null || pendingAbsence !== null || storageError} onclick={() => changeAbsence(ticket.id, 'absent')} aria-label={`Tandai ${number(ticket)} tidak hadir`}>Tidak hadir</button>{/if}{/if}{:else if ticket.can_change_absence && ticket.status === 'absent'}<button class="secondary" disabled={callingId !== null || pendingAbsence !== null || storageError} onclick={() => changeAbsence(ticket.id, 'restore')} aria-label={`Pulihkan ${number(ticket)}`}>Pulihkan status</button>{:else}—{/if} {#if ticket.status === "waiting" || ticket.status === "called"}<a href={`/admin/antrean/tiket/${ticket.id}`} aria-label={`Cetak tiket ${number(ticket)}`}>Cetak tiket</a>{/if} <button class="secondary" onclick={() => historyTicket = ticket} aria-label={`Lihat riwayat ${number(ticket)}`}>Riwayat</button></td></tr>{/each}</tbody></table></div>{/if}
 		{#if historyTicket}{#key historyTicket.id}<QueueHistory ticketId={historyTicket.id} ticketNumber={number(historyTicket)} {graphql} />{/key}{/if}
-		<nav class="pagination" aria-label="Halaman antrean">
+		{#if cursors.length > 1 || nextCursor}<nav class="pagination" aria-label="Halaman antrean">
 			<button class="secondary" disabled={loading || saving || callingId !== null || cursors.length === 1} onclick={() => loadPage(cursors.slice(0, -1))}>Halaman sebelumnya</button>
 			<span>Halaman {cursors.length}</span>
 			<button class="secondary" disabled={loading || saving || callingId !== null || !nextCursor} onclick={() => nextCursor && loadPage([...cursors, nextCursor])}>Halaman berikutnya</button>
-		</nav>
+		</nav>{/if}
 		</div>
 	</section>
 </main>
 
 <style>
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
+	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	:global(*) { box-sizing: border-box; }
 	section { max-width: 1050px; margin: auto; padding: 36px clamp(20px, 4vw, 48px); }
-	h1, h2 { font-family: Georgia, serif; }
+	h1, h2 { font-family: 'Safar Playfair', Georgia, serif; }
 	h1 { font-size: 2rem; margin: 0; }
 	h2 { font-size: 1.25rem; margin: 0; }
 	p { color: #606060; line-height: 1.5; }
 	.intro { margin: 10px 0 26px; }
-	.actions { display: flex; flex-wrap: wrap; gap: 12px; }
+	.actions { display: flex; flex-wrap: wrap; gap: 12px; } .admin-workspace > .actions { margin-top: 24px; }
+	/* Issue buttons carry the lane colours used on the kiosk and TV: gold for logam mulia, sapphire for perhiasan. */
+	.admin-workspace .lane-button { min-height: 56px; padding-inline: 22px; font-weight: 700; }
+	.admin-workspace.admin-workspace .lane-perhiasan { border-color: #2f4f8f; background: #2f4f8f; color: #fffcf5; }
+	.admin-workspace.admin-workspace .lane-perhiasan:hover:not(:disabled) { border-color: #3d63ad; background: #3d63ad; }
 	button { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }
-	button:hover:not(:disabled) { background: #e0b547; }
+	button:hover:not(:disabled) { background: #d9a42e; }
 	button:disabled { opacity: .55; cursor: not-allowed; }
 	button:focus-visible, a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }

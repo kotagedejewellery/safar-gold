@@ -35,7 +35,7 @@
 <style>
 	.overview { margin-top: 18px; padding: 24px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
 	.heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: start; gap: 12px; }
-	h2 { margin: 0; font: 600 1.35rem Georgia, serif; } h3 { margin: 0 0 10px; font-size: 1rem; } p { color: #625c53; line-height: 1.5; } .heading p { margin: 8px 0 0; }
+	h2 { margin: 0; font: 600 1.35rem 'Safar Playfair', Georgia, serif; } h3 { margin: 0 0 10px; font-size: 1rem; } p { color: #625c53; line-height: 1.5; } .heading p { margin: 8px 0 0; }
 	.columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; margin-top: 24px; } ul { padding: 0; margin: 0 0 12px; list-style: none; } li { display: grid; gap: 4px; padding: 10px 0; border-bottom: 1px solid #eeeae2; overflow-wrap: anywhere; } li span { color: #625c53; font-size: .9rem; }
 	a { color: #71520b; font-weight: 650; text-underline-offset: 3px; } button { min-height: 44px; padding: 10px 16px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; font: inherit; cursor: pointer; } button:disabled { opacity: .55; } a:focus-visible, button:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; } .note { margin-bottom: 0; font-size: .85rem; } .error { color: #8e1e1e; }
 	@media (max-width: 600px) { .columns { grid-template-columns: 1fr; } }

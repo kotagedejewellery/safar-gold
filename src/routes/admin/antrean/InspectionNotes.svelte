@@ -120,7 +120,7 @@
 
 <style>
 	.inspection { margin-top: 24px; padding-top: 20px; border-top: 1px solid #e8e4d8; }
-	h3 { margin: 0; font-family: Georgia, serif; font-size: 1.25rem; }
+	h3 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.25rem; }
 	h4 { margin: 24px 0 0; font-size: 1rem; }
 	.item-summary { padding: 12px 0; border-bottom: 1px solid #e8e4d8; overflow-wrap: anywhere; }
 	.item-summary p, .item-summary ul { margin: 6px 0 0; }

@@ -51,7 +51,7 @@
 			{#if summary && !error && !loading}
 				<div class="comparison-heading"><strong>Menunggu per jalur</strong><span>{summary.lanes.every((lane) => lane.waiting === 0) ? 'Tidak ada nomor yang menunggu pada kedua jalur.' : 'Panjang batang dibandingkan dengan jalur yang paling banyak menunggu.'}</span></div>
 				<div class="lane-list">{#each summary.lanes as lane (lane.lane)}
-					<article class="lane"><div class="lane-main"><div class="lane-name"><span class="lane-mark" aria-hidden="true">{lane.lane === 'lm' ? 'LM' : 'P'}</span><div><h3>{lane.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</h3><span>{lane.total} nomor diterbitkan</span></div></div><div class="bar-track" aria-hidden="true"><span style:width={`${waitingBarWidth(lane.waiting, summary.lanes)}%`}></span></div></div><dl><div><dt>Menunggu</dt><dd>{lane.waiting}</dd></div><div><dt>Dipanggil</dt><dd>{lane.called}</dd></div><div><dt>Sesi dibuka</dt><dd>{lane.sessions_opened}</dd></div></dl></article>
+					<article class="lane lane-{lane.lane}"><div class="lane-main"><div class="lane-name"><span class="lane-mark" aria-hidden="true">{lane.lane === 'lm' ? 'LM' : 'P'}</span><div><h3>{lane.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</h3><span>{lane.total} nomor diterbitkan</span></div></div><div class="bar-track" aria-hidden="true"><span style:width={`${waitingBarWidth(lane.waiting, summary.lanes)}%`}></span></div></div><dl><div><dt>Menunggu</dt><dd>{lane.waiting}</dd></div><div><dt>Dipanggil</dt><dd>{lane.called}</dd></div><div><dt>Sesi dibuka</dt><dd>{lane.sessions_opened}</dd></div></dl></article>
 				{/each}</div>
 				<details><summary>Lihat rincian status</summary>
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex (The scroll region must be keyboard accessible.) -->
@@ -64,28 +64,32 @@
 </section>
 <style>
 	.overview { min-width: 0; }
-	.summary-band { padding: 28px clamp(20px, 2.4vw, 36px) 0; border-radius: 16px; background: #202b3a; color: #fffdf6; overflow: hidden; }
+	.summary-band { position: relative; isolation: isolate; padding: 28px clamp(20px, 2.4vw, 36px); border-radius: 16px; background: #182332; color: #fffdf6; overflow: hidden; }
+	/* A faint view of the kiosk gold photograph ties the band to the login, kiosk, and TV screens without competing with the figures. */
+	.summary-band::before { content: ''; position: absolute; inset: 0; z-index: -1; background: url('../../lib/assets/admin-summary-texture.webp') 85% 60% / cover no-repeat; opacity: .14; mask-image: linear-gradient(90deg, transparent 20%, #000 75%); }
 	.toolbar, .section-heading { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: end; gap: 16px; }
-	h2 { margin: 0; color: #202b3a; font-size: 1.2rem; } h3 { margin: 0; font-size: 1rem; color: #202b3a; }
-	.summary-band h2 { color: #fffdf6; font-size: 1.32rem; } .summary-band .toolbar p { color: #d5d8de; }
+	h2 { margin: 0; color: #182332; font: 700 1.3rem 'Safar Playfair', Georgia, serif; } h3 { margin: 0; font-size: 1rem; color: #202b3a; }
+	.summary-band h2 { color: #fffdf6; font-size: 1.45rem; } .summary-band .toolbar p { color: #d5d8de; }
 	p { color: #526070; line-height: 1.5; } .toolbar p, .section-heading p { margin: 6px 0 0; font-size: .9rem; }
 	form { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; } label { display: grid; gap: 6px; color: #354357; font-size: .8rem; font-weight: 650; }
 	input, button { min-height: 44px; padding: 9px 13px; border: 1px solid #d7d1c5; border-radius: 8px; background: #fff; color: #202b3a; font: inherit; } button { cursor: pointer; font-weight: 600; } button:disabled { opacity: .55; cursor: not-allowed; }
-	.summary-band label { color: #fff8eb; } .summary-band input, .summary-band button { border-color: #abb3bd; background: #fffdf6; } .summary-band form button:first-of-type { background: #e7c77f; border-color: #e7c77f; } .summary-band button:hover:not(:disabled) { background: #f7e4b7; }
-	.updated { margin: 20px 0 0; padding-bottom: 16px; color: #e1e4e8; font-size: .85rem; } .loading { color: #fff8eb; } .updated span { margin-left: 14px; } .error { color: #8e1e1e; } .summary-band .error { color: #ffd4d4; }
-	.totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 0 calc(-1 * clamp(20px, 2.4vw, 36px)); overflow: hidden; background: #fffcf6; }
-	.totals div { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 24px clamp(20px, 2.4vw, 36px); border-right: 1px solid #e9e1d2; } .totals .attention { background: #f8efd9; } .totals div:last-child { border-right: 0; }
-	.totals span { color: #46556a; font-size: .85rem; font-weight: 650; } .totals strong { color: #202b3a; font-size: 2.65rem; line-height: 1; font-variant-numeric: tabular-nums; } .totals small { color: #526070; }
+	.summary-band label { color: #fff8eb; } .summary-band input { border-color: #abb3bd; background: #fffdf6; } .summary-band button { border-color: rgba(255, 253, 246, .45); background: transparent; color: #fffdf6; } .summary-band button:hover:not(:disabled) { background: rgba(255, 253, 246, .1); } .summary-band form button:first-of-type { border-color: #c89116; background: #c89116; color: #182332; font-weight: 700; } .summary-band form button:first-of-type:hover:not(:disabled) { border-color: #d9a42e; background: #d9a42e; }
+	.updated { margin: 20px 0 0; padding-bottom: 14px; color: #e1e4e8; font-size: .85rem; } .loading { color: #fff8eb; } .updated span { margin-left: 14px; } .error { color: #8e1e1e; } .summary-band .error { color: #ffd4d4; }
+	.totals { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+	.totals div { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 20px 22px; border: 1px solid rgba(231, 199, 127, .16); border-radius: 12px; background: #16283a; }
+	.totals span { color: #d5d8de; font-size: .85rem; font-weight: 650; } .totals strong { color: #fffdf6; font-size: 2.65rem; line-height: 1; font-variant-numeric: tabular-nums; } .totals small { color: #b9c2cc; }
+	.totals .attention { border-color: #c89116; background: #c89116; } .totals .attention span, .totals .attention strong, .totals .attention small { color: #182332; }
 	.reports { margin-top: 24px; display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(300px, 1fr); align-items: start; gap: 18px; }
 	.lanes { min-width: 0; padding: 26px; border: 1px solid #e9e1d2; border-radius: 16px; background: #fffcf6; } .section-heading a { color: #71520b; font-size: .85rem; font-weight: 700; text-underline-offset: 4px; }
 	.comparison-heading { display: grid; gap: 4px; margin-top: 22px; color: #202b3a; font-size: .85rem; } .comparison-heading span { color: #526070; font-size: .8rem; }
-	.lane-list { margin-top: 14px; } .lane-main { flex: 1 1 220px; min-width: 0; } .bar-track { height: 6px; margin-top: 12px; overflow: hidden; border-radius: 4px; background: #eceff2; } .bar-track span { display: block; height: 100%; border-radius: inherit; background: #b78d43; } .lane { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; padding: 17px 0; border-top: 1px solid #eeeae2; }
-	.lane-name { display: flex; align-items: center; gap: 12px; } .lane-name span:not(.lane-mark) { display: block; margin-top: 5px; color: #526070; font-size: .8rem; } .lane-mark { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: #202b3a; color: #f8e6bc; font-size: .8rem; font-weight: 750; }
-	dl { display: flex; flex: 0 0 250px; justify-content: space-between; gap: 12px; margin: 0; } dt { color: #526070; font-size: .8rem; } dd { margin: 6px 0 0; color: #202b3a; font-size: 1.1rem; font-weight: 650; font-variant-numeric: tabular-nums; } dl div:first-child dd { color: #785912; font-size: 1.5rem; font-weight: 750; }
+	.lane-list { margin-top: 14px; } .lane-main { flex: 1 1 220px; min-width: 0; } .bar-track { height: 6px; margin-top: 12px; overflow: hidden; border-radius: 4px; background: rgba(24, 35, 50, .12); } .bar-track span { display: block; height: 100%; border-radius: inherit; background: #182332; } .lane { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 16px; margin-top: 10px; padding: 16px 18px; border-radius: 12px; }
+	.lane-lm { background: #f6e7b4; } .lane-lm .bar-track span { background: #9a6f10; } .lane-perhiasan { background: #dbe4f5; } .lane-perhiasan .bar-track span { background: #2f4f8f; }
+	.lane-name { display: flex; align-items: center; gap: 12px; } .lane-name span:not(.lane-mark) { display: block; margin-top: 5px; color: #3f4b5a; font-size: .8rem; } .lane-mark { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; background: #182332; color: #fffcf5; font-size: .8rem; font-weight: 750; } .lane-lm .lane-mark { background: #c89116; color: #182332; } .lane-perhiasan .lane-mark { background: #2f4f8f; }
+	dl { display: flex; flex: 0 0 250px; justify-content: space-between; gap: 12px; margin: 0; } dt { color: #526070; font-size: .8rem; } dd { margin: 6px 0 0; color: #202b3a; font-size: 1.1rem; font-weight: 650; font-variant-numeric: tabular-nums; } dt { color: #3f4b5a; } dl div:first-child dd { color: #182332; font-size: 1.5rem; font-weight: 750; }
 	details { border-top: 1px solid #eeeae2; padding-top: 16px; } summary { color: #71520b; cursor: pointer; font-weight: 650; } .note { font-size: .8rem; }
 	.table-wrap { overflow-x: auto; margin-top: 12px; } table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; } th, td { padding: 10px; border-bottom: 1px solid #eeeae2; white-space: nowrap; } thead th { color: #526070; font-size: .8rem; }
 	button:focus-visible, input:focus-visible, a:focus-visible, summary:focus-visible, .table-wrap:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
-	@container dashboard (max-width: 920px) { .reports { grid-template-columns: 1fr; } .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); } .totals div:nth-child(2) { border-right: 0; } .totals div:nth-child(-n + 2) { border-bottom: 1px solid #eee7d9; } }
+	@container dashboard (max-width: 920px) { .reports { grid-template-columns: 1fr; } .totals { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 	@container dashboard (max-width: 700px) { .updated span { display: block; margin: 4px 0 0; } }
-	@container dashboard (max-width: 420px) { .totals div { padding: 14px; } .lanes { padding: 18px; } dl { flex-basis: 100%; gap: 12px; } }
+	@container dashboard (max-width: 420px) { .totals { gap: 8px; } .totals div { padding: 14px; } .lanes { padding: 18px; } .lane { padding: 14px; } dl { flex-basis: 100%; gap: 12px; } }
 </style>

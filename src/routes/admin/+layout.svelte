@@ -132,7 +132,7 @@
 	</aside>
 	<div class="workspace" inert={menuOpen}>
 		<header class="topbar">
-			<div class="heading"><button class="menu" bind:this={menuButton} aria-label="Buka menu" aria-controls="admin-menu" aria-expanded={menuOpen} onclick={openMenu}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button><div class="page-heading"><strong>{current}</strong><span class="crumb">Safar Gold <span>/</span> {#if activeGroup && activeGroup.items.length > 1}{activeGroup.label}<span>/</span>{/if}{current}</span></div></div>
+			<div class="heading"><button class="menu" bind:this={menuButton} aria-label="Buka menu" aria-controls="admin-menu" aria-expanded={menuOpen} onclick={openMenu}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button><div class="page-heading"><span class="crumb">Safar Gold <span>/</span> {#if activeGroup && activeGroup.items.length > 1}{activeGroup.label}<span>/</span>{/if}<strong aria-current="page">{current}</strong></span></div></div>
 			<details class="account" bind:this={accountDetails} bind:open={accountOpen}>
 				<summary class="account-trigger" bind:this={accountTrigger} aria-label={`Menu akun ${data.user.name}`}><span class="avatar" aria-hidden="true">{data.user.name.slice(0, 1).toUpperCase()}</span><span class="account-name">{data.user.name}<small>{data.user.role === 'cs' ? 'CS' : data.user.role === 'finance' ? 'Finance' : 'Admin'}</small></span><svg class="account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
 				<div class="account-menu"><a href="/admin#keamanan" onclick={(event) => { accountOpen = false; if (page.url.pathname === '/admin' && page.url.hash === '#keamanan') { event.preventDefault(); const security = document.getElementById('keamanan') as HTMLDetailsElement | null; if (security) { security.open = true; security.scrollIntoView(); security.querySelector('summary')?.focus(); } } }}>Ubah kata sandi</a><button onclick={() => { accountOpen = false; signOutError = ''; logoutDialog.showModal(); }}>Keluar</button></div>
@@ -156,7 +156,9 @@
 </dialog>
 
 <style>
-	:global(body) { margin: 0; background: #f8f6f0; color: #242321; font-family: system-ui, sans-serif; }
+	@font-face { font-family: 'Safar Playfair'; src: url('../../lib/assets/fonts/playfair-display-latin.woff2') format('woff2'); font-style: normal; font-weight: 600 700; font-display: swap; }
+	@font-face { font-family: 'Safar Manrope'; src: url('../../lib/assets/fonts/manrope-latin.woff2') format('woff2'); font-style: normal; font-weight: 400 700; font-display: swap; }
+	:global(body) { margin: 0; background: #f8f6f0; color: #242321; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	:global(*) { box-sizing: border-box; }
 	.shell { --navy: #182332; --gold: #e7c77f; display: flex; gap: 12px; min-height: 100dvh; padding: 12px; }
 	aside { position: sticky; top: 12px; z-index: 20; flex: 0 0 80px; width: 80px; height: calc(100dvh - 24px); color: #ede9e1; }
@@ -200,8 +202,8 @@
 	.workspace { min-width: 0; flex: 1; }
 	.topbar { position: sticky; top: 12px; z-index: 10; min-height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 24px; background: #fffcf5; color: #242321; border: 1px solid #e9e1d2; border-radius: 12px; }
 	.heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
-	.page-heading { display: grid; gap: 2px; min-width: 0; } .page-heading > strong { font-size: .95rem; color: #202b3a; }
-	.crumb { font-size: .8rem; color: #625c53; line-height: 1.5; }
+	.page-heading { display: grid; gap: 2px; min-width: 0; } .crumb strong { color: #182332; font-weight: 700; }
+	.crumb { font-size: .875rem; color: #625c53; line-height: 1.5; }
 	.crumb span { margin: 0 8px; color: #806225; }
 	.account { position: relative; flex-shrink: 0; }
 	.account-trigger { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 5px 8px; border-radius: 9px; cursor: pointer; list-style: none; }
@@ -221,7 +223,7 @@
 	.scrim { display: none; }
 	dialog { width: min(440px, calc(100% - 32px)); padding: 26px; border: 0; border-radius: 12px; color: #242321; box-shadow: 0 16px 50px #0003; }
 	dialog::backdrop { background: #17120cc0; }
-	dialog h2 { margin: 0; font: 600 1.35rem system-ui, sans-serif; }
+	dialog h2 { margin: 0; font: 700 1.35rem 'Safar Playfair', Georgia, serif; }
 	dialog p { color: #5d564d; line-height: 1.5; }
 	dialog .error { color: #8e1e1e; }
 	.dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 24px; }

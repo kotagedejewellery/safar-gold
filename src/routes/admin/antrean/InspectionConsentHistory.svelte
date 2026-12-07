@@ -26,11 +26,11 @@
 			<details><summary>Lihat naskah yang ditampilkan</summary><p class="body">{entry.body}</p></details>
 		</li>{/each}</ol>
 	{/if}
-	<div class="actions"><button disabled={loading || cursors.length === 1} onclick={() => load(cursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {cursors.length}</span><button disabled={loading || !nextCursor} onclick={() => nextCursor && load([...cursors, nextCursor])}>Berikutnya</button><button disabled={loading} onclick={() => load([null])}>Muat ulang riwayat</button></div>
+	<div class="actions">{#if cursors.length > 1 || nextCursor}<button disabled={loading || cursors.length === 1} onclick={() => load(cursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {cursors.length}</span><button disabled={loading || !nextCursor} onclick={() => nextCursor && load([...cursors, nextCursor])}>Berikutnya</button>{/if}<button disabled={loading} onclick={() => load([null])}>Muat ulang riwayat</button></div>
 </section>
 
 <style>
 	section { margin-top: 24px; border-top: 1px solid #e8e4d8; padding-top: 16px; }
-	h4 { margin: 0; font: 1.15rem Georgia, serif; } p, span { color: #606060; line-height: 1.5; } ol { padding-left: 24px; } li { padding: 10px 0; overflow-wrap: anywhere; } li p { margin: 6px 0; } summary { cursor: pointer; font-weight: 600; } .body { white-space: pre-wrap; color: #1a1a1a; }
+	h4 { margin: 0; font: 1.15rem 'Safar Playfair', Georgia, serif; } p, span { color: #606060; line-height: 1.5; } ol { padding-left: 24px; } li { padding: 10px 0; overflow-wrap: anywhere; } li p { margin: 6px 0; } summary { cursor: pointer; font-weight: 600; } .body { white-space: pre-wrap; color: #1a1a1a; }
 	.actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; } button { min-height: 48px; padding: 10px 16px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; color: #1a1a1a; font: inherit; cursor: pointer; } button:disabled { opacity: .55; cursor: not-allowed; } button:focus-visible, summary:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 </style>

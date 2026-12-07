@@ -111,16 +111,16 @@
 		{#if historyError}<p class="error" role="alert">{historyError}</p>{:else if historyLoading}<p>Memuat riwayat…</p>{:else if publications.length === 0}<p>Belum ada publikasi harga.</p>{:else}
 			<ol class="history">{#each publications as publication (publication.id)}<li><strong>{new Date(publication.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB · {publication.publisher_name}</strong><ul>{#each publication.entries as entry}<li>{entry.name}: Rp {entry.amount} / {entry.unit}</li>{/each}</ul></li>{/each}</ol>
 		{/if}
-		<nav class="actions" aria-label="Halaman riwayat harga"><button class="secondary" disabled={historyLoading || historyCursors.length === 1} onclick={() => loadHistory(historyCursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {historyCursors.length}</span><button class="secondary" disabled={historyLoading || !historyNext} onclick={() => historyNext && loadHistory([...historyCursors, historyNext])}>Berikutnya</button><button class="secondary" disabled={historyLoading} onclick={() => loadHistory([null])}>Muat ulang riwayat</button></nav>
+		<nav class="actions" aria-label="Halaman riwayat harga">{#if historyCursors.length > 1 || historyNext}<button class="secondary" disabled={historyLoading || historyCursors.length === 1} onclick={() => loadHistory(historyCursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {historyCursors.length}</span><button class="secondary" disabled={historyLoading || !historyNext} onclick={() => historyNext && loadHistory([...historyCursors, historyNext])}>Berikutnya</button>{/if}<button class="secondary" disabled={historyLoading} onclick={() => loadHistory([null])}>Muat ulang riwayat</button></nav>
 		</div>
 	</section>
 </main>
 
 <style>
 	:global(*) { box-sizing: border-box; }
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
+	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	section { max-width: 760px; margin: auto; padding: 36px clamp(20px, 4vw, 48px); }
-	h1, h2 { font-family: Georgia, serif; }
+	h1, h2 { font-family: 'Safar Playfair', Georgia, serif; }
 	h1 { font-size: 2rem; }
 	h2 { margin-top: 32px; font-size: 1.4rem; }
 	p, li { color: #606060; line-height: 1.5; overflow-wrap: anywhere; }
