@@ -13,7 +13,7 @@ describe.skipIf(!local)('pending inspections', () => {
 		try {
 			await client.query('BEGIN');
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text) ON COMMIT DROP');
-			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, cancelled_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE service_items (id uuid, ticket_id uuid) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE inspection_notes (id uuid, item_id uuid, phase text, kind text, status text, created_at timestamptz) ON COMMIT DROP');
 			const tickets = [randomUUID(), randomUUID()], items = [randomUUID(), randomUUID(), randomUUID()];
@@ -36,7 +36,7 @@ describe.skipIf(!local)('pending inspections', () => {
 		try {
 			await client.query('BEGIN');
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text, number integer, service_date date) ON COMMIT DROP');
-			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, cancelled_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE service_items (id uuid, ticket_id uuid, description text) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE inspection_notes (id uuid, item_id uuid, phase text, kind text, status text, created_at timestamptz) ON COMMIT DROP');
 			const firstTicket = randomUUID(), otherTicket = randomUUID();
@@ -62,6 +62,9 @@ describe.skipIf(!local)('pending inspections', () => {
 			expect((await listPendingInspections(pool, 'other', null)).inspections.map((n) => n.id)).toEqual([otherNote]);
 			expect((await listPendingInspections(pool, 'owner', otherNote)).inspections).toEqual([]);
 			await expect(listPendingInspections(pool, 'owner', 'invalid')).rejects.toThrow('Invalid inspection cursor');
+			// A cancelled session's pending steps are no longer work to do.
+			await client.query('UPDATE service_sessions SET cancelled_at = now() WHERE ticket_id = $1', [otherTicket]);
+			expect((await listPendingInspections(pool, 'other', null)).inspections).toEqual([]);
 		} finally { await client.query('ROLLBACK'); client.release(); }
 	});
 	it('allows CS and admin but denies other roles and anonymous access', async () => {

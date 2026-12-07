@@ -1,0 +1,104 @@
+// Browser check for a synthetic CS account: the payout account form for a customer who sells, and cancelling a
+// session with a reason, after which the session is read-only and marked in the session lists.
+// It issues, calls and opens one new queue number of its own; run it on a local or disposable database.
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { waitForLoginHydration } from './ui-login-hydration.mjs';
+
+const origin = new URL(process.env.SAFAR_UI_TEST_URL ?? 'http://127.0.0.1:4178');
+if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(origin.hostname)) throw new Error('Loopback test server required');
+const { SAFAR_UI_CS_EMAIL: email, SAFAR_UI_CS_PASSWORD: password } = process.env;
+if (!email || !password) throw new Error('Provide a synthetic CS account via SAFAR_UI_CS_EMAIL and SAFAR_UI_CS_PASSWORD');
+const session = `safar-cs-cancel-${randomUUID()}`;
+
+function browser(...args) {
+	const result = spawnSync(process.env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', session, ...args], { encoding: 'utf8', windowsHide: true });
+	if (result.error) throw result.error;
+	return { status: result.status, output: (result.stdout ?? '') + (result.stderr ?? '') };
+}
+function run(...args) {
+	const result = browser(...args);
+	if (result.status !== 0) throw new Error(`Browser command failed: ${args.join(' ').slice(0, 120)}: ${result.output}`);
+	return result.output;
+}
+const value = (script) => JSON.parse(run('eval', script).trim());
+function ref(snapshot, label) {
+	const match = snapshot.split('\n').find((line) => line.includes(label))?.match(/\bref=(e\d+)\]/);
+	if (!match) throw new Error(`Element not found: ${label}`);
+	return `@${match[1]}`;
+}
+function graphql(query, variables = {}) {
+	const body = JSON.parse(value(`fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(${JSON.stringify({ query, variables })}) }).then((r) => r.json()).then((r) => JSON.stringify(r))`));
+	if (body.errors) throw new Error(`GraphQL failed: ${JSON.stringify(body.errors)}`);
+	return body.data;
+}
+
+try {
+	run('open', new URL('/login', origin).href);
+	waitForLoginHydration(run);
+	let snapshot = run('snapshot', '-i');
+	run('fill', ref(snapshot, 'textbox "Email"'), email);
+	run('fill', ref(snapshot, 'textbox "Kata sandi"'), password);
+	run('click', ref(snapshot, 'button "Masuk"'));
+	run('wait', '--url', '**/admin');
+	run('set', 'viewport', '1440', '1000');
+	const id = randomUUID();
+	const number = graphql('mutation($id: ID!) { issueTicket(id: $id, lane: perhiasan) { number } }', { id }).issueTicket.number;
+	const label = `P-${String(number).padStart(3, '0')}`;
+	graphql('mutation($id: ID!) { callTicket(id: $id) { id } }', { id });
+	graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id } }', { ticketId: id });
+	const version = graphql('query($ticketId: ID!) { serviceIntake(ticketId: $ticketId) { intake_version } }', { ticketId: id }).serviceIntake.intake_version;
+	graphql('mutation($ticketId: ID!, $version: Int!) { saveTransactionIntent(ticketId: $ticketId, intent: customer_sells, version: $version) { intake_version } }', { ticketId: id, version });
+
+	// Payout account: shown for a customer who sells; partial input is refused, a full account is saved as digits.
+	run('open', new URL(`/admin/antrean?sesi=${id}`, origin).href);
+	run('wait', '.payout form');
+	run('fill', '.payout input[maxlength="100"]', 'BCA');
+	run('fill', '.payout input[inputmode="numeric"]', '1234 5678-90');
+	snapshot = run('snapshot', '-i');
+	run('click', ref(snapshot, 'button "Simpan rekening"'));
+	run('wait', '--text', 'atau kosongkan ketiganya');
+	run('fill', '.payout input[maxlength="200"]', 'Pelanggan Batal Uji');
+	run('click', ref(snapshot, 'button "Simpan rekening"'));
+	run('wait', '--text', 'Data rekening tersimpan');
+	if (value('document.querySelector(".payout input[inputmode=\\"numeric\\"]").value') !== '1234567890') throw new Error('Account number was not normalised to digits');
+	run('set', 'viewport', '390', '844');
+	run('wait', '500');
+	if (value('document.documentElement.scrollWidth') > 390) throw new Error('Session page overflows at 390px');
+	run('set', 'viewport', '1440', '1000');
+
+	// Cancellation: a reason is required, then a confirmation; the session becomes read-only.
+	snapshot = run('snapshot', '-i');
+	run('click', ref(snapshot, 'button "Batalkan pelayanan ini"'));
+	run('wait', '.cancel-panel');
+	run('fill', '.cancel-panel input', 'ab');
+	snapshot = run('snapshot', '-i');
+	run('click', ref(snapshot, 'button "Batalkan pelayanan"'));
+	run('wait', '500');
+	run('wait', '--text', 'minimal 3 karakter');
+	run('fill', '.cancel-panel input', 'Pelanggan tidak jadi menjual (uji)');
+	run('click', ref(snapshot, 'button "Batalkan pelayanan"'));
+	snapshot = run('snapshot', '-i');
+	if (!snapshot.includes('Lanjutkan')) throw new Error('Cancellation confirmation did not open');
+	run('click', ref(snapshot, 'button "Lanjutkan"'));
+	run('wait', '.cancelled-banner');
+	const banner = value('document.querySelector(".cancelled-banner").textContent');
+	if (!banner.includes('Pelayanan dibatalkan') || !banner.includes('Pelanggan tidak jadi menjual (uji)')) throw new Error(`Unexpected banner: ${banner}`);
+	if (value('document.querySelector("fieldset.session-body").disabled') !== true) throw new Error('Cancelled session is still editable');
+	if (value('Boolean(document.querySelector(".cancel-session"))')) throw new Error('Cancel action still shown');
+	run('wait', '--fn', `[...document.querySelectorAll('tr')].some((row) => row.textContent.includes('${label}') && row.textContent.includes('Dibatalkan'))`);
+	// The server refuses writes too: the item form is disabled in the page, so try the API directly.
+	const refused = JSON.parse(value(`fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'mutation($ticketId: ID!, $id: ID!) { addServiceItem(ticketId: $ticketId, id: $id, description: "Cincin") { id } }', variables: { ticketId: '${id}', id: '${randomUUID()}' } }) }).then((r) => r.json()).then((r) => JSON.stringify(Boolean(r.errors)))`));
+	if (refused !== true) throw new Error('Server accepted an item on a cancelled session');
+
+	// Dashboard: the session leaves active services and is marked in "Sesi saya".
+	run('open', new URL('/admin', origin).href);
+	run('wait', '[aria-labelledby="desk-sessions-title"]');
+	run('wait', '1500');
+	const sessions = value('document.querySelector("[aria-labelledby=\\"desk-sessions-title\\"]").textContent');
+	if (!sessions.includes(label) || !sessions.includes('Dibatalkan')) throw new Error(`Dashboard session list does not mark ${label} as cancelled: ${sessions}`);
+	if (value(`[...document.querySelectorAll('[aria-labelledby="desk-active-title"] li')].some((row) => row.textContent.includes('${label}'))`)) throw new Error(`Cancelled ${label} is still an active service`);
+	console.log('CS cancel UI passed: payout account for a selling customer, cancellation with reason and confirmation, read-only session, server refusal, session list and dashboard markers, 390px layout.');
+} finally {
+	browser('close');
+}

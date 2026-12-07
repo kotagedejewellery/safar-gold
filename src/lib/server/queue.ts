@@ -265,3 +265,33 @@ export async function callTicket(pool: Pool, id: string, actorId: string) {
 		client.release();
 	}
 }
+
+// CS dashboard snapshot: the next waiting number per lane (same order as the TV) and the
+// actor's own active services. Read-only; ownership is enforced in SQL.
+export async function myQueueDesk(pool: Pool, actorId: string) {
+	const lanes = await pool.query(
+		`SELECT lanes.lane,
+		 count(t.id) FILTER (WHERE t.status = 'waiting')::int AS waiting,
+		 (array_agg(t.id ORDER BY t.number, t.id) FILTER (WHERE t.status = 'waiting'))[1] AS next_id,
+		 min(t.number) FILTER (WHERE t.status = 'waiting') AS next_number
+		 FROM (VALUES ('lm'), ('perhiasan')) AS lanes(lane)
+		 LEFT JOIN queue_tickets t ON t.lane = lanes.lane AND t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+		 GROUP BY lanes.lane ORDER BY lanes.lane`
+	);
+	const active = await pool.query(
+		`SELECT t.id AS ticket_id, t.lane, t.number, t.service_date::text AS service_date,
+		 s.ticket_id IS NOT NULL AS session_started, d.desk_label,
+		 COALESCE(p.device_hash IS NOT NULL AND p.device_expires_at > now(), false) AS tablet_connected,
+		 s.service_stage, (s.customer_name IS NOT NULL AND s.customer_phone IS NOT NULL) AS identity_complete
+		 FROM queue_tickets t
+		 LEFT JOIN service_sessions s ON s.ticket_id = t.id
+		 LEFT JOIN service_desk_assignments d ON d.ticket_id = t.id AND d.released_at IS NULL
+		 LEFT JOIN customer_pairings p ON p.desk_assignment_id = d.id
+		 WHERE (s.owner_id = $1 AND s.cancelled_at IS NULL AND (d.id IS NOT NULL OR (t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+		   AND NOT EXISTS (SELECT 1 FROM service_desk_assignments h WHERE h.ticket_id = t.id))))
+		 OR (s.ticket_id IS NULL AND t.called_by = $1 AND t.status = 'called' AND t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date)
+		 -- Most recent activity first (session start, else the call), so a just-called number is never cut off.
+		 ORDER BY COALESCE(s.started_at, (SELECT max(e.called_at) FROM queue_call_events e WHERE e.ticket_id = t.id)) DESC NULLS LAST, t.id LIMIT 20`, [actorId]
+	);
+	return { lanes: lanes.rows, active: active.rows };
+}

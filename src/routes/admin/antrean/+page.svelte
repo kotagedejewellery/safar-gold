@@ -2,7 +2,8 @@
 	import '#lib/admin-workspace.css';
 	import { getContext } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
+	import { discoverySources, goldOwnerships, joinChoice, maxDetailLength, other, splitChoice } from '../../../lib/intake-options';
 	import ServiceItems from './ServiceItems.svelte';
 	import DeskAssignment from './DeskAssignment.svelte';
 	import QueueHistory from './QueueHistory.svelte';
@@ -11,11 +12,12 @@
 	import ServiceStage from './ServiceStage.svelte';
 	import CustomerIdentity from './CustomerIdentity.svelte';
 	import CustomerSessionSearch from './CustomerSessionSearch.svelte';
+	import CustomerPayout from './CustomerPayout.svelte';
 	let { data } = $props();
 	type Lane = 'lm' | 'perhiasan';
 	type Ticket = { id: string; lane: Lane; number: number; service_date: string; status: 'waiting' | 'called' | 'absent' | 'cancelled'; can_open_service: boolean; can_start_service: boolean; can_change_absence: boolean };
-	type ServiceSession = { ticket_id: string; lane: Lane; number: number; service_date: string };
-	type Intake = ServiceSession & { discovery_source: string | null; gold_ownership: string | null; item_count: number | null; intake_version: number; transaction_intent: string | null };
+	type ServiceSession = { ticket_id: string; lane: Lane; number: number; service_date: string; cancelled?: boolean };
+	type Intake = ServiceSession & { discovery_source: string | null; gold_ownership: string | null; item_count: number | null; intake_version: number; transaction_intent: string | null; cancelled_at: string | null; cancel_reason: string | null };
 	type PendingInspection = ServiceSession & { id: string; description: string; phase: string; kind: string; created_at: string };
 	let tickets = $state<Ticket[]>([]);
 	let historyTicket = $state<Ticket | null>(null);
@@ -46,8 +48,12 @@
 	let selected = $state<Intake | null>(null);
 	let identityDirty = $state(false);
 	let itemRevision = $state(0);
-	let source = $state('');
-	let ownership = $state('');
+	// Intake uses fixed options with an optional "Lainnya" detail; the stored value is the joined text.
+	let sourceChoice = $state(''), sourceDetail = $state(''), ownershipChoice = $state(''), ownershipDetail = $state('');
+	let source = $derived(joinChoice(sourceChoice, sourceDetail) ?? '');
+	let ownership = $derived(joinChoice(ownershipChoice, ownershipDetail) ?? '');
+	// Legacy free text reads as "Lainnya: …"; compare against that so an untouched session is not marked unsaved.
+	const normalized = (value: string | null, options: readonly string[]) => { const parts = splitChoice(value, options); return joinChoice(parts.choice, parts.detail) ?? ''; };
 	let itemCount = $state<number | undefined>(undefined);
 	let intent = $state('');
 	let intentMessage = $state('');
@@ -55,6 +61,9 @@
 	let intakeBusy = $state(false);
 	let intakeMessage = $state('');
 	let intakeError = $state('');
+	// Cancelling a session the customer will not continue: reason required, the session then becomes read-only.
+	let payoutDirty = $state(false), cancelOpen = $state(false), cancelReason = $state(''), cancelError = $state('');
+	const cancelledAt = (value: string) => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 	const storageKey = 'safar-queue-pending';
 	const recallStorageKey = 'safar-queue-recall-pending';
 	const absenceStorageKey = 'safar-queue-absence-pending';
@@ -95,17 +104,31 @@
 		intakeMessage = '';
 		intentMessage = ''; intentError = '';
 		try {
-			const result = await graphql('query($ticketId: ID!) { serviceIntake(ticketId: $ticketId) { ticket_id lane number service_date discovery_source gold_ownership item_count intake_version transaction_intent } }', { ticketId });
+			const result = await graphql('query($ticketId: ID!) { serviceIntake(ticketId: $ticketId) { ticket_id lane number service_date discovery_source gold_ownership item_count intake_version transaction_intent cancelled_at cancel_reason } }', { ticketId });
 			if (!result.serviceIntake) throw new Error('Session unavailable');
-			if (selected?.ticket_id !== ticketId) identityDirty = false;
+			if (selected?.ticket_id !== ticketId) { identityDirty = false; payoutDirty = false; cancelOpen = false; cancelReason = ''; cancelError = ''; }
 			selected = result.serviceIntake;
-			source = selected!.discovery_source ?? '';
-			ownership = selected!.gold_ownership ?? '';
+			({ choice: sourceChoice, detail: sourceDetail } = splitChoice(selected!.discovery_source, discoverySources));
+			({ choice: ownershipChoice, detail: ownershipDetail } = splitChoice(selected!.gold_ownership, goldOwnerships));
 			itemCount = selected!.item_count ?? undefined;
 			intent = selected!.transaction_intent ?? '';
 		} catch {
 			intakeError = 'Sesi tidak dapat dimuat. Periksa koneksi atau akses Anda, lalu coba lagi.';
 		} finally { intakeBusy = false; }
+	}
+
+	async function cancelSession() {
+		if (!selected || intakeBusy) return;
+		if (cancelReason.trim().length < 3) { cancelError = 'Tulis alasan pembatalan, minimal 3 karakter.'; return; }
+		if (!(await confirmAction(`Batalkan pelayanan ${number(selected)}? Meja dilepas, tablet pelanggan terputus, dan data sesi tidak dapat diubah lagi.`))) return;
+		intakeBusy = true; cancelError = '';
+		try {
+			const result = await graphql('mutation($ticketId: ID!, $reason: String!) { cancelServiceSession(ticketId: $ticketId, reason: $reason) { cancelled_at cancel_reason } }', { ticketId: selected.ticket_id, reason: cancelReason });
+			selected = { ...selected, ...result.cancelServiceSession };
+			cancelOpen = false; cancelReason = ''; identityDirty = false; payoutDirty = false;
+			void loadSessions(sessionCursors); void loadPendingInspections([null]);
+		} catch { cancelError = 'Pembatalan belum dapat dipastikan. Muat ulang sesi dan periksa statusnya sebelum mencoba lagi.'; }
+		finally { intakeBusy = false; }
 	}
 
 	async function saveIntent() {
@@ -121,6 +144,8 @@
 
 	async function saveIntake() {
 		if (!selected || intakeBusy) return;
+		// Old free text can be longer than a "Lainnya" detail allows; ask the CS to shorten it rather than cut it.
+		if (sourceDetail.trim().length > maxDetailLength || ownershipDetail.trim().length > maxDetailLength) { intakeError = `Keterangan "Lainnya" maksimal ${maxDetailLength} karakter. Persingkat keterangan sebelum menyimpan.`; intakeMessage = ''; return; }
 		intakeBusy = true;
 		intakeError = '';
 		intakeMessage = '';
@@ -140,7 +165,7 @@
 		sessionsError = '';
 		try {
 			const after = nextCursors[nextCursors.length - 1];
-			const result = await graphql('query($after: ID) { myServiceSessions(after: $after) { sessions { ticket_id lane number service_date } nextCursor } }', after ? { after } : {});
+			const result = await graphql('query($after: ID) { myServiceSessions(after: $after) { sessions { ticket_id lane number service_date cancelled } nextCursor } }', after ? { after } : {});
 			sessions = result.myServiceSessions.sessions;
 			nextSessionCursor = result.myServiceSessions.nextCursor;
 			sessionCursors = nextCursors;
@@ -155,7 +180,7 @@
 		if (searchBusy || !searchDate || !searchNumber) return;
 		searchBusy = true; searchError = ''; searchDone = false; searchResult = null;
 		try {
-			const result = await graphql('query($date: String!, $lane: QueueLane!, $number: Int!) { myServiceSessionByTicket(date: $date, lane: $lane, number: $number) { ticket_id lane number service_date } }', { date: searchDate, lane: searchLane, number: searchNumber });
+			const result = await graphql('query($date: String!, $lane: QueueLane!, $number: Int!) { myServiceSessionByTicket(date: $date, lane: $lane, number: $number) { ticket_id lane number service_date cancelled } }', { date: searchDate, lane: searchLane, number: searchNumber });
 			searchResult = result.myServiceSessionByTicket; searchDone = true;
 		} catch { searchError = 'Pencarian tidak dapat dilakukan. Periksa koneksi atau sesi Anda, lalu coba lagi.'; }
 		finally { searchBusy = false; }
@@ -349,6 +374,9 @@
 		void refresh();
 		void loadSessions([null]);
 		void loadPendingInspections([null]);
+		// Deep link from the CS dashboard; the server still enforces session ownership.
+		const linked = new URL(location.href).searchParams.get('sesi');
+		if (linked && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(linked)) void selectSession(linked).then(async () => { await tick(); document.getElementById(selected ? 'pelayanan-aktif' : 'sesi-saya')?.scrollIntoView(); });
 	});
 
 	function label(lane: Lane) { return lane === 'lm' ? 'Logam mulia' : 'Perhiasan'; }
@@ -356,7 +384,7 @@
 </script>
 
 <svelte:head><title>Nomor antrean — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main data-unsaved={Boolean(selected && (identityDirty || source !== (selected.discovery_source ?? '') || ownership !== (selected.gold_ownership ?? '') || (itemCount ?? null) !== selected.item_count || intent !== (selected.transaction_intent ?? '')))}>
+<main data-unsaved={Boolean(selected && (identityDirty || payoutDirty || source !== normalized(selected.discovery_source, discoverySources) || ownership !== normalized(selected.gold_ownership, goldOwnerships) || (itemCount ?? null) !== selected.item_count || intent !== (selected.transaction_intent ?? '')))}>
 
 	<section class="admin-workspace">
 		<h1>Nomor antrean</h1>
@@ -390,7 +418,7 @@
 		{#if sessionsError}<p class="message" role="alert">{sessionsError}</p>
 		{:else if sessionsLoading}<p>Memuat sesi…</p>
 		{:else if sessions.length === 0}<p class="empty">Belum ada sesi yang Anda mulai.</p>
-		{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Layanan</th><th>Tanggal antrean</th><th>Tindakan</th></tr></thead><tbody>{#each sessions as session (session.ticket_id)}<tr><td><strong>{number(session)}</strong></td><td>{label(session.lane)}</td><td>{session.service_date}</td><td><button class="secondary" disabled={intakeBusy} onclick={() => selectSession(session.ticket_id)} aria-label={`Buka sesi ${number(session)} tanggal ${session.service_date}`}>Buka sesi</button></td></tr>{/each}</tbody></table></div>{/if}
+		{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Layanan</th><th>Tanggal antrean</th><th>Tindakan</th></tr></thead><tbody>{#each sessions as session (session.ticket_id)}<tr><td><strong>{number(session)}</strong>{#if session.cancelled} <span class="cancelled-tag">Dibatalkan</span>{/if}</td><td>{label(session.lane)}</td><td>{session.service_date}</td><td><button class="secondary" disabled={intakeBusy} onclick={() => selectSession(session.ticket_id)} aria-label={`Buka sesi ${number(session)} tanggal ${session.service_date}`}>Buka sesi</button></td></tr>{/each}</tbody></table></div>{/if}
 		{#if sessionCursors.length > 1 || nextSessionCursor}<nav class="pagination" aria-label="Halaman sesi">
 			<button class="secondary" disabled={sessionsLoading || sessionCursors.length === 1} onclick={() => loadSessions(sessionCursors.slice(0, -1))}>Sesi sebelumnya</button>
 			<span>Halaman {sessionCursors.length}</span>
@@ -401,7 +429,22 @@
 		{#if selected}
 			<nav class="session-jump" aria-label="Navigasi pelayanan"><button type="button" class="secondary" onclick={() => document.getElementById('pelayanan-aktif')?.scrollIntoView()}>Pelayanan aktif</button><button type="button" class="secondary" onclick={() => document.getElementById('nomor-hari-ini')?.scrollIntoView()}>Nomor hari ini</button></nav>
 			<div id="pelayanan-aktif">
-			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerIdentity ticketId={selected.ticket_id} onDirtyChange={(dirty) => identityDirty = dirty} />{/key}{/if}
+			{#if selected.cancelled_at}<div class="cancelled-banner" role="status"><strong>Pelayanan dibatalkan</strong> · {cancelledAt(selected.cancelled_at)}<br />Alasan: {selected.cancel_reason}. Data sesi tetap dapat dilihat, tetapi tidak dapat diubah.</div>{/if}
+			<fieldset class="session-body" disabled={Boolean(selected.cancelled_at)}>
+			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerIdentity ticketId={selected.ticket_id} onDirtyChange={(dirty) => identityDirty = dirty} open={selectSession} />{/key}{/if}
+			<form class="intake" onsubmit={(event) => { event.preventDefault(); void saveIntake(); }}>
+				<h2>Data awal · {number(selected)}</h2>
+				<p>{label(selected.lane)} · {selected.service_date}. Semua isian boleh dikosongkan jika belum diketahui.</p>
+				<fieldset disabled={intakeBusy}>
+					<label>Sumber mengenal Safar<select bind:value={sourceChoice}><option value="">Belum diketahui</option>{#each discoverySources as option (option)}<option value={option}>{option}</option>{/each}<option value={other}>Lainnya</option></select></label>
+					{#if sourceChoice === other}<label>Sumber lainnya<input maxlength={maxDetailLength} bind:value={sourceDetail} placeholder="Contoh: pameran, brosur" /></label>{/if}
+					<label>Kepemilikan emas<select bind:value={ownershipChoice}><option value="">Belum diketahui</option>{#each goldOwnerships as option (option)}<option value={option}>{option}</option>{/each}<option value={other}>Lainnya</option></select></label>
+					{#if ownershipChoice === other}<label>Kepemilikan lainnya<input maxlength={maxDetailLength} bind:value={ownershipDetail} /></label>{/if}
+					<label>Jumlah barang yang dibawa<input type="number" min="0" max="10000" step="1" bind:value={itemCount} /></label>
+					<div class="actions"><button type="submit">Simpan data awal</button><button type="button" class="secondary" onclick={() => selectSession(selected!.ticket_id)}>Muat ulang data</button></div>
+				</fieldset>
+				{#if intakeMessage}<p role="status">{intakeMessage}</p>{/if}
+			</form>
 			{#key selected.ticket_id}<ServiceStage ticketId={selected.ticket_id} {graphql} />{/key}
 			<ReferencePrices />
 			<form class="intake" onsubmit={(event) => { event.preventDefault(); void saveIntent(); }}>
@@ -412,18 +455,19 @@
 				{#if intentError}<p class="message" role="alert">{intentError}</p>{/if}
 				{#if intentMessage}<p role="status">{intentMessage}</p>{/if}
 			</form>
-			<form class="intake" onsubmit={(event) => { event.preventDefault(); void saveIntake(); }}>
-				<h2>Data awal · {number(selected)}</h2>
-				<p>{label(selected.lane)} · {selected.service_date}. Semua isian boleh dikosongkan jika belum diketahui.</p>
-				<fieldset disabled={intakeBusy}>
-					<label>Sumber mengenal Safar<input maxlength="200" bind:value={source} /></label>
-					<label>Kepemilikan emas<input maxlength="200" bind:value={ownership} /></label>
-					<label>Jumlah barang yang dibawa<input type="number" min="0" max="10000" step="1" bind:value={itemCount} /></label>
-					<div class="actions"><button type="submit">Simpan data awal</button><button type="button" class="secondary" onclick={() => selectSession(selected!.ticket_id)}>Muat ulang data</button></div>
-				</fieldset>
-				{#if intakeMessage}<p role="status">{intakeMessage}</p>{/if}
-			</form>
+			{#if data.user.role === 'cs' && selected.transaction_intent === 'customer_sells'}{#key selected.ticket_id}<CustomerPayout ticketId={selected.ticket_id} onDirtyChange={(dirty) => payoutDirty = dirty} />{/key}{/if}
 			{#key selected.ticket_id}<OrderDraft ticketId={selected.ticket_id} intent={selected.transaction_intent} revision={itemRevision} {graphql} /><DeskAssignment ticketId={selected.ticket_id} /><ServiceItems ticketId={selected.ticket_id} {graphql} onItemsChanged={() => itemRevision++} onInspectionChanged={() => { itemRevision++; void loadPendingInspections([null]); }} />{/key}
+			</fieldset>
+			{#if !selected.cancelled_at}<div class="cancel-session">
+				{#if !cancelOpen}<button type="button" class="link" disabled={intakeBusy} onclick={() => { cancelOpen = true; cancelError = ''; }}>Batalkan pelayanan ini</button>
+				{:else}<form class="cancel-panel" onsubmit={(event) => { event.preventDefault(); void cancelSession(); }}>
+					<h2>Batalkan pelayanan · {number(selected)}</h2>
+					<p>Gunakan bila pelanggan tidak melanjutkan pelayanan. Meja dilepas, tablet pelanggan terputus, dan data sesi menjadi hanya-baca. Pembatalan tidak dapat diurungkan.</p>
+					<label>Alasan pembatalan<input bind:value={cancelReason} maxlength="200" required placeholder="Contoh: pelanggan tidak jadi menjual" disabled={intakeBusy} /></label>
+					{#if cancelError}<p class="message" role="alert">{cancelError}</p>{/if}
+					<div class="actions"><button class="danger" disabled={intakeBusy}>Batalkan pelayanan</button><button type="button" class="secondary" disabled={intakeBusy} onclick={() => { cancelOpen = false; cancelError = ''; }}>Kembali</button></div>
+				</form>{/if}
+			</div>{/if}
 			</div>
 		{/if}
 		<div class="queue-today" id="nomor-hari-ini">{#if selected}<button type="button" class="secondary" onclick={() => document.getElementById('pelayanan-aktif')?.scrollIntoView()}>Kembali ke pelayanan aktif</button>{/if}<div class="panel-heading"><div><h2>Nomor hari ini</h2><p>Urut dari nomor terbaru, hingga 100 nomor per halaman.</p></div><button class="secondary" disabled={loading} onclick={refresh}>Muat ulang</button></div>
@@ -483,6 +527,15 @@
 	.queue-today { margin-top: 24px; padding: 26px; border: 1px solid #e9e1d2; border-radius: 16px; background: #fffcf6; }
 	@media (max-width: 600px) { .queue-today, .intake { padding: 18px; } }
 
+	.cancelled-banner { margin-top: 24px; padding: 14px 18px; border: 1px solid #dca8a8; border-radius: 12px; background: #fff7f7; color: #6e1a1a; line-height: 1.5; }
+	.cancelled-tag { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 99px; background: #f6dede; color: #6e1a1a; font-size: .75rem; font-weight: 700; }
+	.session-body { display: block; margin: 0; min-width: 0; }
+	.cancel-session { margin-top: 24px; }
+	.link { min-height: 44px; padding: 6px 0; background: none; color: #8e1e1e; text-decoration: underline; text-underline-offset: 4px; }
+	.link:hover:not(:disabled) { background: none; }
+	.cancel-panel { display: grid; gap: 12px; padding: 22px; border: 1px solid #dca8a8; border-radius: 16px; background: #fff7f7; }
+	.cancel-panel p { margin: 0; }
+	.danger { background: #a32020; color: #fff; } .danger:hover:not(:disabled) { background: #8a1a1a; }
 	.session-jump { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0; }
 	#pelayanan-aktif, #nomor-hari-ini { scroll-margin-top: 100px; }
 </style>

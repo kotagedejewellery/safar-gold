@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import logo from '#lib/assets/safar-logo.webp';
 	import QueueIcon from '#lib/QueueIcon.svelte';
@@ -7,6 +8,10 @@
 	let password = $state('');
 	let showPassword = $state(false);
 	let pending = $state(false);
+	// The server-rendered form posts straight to the auth API (raw JSON with the session token) if it is
+	// submitted before the page hydrates, so submitting stays disabled until the script is running.
+	let ready = $state(false);
+	onMount(() => { ready = true; });
 	let message = $state('');
 
 	async function signIn(event: SubmitEvent) {
@@ -67,7 +72,7 @@
 				<button class="password-toggle" type="button" aria-controls="password" aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'} onclick={() => showPassword = !showPassword}><QueueIcon name={showPassword ? 'eye-off' : 'eye'} /></button>
 			</div>
 			{#if message}<p class="error" role="alert">{message}</p>{/if}
-			<button class="submit" type="submit" disabled={pending}>{pending ? 'Sedang masuk…' : 'Masuk'}</button>
+			<button class="submit" type="submit" disabled={pending || !ready}>{pending ? 'Sedang masuk…' : 'Masuk'}</button>
 		</form>
 		<noscript>Aktifkan JavaScript untuk masuk.</noscript>
 		</div>

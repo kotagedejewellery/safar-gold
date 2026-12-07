@@ -2,51 +2,86 @@
 	import { getContext } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { onMount } from 'svelte';
-	let { ticketId, onDirtyChange }: { ticketId: string; onDirtyChange: (dirty: boolean) => void } = $props();
-	let name = $state(''), phone = $state(''), nik = $state('');
+	import { intentLabels, ticketNumber } from '../../../lib/customer-format';
+	import { whatsappConsentWording } from '../../../lib/whatsapp-consent';
+	type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; transaction_intent: string | null };
+	let { ticketId, onDirtyChange, open }: { ticketId: string; onDirtyChange: (dirty: boolean) => void; open: (ticketId: string) => void } = $props();
+	let visits = $state<Visit[] | null>(null), moreVisits = $state(false);
+	let previousWhatsapp = $state<{ consent: boolean; recorded_at: string; service_date: string } | null>(null);
+	// consent: 'yes' | 'no' | '' (not asked yet). Name and phone are mandatory when saving.
+	let name = $state(''), phone = $state(''), nik = $state(''), consent = $state(''), consentAt = $state<string | null>(null);
 	let version = $state<number | null>(null), busy = $state(false), message = $state('');
-	let saved = $state({ name: '', phone: '', nik: '' });
+	let saved = $state({ name: '', phone: '', nik: '', consent: '' });
+	const changed = () => name !== saved.name || phone !== saved.phone || nik !== saved.nik || consent !== saved.consent;
+	const phoneDigits = (value: string) => { const digits = value.replace(/\D/g, ''); return digits.startsWith('0') ? `62${digits.slice(1)}` : digits.startsWith('8') ? `62${digits}` : digits; };
+	const recordedAt = (value: string) => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 	let url = $derived(`/api/customer-identity?ticketId=${encodeURIComponent(ticketId)}`);
-	$effect(() => { onDirtyChange(version !== null && (name !== saved.name || phone !== saved.phone || nik !== saved.nik)); });
+	$effect(() => { onDirtyChange(version !== null && changed()); });
 
 	async function load(confirmDiscard = false) {
 		if (busy) return;
-		if (confirmDiscard && (name !== saved.name || phone !== saved.phone || nik !== saved.nik) && !(await confirmAction('Isian belum disimpan. Muat ulang data dan buang perubahan?'))) return;
+		if (confirmDiscard && changed() && !(await confirmAction('Isian belum disimpan. Muat ulang data dan buang perubahan?'))) return;
 		busy = true; message = '';
 		try {
 			const response = await fetch(url, { cache: 'no-store' });
 			if (!response.ok) throw new Error();
 			const data = await response.json();
 			name = data.name ?? ''; phone = data.phone ?? ''; nik = data.nik ?? ''; version = data.version;
-			saved = { name, phone, nik };
+			consent = data.whatsapp_consent === true ? 'yes' : data.whatsapp_consent === false ? 'no' : ''; consentAt = data.whatsapp_consent_at;
+			saved = { name, phone, nik, consent };
+			void loadVisits();
 		} catch { version = null; name = ''; phone = ''; nik = ''; message = 'Data pelanggan tidak dapat dimuat. Periksa koneksi atau akses sesi, lalu coba lagi.'; }
 		finally { busy = false; }
 	}
 	async function save() {
 		if (busy || version === null) return;
+		if (!name.trim() || !phone.trim()) { message = 'Nama dan nomor HP wajib diisi.'; return; }
+		if (!/^\d{9,15}$/.test(phoneDigits(phone))) { message = 'Periksa nomor HP. Contoh: 0812 3456 7890 atau +62 812 3456 7890.'; return; }
 		busy = true; message = '';
 		try {
-			const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, phone, nik, version }) });
+			const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, phone, nik, version, whatsapp_consent: consent === 'yes' ? true : consent === 'no' ? false : null }) });
 			if (!response.ok) throw new Error();
 			version = (await response.json()).version;
-			name = name.trim(); phone = phone.trim(); saved = { name, phone, nik };
+			if (consent !== saved.consent) consentAt = consent ? new Date().toISOString() : null;
+			name = name.trim(); phone = phone.trim(); saved = { name, phone, nik, consent };
 			message = 'Data pelanggan tersimpan.';
+			void loadVisits();
 		} catch { message = 'Hasil belum dapat dipastikan atau data telah berubah. Muat ulang dan periksa sebelum menyimpan kembali.'; }
 		finally { busy = false; }
+	}
+	// Earlier sessions of this customer (same NIK or phone) that the same CS handled.
+	async function loadVisits() {
+		try {
+			const response = await fetch(`/api/customer-identity/visits?ticketId=${encodeURIComponent(ticketId)}`, { cache: 'no-store' });
+			if (!response.ok) throw new Error();
+			const result = await response.json();
+			visits = result.visits; moreVisits = result.more; previousWhatsapp = result.previous_whatsapp;
+		} catch { visits = null; previousWhatsapp = null; }
 	}
 	onMount(() => { void load(); });
 </script>
 
 <section class="identity">
-	<h3>Identitas pelanggan</h3>
-	<p>Semua isian opsional. Data ini hanya tersedia bagi CS penanggung jawab sesi.</p>
+	<div class="profile-heading"><h3>Profil pelanggan</h3>{#if visits && visits.length}<span class="badge">Pelanggan kembali</span>{/if}{#if version !== null && (!saved.name || !saved.phone)}<span class="badge warn">Identitas belum lengkap</span>{/if}</div>
+	<p>Nama dan nomor HP wajib diisi; NIK opsional. Data ini hanya tersedia bagi CS penanggung jawab sesi. Kunjungan sebelumnya dicocokkan dari NIK atau nomor HP yang sama pada sesi Anda.</p>
+	{#if visits && visits.length}
+		<div class="visits"><strong>Kunjungan sebelumnya</strong><ol>{#each visits.slice(0, 5) as visit (visit.ticket_id)}<li><span class="ticket">{ticketNumber(visit)}</span><span>{visit.service_date}</span><span>{visit.transaction_intent ? intentLabels[visit.transaction_intent] : 'Keperluan belum dicatat'}</span><button type="button" class="secondary" disabled={busy} onclick={() => open(visit.ticket_id)} aria-label={`Buka sesi ${ticketNumber(visit)} tanggal ${visit.service_date}`}>Buka sesi</button></li>{/each}</ol>{#if moreVisits || visits.length > 5}<p>Kunjungan lainnya ada di menu Pelanggan.</p>{/if}</div>
+	{/if}
 	{#if message}<p role="status">{message}</p>{/if}
 	{#if version !== null}
 	<form onsubmit={(event) => { event.preventDefault(); void save(); }}>
-		<label>Nama<input bind:value={name} maxlength="200" autocomplete="off" disabled={busy} /></label>
-		<label>Nomor HP<input bind:value={phone} type="tel" maxlength="32" autocomplete="off" disabled={busy} /></label>
-		<label>NIK<input bind:value={nik} inputmode="numeric" pattern="[0-9]{16}" maxlength="16" autocomplete="off" disabled={busy} aria-describedby="nik-help" /></label>
+		<label><span>Nama <span class="req">(wajib)</span></span><input bind:value={name} required maxlength="200" autocomplete="off" disabled={busy} /></label>
+		<label><span>Nomor HP <span class="req">(wajib)</span></span><input bind:value={phone} required type="tel" maxlength="32" autocomplete="off" disabled={busy} /></label>
+		<label>NIK<input bind:value={nik} inputmode="numeric" pattern={'[0-9]{16}'} maxlength="16" autocomplete="off" disabled={busy} aria-describedby="nik-help" /></label>
 		<p id="nik-help">Jika diisi, masukkan 16 digit NIK.</p>
+		<fieldset class="consent" disabled={busy}>
+			<legend>Bersedia dihubungi lewat WhatsApp?</legend>
+			<p>Bacakan pertanyaan ini kepada pelanggan, lalu catat jawabannya. Jawaban dicatat beserta waktu, nama CS dan versi kalimat.</p>
+			<blockquote>{whatsappConsentWording.text}</blockquote>
+			<div class="choices"><label><input type="radio" bind:group={consent} value="yes" /> Bersedia</label><label><input type="radio" bind:group={consent} value="no" /> Tidak bersedia</label><label><input type="radio" bind:group={consent} value="" /> Belum ditanyakan</label></div>
+			{#if previousWhatsapp}<p class="previous">Jawaban pada kunjungan sebelumnya ({previousWhatsapp.service_date}): <strong>{previousWhatsapp.consent ? 'Bersedia' : 'Tidak bersedia'}</strong>. Tetap tanyakan dan catat jawaban untuk kunjungan ini.</p>{/if}
+			{#if consentAt && consent === saved.consent && consent}<p class="recorded">Dicatat {recordedAt(consentAt)}</p>{/if}
+		</fieldset>
 		<div class="actions"><button disabled={busy}>Simpan identitas</button><button type="button" class="secondary" disabled={busy} onclick={() => load(true)}>Muat ulang</button></div>
 	</form>
 	{:else}<button type="button" class="secondary" disabled={busy} onclick={() => load()}>{busy ? 'Memuat…' : 'Coba muat ulang'}</button>{/if}
@@ -55,6 +90,17 @@
 <style>
 	.identity { margin-top: 24px; padding-top: 20px; border-top: 1px solid #e8e4d8; }
 	h3 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.25rem; }
+	.profile-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+	.badge.warn { background: #f8e2c2; color: #7a4b06; } .req { color: #7a4b06; font-size: .8rem; font-weight: 600; }
+	.consent { display: grid; gap: 8px; margin: 0; padding: 14px 16px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; } .consent legend { padding: 0 4px; font-weight: 700; } .consent p { margin: 0; font-size: .875rem; }
+	.choices { display: flex; flex-wrap: wrap; gap: 8px 20px; } .choices label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; } .choices input { width: 20px; min-height: 0; height: 20px; accent-color: #c89116; } .recorded { color: #526070; } .consent .previous { color: #3f4b5a; }
+	.consent blockquote { margin: 0; padding: 10px 14px; border-radius: 8px; background: #f7f1e3; color: #182332; font-size: .95rem; line-height: 1.5; }
+	.badge { padding: 3px 10px; border-radius: 99px; background: #f6e7b4; color: #5c4208; font-size: .78rem; font-weight: 700; }
+	.visits { margin: 0 0 16px; padding: 14px 16px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; }
+	.visits strong { font-size: .9rem; } .visits ol { margin: 6px 0 0; padding: 0; list-style: none; } .visits p { margin: 8px 0 0; font-size: .85rem; }
+	.visits li { display: grid; grid-template-columns: 4.5rem 6.5rem minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px dashed #e9e1d2; color: #526070; font-size: .875rem; }
+	.visits .ticket { color: #182332; font-weight: 700; font-variant-numeric: tabular-nums; } .visits button { min-height: 40px; padding: 6px 12px; }
+	@media (max-width: 600px) { .visits li { grid-template-columns: auto 1fr; } .visits li span:nth-child(3) { grid-column: 1 / -1; } }
 	p { color: #606060; line-height: 1.5; }
 	form, label { display: grid; gap: 12px; }
 	label { gap: 6px; font-weight: 600; }

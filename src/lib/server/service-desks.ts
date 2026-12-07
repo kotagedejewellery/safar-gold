@@ -19,7 +19,7 @@ export async function assignDesk(pool: Pool, ticketId: string, actorId: string, 
 	try {
 		await client.query('BEGIN');
 		const result = await client.query(
-			`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $2 AND owner_id = $4 FOR SHARE)
+			`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $2 AND owner_id = $4 AND cancelled_at IS NULL FOR SHARE)
 			 INSERT INTO service_desk_assignments (id, ticket_id, desk_label, assigned_by)
 			 SELECT $1, ticket_id, $3, $4 FROM owned
 			 ON CONFLICT (id) DO UPDATE SET id = service_desk_assignments.id

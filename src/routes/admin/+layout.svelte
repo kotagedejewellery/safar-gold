@@ -42,6 +42,7 @@
 	const links = [
 		{ href: '/admin', label: 'Dashboard', roles: ['admin', 'cs', 'finance'] },
 		{ href: '/admin/antrean', label: 'Antrean', roles: ['admin', 'cs'] },
+		{ href: '/admin/pelanggan', label: 'Pelanggan', roles: ['cs'] },
 		{ href: '/admin/users', label: 'Pengguna', roles: ['admin'] },
 		{ href: '/admin/harga', label: 'Harga acuan', roles: ['admin'] },
 		{ href: '/admin/stok', label: 'Stok manual', roles: ['admin'] },
@@ -51,6 +52,7 @@
 	const groups = [
 		{ label: 'Dashboard', paths: ['/admin'] },
 		{ label: 'Operasional', paths: ['/admin/antrean'] },
+		{ label: 'Pelanggan', paths: ['/admin/pelanggan'] },
 		{ label: 'Pengelolaan', paths: ['/admin/harga', '/admin/stok'] },
 		{ label: 'Media', paths: ['/admin/video'] },
 		{ label: 'Administrasi', paths: ['/admin/users'] }
@@ -85,6 +87,7 @@
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
 						{#if href === '/admin'}<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
 						{:else if href === '/admin/antrean'}<path d="M4 5h16v4a3 3 0 0 0 0 6v4H4v-4a3 3 0 0 0 0-6z"/><path d="M12 7v2m0 3v2m0 3v1"/>
+						{:else if href === '/admin/pelanggan'}<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.5 16.5a3.5 3.5 0 0 1 7 0M15 10h3m-3 3h3"/>
 						{:else if href === '/admin/users'}<circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v1"/>
 						{:else if href === '/admin/harga'}<path d="M20 13 13 20a2 2 0 0 1-2.8 0L4 13.8V4h9.8L20 10.2a2 2 0 0 1 0 2.8Z"/><circle cx="8.5" cy="8.5" r="1"/>
 						{:else if href === '/admin/stok'}<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>

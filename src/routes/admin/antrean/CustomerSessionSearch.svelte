@@ -21,7 +21,7 @@
 
 <div class="customer-search">
 	<h3>Cari sesi berdasarkan identitas</h3>
-	<p>Hanya sesi yang menjadi tanggung jawab Anda. Cari dengan minimal 3 karakter nama, nomor HP persis seperti disimpan, atau NIK 16 digit.</p>
+	<p>Hanya sesi yang menjadi tanggung jawab Anda. Cari dengan minimal 3 karakter nama, nomor HP (0812…, +62812… atau 62812… dianggap sama), atau NIK 16 digit.</p>
 	<form onsubmit={(event) => { event.preventDefault(); void search({ kind, value: value.trim() }, [null]); }}>
 		<label>Cari berdasarkan<select bind:value={kind} disabled={busy}><option value="phone">Nomor HP</option><option value="nik">NIK</option><option value="name">Nama</option></select></label>
 		<label>{kind === 'nik' ? 'NIK' : kind === 'name' ? 'Nama' : 'Nomor HP'}<input bind:value required minlength={kind === 'name' ? 3 : undefined} maxlength={kind === 'nik' ? 16 : kind === 'name' ? 200 : 32} pattern={kind === 'nik' ? '[0-9]{16}' : undefined} autocomplete="off" disabled={busy} /></label>

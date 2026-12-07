@@ -8,7 +8,7 @@ export async function createCustomerPairing(pool: Pool, ticketId: string, assign
 	if (!uuid.test(ticketId) || !uuid.test(assignmentId)) throw new Error('Invalid assignment');
 	const code = randomBytes(18).toString('base64url');
 	const result = await pool.query(
-		`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $2 AND owner_id = $4 FOR SHARE)
+		`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $2 AND owner_id = $4 AND cancelled_at IS NULL FOR SHARE)
 		 INSERT INTO customer_pairings (desk_assignment_id, code_hash, code_expires_at, created_by)
 		 SELECT d.id, $3, now() + interval '10 minutes', $4 FROM service_desk_assignments d
 		 JOIN owned s ON s.ticket_id = d.ticket_id

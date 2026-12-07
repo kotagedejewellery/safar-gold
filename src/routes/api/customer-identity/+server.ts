@@ -1,5 +1,7 @@
 import { error, json } from '@sveltejs/kit';
 import { auth, authPool } from '../../../lib/server/auth';
+import { phoneKey } from '../../../lib/server/customer-profile';
+import { whatsappConsentWording } from '../../../lib/whatsapp-consent';
 import type { RequestHandler } from './$types';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -15,7 +17,7 @@ async function actor(request: Request) {
 export const GET: RequestHandler = async ({ request, url }) => {
 	const owner = await actor(request), ticket = url.searchParams.get('ticketId') ?? '';
 	if (!uuid.test(ticket)) error(400, 'Sesi tidak tersedia.');
-	const result = await authPool.query('SELECT customer_name AS name, customer_phone AS phone, customer_nik AS nik, identity_version AS version FROM service_sessions WHERE ticket_id = $1 AND owner_id = $2', [ticket, owner]);
+	const result = await authPool.query(`SELECT customer_name AS name, customer_phone AS phone, customer_nik AS nik, whatsapp_consent, to_char(whatsapp_consent_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS whatsapp_consent_at, identity_version AS version FROM service_sessions WHERE ticket_id = $1 AND owner_id = $2`, [ticket, owner]);
 	if (!result.rowCount) error(404, 'Sesi tidak tersedia.');
 	return json(result.rows[0], { headers });
 };
@@ -27,10 +29,24 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	let input: unknown;
 	try { input = await request.json(); } catch { error(400, 'Data tidak valid.'); }
 	if (!input || typeof input !== 'object') error(400, 'Data tidak valid.');
-	const { name, phone, nik, version } = input as Record<string, unknown>;
-	if (typeof name !== 'string' || name.length > 200 || typeof phone !== 'string' || phone.length > 32 || typeof nik !== 'string' || (nik !== '' && !/^[0-9]{16}$/.test(nik)) || !Number.isInteger(version) || (version as number) < 0 || (version as number) >= 2147483647) error(400, 'Periksa nama, nomor HP, dan NIK 16 digit.');
-	const result = await authPool.query(`UPDATE service_sessions SET customer_name = $3, customer_phone = $4, customer_nik = $5, identity_version = identity_version + 1
-		WHERE ticket_id = $1 AND owner_id = $2 AND identity_version = $6 RETURNING identity_version AS version`, [ticket, owner, name.trim() || null, phone.trim() || null, nik || null, version]);
-	if (!result.rowCount) error(409, 'Sesi tidak tersedia atau data telah berubah. Muat ulang dan periksa kembali.');
+	const { name, phone, nik, version, whatsapp_consent: consent } = input as Record<string, unknown>;
+	// Name and phone are mandatory (Safar decision); the phone must be a plausible number once normalised.
+	if (typeof name !== 'string' || !name.trim() || name.length > 200 || typeof phone !== 'string' || phone.length > 32 || !/^\d{9,15}$/.test(phoneKey(phone) ?? '') || (consent !== undefined && consent !== null && typeof consent !== 'boolean') || typeof nik !== 'string' || (nik !== '' && !/^[0-9]{16}$/.test(nik)) || !Number.isInteger(version) || (version as number) < 0 || (version as number) >= 2147483647) error(400, 'Nama dan nomor HP wajib diisi. Periksa nomor HP dan NIK 16 digit.');
+	// WhatsApp consent: keep its timestamp and recorder while the answer is unchanged; omitted means unchanged.
+	// Every changed answer is also appended to whatsapp_consent_events in the same statement.
+	const result = await authPool.query(`WITH previous AS (
+			SELECT whatsapp_consent FROM service_sessions WHERE ticket_id = $1 AND owner_id = $2 AND identity_version = $6
+		), updated AS (
+			UPDATE service_sessions SET customer_name = $3, customer_phone = $4, customer_nik = $5, identity_version = identity_version + 1,
+			whatsapp_consent = CASE WHEN $7 THEN $8::boolean ELSE whatsapp_consent END,
+			whatsapp_consent_at = CASE WHEN NOT $7 THEN whatsapp_consent_at WHEN $8::boolean IS NULL THEN NULL WHEN whatsapp_consent IS NOT DISTINCT FROM $8::boolean THEN whatsapp_consent_at ELSE now() END,
+			whatsapp_consent_by = CASE WHEN NOT $7 THEN whatsapp_consent_by WHEN $8::boolean IS NULL THEN NULL WHEN whatsapp_consent IS NOT DISTINCT FROM $8::boolean THEN whatsapp_consent_by ELSE $2 END
+			WHERE ticket_id = $1 AND owner_id = $2 AND identity_version = $6 AND cancelled_at IS NULL RETURNING ticket_id, identity_version
+		), recorded AS (
+			INSERT INTO whatsapp_consent_events (ticket_id, consent, recorded_by, wording_version)
+			SELECT updated.ticket_id, $8::boolean, $2, CASE WHEN $8::boolean IS NULL THEN NULL ELSE $9 END FROM updated, previous WHERE $7 AND previous.whatsapp_consent IS DISTINCT FROM $8::boolean
+		)
+		SELECT identity_version AS version FROM updated`, [ticket, owner, name.trim(), phone.trim(), nik || null, version, consent !== undefined, consent ?? null, whatsappConsentWording.version]);
+	if (!result.rowCount) error(409, 'Sesi tidak tersedia, sudah dibatalkan, atau data telah berubah. Muat ulang dan periksa kembali.');
 	return json(result.rows[0], { headers });
 };

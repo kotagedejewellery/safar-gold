@@ -1,0 +1,215 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { goto } from '$app/navigation';
+	import { serviceStages } from '../../lib/service-stage';
+	type Lane = 'lm' | 'perhiasan';
+	type DeskLane = { lane: Lane; waiting: number; next_id: string | null; next_number: number | null };
+	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; session_started: boolean; desk_label: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; identity_complete: boolean };
+	type Session = { ticket_id: string; lane: Lane; number: number; service_date: string; cancelled: boolean };
+	type Inspection = { id: string; ticket_id: string; lane: Lane; number: number; service_date: string; description: string; phase: 'initial' | 'revalidation'; kind: string };
+	type Called = { ticket_id: string; label: string };
+
+	const query = `{ myQueueDesk { lanes { lane waiting next_id next_number } active { ticket_id lane number service_date session_started desk_label tablet_connected service_stage identity_complete } }
+		myServiceSessions { sessions { ticket_id lane number service_date cancelled } nextCursor }
+		myPendingInspections { inspections { id ticket_id lane number service_date description phase kind } nextCursor } }`;
+	const kinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
+	const laneNames: Record<Lane, string> = { lm: 'Logam mulia', perhiasan: 'Perhiasan' };
+
+	let lanes = $state<DeskLane[] | null>(null), active = $state<Service[]>([]), sessions = $state<Session[]>([]), inspections = $state<Inspection[]>([]);
+	let moreSessions = $state(false), moreInspections = $state(false);
+	let loading = $state(true), loadError = $state(false), inFlight = false;
+	let callingId = $state<string | null>(null), startingId = $state<string | null>(null);
+	let called = $state<Called | null>(null), notice = $state(''), actionError = $state('');
+
+	const number = (item: { lane: Lane; number: number }) => `${item.lane === 'lm' ? 'LM' : 'P'}-${String(item.number).padStart(3, '0')}`;
+	const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+	function day(date: string) {
+		const now = today(), yesterday = new Date(`${now}T00:00:00Z`); yesterday.setUTCDate(yesterday.getUTCDate() - 1);
+		return date === now ? 'hari ini' : date === yesterday.toISOString().slice(0, 10) ? 'kemarin' : date;
+	}
+	const sessionHref = (ticketId: string) => `/admin/antrean?sesi=${ticketId}`;
+
+	async function graphql(source: string, variables: Record<string, unknown> = {}) {
+		const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(8000), body: JSON.stringify({ query: source, variables }) });
+		const result = await response.json();
+		if (!response.ok || result.errors || !result.data) throw new Error('Unavailable');
+		return result.data;
+	}
+
+	async function load() {
+		if (inFlight) return;
+		inFlight = true;
+		try {
+			const data = await graphql(query);
+			lanes = data.myQueueDesk.lanes; active = data.myQueueDesk.active;
+			sessions = data.myServiceSessions.sessions; moreSessions = Boolean(data.myServiceSessions.nextCursor);
+			inspections = data.myPendingInspections.inspections; moreInspections = Boolean(data.myPendingInspections.nextCursor);
+			loadError = false;
+		} catch {
+			// Never show stale numbers: a CS could otherwise call a ticket that is no longer next.
+			lanes = null; active = []; sessions = []; inspections = []; loadError = true;
+		} finally { inFlight = false; loading = false; }
+	}
+
+	async function call(lane: DeskLane) {
+		if (callingId || !lane.next_id || lane.next_number === null) return;
+		const id = lane.next_id, label = number({ lane: lane.lane, number: lane.next_number });
+		callingId = id; notice = ''; actionError = ''; called = null;
+		try {
+			await graphql('mutation($id: ID!) { callTicket(id: $id) { id } }', { id });
+			called = { ticket_id: id, label };
+			await load();
+		} catch {
+			await load();
+			// The response may have been lost after the call succeeded; the refreshed list tells us which case happened.
+			if (active.some((service) => service.ticket_id === id)) called = { ticket_id: id, label };
+			else if (lanes && lanes.find((entry) => entry.lane === lane.lane)?.next_id !== id) {
+				const next = lanes.find((entry) => entry.lane === lane.lane);
+				notice = `${label} sudah dipanggil petugas lain. Daftar diperbarui${next?.next_number != null ? `; nomor berikutnya ${number({ lane: lane.lane, number: next.next_number })}` : ''}.`;
+			} else actionError = `Pemanggilan ${label} belum dapat dipastikan. Periksa koneksi, lalu coba lagi.`;
+		} finally { callingId = null; }
+	}
+
+	async function start(ticketId: string, label: string) {
+		if (startingId) return;
+		startingId = ticketId; actionError = '';
+		try {
+			await graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id } }', { ticketId });
+			await goto(sessionHref(ticketId));
+		} catch {
+			actionError = `Sesi ${label} belum dapat dibuka. Periksa koneksi dan pastikan Anda CS yang memanggil nomor ini, lalu coba lagi.`;
+			await load();
+		} finally { startingId = null; }
+	}
+
+	onMount(() => {
+		void load();
+		const timer = setInterval(() => { if (!document.hidden && !callingId && !startingId) void load(); }, 10000);
+		const visible = () => { if (!document.hidden) void load(); };
+		document.addEventListener('visibilitychange', visible);
+		return () => { clearInterval(timer); document.removeEventListener('visibilitychange', visible); };
+	});
+</script>
+
+<div class="desk">
+	<section aria-labelledby="desk-call-title">
+		<div class="sec"><h2 id="desk-call-title">Panggil berikutnya</h2><small>Diperbarui otomatis setiap 10 detik</small></div>
+		{#if loadError}
+			<div class="state error" role="alert"><p>Antrean belum dapat dimuat. Nomor disembunyikan sampai data terbaru tersedia.</p><button class="secondary" onclick={() => { loading = true; void load(); }} disabled={loading}>Coba lagi</button></div>
+		{:else if loading || !lanes}
+			<p class="state" role="status">Memuat antrean…</p>
+		{:else}
+			<div class="lanes">
+				{#each lanes as lane (lane.lane)}
+					<div class="lane lane-{lane.lane}" class:empty={!lane.next_id}>
+						<span class="mark" aria-hidden="true">{lane.lane === 'lm' ? 'LM' : 'P'}</span>
+						<div class="lane-text"><strong>{laneNames[lane.lane]}</strong><span><b>{lane.waiting}</b> menunggu{#if lane.next_number !== null}{' '}<span class="next">· berikutnya {number({ lane: lane.lane, number: lane.next_number })}</span>{/if}</span></div>
+						{#if lane.next_id && lane.next_number !== null}
+							<button class="call" disabled={callingId !== null} onclick={() => call(lane)}>{callingId === lane.next_id ? 'Memanggil…' : `Panggil ${number({ lane: lane.lane, number: lane.next_number })}`}</button>
+						{:else}
+							<button class="call" disabled>Tidak ada nomor</button>
+						{/if}
+					</div>
+				{/each}
+			</div>
+		{/if}
+		{#if called}
+			<div class="toast" role="status"><span><strong>{called.label} dipanggil</strong> dan tampil di TV. Mulai sesi saat pelanggan tiba di meja.</span><button disabled={startingId !== null} onclick={() => called && start(called.ticket_id, called.label)}>{startingId === called.ticket_id ? 'Membuka…' : `Mulai sesi ${called.label}`}</button></div>
+		{/if}
+		{#if notice}<p class="state" role="status">{notice}</p>{/if}
+		{#if actionError}<p class="state error" role="alert">{actionError}</p>{/if}
+	</section>
+
+	<section aria-labelledby="desk-active-title">
+		<div class="sec"><h2 id="desk-active-title">Pelayanan aktif</h2><small>Nomor yang Anda panggil hari ini dan sesi Anda yang menempati meja</small></div>
+		{#if !loadError && !loading}
+			{#if active.length === 0}
+				<p class="state">Belum ada pelayanan aktif. Panggil nomor, mulai sesi, lalu tempatkan di meja Anda.</p>
+			{:else}
+				<ul class="active">
+					{#each active as service (service.ticket_id)}
+						<li class="service">
+							<div class="num"><strong>{number(service)}</strong><small>{laneNames[service.lane]} · {day(service.service_date)}</small></div>
+							<div class="chips">
+								{#if !service.session_started}<span class="chip warn">Sesi belum dimulai</span>{:else}
+									<span class="chip">{service.desk_label ?? 'Belum di meja'}</span>
+									{#if service.desk_label}<span class="chip" class:ok={service.tablet_connected} class:warn={!service.tablet_connected}>{service.tablet_connected ? 'Tablet terhubung' : 'Tablet belum terhubung'}</span>{/if}
+									<span class="chip">Tahap: {service.service_stage ? serviceStages[service.service_stage].toLowerCase() : 'belum dipilih'}</span>
+									{#if !service.identity_complete}<span class="chip warn">Identitas belum lengkap</span>{/if}
+								{/if}
+							</div>
+							{#if service.session_started}<a class="go" href={sessionHref(service.ticket_id)}>Lanjutkan pelayanan</a>
+							{:else}<button class="go" disabled={startingId !== null} onclick={() => start(service.ticket_id, number(service))}>{startingId === service.ticket_id ? 'Membuka…' : 'Mulai sesi'}</button>{/if}
+						</li>
+					{/each}
+				</ul>
+			{/if}
+		{/if}
+	</section>
+
+	{#if !loadError && !loading}
+		<div class="cols">
+			<section class="panel" aria-labelledby="desk-sessions-title">
+				<div class="panel-head"><h2 id="desk-sessions-title">Sesi saya</h2><a href="/admin/antrean#sesi-saya">Lihat semua</a></div>
+				{#if sessions.length === 0}<p class="empty">Belum ada sesi yang Anda mulai.</p>{:else}
+					<ul>{#each sessions.slice(0, 4) as session (session.ticket_id)}<li><strong>{number(session)}</strong><span>{laneNames[session.lane]} · {session.service_date}{session.cancelled ? ' · Dibatalkan' : ''}</span><a href={sessionHref(session.ticket_id)} aria-label={`Buka sesi ${number(session)} tanggal ${session.service_date}`}>Buka</a></li>{/each}</ul>
+					{#if moreSessions || sessions.length > 4}<p class="more">Sesi lainnya ada di halaman Antrean.</p>{/if}
+				{/if}
+			</section>
+			<section class="panel" aria-labelledby="desk-inspections-title">
+				<div class="panel-head"><h2 id="desk-inspections-title">Pemeriksaan tertunda</h2><a href="/admin/antrean#pemeriksaan-tertunda">Lihat semua</a></div>
+				{#if inspections.length === 0}<p class="empty">Tidak ada catatan pemeriksaan tertunda.</p>{:else}
+					<ul>{#each inspections.slice(0, 4) as inspection (inspection.id)}<li><strong>{number(inspection)} · {kinds[inspection.kind] ?? inspection.kind}</strong><span>{inspection.description} · {inspection.phase === 'initial' ? 'awal' : 'validasi ulang'}</span><a href={sessionHref(inspection.ticket_id)} aria-label={`Buka sesi ${number(inspection)} tanggal ${inspection.service_date}`}>Buka</a></li>{/each}</ul>
+					{#if moreInspections || inspections.length > 4}<p class="more">Pemeriksaan lainnya ada di halaman Antrean.</p>{/if}
+				{/if}
+			</section>
+		</div>
+	{/if}
+</div>
+
+<style>
+	.desk { container: desk / inline-size; display: grid; gap: 8px; }
+	.sec { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; margin: 20px 0 12px; }
+	h2 { margin: 0; color: #182332; font: 700 1.3rem/1.25 'Safar Playfair', Georgia, serif; }
+	.sec small { color: #526070; font-size: .82rem; }
+	.lanes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+	.lane { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 20px 22px; border-radius: 16px; }
+	.lane-lm { background: #f6e7b4; } .lane-perhiasan { background: #dbe4f5; }
+	.mark { display: grid; place-items: center; width: 54px; height: 54px; border-radius: 50%; font-weight: 800; font-size: .9rem; }
+	.lane-lm .mark { background: #c89116; color: #182332; } .lane-perhiasan .mark { background: #2f4f8f; color: #fffcf6; }
+	.lane-text { display: grid; gap: 2px; min-width: 0; } .lane-text strong { color: #182332; font-size: 1.05rem; }
+	.lane-text span { color: #3f4b5a; font-size: .875rem; } .lane-text .next { white-space: nowrap; } .lane-text b { margin-right: 4px; color: #182332; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
+	.call { min-height: 54px; padding: 12px 20px; border: 0; border-radius: 10px; font: inherit; font-weight: 800; white-space: nowrap; cursor: pointer; }
+	.lane-lm .call { background: #c89116; color: #182332; } .lane-lm .call:hover:not(:disabled) { background: #d9a42e; }
+	.lane-perhiasan .call { background: #2f4f8f; color: #fffcf6; } .lane-perhiasan .call:hover:not(:disabled) { background: #3b5ea3; }
+	.call:disabled { cursor: not-allowed; opacity: .6; } .empty .call { opacity: .45; }
+	.toast { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; padding: 14px 18px; border-radius: 12px; background: #182332; color: #fffcf6; }
+	.toast button { min-height: 44px; padding: 10px 16px; border: 0; border-radius: 8px; background: #e7c77f; color: #182332; font: inherit; font-weight: 800; cursor: pointer; } .toast button:hover:not(:disabled) { background: #f0d89b; }
+	.state { margin: 12px 0 0; padding: 14px 16px; border: 1px dashed #d8cbb0; border-radius: 10px; background: rgba(255, 252, 246, .7); color: #526070; line-height: 1.5; }
+	.state.error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #dca8a8; background: #fff7f7; color: #8e1e1e; } .state.error p { margin: 0; }
+	.secondary { min-height: 44px; padding: 10px 16px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fffcf6; color: #182332; font: inherit; font-weight: 650; cursor: pointer; }
+	.active { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+	.service { display: grid; grid-template-columns: minmax(9rem, auto) minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 14px 18px; border: 1px solid #e9e1d2; border-radius: 14px; background: #fffcf6; }
+	.num { display: grid; } .num strong { color: #182332; font-size: 1.3rem; font-variant-numeric: tabular-nums; } .num small { color: #526070; font-size: .78rem; font-weight: 600; }
+	.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+	.chip { padding: 4px 10px; border-radius: 99px; background: #efe9da; color: #3f4b5a; font-size: .78rem; font-weight: 700; }
+	.chip.ok { background: #dcefe0; color: #22543a; } .chip.warn { background: #f8e2c2; color: #7a4b06; }
+	.go { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 16px; border: 0; border-radius: 9px; background: #c89116; color: #182332; font: inherit; font-size: .875rem; font-weight: 800; text-decoration: none; white-space: nowrap; cursor: pointer; } .go:hover:not(:disabled) { background: #d9a42e; } .go:disabled { opacity: .6; cursor: not-allowed; }
+	.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+	.panel { padding: 18px 20px; border: 1px solid #e9e1d2; border-radius: 14px; background: #fffcf6; }
+	.panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; } .panel h2 { font-size: 1.1rem; }
+	.panel ul { margin: 0; padding: 0; list-style: none; }
+	.panel li { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; align-items: baseline; gap: 12px; padding: 10px 0; border-top: 1px solid #eee7d9; font-size: .875rem; overflow-wrap: anywhere; }
+	.panel li span { color: #526070; } .panel a { color: #71520b; font-size: .85rem; font-weight: 700; text-underline-offset: 4px; }
+	.panel .empty { margin: 0; padding: 10px 0 0; border-top: 1px solid #eee7d9; color: #526070; font-size: .875rem; }
+	.more { margin: 8px 0 0; color: #526070; font-size: .82rem; }
+	button:focus-visible, a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	@container desk (max-width: 760px) {
+		.lanes, .cols { grid-template-columns: 1fr; }
+		.service { grid-template-columns: 1fr; gap: 10px; } .go { justify-self: start; }
+	}
+	@container desk (max-width: 420px) {
+		.lane { grid-template-columns: auto minmax(0, 1fr); } .call { grid-column: 1 / -1; width: 100%; }
+		.panel li { grid-template-columns: 1fr auto; } .panel li span { grid-column: 1 / -1; grid-row: 2; }
+	}
+</style>

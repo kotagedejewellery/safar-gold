@@ -16,8 +16,17 @@ function check(expression, message) {
 // On a cold dev server (CI) client modules can still be compiling after the page renders. Before hydration the
 // password toggle and the JavaScript sign-in handler do nothing, so wait until the toggle reacts, then restore it.
 try {
+	// Before hydration the submit button must be disabled, so Enter cannot post to the raw auth API.
+	// Block every script (production /_app/immutable/*.js and Vite dev modules) so the page cannot hydrate.
+	for (const pattern of ['**/*.js', '**/*.js?*', '**/*.svelte?*', '**/*.ts?*', '**/*.ts']) run('network', 'route', pattern, '--abort');
+	run('open', new URL('/login', base).href);
+	run('wait', '.submit');
+	run('wait', '2000');
+	if (!run('eval', 'document.querySelector(".submit").disabled').includes('true')) throw new Error('Login must stay disabled until the page hydrates');
+	run('network', 'unroute');
 	run('open', new URL('/login', base).href);
 	waitForLoginHydration(run);
+	if (!run('eval', 'document.querySelector(".submit").disabled').includes('false')) throw new Error('Login must be enabled after hydration');
 	run('snapshot', '-i');
 	for (const [width, height, compact] of [[1920, 1080, false], [768, 1024, true], [320, 568, true], [901, 400, true]]) {
 		run('set', 'viewport', String(width), String(height));

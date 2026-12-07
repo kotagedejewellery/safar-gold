@@ -27,7 +27,7 @@ export async function saveNote(pool: Pool, ticketId: string, actor: string, id: 
 	try {
 		await client.query('BEGIN');
 		await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`temporary-signed-note:${id.toLowerCase()}`]);
-		if (!(await client.query('SELECT 1 FROM service_sessions WHERE ticket_id=$1 AND owner_id=$2 FOR SHARE', [ticketId, actor])).rowCount) throw new Error('Unavailable');
+		if (!(await client.query('SELECT 1 FROM service_sessions WHERE ticket_id=$1 AND owner_id=$2 AND cancelled_at IS NULL FOR SHARE', [ticketId, actor])).rowCount) throw new Error('Unavailable');
 		if ((await client.query('SELECT 1 FROM temporary_signed_note_cancellations WHERE id=$1', [id])).rowCount) throw new Error('Cancelled');
 		const saved = await client.query(`INSERT INTO temporary_signed_notes (id,ticket_id,actor_id,content_type,content) VALUES ($1,$2,$3,$4,$5)
 			ON CONFLICT (id) DO UPDATE SET id=temporary_signed_notes.id WHERE temporary_signed_notes.ticket_id=$2 AND temporary_signed_notes.actor_id=$3

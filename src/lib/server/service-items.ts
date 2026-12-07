@@ -14,7 +14,7 @@ export async function listServiceItems(pool: Pool, ticketId: string, ownerId: st
 export async function addServiceItem(pool: Pool, ticketId: string, ownerId: string, id: string, description: string) {
 	if (!uuid.test(ticketId) || !uuid.test(id) || typeof description !== 'string' || !description.trim() || description.length > 200) throw new Error('Invalid item');
 	const result = await pool.query(
-		`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $2 AND owner_id = $4 FOR SHARE)
+		`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $2 AND owner_id = $4 AND cancelled_at IS NULL FOR SHARE)
 		 INSERT INTO service_items (id, ticket_id, description)
 		 SELECT $1, ticket_id, $3 FROM owned
 		 ON CONFLICT (id) DO UPDATE SET id = service_items.id

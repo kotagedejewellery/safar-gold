@@ -1,0 +1,80 @@
+import { randomUUID } from 'node:crypto';
+import type { Pool } from 'pg';
+import { afterAll, describe, expect, it } from 'vitest';
+import { auth, authPool } from './auth';
+import { yoga } from './graphql';
+import { myQueueDesk } from './queue';
+
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+
+describe.skipIf(!local)('CS queue desk', () => {
+	afterAll(async () => { await authPool.end(); });
+	it('returns the lowest waiting number per lane and only the actor\'s own active services', async () => {
+		const client = await authPool.connect();
+		try {
+			await client.query('BEGIN');
+			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text, number int, status text, service_date date, called_by text) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, service_stage text, customer_name text, customer_phone text, started_at timestamptz DEFAULT now(), cancelled_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE queue_call_events (ticket_id uuid, called_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_desk_assignments (id uuid, ticket_id uuid, desk_label text, released_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE customer_pairings (desk_assignment_id uuid, device_hash text, device_expires_at timestamptz) ON COMMIT DROP');
+			const pool = client as unknown as Pool;
+			const empty = await myQueueDesk(pool, 'cs-a');
+			expect(empty.lanes).toEqual([{ lane: 'lm', waiting: 0, next_id: null, next_number: null }, { lane: 'perhiasan', waiting: 0, next_id: null, next_number: null }]);
+			expect(empty.active).toEqual([]);
+
+			const t = Array.from({ length: 9 }, () => randomUUID());
+			await client.query(`INSERT INTO queue_tickets VALUES
+				($1, 'lm', 7, 'waiting', (now() AT TIME ZONE 'Asia/Jakarta')::date, NULL),
+				($2, 'lm', 5, 'waiting', (now() AT TIME ZONE 'Asia/Jakarta')::date, NULL),
+				($3, 'lm', 2, 'waiting', (now() AT TIME ZONE 'Asia/Jakarta')::date - 1, NULL),
+				($4, 'lm', 3, 'called', (now() AT TIME ZONE 'Asia/Jakarta')::date, 'cs-a'),
+				($5, 'perhiasan', 4, 'called', (now() AT TIME ZONE 'Asia/Jakarta')::date, 'cs-a'),
+				($6, 'perhiasan', 1, 'called', (now() AT TIME ZONE 'Asia/Jakarta')::date - 1, 'cs-a'),
+				($7, 'lm', 4, 'called', (now() AT TIME ZONE 'Asia/Jakarta')::date, 'cs-b'),
+				($8, 'perhiasan', 2, 'called', (now() AT TIME ZONE 'Asia/Jakarta')::date, 'cs-a'),
+				($9, 'lm', 1, 'called', (now() AT TIME ZONE 'Asia/Jakarta')::date, 'cs-a')`, t);
+			// t4: own session with desk + live tablet. t6: yesterday's own session still at a desk.
+			// t7: another CS's session. t8: own session today whose desk was released (finished). t9: own session today, no desk yet.
+			await client.query(`INSERT INTO service_sessions VALUES ($1, 'cs-a', 'inspection', 'Siti', '0812'), ($2, 'cs-a', NULL, 'Budi', NULL), ($3, 'cs-b', 'welcome', NULL, NULL), ($4, 'cs-a', 'review', NULL, NULL), ($5, 'cs-a', NULL, NULL, NULL)`, [t[3], t[5], t[6], t[7], t[8]]);
+			const [d4, d6, d7, d8] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+			await client.query(`INSERT INTO service_desk_assignments VALUES ($1, $2, 'Meja 1', NULL), ($3, $4, 'Meja 2', NULL), ($5, $6, 'Meja 3', NULL), ($7, $8, 'Meja 4', now())`, [d4, t[3], d6, t[5], d7, t[6], d8, t[7]]);
+			await client.query(`INSERT INTO customer_pairings VALUES ($1, 'device-a', now() + interval '1 hour'), ($2, 'device-b', now() - interval '1 minute'), ($3, 'device-c', now() + interval '1 hour')`, [d4, d6, d7]);
+
+			const desk = await myQueueDesk(pool, 'cs-a');
+			expect(desk.lanes).toEqual([{ lane: 'lm', waiting: 2, next_id: t[1], next_number: 5 }, { lane: 'perhiasan', waiting: 0, next_id: null, next_number: null }]);
+			const byNumber = Object.fromEntries(desk.active.map((row) => [`${row.lane}-${row.number}`, row]));
+			expect(Object.keys(byNumber).sort()).toEqual(['lm-1', 'lm-3', 'perhiasan-1', 'perhiasan-4']);
+			expect(byNumber['lm-3']).toMatchObject({ ticket_id: t[3], session_started: true, desk_label: 'Meja 1', tablet_connected: true, service_stage: 'inspection', identity_complete: true });
+			expect(byNumber['perhiasan-1']).toMatchObject({ session_started: true, desk_label: 'Meja 2', tablet_connected: false, service_stage: null, identity_complete: false });
+			expect(byNumber['perhiasan-4']).toMatchObject({ ticket_id: t[4], session_started: false, desk_label: null, tablet_connected: false });
+			expect(byNumber['lm-1']).toMatchObject({ session_started: true, desk_label: null });
+
+			// Newest activity first: a number called just now leads, even with a lower number than older sessions.
+			await client.query("UPDATE service_sessions SET started_at = now() - interval '1 hour'");
+			await client.query("INSERT INTO queue_call_events VALUES ($1, now())", [t[4]]);
+			expect((await myQueueDesk(pool, 'cs-a')).active[0].ticket_id).toBe(t[4]);
+			const other = await myQueueDesk(pool, 'cs-b');
+			expect(other.active.map((row) => row.ticket_id)).toEqual([t[6]]);
+			expect(other.active[0]).toMatchObject({ desk_label: 'Meja 3', tablet_connected: true });
+		} finally { await client.query('ROLLBACK'); client.release(); }
+	});
+	it('allows only CS and administrators through GraphQL', async () => {
+		const accounts: string[] = [];
+		try {
+			for (const role of ['admin', 'cs', 'finance', 'kiosk'] as const) {
+				const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
+				const created = await auth.api.createUser({ body: { email, password, name: 'Desk Test', role } });
+				accounts.push(created.user.id);
+				const signedIn = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
+				const cookie = signedIn.headers.getSetCookie().map((value) => value.split(';')[0]).join('; ');
+				const response = await yoga.fetch('http://localhost:5173/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ query: '{ myQueueDesk { lanes { lane waiting next_id next_number } active { ticket_id } } }' }) });
+				const body = await response.json();
+				if (role === 'admin' || role === 'cs') { expect(body.data.myQueueDesk.lanes).toHaveLength(2); expect(body.data.myQueueDesk.active).toEqual([]); }
+				else expect(body.errors).toBeDefined();
+			}
+			const anonymous = await yoga.fetch('http://localhost:5173/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ myQueueDesk { lanes { lane } } }' }) });
+			expect((await anonymous.json()).errors).toBeDefined();
+		} finally { for (const id of accounts) await authPool.query('DELETE FROM "user" WHERE id = $1', [id]); }
+	}, 30000);
+});

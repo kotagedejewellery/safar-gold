@@ -4,7 +4,7 @@
 	import { page } from '$app/state';
 	import SessionTransfer from './SessionTransfer.svelte';
 	import ConsentDrafts from './ConsentDrafts.svelte';
-	import CSOverview from './CSOverview.svelte';
+	import CSDesk from './CSDesk.svelte';
 	import type { PageData } from './$types';
 	let { data }: { data: PageData } = $props();
 	let currentPassword = $state('');
@@ -37,14 +37,13 @@
 <svelte:head><title>Sistem operasional — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main class="dashboard" class:admin-dashboard={data.user.role === 'admin'} data-unsaved={Boolean(currentPassword || newPassword || confirmPassword)}>
 	<section class="intro">
-		<div>{#if data.user.role === 'admin'}<h1>Operasional toko</h1><p>Selamat datang, {data.user.name}. Pantau antrean dan pemeriksaan toko dalam satu tempat.</p>{:else}<h1>Selamat datang, {data.user.name}</h1><p>Kelola kegiatan operasional Safar Gold dalam satu tempat.</p>{/if}</div>
+		<div>{#if data.user.role === 'admin'}<h1>Operasional toko</h1><p>Selamat datang, {data.user.name}. Pantau antrean dan pemeriksaan toko dalam satu tempat.</p>{:else}<h1>Selamat datang, {data.user.name}</h1><p>{data.user.role === 'cs' ? 'Panggil nomor berikutnya dan lanjutkan pelayanan Anda dari sini.' : 'Kelola kegiatan operasional Safar Gold dalam satu tempat.'}</p>{/if}</div>
 		{#if data.user.role === 'admin'}<a class="intro-action" href="/admin/antrean">Kelola antrean <span aria-hidden="true">→</span></a>{:else}<span class="role">{data.user.role === 'cs' ? 'Customer Service' : 'Finance'}</span>{/if}
 	</section>
 	{#if data.user.role === 'admin'}
 		<QueueSummary />
 	{:else if data.user.role === 'cs'}
-		<section class="role-panel"><div><h2>Pelayanan pelanggan</h2><p>Kelola antrean dan lanjutkan sesi pelayanan Anda.</p><a href="/admin/antrean">Buka antrean</a></div><div class="role-steps"><strong>Alur pelayanan</strong><p>Panggil nomor, buka sesi, lalu hubungkan tablet pelanggan di meja Anda.</p></div></section>
-		<CSOverview />
+		<CSDesk />
 	{:else}
 		<section class="role-panel"><h2>Finance</h2><p>Fitur Finance sedang disiapkan.</p></section>
 	{/if}
@@ -79,11 +78,11 @@
 	.tools-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 	#keamanan { scroll-margin-top: 100px; } #keamanan form { max-width: 480px; }
 	form { display: grid; gap: 14px; margin-top: 12px; } label { display: grid; gap: 6px; font-weight: 600; } input { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; } form p { margin: 0; color: #625c53; } form button { justify-self: start; min-height: 48px; padding: 10px 16px; background: #c89116; border: 0; border-radius: 8px; font: inherit; font-weight: 650; cursor: pointer; } .password-error { color: #8e1e1e; }
-	.role-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, .7fr); gap: 30px; padding: 28px; border: 1px solid #e8e4d8; border-radius: 12px; background: white; } .role-panel h2 { margin: 0; font: 600 1.35rem 'Safar Playfair', Georgia, serif; } .role-panel a { display: inline-flex; align-items: center; min-height: 48px; margin-top: 24px; padding: 10px 18px; border-radius: 8px; background: #c89116; color: #1a1a1a; text-decoration: none; font-weight: 650; } .role-panel a:hover { background: #d9a42e; } .role-steps { padding-left: 24px; border-left: 1px solid #e8e4d8; } .role-steps strong { font-size: .9rem; }
+	.role-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, .7fr); gap: 30px; padding: 28px; border: 1px solid #e8e4d8; border-radius: 12px; background: white; } .role-panel h2 { margin: 0; font: 600 1.35rem 'Safar Playfair', Georgia, serif; }
 	input:focus-visible, button:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.tools-grid.single { grid-template-columns: minmax(0, 1fr); }
 	@container dashboard (max-width: 899px) { .tools-grid { grid-template-columns: 1fr; } }
-	@media (max-width: 540px) { .dashboard { padding: 24px 16px 48px; } .intro { flex-direction: column; } h1 { font-size: 1.55rem; } .role-panel { grid-template-columns: 1fr; } .role-steps { padding: 18px 0 0; border-left: 0; border-top: 1px solid #e8e4d8; } }
+	@media (max-width: 540px) { .dashboard { padding: 24px 16px 48px; } .intro { flex-direction: column; } h1 { font-size: 1.55rem; } .role-panel { grid-template-columns: 1fr; } }
 	.admin-dashboard { max-width: none; padding-top: 32px; }
 	.dashboard .intro { min-height: 0; padding: 0 0 22px; align-items: end; border-bottom: 1px solid #e9e1d2; }
 	.dashboard h1::after { content: ''; display: block; width: 72px; height: 2px; margin-top: 14px; background: #c89116; }

@@ -1,0 +1,188 @@
+import type { Pool } from 'pg';
+import { maskNik } from '../customer-format';
+
+// Customer identity lives on each service session and is readable only by the owning CS.
+// These helpers group an owner's sessions into customers without any shared customer table.
+
+/** Canonical phone key: digits only, Indonesian local forms (08…, 8…, +62…) all become 62…. */
+export function phoneKey(raw: string | null | undefined) {
+	const digits = (raw ?? '').replace(/\D/g, '');
+	if (!digits) return null;
+	if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+	if (digits.startsWith('8')) return `62${digits}`;
+	return digits;
+}
+
+// Same rule as phoneKey, in SQL, applied to a column or parameter.
+export const sqlPhoneKey = (value: string) => `(CASE WHEN regexp_replace(${value}, '\\D', '', 'g') = '' THEN NULL
+	WHEN regexp_replace(${value}, '\\D', '', 'g') LIKE '0%' THEN '62' || substr(regexp_replace(${value}, '\\D', '', 'g'), 2)
+	WHEN regexp_replace(${value}, '\\D', '', 'g') LIKE '8%' THEN '62' || regexp_replace(${value}, '\\D', '', 'g')
+	ELSE regexp_replace(${value}, '\\D', '', 'g') END)`;
+
+export type CustomerSearch = { kind: 'name' | 'phone' | 'nik'; value: string } | null;
+export type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; name: string | null; phone: string | null; nik: string | null; transaction_intent: string | null; whatsapp_consent?: boolean | null; whatsapp_consent_at?: string | null };
+export type Customer = { name: string | null; phone: string | null; nik: string | null; visits: Visit[] };
+
+const sessionLimit = 200;
+
+export function validSearch(input: unknown): CustomerSearch | undefined {
+	if (input == null) return null;
+	if (typeof input !== 'object') return undefined;
+	const { kind, value } = input as Record<string, unknown>;
+	if (kind == null && value == null) return null;
+	if ((kind !== 'nik' && kind !== 'phone' && kind !== 'name') || typeof value !== 'string') return undefined;
+	const trimmed = value.trim();
+	if (kind === 'name' && (trimmed.length < 3 || trimmed.length > 200)) return undefined;
+	if (kind === 'nik' && !/^[0-9]{16}$/.test(trimmed)) return undefined;
+	if (kind === 'phone' && (trimmed.length > 32 || (phoneKey(trimmed)?.length ?? 0) < 6)) return undefined;
+	return { kind, value: trimmed };
+}
+
+/**
+ * Groups visits into customers, newest first. A NIK identifies one person: visits with the same NIK
+ * always join, and a shared phone only joins visits whose NIKs do not conflict (families often share
+ * one number). A customer therefore never carries two different NIKs.
+ */
+export function groupVisits(visits: Visit[]): Customer[] {
+	const parent = visits.map((_, index) => index);
+	const nikOf = visits.map((visit) => visit.nik);
+	const find = (index: number): number => (parent[index] === index ? index : (parent[index] = find(parent[index])));
+	const union = (a: number, b: number) => {
+		const ra = find(a), rb = find(b);
+		if (ra === rb) return true;
+		if (nikOf[ra] && nikOf[rb] && nikOf[ra] !== nikOf[rb]) return false;
+		const [keep, drop] = ra < rb ? [ra, rb] : [rb, ra];
+		parent[drop] = keep; nikOf[keep] = nikOf[keep] ?? nikOf[drop];
+		return true;
+	};
+	const byNik = new Map<string, number>();
+	visits.forEach((visit, index) => {
+		if (!visit.nik) return;
+		const other = byNik.get(visit.nik);
+		if (other === undefined) byNik.set(visit.nik, index); else union(index, other);
+	});
+	const byPhone = new Map<string, number[]>();
+	visits.forEach((visit, index) => {
+		const key = phoneKey(visit.phone);
+		if (!key) return;
+		const earlier = byPhone.get(key) ?? [];
+		// Join the newest earlier visit with this number whose NIK is compatible.
+		earlier.some((other) => union(index, other));
+		byPhone.set(key, [...earlier, index]);
+	});
+	const groups = new Map<number, Visit[]>();
+	visits.forEach((visit, index) => {
+		const root = find(index);
+		groups.set(root, [...(groups.get(root) ?? []), visit]);
+	});
+	// visits arrive newest first, so the first non-empty value is the latest one recorded.
+	return [...groups.values()].map((group) => ({
+		name: group.find((visit) => visit.name)?.name ?? null,
+		phone: group.find((visit) => visit.phone)?.phone ?? null,
+		nik: group.find((visit) => visit.nik)?.nik ?? null,
+		visits: group
+	}));
+}
+
+// Response shape: the full NIK never leaves the server in lists. The CS can reveal it through
+// the owner-only identity endpoint using nik_ticket_id.
+export function publicCustomer(customer: Customer) {
+	const withNik = customer.visits.find((visit) => visit.nik);
+	return {
+		name: customer.name, phone: customer.phone,
+		nik_masked: customer.nik ? maskNik(customer.nik) : null, nik_ticket_id: withNik?.ticket_id ?? null,
+		// Latest recorded WhatsApp answer across this customer's visits; null when never asked.
+		whatsapp_consent: customer.visits.find((visit) => visit.whatsapp_consent != null)?.whatsapp_consent ?? null,
+		visits: customer.visits.map(publicVisit)
+	};
+}
+export const publicVisit = ({ ticket_id, lane, number, service_date, transaction_intent }: Visit) => ({ ticket_id, lane, number, service_date, transaction_intent });
+
+const visitColumns = `s.ticket_id, t.lane, t.number, t.service_date::text AS service_date, s.customer_name AS name,
+	s.customer_phone AS phone, s.customer_nik AS nik, s.transaction_intent, s.whatsapp_consent,
+	to_char(s.whatsapp_consent_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS whatsapp_consent_at`;
+
+/** The owner's sessions sharing a NIK or phone key with the seed visits (one hop), newest first. */
+async function relatedVisits(pool: Pool, ownerId: string, seeds: Visit[]) {
+	const niks = [...new Set(seeds.map((visit) => visit.nik).filter(Boolean))];
+	const phones = [...new Set(seeds.map((visit) => phoneKey(visit.phone)).filter(Boolean))];
+	if (!niks.length && !phones.length) return seeds;
+	const related = await pool.query(
+		`SELECT ${visitColumns} FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id
+		 WHERE s.owner_id = $1 AND (s.customer_nik = ANY($2::text[]) OR ${sqlPhoneKey('s.customer_phone')} = ANY($3::text[]))
+		 ORDER BY s.started_at DESC, s.ticket_id DESC LIMIT ${sessionLimit}`, [ownerId, niks, phones]
+	);
+	return related.rows as Visit[];
+}
+
+/** The owner's customers, optionally filtered; based on the newest matching sessions. */
+export async function listCustomers(pool: Pool, ownerId: string, search: CustomerSearch) {
+	const result = await pool.query(
+		`SELECT ${visitColumns} FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id
+		 WHERE s.owner_id = $1 AND (s.customer_name IS NOT NULL OR s.customer_phone IS NOT NULL OR s.customer_nik IS NOT NULL)
+		 AND (CASE WHEN $2::text IS NULL THEN true
+		   WHEN $2 = 'name' THEN position(lower($3) IN lower(s.customer_name)) > 0
+		   WHEN $2 = 'nik' THEN s.customer_nik = $3
+		   ELSE ${sqlPhoneKey('s.customer_phone')} = $4 END)
+		 ORDER BY s.started_at DESC, s.ticket_id DESC LIMIT ${sessionLimit + 1}`,
+		[ownerId, search?.kind ?? null, search?.value ?? null, search?.kind === 'phone' ? phoneKey(search.value) : null]
+	);
+	const matched = result.rows.slice(0, sessionLimit) as Visit[];
+	let customers = groupVisits(matched);
+	if (search) {
+		// Bring in each matched customer's other visits, but only return customers that contain a match:
+		// a shared phone must not pull another person into the results.
+		const ids = new Set(matched.map((visit) => visit.ticket_id));
+		customers = groupVisits(await relatedVisits(pool, ownerId, matched)).filter((customer) => customer.visits.some((visit) => ids.has(visit.ticket_id)));
+	}
+	return { customers: customers.map(publicCustomer), truncated: result.rows.length > sessionLimit };
+}
+
+/**
+ * Other sessions of the same customer owned by the same CS, using the same grouping as the customer
+ * list, plus the latest WhatsApp answer recorded in one of those visits.
+ */
+export async function previousVisits(pool: Pool, ownerId: string, ticketId: string) {
+	const current = await pool.query(
+		`SELECT ${visitColumns} FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id WHERE s.ticket_id = $2 AND s.owner_id = $1`, [ownerId, ticketId]
+	);
+	if (!current.rows.length) return { visits: [], more: false, previous_whatsapp: null };
+	const group = groupVisits(await relatedVisits(pool, ownerId, current.rows as Visit[])).find((customer) => customer.visits.some((visit) => visit.ticket_id === ticketId));
+	const others = (group?.visits ?? []).filter((visit) => visit.ticket_id !== ticketId);
+	const answered = others.find((visit) => visit.whatsapp_consent != null);
+	return {
+		visits: others.slice(0, 20).map(publicVisit), more: others.length > 20,
+		previous_whatsapp: answered ? { consent: answered.whatsapp_consent, recorded_at: answered.whatsapp_consent_at, service_date: answered.service_date } : null
+	};
+}
+
+/**
+ * Customer-requested erasure: clears name, phone, NIK, WhatsApp consent and payout bank account on every session of that
+ * customer owned by the same CS (same grouping as the customer list), records a consent withdrawal for
+ * sessions that had an answer, and logs the request without any personal data. Item data, photos and
+ * documents are not touched. Returns the number of sessions cleared (0 when the ticket is not the owner's).
+ */
+export async function eraseCustomerIdentity(pool: Pool, ownerId: string, ticketId: string, reason: string) {
+	const current = await pool.query(
+		`SELECT ${visitColumns} FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id WHERE s.ticket_id = $2 AND s.owner_id = $1`, [ownerId, ticketId]
+	);
+	if (!current.rows.length) return 0;
+	const group = groupVisits(await relatedVisits(pool, ownerId, current.rows as Visit[])).find((customer) => customer.visits.some((visit) => visit.ticket_id === ticketId));
+	const ids = (group?.visits ?? current.rows).map((visit: Visit) => visit.ticket_id);
+	const result = await pool.query(
+		`WITH previous AS (
+			SELECT ticket_id, whatsapp_consent FROM service_sessions WHERE ticket_id = ANY($2::uuid[]) AND owner_id = $1 FOR UPDATE
+		), erased AS (
+			UPDATE service_sessions s SET customer_name = NULL, customer_phone = NULL, customer_nik = NULL,
+			whatsapp_consent = NULL, whatsapp_consent_at = NULL, whatsapp_consent_by = NULL, identity_version = s.identity_version + 1,
+			payout_bank = NULL, payout_account_number = NULL, payout_account_name = NULL, payout_version = s.payout_version + 1
+			FROM previous WHERE s.ticket_id = previous.ticket_id RETURNING s.ticket_id
+		), withdrawn AS (
+			INSERT INTO whatsapp_consent_events (ticket_id, consent, recorded_by) SELECT ticket_id, NULL, $1 FROM previous WHERE whatsapp_consent IS NOT NULL
+		), logged AS (
+			INSERT INTO identity_erasure_events (ticket_ids, reason, erased_by) SELECT array_agg(ticket_id), $3, $1 FROM erased HAVING count(*) > 0
+		)
+		SELECT count(*)::int AS erased FROM erased`, [ownerId, ids, reason]
+	);
+	return result.rows[0].erased as number;
+}

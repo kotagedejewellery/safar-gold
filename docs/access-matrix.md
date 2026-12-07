@@ -11,12 +11,18 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Sesi, data awal, barang, catatan pemeriksaan, draf dan meja | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Ringkasan terbatas untuk sesi terpasang | Tidak |
 | Identitas pelanggan dalam sesi (nama, HP, NIK) | Tidak | CS pemilik sesi | Tidak | Tidak | Tidak | Tidak |
 | Cari sesi berdasarkan nama, nomor HP atau NIK | Tidak | Sesi milik CS sendiri | Tidak | Tidak | Tidak | Tidak |
+| Menu Pelanggan dan kunjungan sebelumnya (dikelompokkan dari NIK atau nomor HP yang sama) | Tidak | Sesi milik CS sendiri; NIK disamarkan di daftar dan dibuka per permintaan | Tidak | Tidak | Tidak | Tidak |
+| Catat izin dihubungi lewat WhatsApp | Tidak | CS pemilik sesi; jawaban terakhir dan riwayat perubahan dicatat dengan waktu dan CS | Tidak | Tidak | Tidak | Tidak |
+| Rekening pelanggan untuk pembayaran (bank, nomor, nama pemilik) | Tidak | CS pemilik sesi | Belum; menyusul bersama fitur konfirmasi pembayaran | Tidak | Tidak | Tidak |
+| Batalkan pelayanan dengan alasan (sesi menjadi hanya-baca, meja dilepas) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
+| Hapus identitas pelanggan atas permintaan | Tidak | Sesi milik CS sendiri; dengan alasan, diaudit tanpa data pribadi | Tidak | Tidak | Tidak | Tidak |
 | Unggah dan lihat foto barang | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
 | Buat kode pemasangan tablet | Sesi sendiri dan meja aktif | Sesi sendiri dan meja aktif | Tidak | Tidak | Menggunakan kode sekali pakai | Tidak |
 | Cari dan alihkan penanggung jawab sesi | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Terbitkan dan lihat riwayat harga acuan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Lihat harga acuan terbaru | Ya | Ya | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya |
 | Lihat ringkasan antrean admin | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Meja kerja dashboard: nomor berikutnya per jalur dan pelayanan aktif | Ya, melalui GraphQL (dashboard admin tidak menampilkannya) | Ya; pelayanan aktif hanya milik sendiri | Tidak | Tidak | Tidak | Tidak |
 | Kelola stok manual dan lihat riwayat | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Simpan, lihat, dan tetapkan naskah persetujuan pemeriksaan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Siapkan penjelasan pemeriksaan untuk tablet | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tidak | Tidak |
@@ -39,7 +45,7 @@ Pada 2 Desember 2026, pengujian lokal dengan data sintetis memeriksa bahwa admin
 
 ## Belum ditetapkan atau belum diimplementasikan
 
-- Hak akses dan koreksi transaksi, rekening, tanda tangan, dokumen final dan konfirmasi pembayaran masih memerlukan keputusan Safar. Nama, nomor HP dan NIK opsional di sesi hanya dapat dibaca dan diubah CS pemilik; pengalihan sesi memindahkan akses kepada CS pengganti.
+- Hak akses dan koreksi transaksi, tanda tangan, dokumen final dan konfirmasi pembayaran masih memerlukan keputusan Safar. Nama dan nomor HP wajib saat identitas disimpan, NIK opsional; ketiganya hanya dapat dibaca dan diubah CS pemilik, dan pengalihan sesi memindahkan akses kepada CS pengganti. Keputusan Safar (Desember 2026): CS hanya melihat pelanggan dari sesinya sendiri; data pelanggan bersama antar-CS tidak dibuat.
 - Safar telah menyetujui review bernilai 1–5 dengan komentar opsional dan hasil hanya dapat dilihat admin. Review belum diimplementasikan dan menunggu penyelesaian pelayanan yang sah. Hak akses laporan transaksi/stok belum ditentukan. Role Finance ada, tetapi fitur Finance belum tersedia.
 - Stok manual tersedia sebagai fondasi terpisah: sesuai keputusan Safar, admin menetapkan satuan setiap barang dan mencatat penambahan/pengurangan dengan riwayat; saldo tidak boleh negatif. Koreksi manual menyimpan pembalik dan pengganti dengan riwayat dan pratinjau. Pergerakan belum terhubung transaksi; aturan penggunaan, ketelitian per satuan dan kesiapan operasional tetap perlu ditinjau.
 - Admin dapat mengalihkan sesi ke CS lain dengan riwayat dan pemasangan tablet ulang; cakupan dan kriteria pengujian dicatat di [spesifikasi pengalihan](../specs/session-transfer.md). Akses umum admin terhadap detail sesi milik orang lain belum tersedia.

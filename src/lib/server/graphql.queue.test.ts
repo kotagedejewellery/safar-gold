@@ -486,13 +486,15 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		await openServiceSession(authPool, id, actor!.user.id);
 		const query = 'query($ticketId: ID!) { serviceIntake(ticketId: $ticketId) { ticket_id discovery_source gold_ownership item_count intake_version } }';
 		const mutation = 'mutation($ticketId: ID!, $input: ServiceIntakeInput!) { saveServiceIntake(ticketId: $ticketId, input: $input) { discovery_source gold_ownership item_count intake_version } }';
-		const input = { discovery_source: 'Teman', gold_ownership: 'Milik sendiri', item_count: 2, intake_version: 0 };
+		const input = { discovery_source: 'Lainnya: Pameran emas', gold_ownership: 'Milik pribadi', item_count: 2, intake_version: 0 };
 		expect((await graphql(query, { ticketId: id }, other)).data.serviceIntake).toBeNull();
 		expect((await graphql(query, { ticketId: id }, finance)).errors).toBeDefined();
 		expect((await graphql(mutation, { ticketId: id, input }, other)).errors).toBeDefined();
 		expect((await graphql(mutation, { ticketId: id, input })).errors).toBeDefined();
 		expect((await graphql(mutation, { ticketId: id, input: { ...input, item_count: -1 } }, owner)).errors).toBeDefined();
 		expect((await graphql(mutation, { ticketId: id, input: { ...input, discovery_source: 'x'.repeat(201) } }, owner)).errors).toBeDefined();
+		expect((await graphql(mutation, { ticketId: id, input: { ...input, discovery_source: 'Teman' } }, owner)).errors).toBeDefined();
+		expect((await graphql(mutation, { ticketId: id, input: { ...input, gold_ownership: 'Lainnya: ' } }, owner)).errors).toBeDefined();
 		const saved = await graphql(mutation, { ticketId: id, input }, owner);
 		expect(saved.data.saveServiceIntake).toEqual({ ...input, intake_version: 1 });
 		expect((await graphql(mutation, { ticketId: id, input }, owner)).errors).toBeDefined();

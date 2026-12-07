@@ -14,7 +14,7 @@ export async function saveServiceStage(pool: Pool, ticketId: string, actorId: st
 	const client = await pool.connect();
 	try {
 		await client.query('BEGIN');
-		const session = await client.query('SELECT service_stage, stage_version FROM service_sessions WHERE ticket_id = $1 AND owner_id = $2 FOR UPDATE', [ticketId, actorId]);
+		const session = await client.query('SELECT service_stage, stage_version FROM service_sessions WHERE ticket_id = $1 AND owner_id = $2 AND cancelled_at IS NULL FOR UPDATE', [ticketId, actorId]);
 		if (!session.rows.length) throw new Error('Session unavailable');
 		const existing = await client.query('SELECT ticket_id, actor_id, stage, expected_version, result_version FROM service_stage_events WHERE id = $1', [id]);
 		if (existing.rows.length) {

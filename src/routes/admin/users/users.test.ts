@@ -117,6 +117,7 @@ describe.skipIf(!local)('staff account management', () => {
 		expect(await (await search(next, 'phone', '081234567890')).json()).toEqual({ sessions: [], nextCursor: null });
 		expect(await (await search(next, 'name', 'pelanggan')).json()).toEqual({ sessions: [], nextCursor: null });
 		expect((await (await search(previous, 'name', 'LANGGAN')).json()).sessions).toMatchObject([{ ticket_id: ticketId }]);
+		expect((await (await search(previous, 'phone', '+62 812-3456-7890')).json()).sessions).toMatchObject([{ ticket_id: ticketId }]);
 		expect(await (await search(previous, 'name', '%%%')).json()).toEqual({ sessions: [], nextCursor: null });
 		const found = await search(previous, 'nik', '1234567890123456');
 		expect(found.headers.get('cache-control')).toBe('private, no-store');
