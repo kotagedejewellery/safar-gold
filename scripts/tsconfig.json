@@ -1,6 +1,9 @@
 {
 	"compilerOptions": {
 		"module": "NodeNext",
-		"moduleResolution": "NodeNext"
+		"moduleResolution": "NodeNext",
+		"allowJs": true,
+		"noEmit": true,
+		"skipLibCheck": true
 	}
 }
