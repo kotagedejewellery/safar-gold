@@ -1,15 +1,17 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
 import { yoga } from './graphql';
 import { callTicket, issueTicket as issueQueueTicket, publicQueueAudio, publicQueueDisplay, recallTicket } from './queue';
-import { cancelWaitingTestTickets } from './test-ticket-cleanup';
+import { cancelWaitingTestTickets, removeTestDesks } from './test-ticket-cleanup';
+const testDesks = new Set<string>();
 import { openServiceSession, saveTransactionIntent } from './service-session';
 import { openDraftOrder } from './order-drafts';
 import { addServiceItem } from './service-items';
 import { addInspectionNote } from './inspection';
-import { createCustomerPairing, customerView, disconnectCustomerDevice, pairCustomerDevice } from './customer-pairing';
-import { assignDesk, releaseDesk } from './service-desks';
+import { connectTablet, customerView, tabletToken } from './customer-pairing';
+import { assignDesk, releaseDesk, renameDesk, setDeskTablet } from './service-desks';
+import { transferSession } from './session-transfer';
 import { getItemPhoto, resolvePhotoRequest, saveItemPhoto } from './item-photos';
 import { getNote, saveNote } from './temporary-signed-notes';
 import { load as loadTicket } from '../../routes/admin/antrean/tiket/[id]/+page.server';
@@ -33,7 +35,7 @@ async function graphql(query: string, variables: Record<string, unknown> = {}, c
 	return response.json();
 }
 
-async function signIn(role: 'admin' | 'cs' | 'finance' | 'kiosk') {
+async function signIn(role: 'admin' | 'cs' | 'finance' | 'kiosk' | 'customer_tablet') {
 	const email = `${randomUUID()}@example.test`;
 	const password = `${randomUUID()}-${randomUUID()}`;
 	await auth.api.createUser({ body: { email, password, name: 'GraphQL Test', role } });
@@ -50,7 +52,7 @@ async function moveTicketToPast(id: string) {
 }
 
 describe.skipIf(!local)('queue GraphQL access', () => {
-	afterAll(async () => { await cancelWaitingTestTickets(authPool, issuedTickets); await authPool.end(); });
+	afterAll(async () => { await cancelWaitingTestTickets(authPool, issuedTickets); await removeTestDesks(authPool, testDesks); await authPool.end(); });
 	it('rejects old owner writes waiting behind an ownership change', async () => {
 		const oldCookie = await signIn('cs'), nextCookie = await signIn('cs');
 		const oldUser = await auth.api.getSession({ headers: new Headers({ cookie: oldCookie }) });
@@ -74,7 +76,6 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 				openDraftOrder(authPool, ticketId, actor),
 				assignDesk(authPool, ticketId, actor, randomUUID(), `Meja ${randomUUID().slice(0, 8)}`),
 				releaseDesk(authPool, ticketId, actor, deskId),
-				createCustomerPairing(authPool, ticketId, deskId, actor),
 				saveItemPhoto(authPool, ticketId, actor, itemId, randomUUID(), 'image/png', Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])),
 				resolvePhotoRequest(authPool, ticketId, actor, itemId, randomUUID())
 			];
@@ -82,7 +83,7 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 			await new Promise((resolve) => setTimeout(resolve, 100));
 			expect(settled).toBe(0);
 			await client.query('COMMIT');
-			expect((await requests).map((result) => result.status)).toEqual(Array(8).fill('rejected'));
+			expect((await requests).map((result) => result.status)).toEqual(Array(7).fill('rejected'));
 			expect((await authPool.query('SELECT 1 FROM service_items WHERE id = $1', [newItem])).rowCount).toBe(0);
 		} finally { await client.query('ROLLBACK'); client.release(); }
 	}, 30000);
@@ -116,15 +117,15 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect((await graphql(draftReview, { ticketId }, first)).data.draftOrderReview).toEqual(expectedReview);
 		expect((await graphql(draftReview, { ticketId }, second)).data.draftOrderReview).toBeNull();
 		await assignDesk(authPool, ticketId, a!.user.id, deskId, `Alih ${randomUUID().slice(0, 8)}`);
-		const code = (await createCustomerPairing(authPool, ticketId, deskId, a!.user.id)).code;
-		const token = (await pairCustomerDevice(authPool, code))!;
+		const token = randomBytes(32).toString('base64url');
+		await connectTablet(authPool, deskId, token, a!.user.id);
 		const otherTicket = randomUUID(), otherDesk = randomUUID();
 		await issueTicket(authPool, otherTicket, 'perhiasan');
 		await callTicket(authPool, otherTicket, b!.user.id);
 		await openServiceSession(authPool, otherTicket, b!.user.id);
 		await assignDesk(authPool, otherTicket, b!.user.id, otherDesk, `Lain ${randomUUID().slice(0, 8)}`);
-		const otherCode = (await createCustomerPairing(authPool, otherTicket, otherDesk, b!.user.id)).code;
-		const otherToken = (await pairCustomerDevice(authPool, otherCode))!;
+		const otherToken = randomBytes(32).toString('base64url');
+		await connectTablet(authPool, otherDesk, otherToken, b!.user.id);
 		const mutation = 'mutation($id: ID!, $ticketId: ID!, $previousOwnerId: ID!, $newOwnerId: ID!, $expectedVersion: Int!) { transferServiceSession(id: $id, ticketId: $ticketId, previousOwnerId: $previousOwnerId, newOwnerId: $newOwnerId, expectedVersion: $expectedVersion) { id ticket_id previous_owner_id new_owner_id actor_id created_at } }';
 		const vars = { id: randomUUID(), ticketId, previousOwnerId: a!.user.id, newOwnerId: b!.user.id, expectedVersion: 1 };
 		for (const cookie of ['', first, second, finance]) expect((await graphql(mutation, vars, cookie)).errors).toBeDefined();
@@ -163,8 +164,11 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect((await graphql(draftReview, { ticketId }, second)).data.draftOrderReview).toEqual(expectedReview);
 		await addInspectionNote(authPool, ticketId, b!.user.id, { id: randomUUID(), itemId, phase: 'initial', kind: 'xrf', status: 'recorded', note: 'Hasil uji', purity_percent: '75.1234' });
 		expect((await graphql(pendingQuery, {}, second)).data.myPendingInspections.inspections).not.toContainEqual({ id: inspectionId });
-		const nextCode = (await createCustomerPairing(authPool, ticketId, deskId, b!.user.id)).code;
-		const nextToken = (await pairCustomerDevice(authPool, nextCode))!;
+		// The transfer released the previous CS's desk; the new CS shows the session at their own desk.
+		expect((await authPool.query('SELECT 1 FROM service_desk_assignments WHERE ticket_id = $1 AND released_at IS NULL', [ticketId])).rowCount).toBe(0);
+		const nextToken = randomBytes(32).toString('base64url'), nextDesk = randomUUID();
+		await assignDesk(authPool, ticketId, b!.user.id, nextDesk, `Meja ${randomUUID().slice(0, 8)}`);
+		await connectTablet(authPool, nextDesk, nextToken, b!.user.id);
 		const resumedView = await customerView(authPool, nextToken);
 		expect(resumedView.items.map((item: { description: string }) => item.description)).toEqual(['Barang uji alih', 'Barang uji kedua']);
 		expect(resumedView.items[0].inspections).toContainEqual(expect.objectContaining({ kind: 'xrf', status: 'recorded', purity_percent: '75.1234' }));
@@ -175,12 +179,15 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect((await graphql(mutation, back, admin)).data.transferServiceSession.id).toBe(back.id);
 		expect((await graphql(mutation, { ...vars, id: randomUUID() }, admin)).errors).toBeDefined();
 		expect(await customerView(authPool, nextToken)).toBeNull();
-		const unusedCode = (await createCustomerPairing(authPool, ticketId, deskId, a!.user.id)).code;
+		const lateToken = randomBytes(32).toString('base64url'), lateDesk = randomUUID();
+		await assignDesk(authPool, ticketId, a!.user.id, lateDesk, `Meja ${randomUUID().slice(0, 8)}`);
+		await connectTablet(authPool, lateDesk, lateToken, a!.user.id);
+		expect(await customerView(authPool, lateToken)).toMatchObject({ lane: 'lm' });
 		const concurrent = [randomUUID(), randomUUID()].map((id) => ({ ...vars, id, expectedVersion: 3 }));
 		const outcomes = await Promise.all(concurrent.map((input) => graphql(mutation, input, admin)));
 		expect(outcomes.filter((outcome) => outcome.data?.transferServiceSession)).toHaveLength(1);
 		expect(outcomes.filter((outcome) => outcome.errors)).toHaveLength(1);
-		expect(await pairCustomerDevice(authPool, unusedCode)).toBeNull();
+		expect(await customerView(authPool, lateToken)).toBeNull();
 		expect(await customerView(authPool, otherToken)).toMatchObject({ lane: 'perhiasan' });
 	}, 30000);
 	it('limits kiosks to ticket issuance and retries the same request without duplicates', async () => {
@@ -654,35 +661,37 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		const second = await signIn('cs');
 		const finance = await signIn('finance');
 		const tickets = [randomUUID(), randomUUID()];
+		const actors: string[] = [];
 		for (const [index, cookie] of [first, second].entries()) {
 			const actor = await auth.api.getSession({ headers: new Headers({ cookie }) });
+			actors.push(actor!.user.id);
 			await issueTicket(authPool, tickets[index], 'lm');
 			await callTicket(authPool, tickets[index], actor!.user.id);
 			await openServiceSession(authPool, tickets[index], actor!.user.id);
 		}
 		const label = `M-${randomUUID()}`;
 		const ids = [randomUUID(), randomUUID()];
+		// Free-text desk names are no longer accepted from the browser; only registered desks are placed.
 		const assign = 'mutation($ticketId: ID!, $id: ID!, $label: String!) { assignDesk(ticketId: $ticketId, id: $id, label: $label) { id desk_label released_at } }';
+		expect((await graphql(assign, { ticketId: tickets[0], id: ids[0], label }, first)).errors).toBeDefined();
 		const release = 'mutation($ticketId: ID!, $id: ID!) { releaseDesk(ticketId: $ticketId, id: $id) { id released_at } }';
 		const query = 'query($ticketId: ID!) { activeDesk(ticketId: $ticketId) { id desk_label } }';
-		expect((await graphql(assign, { ticketId: tickets[0], id: ids[0], label }, finance)).errors).toBeDefined();
-		expect((await graphql(assign, { ticketId: tickets[0], id: ids[0], label }, second)).errors).toBeDefined();
+		expect((await graphql(release, { ticketId: tickets[0], id: ids[0] }, finance)).errors).toBeDefined();
+		await expect(assignDesk(authPool, tickets[0], actors[1], ids[0], label)).rejects.toThrow('Desk unavailable');
 		const results = await Promise.all([
-			graphql(assign, { ticketId: tickets[0], id: ids[0], label }, first),
-			graphql(assign, { ticketId: tickets[1], id: ids[1], label: label.toUpperCase() }, second)
+			assignDesk(authPool, tickets[0], actors[0], ids[0], label),
+			assignDesk(authPool, tickets[1], actors[1], ids[1], label.toUpperCase())
 		]);
-		expect(results.filter((result) => result.data?.assignDesk)).toHaveLength(1);
-		expect(results.filter((result) => result.data?.assignDesk === null && !result.errors)).toHaveLength(1);
-		const winner = results[0].data?.assignDesk ? 0 : 1;
+		expect(results.filter(Boolean)).toHaveLength(1);
+		const winner = results[0] ? 0 : 1;
 		const loser = 1 - winner;
 		const cookies = [first, second];
 		const usedLabel = winner === 0 ? label : label.toUpperCase();
-		const retried = await graphql(assign, { ticketId: tickets[winner], id: ids[winner], label: usedLabel }, cookies[winner]);
-		expect(retried.data.assignDesk.id).toBe(ids[winner]);
+		expect((await assignDesk(authPool, tickets[winner], actors[winner], ids[winner], usedLabel))!.id).toBe(ids[winner]);
 		expect((await graphql(query, { ticketId: tickets[winner] }, cookies[loser])).data.activeDesk).toBeNull();
 		const released = await graphql(release, { ticketId: tickets[winner], id: ids[winner] }, cookies[winner]);
 		expect(released.data.releaseDesk.released_at).toBeTruthy();
-		expect((await graphql(assign, { ticketId: tickets[loser], id: ids[loser], label }, cookies[loser])).data.assignDesk.id).toBe(ids[loser]);
+		expect((await assignDesk(authPool, tickets[loser], actors[loser], ids[loser], label))!.id).toBe(ids[loser]);
 		expect((await graphql(release, { ticketId: tickets[winner], id: ids[winner] }, cookies[winner])).data.releaseDesk).toEqual(released.data.releaseDesk);
 		expect((await graphql(query, { ticketId: tickets[loser] }, cookies[loser])).data.activeDesk.id).toBe(ids[loser]);
 	});
@@ -699,11 +708,10 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 			await saveTransactionIntent(authPool, tickets[index], actor!.user.id, index === 0 ? 'customer_buys' : 'customer_sells', 0);
 			await openDraftOrder(authPool, tickets[index], actor!.user.id);
 			await addServiceItem(authPool, tickets[index], actor!.user.id, randomUUID(), index === 0 ? 'Barang sesi pertama' : 'Barang sesi kedua');
-			const assign = 'mutation($ticketId: ID!, $id: ID!, $label: String!) { assignDesk(ticketId: $ticketId, id: $id, label: $label) { id } }';
-			const pair = 'mutation($ticketId: ID!, $assignmentId: ID!) { createCustomerPairing(ticketId: $ticketId, assignmentId: $assignmentId) { code } }';
-			expect((await graphql(assign, { ticketId: tickets[index], id: assignments[index], label: `M-${randomUUID()}` }, staff[index])).data.assignDesk.id).toBe(assignments[index]);
-			const code = (await graphql(pair, { ticketId: tickets[index], assignmentId: assignments[index] }, staff[index])).data.createCustomerPairing.code;
-			tokens.push((await pairCustomerDevice(authPool, code))!);
+			expect((await assignDesk(authPool, tickets[index], actor!.user.id, assignments[index], `M-${randomUUID()}`))!.id).toBe(assignments[index]);
+			const token = randomBytes(32).toString('base64url');
+			await connectTablet(authPool, assignments[index], token, actor!.user.id);
+			tokens.push(token);
 		}
 		const first = await customerView(authPool, tokens[0]);
 		const second = await customerView(authPool, tokens[1]);
@@ -736,98 +744,168 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect(await customerView(authPool, tokens[0])).toBeNull();
 		expect(await customerView(authPool, tokens[1])).toMatchObject({ draft_order: { intent: 'customer_sells' }, items: [{ description: 'Barang sesi kedua' }] });
 	}, 30000);
-	it('limits pairing to the desk owner, consumes codes once and revokes device access', async () => {
-		const owner = await signIn('cs');
-		const other = await signIn('cs');
-		const finance = await signIn('finance');
-		const actor = await auth.api.getSession({ headers: new Headers({ cookie: owner }) });
+	it('shows a service on the tablet of the CS desk without a code and follows the desk', async () => {
+		const admin = await signIn('admin'), owner = await signIn('cs'), other = await signIn('cs'), finance = await signIn('finance'), tablet = await signIn('customer_tablet');
+		const session = async (cookie: string) => (await auth.api.getSession({ headers: new Headers({ cookie }) }))!.user.id;
+		const [adminId, ownerId, otherId, tabletId] = [await session(admin), await session(owner), await session(other), await session(tablet)];
+		const deskId = randomUUID(), label = `Meja ${randomUUID().slice(0, 8)}`;
+		await authPool.query('INSERT INTO service_desks (id, label, created_by) VALUES ($1, $2, $3)', [deskId, label, adminId]);
+		testDesks.add(deskId);
+		await authPool.query('INSERT INTO customer_tablets (user_id, desk_id) VALUES ($1, $2)', [tabletId, deskId]);
+		const deskQuery = '{ myDesk { desk { id label has_tablet } desks { id label held_by } } }';
+		const select = 'mutation($deskId: ID) { selectMyDesk(deskId: $deskId) { desk { id label has_tablet } } }';
+		for (const cookie of ['', finance, tablet]) expect((await graphql(deskQuery, {}, cookie)).errors).toBeDefined();
+		expect((await graphql(select, { deskId }, owner)).data.selectMyDesk.desk).toEqual({ id: deskId, label, has_tablet: true });
+		expect((await graphql(deskQuery, {}, other)).data.myDesk.desks).toContainEqual({ id: deskId, label, held_by: 'GraphQL Test' });
+		const state = (cookie: string) => customerState({ request: new Request('http://localhost:5173/pelanggan/state', { headers: { cookie } }) } as Parameters<typeof customerState>[0]);
+		expect((await state('')).status).toBe(401);
+		expect((await state(owner)).status).toBe(401);
+		const idle = await state(tablet);
+		expect(idle.headers.get('cache-control')).toBe('private, no-store');
+		expect(await idle.json()).toBeNull();
+		const token = tabletToken(tabletId);
 		const ticketId = randomUUID();
-		const assignmentId = randomUUID();
+		const open = 'mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id } }';
+		const deskOf = 'query($ticketId: ID!) { activeDesk(ticketId: $ticketId) { desk_label tablet_connected } }';
 		await issueTicket(authPool, ticketId, 'lm');
-		await callTicket(authPool, ticketId, actor!.user.id);
-		await openServiceSession(authPool, ticketId, actor!.user.id);
-		const assign = 'mutation($ticketId: ID!, $id: ID!, $label: String!) { assignDesk(ticketId: $ticketId, id: $id, label: $label) { id } }';
-		const release = 'mutation($ticketId: ID!, $id: ID!) { releaseDesk(ticketId: $ticketId, id: $id) { id } }';
-		const pairing = 'mutation($ticketId: ID!, $assignmentId: ID!) { createCustomerPairing(ticketId: $ticketId, assignmentId: $assignmentId) { code } }';
-		const vars = { ticketId, assignmentId };
-		const label = `P-${randomUUID()}`;
-		expect((await graphql(assign, { ticketId, id: assignmentId, label }, owner)).data.assignDesk.id).toBe(assignmentId);
-		for (const cookie of ['', other, finance]) expect((await graphql(pairing, vars, cookie)).errors).toBeDefined();
-		const code = (await graphql(pairing, vars, owner)).data.createCustomerPairing.code;
-		const stored = await authPool.query('SELECT code_hash FROM customer_pairings WHERE desk_assignment_id = $1', [assignmentId]);
-		expect(stored.rows[0].code_hash).not.toBe(code);
-		const claimed = await Promise.all([pairCustomerDevice(authPool, code), pairCustomerDevice(authPool, code)]);
-		expect(claimed.filter(Boolean)).toHaveLength(1);
-		const token = claimed.find(Boolean)!;
+		await callTicket(authPool, ticketId, ownerId);
+		expect((await graphql(open, { ticketId }, owner)).data.openServiceSession.ticket_id).toBe(ticketId);
+		expect((await graphql(deskOf, { ticketId }, owner)).data.activeDesk).toEqual({ desk_label: label, tablet_connected: true });
 		expect(await customerView(authPool, token)).toMatchObject({ desk_label: label, lane: 'lm' });
+		// Another CS can neither take the desk while it serves nor place a session on it.
+		expect((await graphql(select, { deskId }, other)).errors).toBeDefined();
+		const otherTicketOfOther = randomUUID();
+		await issueTicket(authPool, otherTicketOfOther, 'perhiasan');
+		await callTicket(authPool, otherTicketOfOther, otherId);
+		await openServiceSession(authPool, otherTicketOfOther, otherId);
+		await expect(assignDesk(authPool, otherTicketOfOther, otherId, randomUUID(), label)).rejects.toThrow('Desk not selected');
 		expect((await customerView(authPool, token)).draft_order).toBeNull();
-		await saveTransactionIntent(authPool, ticketId, actor!.user.id, 'customer_sells', 0);
+		await saveTransactionIntent(authPool, ticketId, ownerId, 'customer_sells', 0);
 		expect((await customerView(authPool, token)).draft_order).toBeNull();
-		await openDraftOrder(authPool, ticketId, actor!.user.id);
+		await openDraftOrder(authPool, ticketId, ownerId);
 		expect((await customerView(authPool, token)).draft_order).toEqual({ intent: 'customer_sells' });
-		await saveTransactionIntent(authPool, ticketId, actor!.user.id, 'customer_buys', 1);
+		await saveTransactionIntent(authPool, ticketId, ownerId, 'customer_buys', 1);
 		expect((await customerView(authPool, token)).draft_order).toEqual({ intent: 'customer_buys' });
 		const itemId = randomUUID();
-		await addServiceItem(authPool, ticketId, actor!.user.id, itemId, 'Cincin pelanggan');
-		await addInspectionNote(authPool, ticketId, actor!.user.id, { id: randomUUID(), itemId, phase: 'initial', kind: 'weight', status: 'recorded', note: 'Catatan internal rahasia', weight_grams: '1.1234567890123456789' });
+		await addServiceItem(authPool, ticketId, ownerId, itemId, 'Cincin pelanggan');
+		await addInspectionNote(authPool, ticketId, ownerId, { id: randomUUID(), itemId, phase: 'initial', kind: 'weight', status: 'recorded', note: 'Catatan internal rahasia', weight_grams: '1.1234567890123456789' });
 		const resultInput = { id: randomUUID(), itemId, phase: 'initial', kind: 'xrf', status: 'recorded', note: 'Catatan internal lainnya', customer_result: 'Hasil XRF', purity_percent: '75,1234567890123456789' };
-		await addInspectionNote(authPool, ticketId, actor!.user.id, resultInput);
-		await addInspectionNote(authPool, ticketId, actor!.user.id, resultInput);
-		await expect(addInspectionNote(authPool, ticketId, actor!.user.id, { ...resultInput, customer_result: 'Hasil berubah' })).rejects.toThrow();
-		await expect(addInspectionNote(authPool, ticketId, actor!.user.id, { ...resultInput, purity_percent: '75.2' })).rejects.toThrow();
-		for (const invalid of ['-1', '100.00000000000000001', '101', 'NaN']) await expect(addInspectionNote(authPool, ticketId, actor!.user.id, { ...resultInput, id: randomUUID(), purity_percent: invalid })).rejects.toThrow();
-		await expect(addInspectionNote(authPool, ticketId, actor!.user.id, { ...resultInput, id: randomUUID(), kind: 'weight' })).rejects.toThrow();
-		await expect(addInspectionNote(authPool, ticketId, actor!.user.id, { ...resultInput, id: randomUUID(), status: 'pending' })).rejects.toThrow();
+		await addInspectionNote(authPool, ticketId, ownerId, resultInput);
+		await addInspectionNote(authPool, ticketId, ownerId, resultInput);
+		await expect(addInspectionNote(authPool, ticketId, ownerId, { ...resultInput, customer_result: 'Hasil berubah' })).rejects.toThrow();
+		await expect(addInspectionNote(authPool, ticketId, ownerId, { ...resultInput, purity_percent: '75.2' })).rejects.toThrow();
+		for (const invalid of ['-1', '100.00000000000000001', '101', 'NaN']) await expect(addInspectionNote(authPool, ticketId, ownerId, { ...resultInput, id: randomUUID(), purity_percent: invalid })).rejects.toThrow();
+		await expect(addInspectionNote(authPool, ticketId, ownerId, { ...resultInput, id: randomUUID(), kind: 'weight' })).rejects.toThrow();
+		await expect(addInspectionNote(authPool, ticketId, ownerId, { ...resultInput, id: randomUUID(), status: 'pending' })).rejects.toThrow();
 		const pendingId = randomUUID();
-		await addInspectionNote(authPool, ticketId, actor!.user.id, { id: pendingId, itemId, phase: 'validation', kind: 'xrf', status: 'pending', note: 'Catatan internal lainnya' });
+		await addInspectionNote(authPool, ticketId, ownerId, { id: pendingId, itemId, phase: 'validation', kind: 'xrf', status: 'pending', note: 'Catatan internal lainnya' });
 		const pendingQuery = '{ myPendingInspections { inspections { id ticket_id phase kind } } }';
 		expect((await graphql(pendingQuery, {}, owner)).data.myPendingInspections.inspections).toContainEqual({ id: pendingId, ticket_id: ticketId, phase: 'validation', kind: 'xrf' });
-		const otherTicket = randomUUID();
-		await issueTicket(authPool, otherTicket, 'lm');
-		await callTicket(authPool, otherTicket, actor!.user.id);
-		await openServiceSession(authPool, otherTicket, actor!.user.id);
-		await addServiceItem(authPool, otherTicket, actor!.user.id, randomUUID(), 'Barang pelanggan lain');
 		const view = await customerView(authPool, token);
-		const state = (value: string | undefined) => customerState({ cookies: { get: (name: string) => name === 'safar_customer_device' ? value : undefined } } as Parameters<typeof customerState>[0]);
-		const pendingState = await state(token);
-		expect(pendingState.headers.get('cache-control')).toBe('private, no-store');
-		expect(await pendingState.json()).toEqual(view);
-		expect(await (await state(undefined)).json()).toBeNull();
+		expect(await (await state(tablet)).json()).toEqual(view);
 		expect(view.items).toEqual([{ description: 'Cincin pelanggan', inspections: [
 			{ phase: 'initial', kind: 'weight', status: 'recorded', weight_grams: '1.1234567890123456789', purity_percent: null, customer_result: null },
 			{ phase: 'initial', kind: 'xrf', status: 'recorded', weight_grams: null, purity_percent: '75.1234567890123456789', customer_result: 'Hasil XRF' },
 			{ phase: 'validation', kind: 'xrf', status: 'pending', weight_grams: null, purity_percent: null, customer_result: null }
 		] }]);
 		expect(JSON.stringify(view)).not.toContain('rahasia');
-		expect(JSON.stringify(view)).not.toContain('Barang pelanggan lain');
 		expect(Object.keys(view.draft_order)).toEqual(['intent']);
 		const resumed = { id: randomUUID(), itemId, phase: 'validation', kind: 'xrf', status: 'recorded', note: 'Catatan rahasia CS', customer_result: 'Validasi XRF', purity_percent: '74,987654321' };
 		const record = 'mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id status } }';
 		expect((await graphql(record, { ticketId, input: resumed }, owner)).data.addInspectionNote).toEqual({ id: resumed.id, status: 'recorded' });
 		const resumedView = await customerView(authPool, token);
-		expect(await (await state(token)).json()).toEqual(resumedView);
+		expect(await (await state(tablet)).json()).toEqual(resumedView);
 		expect(resumedView.items[0].inspections).toEqual(expect.arrayContaining([
 			expect.objectContaining({ phase: 'initial', kind: 'xrf', status: 'recorded', purity_percent: '75.1234567890123456789' }),
 			expect.objectContaining({ phase: 'validation', kind: 'xrf', status: 'recorded', purity_percent: '74.987654321', customer_result: 'Validasi XRF' })
 		]));
 		expect(JSON.stringify(resumedView)).not.toContain('Catatan rahasia CS');
-		const pending = await graphql('{ myPendingInspections { inspections { id } } }', {}, owner);
-		expect(pending.data.myPendingInspections.inspections).toEqual([]);
 		expect(await customerView(authPool, 'invalid')).toBeNull();
-		expect(await pairCustomerDevice(authPool, code)).toBeNull();
-		const next = (await graphql(pairing, vars, owner)).data.createCustomerPairing.code;
-		expect(await customerView(authPool, token)).toBeNull();
-		await authPool.query("UPDATE customer_pairings SET code_expires_at = now() - interval '1 second' WHERE desk_assignment_id = $1", [assignmentId]);
-		expect(await pairCustomerDevice(authPool, next)).toBeNull();
-		const third = (await graphql(pairing, vars, owner)).data.createCustomerPairing.code;
-		const device = (await pairCustomerDevice(authPool, third))!;
-		await disconnectCustomerDevice(authPool, device);
-		expect(await customerView(authPool, device)).toBeNull();
-		expect(await (await state(device)).json()).toBeNull();
-		const finalCode = (await graphql(pairing, vars, owner)).data.createCustomerPairing.code;
-		const finalDevice = (await pairCustomerDevice(authPool, finalCode))!;
-		await graphql(release, { ticketId, id: assignmentId }, owner);
-		expect(await customerView(authPool, finalDevice)).toBeNull();
-		expect((await graphql(pairing, vars, owner)).errors).toBeDefined();
-	}, 15000);
+		// A newly started service takes over the desk; the earlier session keeps its data but leaves the tablet.
+		const nextTicket = randomUUID();
+		await issueTicket(authPool, nextTicket, 'lm');
+		await callTicket(authPool, nextTicket, ownerId);
+		await graphql(open, { ticketId: nextTicket }, owner);
+		await addServiceItem(authPool, nextTicket, ownerId, randomUUID(), 'Barang pelanggan berikutnya');
+		expect((await customerView(authPool, token)).items).toEqual([{ description: 'Barang pelanggan berikutnya', inspections: [] }]);
+		expect((await graphql(deskOf, { ticketId }, owner)).data.activeDesk).toBeNull();
+		// Reopening the earlier session does not move the desk; placing it explicitly does.
+		await graphql(open, { ticketId }, owner);
+		expect((await customerView(authPool, token)).items[0].description).toBe('Barang pelanggan berikutnya');
+		const place = 'mutation($ticketId: ID!, $id: ID!) { placeSessionAtMyDesk(ticketId: $ticketId, id: $id) { id desk_label tablet_connected } }';
+		for (const cookie of ['', other, finance]) expect((await graphql(place, { ticketId, id: randomUUID() }, cookie)).data?.placeSessionAtMyDesk ?? null).toBeNull();
+		const placed = (await graphql(place, { ticketId, id: randomUUID() }, owner)).data.placeSessionAtMyDesk;
+		expect(placed).toMatchObject({ desk_label: label, tablet_connected: true });
+		expect((await graphql(place, { ticketId, id: randomUUID() }, owner)).data.placeSessionAtMyDesk.id).toBe(placed.id);
+		expect((await customerView(authPool, token)).items[0].description).toBe('Cincin pelanggan');
+		// Releasing the desk returns the tablet to its welcome screen.
+		await graphql('mutation($ticketId: ID!, $id: ID!) { releaseDesk(ticketId: $ticketId, id: $id) { id } }', { ticketId, id: placed.id }, owner);
+		expect(await (await state(tablet)).json()).toBeNull();
+		expect((await graphql(select, { deskId: null }, owner)).data.selectMyDesk.desk).toBeNull();
+	}, 30000);
+	it('empties the customer tablet for placements of earlier days, a desk the CS leaves, a transfer and a removed tablet', async () => {
+		const admin = await signIn('admin'), owner = await signIn('cs'), other = await signIn('cs'), tablet = await signIn('customer_tablet'), spare = await signIn('customer_tablet');
+		const session = async (cookie: string) => (await auth.api.getSession({ headers: new Headers({ cookie }) }))!.user.id;
+		const [adminId, ownerId, otherId, tabletId, spareId] = [await session(admin), await session(owner), await session(other), await session(tablet), await session(spare)];
+		const deskId = randomUUID(), label = `Meja ${randomUUID().slice(0, 8)}`, renamed = `Meja ${randomUUID().slice(0, 8)}`;
+		await authPool.query('INSERT INTO service_desks (id, label, created_by) VALUES ($1, $2, $3)', [deskId, label, adminId]);
+		testDesks.add(deskId);
+		await setDeskTablet(authPool, deskId, tabletId);
+		const select = 'mutation($deskId: ID) { selectMyDesk(deskId: $deskId) { desk { id } } }';
+		const place = 'mutation($ticketId: ID!, $id: ID!) { placeSessionAtMyDesk(ticketId: $ticketId, id: $id) { desk_label tablet_connected } }';
+		const deskOf = 'query($ticketId: ID!) { activeDesk(ticketId: $ticketId) { desk_label } }';
+		const start = async () => {
+			const ticketId = randomUUID();
+			await issueTicket(authPool, ticketId, 'lm');
+			await callTicket(authPool, ticketId, ownerId);
+			await graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id } }', { ticketId }, owner);
+			return ticketId;
+		};
+		try {
+			expect((await graphql(select, { deskId }, owner)).data.selectMyDesk.desk.id).toBe(deskId);
+			const first = await start();
+			const token = tabletToken(tabletId);
+			expect(await customerView(authPool, token)).toMatchObject({ desk_label: label });
+			expect((await graphql('{ myDesk { desk { showing } } }', {}, owner)).data.myDesk.desk.showing).toMatch(/^LM-\d{3,}$/);
+			await expect(renameDesk(authPool, deskId, renamed)).rejects.toThrow('Desk in use');
+
+			// A placement left from an earlier day no longer shows, counts as active or keeps the desk busy.
+			await authPool.query("UPDATE service_desk_assignments SET assigned_at = now() - interval '1 day' WHERE ticket_id = $1 AND released_at IS NULL", [first]);
+			expect(await customerView(authPool, token)).toBeNull();
+			expect((await graphql(deskOf, { ticketId: first }, owner)).data.activeDesk).toBeNull();
+			expect((await graphql(select, { deskId }, other)).data.selectMyDesk.desk.id).toBe(deskId);
+			expect((await graphql(select, { deskId }, owner)).data.selectMyDesk.desk.id).toBe(deskId);
+			// Renaming releases the stale placement so the new name is free; showing the session again uses it.
+			await renameDesk(authPool, deskId, renamed);
+			expect((await authPool.query('SELECT 1 FROM service_desk_assignments WHERE ticket_id = $1 AND released_at IS NULL', [first])).rowCount).toBe(0);
+			expect((await graphql(place, { ticketId: first, id: randomUUID() }, owner)).data.placeSessionAtMyDesk).toEqual({ desk_label: renamed, tablet_connected: true });
+			expect(await customerView(authPool, token)).toMatchObject({ desk_label: renamed });
+
+			// The CS leaving the desk empties its tablet.
+			expect((await graphql(select, { deskId: null }, owner)).data.selectMyDesk.desk).toBeNull();
+			expect(await customerView(authPool, token)).toBeNull();
+			expect((await graphql(deskOf, { ticketId: first }, owner)).data.activeDesk).toBeNull();
+
+			// A transfer releases the previous CS's desk.
+			await graphql(select, { deskId }, owner);
+			expect((await graphql(place, { ticketId: first, id: randomUUID() }, owner)).data.placeSessionAtMyDesk.tablet_connected).toBe(true);
+			const version = (await authPool.query('SELECT intake_version FROM service_sessions WHERE ticket_id = $1', [first])).rows[0].intake_version;
+			await transferSession(authPool, adminId, randomUUID(), first, ownerId, otherId, version);
+			expect(await customerView(authPool, token)).toBeNull();
+			expect((await authPool.query('SELECT 1 FROM service_desk_assignments WHERE ticket_id = $1 AND released_at IS NULL', [first])).rowCount).toBe(0);
+
+			// A removed tablet stops showing; the replacement shows the session once it is shown again.
+			const second = await start();
+			expect(await customerView(authPool, token)).toMatchObject({ desk_label: renamed });
+			await setDeskTablet(authPool, deskId, null);
+			expect(await customerView(authPool, token)).toBeNull();
+			await expect(setDeskTablet(authPool, deskId, null)).rejects.toThrow('No tablet');
+			await setDeskTablet(authPool, deskId, spareId);
+			await expect(setDeskTablet(authPool, randomUUID(), spareId)).rejects.toThrow();
+			expect((await graphql(place, { ticketId: second, id: randomUUID() }, owner)).data.placeSessionAtMyDesk).toEqual({ desk_label: renamed, tablet_connected: true });
+			expect(await customerView(authPool, tabletToken(spareId))).toMatchObject({ desk_label: renamed });
+		} finally {
+			for (const cookie of [owner, other]) await graphql(select, { deskId: null }, cookie);
+		}
+	}, 30000);
 });

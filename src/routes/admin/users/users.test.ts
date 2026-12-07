@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from '../../../lib/server/auth';
 import { actions, load } from './+page.server';
@@ -8,7 +8,8 @@ import { issueTicket, callTicket } from '../../../lib/server/queue';
 import { openServiceSession } from '../../../lib/server/service-session';
 import { addServiceItem } from '../../../lib/server/service-items';
 import { assignDesk } from '../../../lib/server/service-desks';
-import { createCustomerPairing, pairCustomerDevice, customerView } from '../../../lib/server/customer-pairing';
+import { removeTestDesks } from '../../../lib/server/test-ticket-cleanup';
+import { connectTablet, customerView } from '../../../lib/server/customer-pairing';
 import { GET as getPhoto, POST as postPhoto } from '../../api/item-photos/+server';
 import { GET as getNote, POST as postNote } from '../../api/temporary-signed-notes/+server';
 import { GET as getIdentity, POST as saveIdentity } from '../../api/customer-identity/+server';
@@ -30,8 +31,9 @@ function event(cookie: string, values: Record<string, string>) {
 	return { request: new Request('http://localhost:5173/admin/users', { method: 'POST', headers: { cookie }, body: data }) } as Parameters<NonNullable<typeof actions.default>>[0];
 }
 
+const testDesks = new Set<string>();
 describe.skipIf(!local)('staff account management', () => {
-	afterAll(async () => { await authPool.end(); });
+	afterAll(async () => { await removeTestDesks(authPool, testDesks); await authPool.end(); });
 	it('requires admin and creates only CS, Finance or kiosk accounts without returning passwords', async () => {
 		const admin = await signIn('admin');
 		const cs = await signIn('cs');
@@ -98,8 +100,8 @@ describe.skipIf(!local)('staff account management', () => {
 		const request = (url: URL, cookie: string, method = 'GET') => new Request(url, { method, headers: { cookie, ...(method === 'POST' ? { origin: url.origin, 'content-type': 'image/png' } : {}) }, ...(method === 'POST' ? { body: bytes } : {}) });
 		await postPhoto({ request: request(photoUrl, previous, 'POST'), url: photoUrl } as Parameters<typeof postPhoto>[0]);
 		await postNote({ request: request(noteUrl, previous, 'POST'), url: noteUrl } as Parameters<typeof postNote>[0]);
-		const code = (await createCustomerPairing(authPool, ticketId, deskId, oldUser.id)).code;
-		const token = (await pairCustomerDevice(authPool, code))!;
+		const token = randomBytes(32).toString('base64url');
+		await connectTablet(authPool, deskId, token, oldUser.id);
 		const identityUrl = new URL(`http://localhost:5173/api/customer-identity?ticketId=${ticketId}`);
 		const identityGet = (cookie: string) => getIdentity({ request: new Request(identityUrl, { headers: { cookie } }), url: identityUrl } as Parameters<typeof getIdentity>[0]);
 		const identitySave = (cookie: string, version: number, nik = '1234567890123456') => saveIdentity({ request: new Request(identityUrl, { method: 'POST', headers: { cookie, origin: identityUrl.origin, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Pelanggan Uji', phone: '081234567890', nik, version }) }), url: identityUrl } as Parameters<typeof saveIdentity>[0]);
@@ -176,8 +178,10 @@ describe.skipIf(!local)('staff account management', () => {
 			expect(new Uint8Array(await response.arrayBuffer())).toEqual(bytes);
 		}
 		expect(await openServiceSession(authPool, ticketId, newUser.id)).toMatchObject({ ticket_id: ticketId });
-		const nextCode = (await createCustomerPairing(authPool, ticketId, deskId, newUser.id)).code;
-		const nextToken = (await pairCustomerDevice(authPool, nextCode))!;
+		expect((await authPool.query('SELECT 1 FROM service_desk_assignments WHERE ticket_id = $1 AND released_at IS NULL', [ticketId])).rowCount).toBe(0);
+		const nextToken = randomBytes(32).toString('base64url'), nextDesk = randomUUID();
+		await assignDesk(authPool, ticketId, newUser.id, nextDesk, `Meja ${randomUUID().slice(0, 8)}`);
+		await connectTablet(authPool, nextDesk, nextToken, newUser.id);
 		expect((await customerView(authPool, nextToken)).items[0].description).toBe('Cincin uji');
 	}, 30000);
 	it('only lets admins disable kiosk accounts, revokes sessions and allows reactivation', async () => {
@@ -208,5 +212,26 @@ describe.skipIf(!local)('staff account management', () => {
 		expect(await auth.api.getSession({ headers: new Headers({ cookie }) })).toBeNull();
 		expect(await (await state(cookie)).json()).toEqual({ active: false });
 		expect((await auth.api.signInEmail({ body: { email, password } })).user.id).toBe(created.user.id);
+	}, 30000);
+	it('lets admins register desks and one customer tablet per desk, and disable that tablet', async () => {
+		const admin = await signIn('admin');
+		const cs = await signIn('cs');
+		const label = `Meja ${randomUUID().slice(0, 8)}`;
+		for (const actor of ['', cs]) await expect(actions.default!(event(actor, { operation: 'create-desk', label }))).rejects.toMatchObject({ status: actor ? 403 : 303 });
+		expect(await actions.default!(event(admin, { operation: 'create-desk', label }))).toEqual({ deskMessage: `${label} ditambahkan.` });
+		expect(await actions.default!(event(admin, { operation: 'create-desk', label: ` ${label.toUpperCase()} ` }))).toMatchObject({ status: 400, data: { deskError: 'Nama meja sudah terdaftar.' } });
+		const deskId = (await authPool.query('SELECT id FROM service_desks WHERE label = $1', [label])).rows[0].id;
+		testDesks.add(deskId);
+		const tablet = { name: 'Tablet Uji', email: `${randomUUID()}@example.test`, password: `${randomUUID()}-${randomUUID()}`, role: 'customer_tablet' };
+		expect(await actions.default!(event(admin, tablet))).toMatchObject({ status: 400 });
+		expect(await actions.default!(event(admin, { ...tablet, deskId }))).toEqual({ success: true });
+		expect(await actions.default!(event(admin, { ...tablet, email: `${randomUUID()}@example.test`, deskId }))).toMatchObject({ status: 400, data: { message: 'Pilih meja yang belum memiliki tablet pelanggan.' } });
+		const created = (await authPool.query('SELECT u.id, u.role FROM customer_tablets t JOIN "user" u ON u.id = t.user_id WHERE t.desk_id = $1', [deskId])).rows[0];
+		expect(created.role).toBe('customer_tablet');
+		const login = await auth.api.signInEmail({ body: { email: tablet.email, password: tablet.password }, asResponse: true });
+		const cookie = login.headers.getSetCookie().map((value) => value.split(';')[0]).join('; ');
+		await expect(auth.api.signOut({ headers: new Headers({ cookie }) })).rejects.toBeDefined();
+		expect(await actions.default!(event(admin, { operation: 'disable-kiosk', userId: created.id }))).toEqual({ kioskMessage: 'Akun tablet pelanggan dinonaktifkan dan sesi dicabut.' });
+		expect(await auth.api.getSession({ headers: new Headers({ cookie }) })).toBeNull();
 	}, 30000);
 });

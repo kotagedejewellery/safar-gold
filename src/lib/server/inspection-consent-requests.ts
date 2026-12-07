@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { placedToday } from './desk-day';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -20,7 +21,7 @@ export async function inspectionConsentContext(pool: Pool, ticketId: string, act
 	const result = await pool.query(`SELECT t.lane,
 		(SELECT jsonb_build_object('id', p.id, 'body', p.body) FROM inspection_consent_publications p ORDER BY p.sequence DESC LIMIT 1) AS publication,
 		(SELECT jsonb_build_object('id', r.id, 'item_description', r.item_description, 'action_description', r.action_description,
-		  'created_at', r.created_at, 'decision', decision.decision, 'decided_at', decision.created_at, 'connected', (d.released_at IS NULL AND cp.device_hash = r.device_hash AND cp.device_expires_at > now() AND s.owner_id = r.created_by))
+		  'created_at', r.created_at, 'decision', decision.decision, 'decided_at', decision.created_at, 'connected', (${placedToday('d')} AND cp.device_hash = r.device_hash AND cp.device_expires_at > now() AND s.owner_id = r.created_by))
 		 FROM inspection_consent_requests r JOIN service_desk_assignments d ON d.id = r.assignment_id
 		 LEFT JOIN inspection_consent_decisions decision ON decision.request_id = r.id
 		 LEFT JOIN customer_pairings cp ON cp.desk_assignment_id = d.id WHERE r.ticket_id = s.ticket_id ORDER BY r.sequence DESC LIMIT 1) AS request
@@ -51,7 +52,7 @@ export async function createInspectionConsentRequest(pool: Pool, actor: string, 
 		const item = await client.query('SELECT description FROM service_items WHERE id = $1 AND ticket_id = $2', [itemId, ticketId]);
 		if (!item.rowCount) throw new Error('Item unavailable');
 		const device = await client.query(`SELECT d.id, p.device_hash FROM service_desk_assignments d JOIN customer_pairings p ON p.desk_assignment_id = d.id
-			WHERE d.ticket_id = $1 AND d.released_at IS NULL AND p.device_hash IS NOT NULL AND p.device_expires_at > now() FOR SHARE OF d, p`, [ticketId]);
+			WHERE d.ticket_id = $1 AND ${placedToday('d')} AND p.device_hash IS NOT NULL AND p.device_expires_at > now() FOR SHARE OF d, p`, [ticketId]);
 		if (!device.rowCount) throw new Error('Device unavailable');
 		await client.query(`INSERT INTO inspection_consent_requests (id, ticket_id, item_id, item_description, action_description, publication_id, assignment_id, device_hash, created_by)
 			VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`, [id, ticketId, itemId, item.rows[0].description, action.trim(), publicationId, device.rows[0].id, device.rows[0].device_hash, actor]);

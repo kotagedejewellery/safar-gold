@@ -11,7 +11,7 @@ export const auth = betterAuth({
 	database: authPool,
 	emailAndPassword: { enabled: true, disableSignUp: true, minPasswordLength: 12 },
 	rateLimit: { enabled: true },
-	plugins: [admin({ roles: { admin: adminAc, user: userAc, cs: userAc, finance: userAc, kiosk: userAc } }), {
+	plugins: [admin({ roles: { admin: adminAc, user: userAc, cs: userAc, finance: userAc, kiosk: userAc, customer_tablet: userAc } }), {
 		id: 'kiosk-sign-out',
 		endpoints: {
 			kioskSignOut: createAuthEndpoint('/kiosk-sign-out', { method: 'POST', requireHeaders: true }, async (ctx) => {
@@ -47,6 +47,8 @@ export const auth = betterAuth({
 			handler: createAuthMiddleware(async (ctx) => {
 				const session = await getSessionFromCtx(ctx, { disableCookieCache: true });
 				if (session?.user.role === 'kiosk') throw new APIError('FORBIDDEN', { message: 'Use kiosk logout' });
+				// A desk tablet stays signed in for customers; an administrator disables the account to sign it out.
+				if (session?.user.role === 'customer_tablet') throw new APIError('FORBIDDEN', { message: 'Desk tablet sign-out is managed by an administrator' });
 			})
 		}] }
 	}]

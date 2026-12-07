@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { placedToday } from './desk-day';
 
 export type QueueLane = 'lm' | 'perhiasan';
 
@@ -289,7 +290,7 @@ export async function myQueueDesk(pool: Pool, actorId: string) {
 		 s.service_stage, (s.customer_name IS NOT NULL AND s.customer_phone IS NOT NULL) AS identity_complete
 		 FROM queue_tickets t
 		 LEFT JOIN service_sessions s ON s.ticket_id = t.id
-		 LEFT JOIN service_desk_assignments d ON d.ticket_id = t.id AND d.released_at IS NULL
+		 LEFT JOIN service_desk_assignments d ON d.ticket_id = t.id AND ${placedToday('d')}
 		 LEFT JOIN customer_pairings p ON p.desk_assignment_id = d.id
 		 WHERE (s.owner_id = $1 AND s.cancelled_at IS NULL AND (d.id IS NOT NULL OR (t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
 		   AND NOT EXISTS (SELECT 1 FROM service_desk_assignments h WHERE h.ticket_id = t.id))))
@@ -310,7 +311,7 @@ export async function adminActiveServices(pool: Pool) {
 		 to_char(COALESCE(s.started_at, (SELECT max(e.called_at) FROM queue_call_events e WHERE e.ticket_id = t.id)) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS since
 		 FROM queue_tickets t
 		 LEFT JOIN service_sessions s ON s.ticket_id = t.id
-		 LEFT JOIN service_desk_assignments d ON d.ticket_id = t.id AND d.released_at IS NULL
+		 LEFT JOIN service_desk_assignments d ON d.ticket_id = t.id AND ${placedToday('d')}
 		 LEFT JOIN customer_pairings p ON p.desk_assignment_id = d.id
 		 LEFT JOIN "user" u ON u.id = COALESCE(s.owner_id, t.called_by)
 		 WHERE (s.ticket_id IS NOT NULL AND s.cancelled_at IS NULL AND (d.id IS NOT NULL OR (t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date

@@ -1,22 +1,17 @@
 <script lang="ts">
+	import { getContext, onMount } from 'svelte';
 	import { sessionReadonly } from '../../../lib/session-readonly';
 	const readonly = sessionReadonly();
-	import { getContext } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
-	import { onMount } from 'svelte';
 	let { ticketId }: { ticketId: string } = $props();
-	type Assignment = { id: string; desk_label: string; released_at: string | null };
+	type Assignment = { id: string; desk_label: string; released_at: string | null; tablet_connected: boolean | null };
+	type MyDesk = { label: string; has_tablet: boolean } | null;
 	let assignment = $state<Assignment | null>(null);
-	let pending = $state<{ id: string; label: string } | null>(null);
-	let label = $state('');
-	let loading = $state(true);
-	let loaded = $state(false);
-	let busy = $state(false);
-	let storageError = $state(false);
-	let message = $state('');
-	let success = $state('');
-	let pairCode = $state('');
-	let key = $derived(`safar-desk-pending-${ticketId}`);
+	let mine = $state<MyDesk>(null);
+	let loading = $state(true), loaded = $state(false), busy = $state(false);
+	let message = $state(''), success = $state('');
+	// The session is at the CS's own desk when the labels match; the tablet there then shows it.
+	let atMyDesk = $derived(Boolean(assignment && mine && assignment.desk_label.trim().toLowerCase() === mine.label.trim().toLowerCase()));
 
 	async function request(query: string, variables: Record<string, unknown>) {
 		const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
@@ -28,104 +23,82 @@
 	async function refresh() {
 		loading = true;
 		try {
-			const next = (await request('query($ticketId: ID!) { activeDesk(ticketId: $ticketId) { id desk_label released_at } }', { ticketId })).activeDesk;
-			if (assignment?.id !== next?.id) pairCode = '';
-			assignment = next; loaded = true;
+			const data = await request('query($ticketId: ID!) { activeDesk(ticketId: $ticketId) { id desk_label released_at tablet_connected } myDesk { desk { label has_tablet } } }', { ticketId });
+			assignment = data.activeDesk; mine = data.myDesk.desk; loaded = true; message = '';
 		}
-		catch { pairCode = ''; loaded = false; message = 'Penempatan meja tidak dapat dimuat. Periksa koneksi, lalu coba lagi.'; }
+		catch { loaded = false; message = 'Meja tidak dapat dimuat. Periksa koneksi, lalu coba lagi.'; }
 		finally { loading = false; }
 	}
 
-	async function assign() {
-		if (busy || storageError || (assignment && !pending)) return;
-		message = ''; success = '';
+	async function place() {
+		if (!mine || busy) return;
+		if (assignment && !(await confirmAction(`Pindahkan pelayanan ini ke ${mine.label}? Pelayanan lain yang sedang tampil di meja itu dilepas dari meja; datanya tetap tersimpan.`))) return;
+		busy = true; message = ''; success = '';
 		try {
-			if (!pending) {
-				const next = { id: crypto.randomUUID(), label: label.trim() };
-				if (!next.label) return;
-				sessionStorage.setItem(key, JSON.stringify(next)); pending = next;
-			}
-		} catch { message = 'Penyimpanan browser tidak tersedia. Permintaan belum dikirim.'; return; }
-		busy = true;
-		try {
-			const result = await request('mutation($ticketId: ID!, $id: ID!, $label: String!) { assignDesk(ticketId: $ticketId, id: $id, label: $label) { id desk_label released_at } }', { ticketId, ...pending });
-			if (!result.assignDesk) throw new Error('DESK_BUSY');
-			sessionStorage.removeItem(key); pending = null; label = '';
-			success = result.assignDesk.released_at ? 'Penempatan ini sudah dilepas. Muat ulang untuk melihat keadaan terbaru.' : 'Meja berhasil ditempatkan.';
-			await refresh();
-		} catch (error) {
-			if (error instanceof Error && error.message === 'DESK_BUSY') {
-				try { sessionStorage.removeItem(key); pending = null; }
-				catch { storageError = true; }
-				message = 'Meja atau sesi sudah digunakan. Muat ulang dan pilih meja lain jika diperlukan.';
-				await refresh();
-			} else message = 'Hasil penempatan belum dapat dipastikan. Gunakan Coba lagi pada tab ini.';
-		} finally { busy = false; }
+			const result = await request('mutation($ticketId: ID!, $id: ID!) { placeSessionAtMyDesk(ticketId: $ticketId, id: $id) { id } }', { ticketId, id: crypto.randomUUID() });
+			if (!result.placeSessionAtMyDesk) throw new Error('Desk busy');
+			success = `Pelayanan tampil di ${mine.label}.`;
+		} catch { message = 'Pelayanan belum dapat ditempatkan. Muat ulang, lalu coba lagi.'; }
+		finally { busy = false; await refresh(); }
 	}
 
+	// Finishing at the desk empties the customer tablet so the next customer never sees this service.
 	async function release() {
-		if (!assignment || busy || !(await confirmAction(`Lepas ${assignment.desk_label} dari sesi ini? Data sesi tetap tersimpan.`))) return;
-		busy = true; message = ''; success = ''; pairCode = '';
+		if (!assignment || busy || !(await confirmAction(`Selesai melayani di ${assignment.desk_label}? Tablet pelanggan dikosongkan dan kembali ke layar sambutan. Data sesi tetap tersimpan dan dapat ditampilkan lagi.`))) return;
+		busy = true; message = ''; success = '';
 		try {
 			await request('mutation($ticketId: ID!, $id: ID!) { releaseDesk(ticketId: $ticketId, id: $id) { id released_at } }', { ticketId, id: assignment.id });
-			success = 'Meja dilepas; data sesi tetap tersimpan.';
-			await refresh();
-		} catch { message = 'Pelepasan belum dapat dipastikan. Muat ulang dan coba lagi jika meja masih terpasang.'; }
-		finally { busy = false; }
+			success = 'Tablet dikosongkan; data sesi tetap tersimpan.';
+		} catch { message = 'Pengosongan tablet belum dapat dipastikan. Muat ulang dan coba lagi jika sesi masih tampil.'; }
+		finally { busy = false; await refresh(); }
 	}
 
-	async function createPairing() {
-		if (!assignment || busy || !(await confirmAction('Buat kode baru? Tablet pelanggan yang sebelumnya terhubung ke meja ini akan terputus.'))) return;
-		busy = true; message = ''; success = ''; pairCode = '';
-		try {
-			const result = await request('mutation($ticketId: ID!, $assignmentId: ID!) { createCustomerPairing(ticketId: $ticketId, assignmentId: $assignmentId) { code } }', { ticketId, assignmentId: assignment.id });
-			pairCode = result.createCustomerPairing.code;
-		} catch { message = 'Kode belum dapat dibuat. Periksa koneksi dan penempatan meja, lalu coba lagi.'; }
-		finally { busy = false; }
-	}
-
+	// Desk and tablet status follow changes made elsewhere (another tab, the dashboard, a transfer).
 	onMount(() => {
-		try {
-			const saved = sessionStorage.getItem(key);
-			if (saved) {
-				const value = JSON.parse(saved);
-				if (typeof value.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(value.id) || typeof value.label !== 'string' || !value.label.trim() || value.label.length > 40) throw new Error('Invalid pending assignment');
-				pending = value; label = value.label;
-			}
-		} catch { storageError = true; message = 'Data permintaan meja tidak dapat dibaca. Hubungi administrator.'; }
 		void refresh();
+		const timer = setInterval(() => { if (!busy && document.visibilityState === 'visible') void refresh(); }, 10000);
+		return () => clearInterval(timer);
 	});
 </script>
 
-<div class="desk" data-unsaved={Boolean(!assignment && (label || pending))}>
-	<h3>Meja pelayanan</h3>
-	<p>Gunakan nama meja yang sama untuk setiap perangkat di meja tersebut.</p>
-	{#if message}<p class="error" role="alert">{message}</p>{/if}
-	{#if success}<p role="status">{success}</p>{/if}
-	{#if loading}<p>Memuat meja…</p>{:else if loaded && assignment}<p>Meja aktif: <strong>{assignment.desk_label}</strong></p><button class="secondary" disabled={busy || pending !== null} onclick={release}>Lepas meja</button><button class="secondary" disabled={busy || pending !== null} onclick={createPairing}>Buat kode tablet pelanggan</button>{:else if loaded}<p>Belum ada meja yang ditempatkan.</p>{/if}
-	{#if pairCode}<p>Kode sekali pakai (berlaku 10 menit): <strong class="code">{pairCode}</strong></p><p>Masukkan kode pada halaman tablet pelanggan. Jangan bagikan kepada orang lain.</p>{/if}
-	{#if loaded && (!assignment || pending)}
-		<form onsubmit={(event) => { event.preventDefault(); void assign(); }}>
-			<label>Nama meja<input required maxlength="40" placeholder="Contoh: Meja 2" aria-describedby="desk-public-note" bind:value={label} disabled={busy || storageError || pending !== null || readonly()} /></label>
-			<p id="desk-public-note" class="public-note">Nama meja tampil di TV antrean dan dibacakan oleh suara panggilan. Jangan tulis nama atau data pelanggan.</p>
-			<button disabled={loading || busy || storageError || readonly()}>{pending ? 'Coba lagi' : 'Tempatkan meja'}</button>
-		</form>
+<div class="desk" aria-labelledby="desk-title-{ticketId}" role="group">
+	<span class="title" id="desk-title-{ticketId}">Meja &amp; tablet pelanggan</span>
+	{#if loading && !loaded}<span class="note">Memuat meja…</span>
+	{:else if loaded}
+		{#if assignment}
+			<span class="status"><strong>{assignment.desk_label}</strong>
+				<span class="chip" class:ok={assignment.tablet_connected} class:warn={!assignment.tablet_connected}>{assignment.tablet_connected ? 'Tablet pelanggan menampilkan sesi ini' : 'Tidak ada tablet pelanggan di meja ini'}</span></span>
+		{:else if mine}
+			<span class="chip warn">Belum tampil di tablet {mine.label}</span>
+		{:else}
+			<span class="chip warn">Belum tampil di tablet pelanggan</span>
+		{/if}
+		<span class="actions">
+			{#if mine && (!atMyDesk || (mine.has_tablet && !assignment?.tablet_connected))}<button disabled={busy || readonly()} onclick={place}>{busy ? 'Menempatkan…' : `Tampilkan di ${mine.label}`}</button>{/if}
+			{#if assignment}<button class="secondary" disabled={busy} onclick={release}>Selesai di meja</button>{/if}
+			{#if message}<button class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang meja</button>{/if}
+		</span>
+		{#if !mine}<span class="note">Pilih meja Anda di <a href="/admin">dashboard</a> agar pelayanan tampil di tablet pelanggan.</span>{/if}
+	{:else}
+		<button class="secondary" disabled={loading} onclick={refresh}>Muat ulang meja</button>
 	{/if}
-	<button class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang meja</button>
+	{#if message}<p class="error" role="alert">{message}</p>{/if}
+	{#if success}<p class="note" role="status">{success}</p>{/if}
 </div>
 
 <style>
-	.desk { margin-top: 24px; padding: 20px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
-	h3 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.25rem; }
-	p { color: #606060; line-height: 1.5; }
-	form, label { display: grid; gap: 12px; }
-	label { gap: 6px; font-weight: 600; }
-	input { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; }
-	button { min-height: 48px; margin: 8px 8px 0 0; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }
+	/* A compact strip in the session header: where the service shows, and the desk actions. */
+	.desk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #ece4d3; }
+	.title { color: #526070; font-size: .8rem; font-weight: 700; }
+	.status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: #182332; }
+	.chip { padding: 4px 10px; border-radius: 99px; background: #efe9da; color: #3f4b5a; font-size: .8rem; font-weight: 700; }
+	.chip.ok { background: #dcefe0; color: #22543a; } .chip.warn { background: #f8e2c2; color: #7a4b06; }
+	.actions { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+	button { min-height: 44px; padding: 8px 16px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }
 	button:disabled { opacity: .55; cursor: not-allowed; }
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }
-	button:focus-visible, input:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
-	.error { padding: 12px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }
-	.public-note { margin: 0; color: #5b4a1d; font-size: .875rem; }
-	.code { color: #1a1a1a; overflow-wrap: anywhere; letter-spacing: .04em; }
+	button:focus-visible, a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	.note { flex-basis: 100%; margin: 0; color: #526070; font-size: .85rem; } .note a { color: #71520b; font-weight: 700; text-underline-offset: 4px; }
+	.error { flex-basis: 100%; margin: 0; padding: 10px 12px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }
+	@media (max-width: 600px) { .actions { margin-left: 0; } }
 </style>

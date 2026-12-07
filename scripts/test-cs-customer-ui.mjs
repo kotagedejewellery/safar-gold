@@ -75,6 +75,7 @@ try {
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Simpan identitas"'));
 	run('wait', '1500');
+	if (value('document.querySelector(".session-title .customer")?.textContent ?? ""') !== 'Pelanggan CRM Uji') throw new Error('Saved customer name must show in the session header');
 	if (!value('document.querySelector(".consent").textContent').includes('Dicatat')) throw new Error('Consent not recorded: ' + value('JSON.stringify([...document.querySelectorAll(".identity input")].map((i) => [i.type, i.value, i.checked, i.validity.valid]))'));
 	run('eval', `(() => { const form = [...document.querySelectorAll('form.intake')].find((f) => f.querySelector('h2')?.textContent.startsWith('Data awal')); const [source, ownership] = form.querySelectorAll('select'); source.value = 'Lainnya'; source.dispatchEvent(new Event('change', { bubbles: true })); ownership.value = 'Warisan'; ownership.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
 	run('wait', 'input[placeholder^="Contoh: pameran"]');

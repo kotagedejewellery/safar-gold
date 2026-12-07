@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { error, fail, redirect } from '@sveltejs/kit';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -15,7 +16,15 @@ export const load: PageServerLoad = async ({ request, url }) => {
 	const page = /^\d{1,6}$/.test(pageValue) ? Math.max(1, Number(pageValue)) : 1;
 	const limit = 50;
 	const result = await auth.api.listUsers({ headers: request.headers, query: { limit, offset: (page - 1) * limit, sortBy: 'createdAt', sortDirection: 'desc' } });
-	return { users: result.users.map(({ id, name, email, role, banned }) => ({ id, name, email, role, banned: banned === true })), page, hasNext: page * limit < result.total };
+	const { authPool } = await import('../../../lib/server/auth');
+	const desks = await authPool.query(
+		`SELECT k.id, k.label, u.name AS tablet, u.banned IS TRUE AS tablet_disabled
+		 FROM service_desks k LEFT JOIN customer_tablets t ON t.desk_id = k.id LEFT JOIN "user" u ON u.id = t.user_id
+		 ORDER BY lower(btrim(k.label)), k.id`
+	);
+	// Tablet accounts without a desk, e.g. after a tablet was taken off its desk.
+	const spareTablets = await authPool.query(`SELECT u.id, u.name FROM "user" u WHERE u.role = 'customer_tablet' AND NOT EXISTS (SELECT 1 FROM customer_tablets t WHERE t.user_id = u.id) ORDER BY lower(u.name), u.id`);
+	return { users: result.users.map(({ id, name, email, role, banned }) => ({ id, name, email, role, banned: banned === true })), page, hasNext: page * limit < result.total, spareTablets: spareTablets.rows as { id: string; name: string }[], desks: desks.rows as { id: string; label: string; tablet: string | null; tablet_disabled: boolean }[] };
 };
 
 export const actions: Actions = {
@@ -23,6 +32,37 @@ export const actions: Actions = {
 		const auth = await adminAuth(request);
 		const form = await request.formData();
 		const operation = String(form.get('operation') ?? 'create');
+		if (operation === 'create-desk') {
+			const label = String(form.get('label') ?? '').trim();
+			if (!label || label.length > 40) return fail(400, { deskError: 'Isi nama meja, maksimal 40 karakter.', label });
+			const { authPool } = await import('../../../lib/server/auth');
+			const session = await auth.api.getSession({ headers: request.headers });
+			try { await authPool.query('INSERT INTO service_desks (id, label, created_by) VALUES ($1, $2, $3)', [randomUUID(), label, session!.user.id]); }
+			catch (cause) {
+				if (typeof cause === 'object' && cause !== null && 'code' in cause && cause.code === '23505') return fail(400, { deskError: 'Nama meja sudah terdaftar.', label });
+				return fail(400, { deskError: 'Meja belum dapat dibuat. Coba lagi.', label });
+			}
+			return { deskMessage: `${label} ditambahkan.` };
+		}
+		if (operation === 'rename-desk' || operation === 'unbind-tablet' || operation === 'bind-tablet') {
+			const deskId = String(form.get('deskId') ?? '');
+			const { authPool } = await import('../../../lib/server/auth');
+			const { renameDesk, setDeskTablet } = await import('../../../lib/server/service-desks');
+			try {
+				if (operation === 'rename-desk') {
+					const label = String(form.get('label') ?? '').trim();
+					if (!label || label.length > 40) return fail(400, { deskError: 'Isi nama meja, maksimal 40 karakter.', label: '' });
+					await renameDesk(authPool, deskId, label);
+					return { deskMessage: `Nama meja diubah menjadi ${label}.` };
+				}
+				await setDeskTablet(authPool, deskId, operation === 'bind-tablet' ? String(form.get('userId') ?? '') : null);
+				return { deskMessage: operation === 'bind-tablet' ? 'Tablet dipasang di meja. Tablet menampilkan pelayanan berikutnya di meja ini.' : 'Tablet dilepas dari meja; akunnya tetap ada dan dapat dipasang di meja lain.' };
+			} catch (cause) {
+				if (typeof cause === 'object' && cause !== null && 'code' in cause && cause.code === '23505') return fail(400, { deskError: 'Nama meja sudah terdaftar.', label: '' });
+				const reason = cause instanceof Error ? cause.message : '';
+				return fail(400, { deskError: reason === 'Desk in use' ? 'Meja sedang menampilkan pelayanan hari ini. Selesaikan pelayanan di meja itu dulu, lalu ubah namanya.' : reason === 'Tablet unavailable' ? 'Akun tablet tersebut sudah terpasang di meja lain atau tidak tersedia.' : 'Perubahan meja belum dapat disimpan. Muat ulang halaman dan coba lagi.', label: '' });
+			}
+		}
 		if (operation === 'disable-staff' || operation === 'enable-staff') {
 			const userId = String(form.get('userId') ?? '');
 			if (!userId || userId.length > 128) return fail(400, { staffError: 'Akun petugas tidak tersedia.' });
@@ -39,9 +79,10 @@ export const actions: Actions = {
 			if (!userId || userId.length > 128) return fail(400, { kioskError: 'Akun kios tidak tersedia.' });
 			try {
 				const user = await auth.api.getUser({ headers: request.headers, query: { id: userId } });
-				if (user.role !== 'kiosk') return fail(400, { kioskError: 'Tindakan ini hanya untuk akun kios.' });
+				if (user.role !== 'kiosk' && user.role !== 'customer_tablet') return fail(400, { kioskError: 'Tindakan ini hanya untuk akun kios dan tablet pelanggan.' });
 				if (operation === 'disable-kiosk') await auth.api.banUser({ headers: request.headers, body: { userId, banReason: 'Akses kios dinonaktifkan administrator' } });
 				else await auth.api.unbanUser({ headers: request.headers, body: { userId } });
+				if (user.role === 'customer_tablet') return { kioskMessage: operation === 'disable-kiosk' ? 'Akun tablet pelanggan dinonaktifkan dan sesi dicabut.' : 'Akun tablet pelanggan diaktifkan. Tablet perlu masuk kembali.' };
 				return { kioskMessage: operation === 'disable-kiosk' ? 'Akun kios dinonaktifkan dan sesi dicabut.' : 'Akun kios diaktifkan. Kios perlu masuk kembali.' };
 			} catch { return fail(400, { kioskError: 'Status kios belum dapat dipastikan. Muat ulang daftar dan periksa kembali.' }); }
 		}
@@ -50,13 +91,25 @@ export const actions: Actions = {
 		const email = String(form.get('email') ?? '').trim();
 		const password = String(form.get('password') ?? '');
 		const role = String(form.get('role') ?? '');
-		if (!name || name.length > 200 || !email || email.length > 254 || password.length < 12 || password.length > 128 || (role !== 'cs' && role !== 'finance' && role !== 'kiosk')) {
+		const deskId = String(form.get('deskId') ?? '');
+		if (!name || name.length > 200 || !email || email.length > 254 || password.length < 12 || password.length > 128 || !['cs', 'finance', 'kiosk', 'customer_tablet'].includes(role)) {
 			return fail(400, { message: 'Periksa nama, email, peran, dan kata sandi 12–128 karakter.', name, email, role });
 		}
+		// A customer tablet belongs to exactly one desk that has no tablet yet.
+		const { authPool } = await import('../../../lib/server/auth');
+		if (role === 'customer_tablet') {
+			const free = /^[0-9a-f-]{36}$/i.test(deskId) ? await authPool.query('SELECT 1 FROM service_desks k WHERE k.id = $1 AND NOT EXISTS (SELECT 1 FROM customer_tablets t WHERE t.desk_id = k.id)', [deskId]) : null;
+			if (!free?.rowCount) return fail(400, { message: 'Pilih meja yang belum memiliki tablet pelanggan.', name, email, role });
+		}
+		let userId: string;
 		try {
-			await auth.api.createUser({ headers: request.headers, body: { name, email, password, role } });
+			userId = (await auth.api.createUser({ headers: request.headers, body: { name, email, password, role: role as 'cs' } })).user.id;
 		} catch {
 			return fail(400, { message: 'Akun tidak dapat dibuat. Periksa email dan kata sandi; email mungkin sudah terdaftar.', name, email, role });
+		}
+		if (role === 'customer_tablet') {
+			try { await authPool.query('INSERT INTO customer_tablets (user_id, desk_id) VALUES ($1, $2)', [userId, deskId]); }
+			catch { return fail(400, { message: 'Akun dibuat, tetapi meja tersebut baru saja mendapat tablet lain. Nonaktifkan akun ini dan buat ulang dengan meja lain.', name, email, role }); }
 		}
 		return { success: true };
 	}

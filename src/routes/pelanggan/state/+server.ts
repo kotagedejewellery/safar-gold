@@ -1,9 +1,9 @@
 import { json } from '@sveltejs/kit';
-import { authPool } from '../../../lib/server/auth';
-import { customerView } from '../../../lib/server/customer-pairing';
+import { tabletState } from '../../../lib/server/customer-tablet';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = async ({ cookies }) => {
-	const token = cookies.get('safar_customer_device');
-	return json(token ? await customerView(authPool, token) : null, { headers: { 'cache-control': 'private, no-store' } });
+export const GET: RequestHandler = async ({ request }) => {
+	const state = await tabletState(request.headers);
+	if (state.status !== 'ready') return json(null, { status: 401, headers: { 'cache-control': 'private, no-store' } });
+	return json(state.view, { headers: { 'cache-control': 'private, no-store' } });
 };

@@ -3,6 +3,8 @@
 	import { getContext } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { onMount, tick } from 'svelte';
+	import { goto } from '$app/navigation';
+	const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 	import { discoverySources, goldOwnerships, joinChoice, maxDetailLength, other, splitChoice } from '../../../lib/intake-options';
 	import ServiceItems from './ServiceItems.svelte';
 	import DeskAssignment from './DeskAssignment.svelte';
@@ -63,6 +65,11 @@
 	let intakeMessage = $state('');
 	let intakeError = $state('');
 	// Cancelling a session the customer will not continue: reason required, the session then becomes read-only.
+	// The open session is its own workspace: three steps as tabs, with stage, desk and prices beside them.
+	type SessionTab = 'customer' | 'items' | 'draft';
+	const sessionTabs: { id: SessionTab; label: string }[] = [{ id: 'customer', label: 'Pelanggan' }, { id: 'items', label: 'Barang & pemeriksaan' }, { id: 'draft', label: 'Draf order' }];
+	let tab = $state<SessionTab>('customer');
+	let customerName = $state('');
 	let payoutDirty = $state(false), cancelOpen = $state(false), cancelReason = $state(''), cancelError = $state('');
 	provideSessionReadonly(() => Boolean(selected?.cancelled_at));
 	const cancelledAt = (value: string) => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
@@ -98,9 +105,9 @@
 
 	async function refresh() { await loadPage(cursors); }
 
-	async function selectSession(ticketId: string) {
+	async function selectSession(ticketId: string, openTab: SessionTab = 'customer', confirmed = false) {
 		if (intakeBusy) return;
-		if (selected && document.querySelector('[data-unsaved="true"]') && !(await confirmAction('Perubahan belum disimpan. Muat sesi dan buang perubahan tersebut?'))) return;
+		if (!confirmed && selected && document.querySelector('[data-unsaved="true"]') && !(await confirmAction('Perubahan belum disimpan. Muat sesi dan buang perubahan tersebut?'))) return;
 		intakeBusy = true;
 		intakeError = '';
 		intakeMessage = '';
@@ -108,8 +115,10 @@
 		try {
 			const result = await graphql('query($ticketId: ID!) { serviceIntake(ticketId: $ticketId) { ticket_id lane number service_date discovery_source gold_ownership item_count intake_version transaction_intent cancelled_at cancel_reason } }', { ticketId });
 			if (!result.serviceIntake) throw new Error('Session unavailable');
-			if (selected?.ticket_id !== ticketId) { identityDirty = false; payoutDirty = false; cancelOpen = false; cancelReason = ''; cancelError = ''; }
+			const changed = selected?.ticket_id !== ticketId;
+			if (changed) { identityDirty = false; payoutDirty = false; cancelOpen = false; cancelReason = ''; cancelError = ''; tab = openTab; customerName = ''; }
 			selected = result.serviceIntake;
+			if (changed) { if (linkedSession() !== ticketId) void goto(`/admin/antrean?sesi=${ticketId}`, { shallow: true, state: {} }).catch(() => { /* the address stays as it was */ }); window.scrollTo({ top: 0 }); }
 			({ choice: sourceChoice, detail: sourceDetail } = splitChoice(selected!.discovery_source, discoverySources));
 			({ choice: ownershipChoice, detail: ownershipDetail } = splitChoice(selected!.gold_ownership, goldOwnerships));
 			itemCount = selected!.item_count ?? undefined;
@@ -117,6 +126,45 @@
 		} catch {
 			intakeError = 'Sesi tidak dapat dimuat. Periksa koneksi atau akses Anda, lalu coba lagi.';
 		} finally { intakeBusy = false; }
+	}
+
+	function leaveSession() {
+		selected = null; identityDirty = false; payoutDirty = false; cancelOpen = false; cancelReason = ''; cancelError = ''; intakeError = ''; customerName = '';
+	}
+
+	// Browser Back and Forward move between the list and opened sessions; unsaved changes are confirmed first.
+	// Shallow history entries do not change SvelteKit's page URL, so the address bar is read directly.
+	const linkedSession = () => new URL(location.href).searchParams.get('sesi');
+	function onHistory() {
+		const linked = linkedSession();
+		if (linked !== (selected?.ticket_id ?? null)) void followHistory(linked);
+	}
+
+	async function followHistory(linked: string | null) {
+		if (selected && document.querySelector('[data-unsaved="true"]') && !(await confirmAction('Perubahan belum disimpan. Tinggalkan sesi ini dan buang perubahan tersebut?'))) {
+			await goto(`/admin/antrean?sesi=${selected.ticket_id}`, { shallow: true, state: {} }).catch(() => undefined);
+			return;
+		}
+		if (!linked) { leaveSession(); void refresh(); void loadSessions(sessionCursors); void loadPendingInspections([null]); }
+		else if (uuidPattern.test(linked)) await selectSession(linked, 'customer', true);
+	}
+
+	async function closeSession() {
+		if (!selected || intakeBusy) return;
+		if (document.querySelector('[data-unsaved="true"]') && !(await confirmAction('Perubahan belum disimpan. Kembali ke daftar antrean dan buang perubahan tersebut?'))) return;
+		leaveSession();
+		if (linkedSession()) void goto('/admin/antrean', { shallow: true, state: {} }).catch(() => { /* the address stays as it was */ });
+		void refresh(); void loadSessions(sessionCursors); void loadPendingInspections([null]);
+		window.scrollTo({ top: 0 });
+	}
+
+	function tabKey(event: KeyboardEvent) {
+		const index = sessionTabs.findIndex((item) => item.id === tab);
+		const next = event.key === 'ArrowRight' ? index + 1 : event.key === 'ArrowLeft' ? index - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? sessionTabs.length - 1 : null;
+		if (next === null) return;
+		event.preventDefault();
+		tab = sessionTabs[(next + sessionTabs.length) % sessionTabs.length].id;
+		void tick().then(() => document.getElementById(`tab-${tab}`)?.focus());
 	}
 
 	async function cancelSession() {
@@ -331,8 +379,10 @@
 		try {
 			await graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id started_at } }', { ticketId: ticket.id });
 			tickets = tickets.map((entry) => entry.id === ticket.id ? { ...entry, can_change_absence: false } : entry);
-			serviceMessage = `Sesi ${number(ticket)} tersimpan dan menjadi tanggung jawab Anda. Pilih sesi pada daftar untuk mengisi data awal.`;
-			await loadSessions([null]);
+			void loadSessions([null]);
+			callingId = null;
+			await selectSession(ticket.id);
+			if (selected?.ticket_id !== ticket.id) serviceMessage = `Sesi ${number(ticket)} tersimpan dan menjadi tanggung jawab Anda. Buka dari daftar Sesi saya.`;
 		} catch {
 			message = 'Sesi belum dapat dibuka. Periksa koneksi dan pastikan Anda CS yang memanggil nomor ini, lalu coba lagi.';
 		} finally {
@@ -378,7 +428,9 @@
 		void loadPendingInspections([null]);
 		// Deep link from the CS dashboard; the server still enforces session ownership.
 		const linked = new URL(location.href).searchParams.get('sesi');
-		if (linked && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(linked)) void selectSession(linked).then(async () => { await tick(); document.getElementById(selected ? 'pelayanan-aktif' : 'sesi-saya')?.scrollIntoView(); });
+		if (linked && uuidPattern.test(linked)) void selectSession(linked).then(async () => { await tick(); if (!selected) document.getElementById('sesi-saya')?.scrollIntoView(); });
+		window.addEventListener('popstate', onHistory);
+		return () => window.removeEventListener('popstate', onHistory);
 	});
 
 	function label(lane: Lane) { return lane === 'lm' ? 'Logam mulia' : 'Perhiasan'; }
@@ -388,8 +440,8 @@
 <svelte:head><title>Nomor antrean — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main data-unsaved={Boolean(selected && (identityDirty || payoutDirty || source !== normalized(selected.discovery_source, discoverySources) || ownership !== normalized(selected.gold_ownership, goldOwnerships) || (itemCount ?? null) !== selected.item_count || intent !== (selected.transaction_intent ?? '')))}>
 
-	<section class="admin-workspace">
-		<h1>Nomor antrean</h1>
+	<section class="admin-workspace" class:in-session={Boolean(selected)}>
+		{#if !selected}<h1>Nomor antrean</h1>
 		<p class="intro">Buat nomor dan catat pemanggilan pelanggan. Nomor yang dipanggil ditampilkan di TV.</p>
 		<div class="actions" aria-label="Buat nomor antrean">
 			<button class="lane-button lane-lm" disabled={saving || storageError || (pending !== null && pending.lane !== 'lm')} onclick={() => issue('lm')}>
@@ -398,15 +450,16 @@
 			<button class="lane-button lane-perhiasan" disabled={saving || storageError || (pending !== null && pending.lane !== 'perhiasan')} onclick={() => issue('perhiasan')}>
 				{saving && pending?.lane === 'perhiasan' ? 'Memproses…' : pending?.lane === 'perhiasan' ? 'Coba lagi · Perhiasan' : 'Buat nomor · Perhiasan'}
 			</button>
-		</div>
+		</div>{/if}
 		{#if message}<p class="message" role="alert">{message}</p>{/if}
 		{#if pendingRecall}<div class="message"><p>Hasil panggilan ulang sebelumnya belum dapat dipastikan.</p><button class="secondary" disabled={callingId !== null} onclick={() => recall(pendingRecall!.ticketId)}>Coba lagi panggilan</button><button class="secondary" disabled={callingId !== null} onclick={discardRecall}>Hapus permintaan tertunda</button></div>{/if}
 		{#if pendingAbsence}<div class="message"><p>Hasil perubahan status sebelumnya belum dapat dipastikan.</p><button class="secondary" disabled={callingId !== null} onclick={() => changeAbsence(pendingAbsence!.ticketId, pendingAbsence!.action)}>Coba lagi perubahan status</button><button class="secondary" disabled={callingId !== null} onclick={discardAbsence}>Hapus permintaan tertunda</button></div>{/if}
 		{#if pendingCancellation}<div class="message"><p>Hasil pembatalan atau pemulihan belum dapat dipastikan.</p><button class="secondary" disabled={callingId !== null} onclick={() => changeCancellation(pendingCancellation!.ticketId, pendingCancellation!.action)}>Coba lagi pembatalan</button><button class="secondary" disabled={callingId !== null} onclick={discardCancellation}>Hapus permintaan tertunda</button></div>{/if}
 		{#if serviceMessage}<p role="status">{serviceMessage}</p>{/if}
-		{#if issued}<div class="issued issued-{issued.lane}" role="status"><span>Nomor berhasil dibuat</span><strong>{number(issued)}</strong><span>{label(issued.lane)} · {issued.service_date}</span>{#if issued.status === "waiting" || issued.status === "called"}<a href={`/admin/antrean/tiket/${issued.id}`}>Buka tiket untuk dicetak</a>{/if}</div>{/if}
+		{#if issued && !selected}<div class="issued issued-{issued.lane}" role="status"><span>Nomor berhasil dibuat</span><strong>{number(issued)}</strong><span>{label(issued.lane)} · {issued.service_date}</span>{#if issued.status === "waiting" || issued.status === "called"}<a href={`/admin/antrean/tiket/${issued.id}`}>Buka tiket untuk dicetak</a>{/if}</div>{/if}
+		<div class="queue-lists">
 		<div class="page-grid queue-grid"><div class="page-panel"><div class="panel-heading" id="pemeriksaan-tertunda"><div><h2>Pemeriksaan tertunda saya</h2><p>Catatan terakhir yang berstatus tertunda, termasuk sesi dari hari sebelumnya. Langkah yang belum dicatat tidak ditampilkan.</p></div><button class="secondary" disabled={inspectionsLoading} onclick={() => loadPendingInspections([null])}>Muat ulang pemeriksaan tertunda</button></div>
-		{#if inspectionsError}<p class="message" role="alert">{inspectionsError}</p>{:else if inspectionsLoading}<p>Memuat pemeriksaan tertunda…</p>{:else if inspections.length === 0}<p class="empty">Tidak ada catatan pemeriksaan tertunda.</p>{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Tanggal antrean</th><th>Barang</th><th>Tahap dan pemeriksaan</th><th>Tindakan</th></tr></thead><tbody>{#each inspections as inspection (inspection.id)}<tr><td>{number(inspection)}</td><td>{inspection.service_date}</td><td>{inspection.description}</td><td>{inspection.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {inspectionKinds[inspection.kind]}</td><td><button class="secondary" disabled={intakeBusy} onclick={() => selectSession(inspection.ticket_id)} aria-label={`Buka sesi ${number(inspection)} tanggal ${inspection.service_date}`}>Buka sesi</button></td></tr>{/each}</tbody></table></div>{/if}
+		{#if inspectionsError}<p class="message" role="alert">{inspectionsError}</p>{:else if inspectionsLoading}<p>Memuat pemeriksaan tertunda…</p>{:else if inspections.length === 0}<p class="empty">Tidak ada catatan pemeriksaan tertunda.</p>{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Tanggal antrean</th><th>Barang</th><th>Tahap dan pemeriksaan</th><th>Tindakan</th></tr></thead><tbody>{#each inspections as inspection (inspection.id)}<tr><td>{number(inspection)}</td><td>{inspection.service_date}</td><td>{inspection.description}</td><td>{inspection.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {inspectionKinds[inspection.kind]}</td><td><button class="secondary" disabled={intakeBusy} onclick={() => selectSession(inspection.ticket_id, 'items')} aria-label={`Buka sesi ${number(inspection)} tanggal ${inspection.service_date}`}>Buka sesi</button></td></tr>{/each}</tbody></table></div>{/if}
 		{#if inspectionCursors.length > 1 || nextInspectionCursor}<nav class="pagination" aria-label="Halaman pemeriksaan tertunda"><button class="secondary" disabled={inspectionsLoading || inspectionCursors.length === 1} onclick={() => loadPendingInspections(inspectionCursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {inspectionCursors.length}</span><button class="secondary" disabled={inspectionsLoading || !nextInspectionCursor} onclick={() => nextInspectionCursor && loadPendingInspections([...inspectionCursors, nextInspectionCursor])}>Berikutnya</button></nav>{/if}
 		</div><div class="page-panel"><div class="panel-heading" id="sesi-saya"><div><h2>Sesi saya</h2><p>Daftar sesi yang Anda mulai, termasuk dari hari sebelumnya.</p></div><button class="secondary" disabled={sessionsLoading} onclick={() => loadSessions(sessionCursors)}>Muat ulang sesi</button></div>
 		{#if data.user.role === 'cs'}<CustomerSessionSearch open={selectSession} disabled={intakeBusy} />{/if}
@@ -427,13 +480,34 @@
 			<button class="secondary" disabled={sessionsLoading || !nextSessionCursor} onclick={() => nextSessionCursor && loadSessions([...sessionCursors, nextSessionCursor])}>Sesi berikutnya</button>
 		</nav>{/if}
 		</div></div>
+		</div>
 		{#if intakeError}<p class="message" role="alert">{intakeError}</p>{/if}
 		{#if selected}
-			<nav class="session-jump" aria-label="Navigasi pelayanan"><button type="button" class="secondary" onclick={() => document.getElementById('pelayanan-aktif')?.scrollIntoView()}>Pelayanan aktif</button><button type="button" class="secondary" onclick={() => document.getElementById('nomor-hari-ini')?.scrollIntoView()}>Nomor hari ini</button></nav>
-			<div id="pelayanan-aktif">
+			<div id="pelayanan-aktif" class="session">
+			<header class="session-head">
+				<div class="session-bar">
+					<button type="button" class="secondary back" disabled={intakeBusy} onclick={closeSession}><span aria-hidden="true">←</span>Daftar antrean</button>
+					<div class="session-title"><h1>{number(selected)}</h1><p>{#if customerName}<strong class="customer">{customerName}</strong> · {/if}<span class="lane-dot lane-dot-{selected.lane}" aria-hidden="true"></span>{label(selected.lane)} · {selected.service_date}{#if selected.cancelled_at} <span class="cancelled-tag">Dibatalkan</span>{/if}</p></div>
+					{#if !selected.cancelled_at && !cancelOpen}<button type="button" class="link" disabled={intakeBusy} onclick={() => { cancelOpen = true; cancelError = ''; }}>Batalkan pelayanan ini</button>{/if}
+				</div>
+				{#key selected.ticket_id}<DeskAssignment ticketId={selected.ticket_id} />{/key}
+				<div class="tabs" role="tablist" aria-label="Langkah pelayanan">
+					{#each sessionTabs as item, index (item.id)}<button type="button" class="secondary tab" role="tab" id="tab-{item.id}" aria-selected={tab === item.id} aria-controls="panel-{item.id}" tabindex={tab === item.id ? 0 : -1} onclick={() => tab = item.id} onkeydown={tabKey}><span class="step" aria-hidden="true">{index + 1}</span>{item.label}{#if item.id === 'customer' && (identityDirty || payoutDirty)}<span class="unsaved" title="Ada perubahan belum disimpan"><span class="visually-hidden">, ada perubahan belum disimpan</span></span>{/if}</button>{/each}
+				</div>
+			</header>
 			{#if selected.cancelled_at}<div class="cancelled-banner" role="status"><strong>Pelayanan dibatalkan</strong> · {cancelledAt(selected.cancelled_at)}<br />Alasan: {selected.cancel_reason}. Data sesi tetap dapat dilihat, tetapi tidak dapat diubah.</div>{/if}
-			<div class="session-body">
-			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerIdentity ticketId={selected.ticket_id} onDirtyChange={(dirty) => identityDirty = dirty} open={selectSession} />{/key}{/if}
+			{#if !selected.cancelled_at && cancelOpen}<div class="cancel-session"><form class="cancel-panel" onsubmit={(event) => { event.preventDefault(); void cancelSession(); }}>
+				<h2>Batalkan pelayanan · {number(selected)}</h2>
+				<p>Gunakan bila pelanggan tidak melanjutkan pelayanan. Meja dilepas, tablet pelanggan terputus, dan data sesi menjadi hanya-baca. Pembatalan tidak dapat diurungkan.</p>
+				<label>Alasan pembatalan<input bind:value={cancelReason} maxlength="200" required placeholder="Contoh: pelanggan tidak jadi menjual" disabled={intakeBusy} /></label>
+				{#if cancelError}<p class="message" role="alert">{cancelError}</p>{/if}
+				<div class="actions"><button class="danger" disabled={intakeBusy}>Batalkan pelayanan</button><button type="button" class="secondary" disabled={intakeBusy} onclick={() => { cancelOpen = false; cancelError = ''; }}>Kembali</button></div>
+			</form></div>{/if}
+			<div class="session-layout">
+			<div class="session-main">
+			<div class="tab-panel" class:active={tab === 'customer'} role="tabpanel" id="panel-customer" aria-labelledby="tab-customer">
+			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerIdentity ticketId={selected.ticket_id} onDirtyChange={(dirty) => identityDirty = dirty} onNameChange={(name) => customerName = name} open={selectSession} />{/key}{/if}
+			<div class="intake-pair">
 			<form class="intake" onsubmit={(event) => { event.preventDefault(); void saveIntake(); }}>
 				<h2>Data awal · {number(selected)}</h2>
 				<p>{label(selected.lane)} · {selected.service_date}. Semua isian boleh dikosongkan jika belum diketahui.</p>
@@ -449,8 +523,6 @@
 				</fieldset>
 				{#if intakeMessage}<p role="status">{intakeMessage}</p>{/if}
 			</form>
-			{#key selected.ticket_id}<ServiceStage ticketId={selected.ticket_id} {graphql} />{/key}
-			<ReferencePrices />
 			<form class="intake" onsubmit={(event) => { event.preventDefault(); void saveIntent(); }}>
 				<h2>Jenis transaksi · {number(selected)}</h2>
 				<p>Catatan sementara untuk sesi {label(selected.lane)}. Pilihan dapat diperbarui dan belum mencatat pembayaran atau harga.</p>
@@ -459,22 +531,22 @@
 				{#if intentError}<p class="message" role="alert">{intentError}</p>{/if}
 				{#if intentMessage}<p role="status">{intentMessage}</p>{/if}
 			</form>
-			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerPayout ticketId={selected.ticket_id} sells={selected.transaction_intent === 'customer_sells'} onDirtyChange={(dirty) => payoutDirty = dirty} />{/key}{/if}
-			{#key selected.ticket_id}<OrderDraft ticketId={selected.ticket_id} intent={selected.transaction_intent} revision={itemRevision} {graphql} /><DeskAssignment ticketId={selected.ticket_id} /><ServiceItems ticketId={selected.ticket_id} {graphql} onItemsChanged={() => itemRevision++} onInspectionChanged={() => { itemRevision++; void loadPendingInspections([null]); }} />{/key}
 			</div>
-			{#if !selected.cancelled_at}<div class="cancel-session">
-				{#if !cancelOpen}<button type="button" class="link" disabled={intakeBusy} onclick={() => { cancelOpen = true; cancelError = ''; }}>Batalkan pelayanan ini</button>
-				{:else}<form class="cancel-panel" onsubmit={(event) => { event.preventDefault(); void cancelSession(); }}>
-					<h2>Batalkan pelayanan · {number(selected)}</h2>
-					<p>Gunakan bila pelanggan tidak melanjutkan pelayanan. Meja dilepas, tablet pelanggan terputus, dan data sesi menjadi hanya-baca. Pembatalan tidak dapat diurungkan.</p>
-					<label>Alasan pembatalan<input bind:value={cancelReason} maxlength="200" required placeholder="Contoh: pelanggan tidak jadi menjual" disabled={intakeBusy} /></label>
-					{#if cancelError}<p class="message" role="alert">{cancelError}</p>{/if}
-					<div class="actions"><button class="danger" disabled={intakeBusy}>Batalkan pelayanan</button><button type="button" class="secondary" disabled={intakeBusy} onclick={() => { cancelOpen = false; cancelError = ''; }}>Kembali</button></div>
-				</form>{/if}
-			</div>{/if}
+			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerPayout ticketId={selected.ticket_id} sells={selected.transaction_intent === 'customer_sells'} onDirtyChange={(dirty) => payoutDirty = dirty} />{/key}{/if}
+			</div>
+			{#key selected.ticket_id}<div class="tab-panel" class:active={tab === 'items'} role="tabpanel" id="panel-items" aria-labelledby="tab-items"><ServiceItems ticketId={selected.ticket_id} {graphql} onItemsChanged={() => itemRevision++} onInspectionChanged={() => { itemRevision++; void loadPendingInspections([null]); }} /></div>
+			<div class="tab-panel" class:active={tab === 'draft'} role="tabpanel" id="panel-draft" aria-labelledby="tab-draft"><OrderDraft ticketId={selected.ticket_id} intent={selected.transaction_intent} revision={itemRevision} {graphql} /></div>{/key}
+			</div>
+			<aside class="session-side" aria-label="Ringkasan pelayanan">
+				<dl class="summary"><div><dt>Keperluan</dt><dd>{selected.transaction_intent === 'customer_buys' ? 'Pelanggan membeli' : selected.transaction_intent === 'customer_sells' ? 'Pelanggan menjual' : 'Belum ditentukan'}</dd></div><div><dt>Barang dibawa</dt><dd>{selected.item_count ?? 'Belum dicatat'}</dd></div></dl>
+				{#key selected.ticket_id}<ServiceStage ticketId={selected.ticket_id} {graphql} />{/key}
+				<ReferencePrices />
+			</aside>
+			</div>
 			</div>
 		{/if}
-		<div class="queue-today" id="nomor-hari-ini">{#if selected}<button type="button" class="secondary" onclick={() => document.getElementById('pelayanan-aktif')?.scrollIntoView()}>Kembali ke pelayanan aktif</button>{/if}<div class="panel-heading"><div><h2>Nomor hari ini</h2><p>Urut dari nomor terbaru, hingga 100 nomor per halaman.</p></div><button class="secondary" disabled={loading} onclick={refresh}>Muat ulang</button></div>
+		<div class="queue-lists">
+		<div class="queue-today" id="nomor-hari-ini"><div class="panel-heading"><div><h2>Nomor hari ini</h2><p>Urut dari nomor terbaru, hingga 100 nomor per halaman.</p></div><button class="secondary" disabled={loading} onclick={refresh}>Muat ulang</button></div>
 		{#if loading}<p>Memuat antrean…</p>
 		{:else if tickets.length === 0}<p class="empty">{cursors.length === 1 ? 'Belum ada nomor yang diterbitkan hari ini.' : 'Tidak ada nomor pada halaman ini. Kembali ke halaman sebelumnya atau muat ulang halaman pertama.'}</p>
 		{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Layanan</th><th>Tanggal</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>{#each tickets as ticket (ticket.id)}<tr><td><strong>{number(ticket)}</strong></td><td>{label(ticket.lane)}</td><td>{ticket.service_date}</td><td>{ticket.status === 'waiting' ? 'Menunggu' : ticket.status === 'absent' ? 'Tidak hadir' : ticket.status === 'cancelled' ? 'Dibatalkan' : ticket.service_cancelled ? 'Pelayanan dibatalkan' : 'Dipanggil'}</td><td>{#if ticket.status === 'waiting'}<button class="secondary" disabled={callingId !== null} onclick={() => call(ticket.id)} aria-label={`Panggil ${number(ticket)}`}>{callingId === ticket.id ? 'Memproses…' : 'Panggil'}</button> <button class="secondary" disabled={callingId !== null || pendingCancellation !== null || storageError} onclick={() => changeCancellation(ticket.id, 'cancel')} aria-label={`Batalkan ${number(ticket)}`}>Batalkan nomor</button>{:else if ticket.status === 'cancelled'}<button class="secondary" disabled={callingId !== null || pendingCancellation !== null || storageError} onclick={() => changeCancellation(ticket.id, 'restore')} aria-label={`Pulihkan ${number(ticket)} ke antrean`}>Pulihkan antrean</button>{:else if (ticket.can_open_service || ticket.can_start_service) && ticket.status === 'called'}{#if ticket.can_start_service}<button class="secondary" disabled={callingId !== null} onclick={() => openSession(ticket)} aria-label={`${ticket.service_cancelled ? 'Lihat sesi' : 'Mulai sesi'} ${number(ticket)}`}>{ticket.service_cancelled ? 'Lihat sesi' : 'Mulai sesi'}</button>{/if} {#if ticket.can_open_service && !ticket.service_cancelled}<button class="secondary" disabled={callingId !== null || pendingRecall !== null || storageError} onclick={() => recall(ticket.id)} aria-label={`Panggil ulang ${number(ticket)}`}>Panggil ulang</button> {#if ticket.can_change_absence}<button class="secondary" disabled={callingId !== null || pendingAbsence !== null || storageError} onclick={() => changeAbsence(ticket.id, 'absent')} aria-label={`Tandai ${number(ticket)} tidak hadir`}>Tidak hadir</button>{/if}{/if}{:else if ticket.can_change_absence && ticket.status === 'absent'}<button class="secondary" disabled={callingId !== null || pendingAbsence !== null || storageError} onclick={() => changeAbsence(ticket.id, 'restore')} aria-label={`Pulihkan ${number(ticket)}`}>Pulihkan status</button>{:else}—{/if} {#if ticket.status === "waiting" || ticket.status === "called"}<a href={`/admin/antrean/tiket/${ticket.id}`} aria-label={`Cetak tiket ${number(ticket)}`}>Cetak tiket</a>{/if} <button class="secondary" onclick={() => historyTicket = ticket} aria-label={`Lihat riwayat ${number(ticket)}`}>Riwayat</button></td></tr>{/each}</tbody></table></div>{/if}
@@ -484,6 +556,7 @@
 			<span>Halaman {cursors.length}</span>
 			<button class="secondary" disabled={loading || saving || callingId !== null || !nextCursor} onclick={() => nextCursor && loadPage([...cursors, nextCursor])}>Halaman berikutnya</button>
 		</nav>{/if}
+		</div>
 		</div>
 	</section>
 </main>
@@ -533,13 +606,42 @@
 
 	.cancelled-banner { margin-top: 24px; padding: 14px 18px; border: 1px solid #dca8a8; border-radius: 12px; background: #fff7f7; color: #6e1a1a; line-height: 1.5; }
 	.cancelled-tag { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 99px; background: #f6dede; color: #6e1a1a; font-size: .75rem; font-weight: 700; }
-	.session-body { display: block; margin: 0; min-width: 0; }
-	.cancel-session { margin-top: 24px; }
-	.link { min-height: 44px; padding: 6px 0; background: none; color: #8e1e1e; text-decoration: underline; text-underline-offset: 4px; }
-	.link:hover:not(:disabled) { background: none; }
+	.cancel-session { margin-top: 16px; }
+	.admin-workspace .session-bar button.link, .admin-workspace .session-bar button.link:hover:not(:disabled) { min-height: 44px; padding: 6px 4px; border: 0; background: none; color: #8e1e1e; font-weight: 650; text-decoration: underline; text-underline-offset: 4px; }
 	.cancel-panel { display: grid; gap: 12px; padding: 22px; border: 1px solid #dca8a8; border-radius: 16px; background: #fff7f7; }
 	.cancel-panel p { margin: 0; }
-	.danger { background: #a32020; color: #fff; } .danger:hover:not(:disabled) { background: #8a1a1a; }
-	.session-jump { display: flex; flex-wrap: wrap; gap: 12px; margin: 24px 0; }
-	#pelayanan-aktif, #nomor-hari-ini { scroll-margin-top: 100px; }
+	.admin-workspace .cancel-panel button.danger { border-color: #a32020; background: #a32020; color: #fff; } .admin-workspace .cancel-panel button.danger:hover:not(:disabled) { border-color: #8a1a1a; background: #8a1a1a; }
+	#nomor-hari-ini { scroll-margin-top: 100px; }
+	.in-session .queue-lists { display: none; }
+	/* Session workspace: the header with number and steps stays in view below the admin top bar. */
+	.session-head { position: sticky; top: 92px; z-index: 5; margin: 0 0 20px; padding: 14px 18px 0; border: 1px solid #e9e1d2; border-radius: 16px; background: #fffcf5; box-shadow: 0 6px 18px -14px rgba(24, 35, 50, .45); }
+	.session-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+	.admin-workspace .session-bar .back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px; }
+	.session-title { flex: 1 1 220px; min-width: 0; }
+	.admin-workspace.admin-workspace .session-title h1 { font-size: 1.9rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
+	.session-title p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 0; color: #526070; font-size: .92rem; }
+	.session-title .customer { color: #182332; }
+	.lane-dot { width: 10px; height: 10px; border-radius: 50%; } .lane-dot-lm { background: #c89116; } .lane-dot-perhiasan { background: #2f4f8f; }
+	.tabs { display: flex; gap: 4px; margin-top: 12px; overflow-x: auto; }
+	.admin-workspace .tabs button.tab { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 16px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: #526070; white-space: nowrap; }
+	.admin-workspace .tabs button.tab:hover:not(:disabled) { background: #f5efe2; color: #182332; }
+	.admin-workspace .tabs button.tab[aria-selected='true'] { border-bottom-color: #c89116; color: #182332; }
+	.step { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #ece6d8; color: #3f4b5a; font-size: .8rem; font-weight: 700; }
+	.tab[aria-selected='true'] .step { background: #182332; color: #e7c77f; }
+	.unsaved { width: 8px; height: 8px; border-radius: 50%; background: #c26a12; }
+	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+	.session-layout { display: grid; gap: 24px; align-items: start; }
+	.session-main, .session-side { min-width: 0; }
+	.tab-panel { display: none; } .tab-panel.active { display: block; }
+	.tab-panel > :global(:first-child), .tab-panel > .intake-pair:first-child > .intake:first-child, .session-side > :global(:first-child) { margin-top: 0; }
+	.intake-pair { display: grid; gap: 0 24px; align-items: start; }
+	.summary { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; padding: 18px 20px; border: 1px solid #e9e1d2; border-radius: 16px; background: #fffcf6; }
+	.summary dt { color: #526070; font-size: .8rem; } .summary dd { margin: 2px 0 0; color: #182332; font-weight: 700; }
+	.cancelled-banner { margin-top: 0; margin-bottom: 16px; }
+	@container admin-content (min-width: 1080px) {
+		.session-layout { grid-template-columns: minmax(0, 1fr) 360px; }
+	}
+	@container admin-content (min-width: 860px) { .intake-pair { grid-template-columns: 1fr 1fr; } }
+	@media (max-width: 900px) { .session-head { top: 88px; } }
+	@media (max-width: 600px) { .session-head { position: static; padding: 12px 12px 0; } .admin-workspace.admin-workspace .session-title h1 { font-size: 1.6rem; } .tabs button .step { display: none; } }
 </style>

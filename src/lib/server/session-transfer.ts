@@ -61,6 +61,8 @@ export async function transferSession(pool: Pool, actorId: string, id: string, t
 		const recipient = await client.query('SELECT id FROM "user" WHERE id = $1 AND role = $2 AND COALESCE(banned, false) = false FOR SHARE', [newOwnerId, 'cs']);
 		if (!recipient.rowCount) throw new Error('Recipient unavailable');
 		await client.query('UPDATE customer_pairings p SET code_hash = NULL, code_expires_at = NULL, device_hash = NULL, device_expires_at = NULL FROM service_desk_assignments d WHERE p.desk_assignment_id = d.id AND d.ticket_id = $1 AND d.released_at IS NULL', [ticketId]);
+		// The previous CS's desk is released, so neither its tablet nor the TV keep pointing at this session; the new CS shows it at their own desk.
+		await client.query('UPDATE service_desk_assignments SET released_at = now() WHERE ticket_id = $1 AND released_at IS NULL', [ticketId]);
 		await client.query('UPDATE service_sessions SET owner_id = $2, intake_version = intake_version + 1, identity_version = identity_version + 1, payout_version = payout_version + 1 WHERE ticket_id = $1', [ticketId, newOwnerId]);
 		const event = await client.query('INSERT INTO session_transfer_events (id, ticket_id, previous_owner_id, new_owner_id, actor_id, expected_version) VALUES ($1, $2, $3, $4, $5, $6) RETURNING created_at::text AS created_at', [id, ticketId, previousOwnerId, newOwnerId, actorId, expectedVersion]);
 		await client.query('COMMIT');

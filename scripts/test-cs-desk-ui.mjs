@@ -92,6 +92,24 @@ try {
 	runCs('wait', '--url', '**/admin/antrean?sesi=*');
 	runCs('wait', '#pelayanan-aktif');
 
+	// The session is its own workspace: queue lists hidden, three steps as tabs (arrow keys too), back to the list.
+	runCs('wait', '--fn', 'Boolean(document.querySelector("#tab-customer"))');
+	const opened = runCs('eval', 'JSON.stringify([document.querySelector("#nomor-hari-ini").checkVisibility() ? "shown" : "none", document.querySelector("#tab-customer").getAttribute("aria-selected")])'); if (!opened.includes('none') || !opened.includes('true')) throw new Error(`Session must open on Pelanggan with the queue lists hidden: ${opened}`);
+	runCs('focus', '#tab-customer');
+	runCs('press', 'ArrowRight');
+	runCs('wait', '--fn', 'document.querySelector("#tab-items").getAttribute("aria-selected") === "true" && document.activeElement?.id === "tab-items" && getComputedStyle(document.querySelector("#panel-items")).display !== "none" && getComputedStyle(document.querySelector("#panel-customer")).display === "none"');
+	snapshot = runCs('snapshot', '-i');
+	runCs('click', ref(snapshot, 'button "Daftar antrean"'));
+	runCs('wait', '--fn', '!document.querySelector(".session-head") && location.search === "" && document.querySelector("#nomor-hari-ini").checkVisibility()');
+	// Browser Back and Forward move between the list and a session opened from it.
+	runCs('wait', `button[aria-label^="Buka sesi ${shown} tanggal "]`);
+	runCs('click', `button[aria-label^="Buka sesi ${shown} tanggal "]`);
+	runCs('wait', '--fn', 'Boolean(document.querySelector(".session-head")) && location.search.startsWith("?sesi=")');
+	runCs('back');
+	runCs('wait', '--fn', '!document.querySelector(".session-head") && location.search === "" && document.querySelector("#nomor-hari-ini").checkVisibility()');
+	runCs('forward');
+	runCs('wait', '--fn', 'Boolean(document.querySelector(".session-head")) && location.search.startsWith("?sesi=")');
+
 	// Back on the dashboard the session continues from the active list.
 	runCs('open', new URL('/admin', origin).href);
 	runCs('wait', '.service');

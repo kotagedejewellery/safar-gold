@@ -5,7 +5,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Kemampuan | Admin | CS | Finance | Kios | Pelanggan | Publik |
 | --- | --- | --- | --- | --- | --- | --- |
 | Halaman operasional | Ya | Ya | Ya | Tidak | Tidak | Tidak |
-| Kelola akun dan status CS, Finance, kios | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Kelola akun dan status CS, Finance, kios, tablet pelanggan; daftarkan meja pelayanan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Kelola antrean dan lihat riwayat antrean hari ini | Ya | Ya | Tidak | Tidak | Tidak | Tidak |
 | Ambil nomor melalui kios | Tidak melalui operasi kios | Tidak melalui operasi kios | Tidak | Ya | Melalui perangkat kios | Tidak |
 | Sesi, data awal, barang, catatan pemeriksaan, draf dan meja | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Ringkasan terbatas untuk sesi terpasang | Tidak |
@@ -17,7 +17,9 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Batalkan pelayanan dengan alasan (sesi menjadi hanya-baca, meja dilepas) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
 | Hapus identitas pelanggan atas permintaan | Tidak | Sesi milik CS sendiri; dengan alasan, diaudit tanpa data pribadi | Tidak | Tidak | Tidak | Tidak |
 | Unggah dan lihat foto barang | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
-| Buat kode pemasangan tablet | Sesi sendiri dan meja aktif | Sesi sendiri dan meja aktif | Tidak | Tidak | Menggunakan kode sekali pakai | Tidak |
+| Pilih meja kerja (satu CS per meja; pindah meja mengosongkan tablet meja lama) | Ya | Ya | Tidak | Tidak | Tidak | Tidak |
+| Ubah nama meja, lepas atau pasang akun tablet pada meja | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Tampilkan sesi pada tablet pelanggan di meja | Sesi sendiri di meja yang dipilih | Sesi sendiri di meja yang dipilih | Tidak | Tidak | Akun tablet yang terikat ke meja; tanpa kode | Tidak |
 | Cari dan alihkan penanggung jawab sesi | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Terbitkan dan lihat riwayat harga acuan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Lihat harga acuan terbaru | Ya | Ya | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya |
@@ -36,7 +38,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Lihat ringkasan pemeriksaan tertunda seluruh sesi | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Lihat tampilan dan suara antrean TV | Ya | Ya | Ya | Ya | Ya | Ya |
 
-Ringkasan pelanggan hanya memuat data yang dipilih untuk layar pelanggan, bukan catatan internal CS atau foto. Akses perangkat menggunakan token yang disimpan sebagai hash di database; kode pemasangan berlaku 10 menit dan token perangkat maksimal 12 jam. Pembuatan kode baru, pemutusan perangkat atau pelepasan meja mengakhiri akses sebelumnya. Tampilan pelanggan menyembunyikan data ketika pembaruan gagal dan memeriksa ulang saat halaman kembali aktif.
+Ringkasan pelanggan hanya memuat data yang dipilih untuk layar pelanggan, bukan catatan internal CS atau foto. Setiap tablet pelanggan masuk sekali dengan akun peran `customer_tablet` yang dibuat admin dan terikat ke satu meja; tablet tidak dapat keluar sendiri. Tablet hanya menampilkan sesi yang ditempatkan di mejanya pada hari layanan yang sama, dan kembali ke layar sambutan saat CS menekan "Selesai di meja", CS pindah atau melepas meja, sesi dialihkan atau dibatalkan, atau tablet dilepas dari meja oleh admin. Token perangkat dihitung di server dari akun tablet dan disimpan sebagai hash. Menonaktifkan akun tablet mencabut sesi masuknya. Tampilan pelanggan menyembunyikan data ketika pembaruan gagal dan memeriksa ulang saat halaman kembali aktif.
 
 Menonaktifkan akun CS atau Finance mencabut sesi masuk akun tersebut. Sesi pelayanan tetap menjadi tanggung jawab CS sebelumnya hingga dialihkan secara terpisah; sambungan tablet tidak otomatis diputus oleh penonaktifan akun, tetapi diputus ketika admin mengalihkan sesi.
 

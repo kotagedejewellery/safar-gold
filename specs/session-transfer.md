@@ -9,7 +9,7 @@ Persiapan: operasi penulisan barang, pemeriksaan, draf, meja, pemasangan tablet 
 - Hanya admin yang dapat mencari sesi untuk pengalihan dan melakukan tindakan; penerima harus akun CS aktif. Hasil pencarian hanya menampilkan data yang diperlukan untuk mengenali sesi dan petugas.
 - Pengalihan, pencabutan kode dan token tablet, dan pencatatan riwayat harus atomik. Operasi ulang dengan ID permintaan yang sama tidak membuat perubahan ganda; perubahan bersamaan memakai pemilik yang diharapkan agar tidak diam-diam menimpa pengalihan lain.
 - Setelah pengalihan, CS baru dapat membuka data dan melanjutkan sesi, termasuk pemeriksaan tertunda, foto dan draf order. CS lama tidak lagi dapat membaca atau mengubah sesi. Riwayat lama mempertahankan identitas pencatat awal.
-- Meja tetap dapat digunakan oleh CS baru; kode dan perangkat sebelumnya tidak berlaku. CS baru membuat kode pemasangan baru. Status tahap pelayanan bukan persetujuan atau pembayaran.
+- Meja CS sebelumnya dilepas dan sambungan tablet sebelumnya tidak berlaku. CS baru menampilkan sesi di tablet mejanya sendiri melalui "Tampilkan di {meja}". Status tahap pelayanan bukan persetujuan atau pembayaran.
 - Perubahan tidak memperkenalkan akses umum admin ke seluruh detail sesi dan tidak mengubah aturan pemeriksaan, harga, persetujuan, atau transaksi.
 
 ## Dampak yang harus ditangani

@@ -1,8 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
 import { yoga } from './graphql';
-import { createCustomerPairing, customerView, decideInspectionConsent, pairCustomerDevice } from './customer-pairing';
+import { connectTablet, customerView, decideInspectionConsent, tabletToken } from './customer-pairing';
+import { assignDesk } from './service-desks';
 import { createInspectionConsentRequest, inspectionConsentContext, inspectionConsentHistory, resolveInspectionConsentRequest } from './inspection-consent-requests';
 import { actions } from '../../routes/pelanggan/+page.server';
 
@@ -17,7 +18,7 @@ describe.skipIf(!local)('inspection consent request', () => {
 		try {
 			if ((await authPool.query('SELECT 1 FROM inspection_consent_publications LIMIT 1')).rowCount) skip();
 			const cookies: string[] = [];
-			for (const role of ['cs', 'cs', 'finance', 'admin'] as const) {
+			for (const role of ['cs', 'cs', 'finance', 'admin', 'customer_tablet', 'customer_tablet'] as const) {
 				const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
 				const account = await auth.api.createUser({ body: { email, password, name: 'Consent Request Test', role } }); accounts.push(account.user.id);
 				const response = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
@@ -32,10 +33,11 @@ describe.skipIf(!local)('inspection consent request', () => {
 				await authPool.query('INSERT INTO service_items (id,ticket_id,description) VALUES ($1,$2,$3)', [items[i], tickets[i], `Barang contoh ${i}`]);
 				await authPool.query('INSERT INTO service_desk_assignments (id,ticket_id,desk_label,assigned_by) VALUES ($1,$2,$3,$4)', [desks[i], tickets[i], `Uji ${desks[i]}`, accounts[i]]);
 			}
-			const code = (await createCustomerPairing(authPool, tickets[0], desks[0], accounts[0])).code;
-			const token = (await pairCustomerDevice(authPool, code))!;
-			const otherCode = (await createCustomerPairing(authPool, tickets[1], desks[1], accounts[1])).code;
-			const otherToken = (await pairCustomerDevice(authPool, otherCode))!;
+			// Each desk tablet signs in with its own account; the server derives its device token.
+			const token = tabletToken(accounts[4]);
+			await connectTablet(authPool, desks[0], token, accounts[0]);
+			const otherToken = tabletToken(accounts[5]);
+			await connectTablet(authPool, desks[1], otherToken, accounts[1]);
 			const input = { id, ticketId: tickets[0], itemId: items[0], publicationId: publication, action: 'Pengujian contoh' };
 			expect(await inspectionConsentContext(authPool, tickets[0], accounts[1])).toBeNull();
 			await expect(createInspectionConsentRequest(authPool, accounts[1], input)).rejects.toThrow();
@@ -53,7 +55,8 @@ describe.skipIf(!local)('inspection consent request', () => {
 			await expect(decideInspectionConsent(authPool, token, id, 'invalid')).rejects.toThrow();
 			const submit = (device: string | undefined, requestId: string, decision: string) => {
 				const body = new URLSearchParams({ requestId, decision });
-				return actions.decide!({ request: new Request('http://localhost/pelanggan?/decide', { method: 'POST', body }), cookies: { get: () => device } } as any);
+				const cookie = device === token ? cookies[4] : device === otherToken ? cookies[5] : '';
+				return actions.decide!({ request: new Request('http://localhost/pelanggan?/decide', { method: 'POST', body, headers: { cookie } }) } as any);
 			};
 			expect(await submit(undefined, id, 'decline')).toMatchObject({ status: 400 });
 			expect(await submit(otherToken, id, 'decline')).toMatchObject({ status: 400 });
@@ -90,8 +93,8 @@ describe.skipIf(!local)('inspection consent request', () => {
 			expect((await inspectionConsentHistory(authPool, tickets[0], accounts[0], null)).entries).toEqual([]);
 			expect((await inspectionConsentHistory(authPool, tickets[0], accounts[1], null)).entries).toHaveLength(10);
 			await authPool.query('UPDATE service_sessions SET owner_id=$2 WHERE ticket_id=$1', [tickets[0], accounts[0]]);
-			const freshCode = (await createCustomerPairing(authPool, tickets[0], desks[0], accounts[0])).code;
-			const freshToken = (await pairCustomerDevice(authPool, freshCode))!;
+			const freshToken = randomBytes(32).toString('base64url');
+			await connectTablet(authPool, desks[0], freshToken, accounts[0]);
 			await expect(decideInspectionConsent(authPool, token, id, 'decline')).rejects.toThrow();
 			await expect(decideInspectionConsent(authPool, freshToken, id, 'decline')).rejects.toThrow();
 			expect(await customerView(authPool, token)).toBeNull();
@@ -112,8 +115,10 @@ describe.skipIf(!local)('inspection consent request', () => {
 			expect((await inspectionConsentHistory(authPool, tickets[0], accounts[0], null)).entries).toEqual([]);
 			const transferredHistory = await inspectionConsentHistory(authPool, tickets[0], accounts[1], null);
 			expect(transferredHistory.entries.find((entry: { id: string }) => entry.id === transferRequestId).decision).toBe(concurrent[0].status === 'fulfilled' ? 'agree' : null);
-			const transferredCode = (await createCustomerPairing(authPool, tickets[0], desks[0], accounts[1])).code;
-			const transferredToken = (await pairCustomerDevice(authPool, transferredCode))!;
+			expect((await authPool.query('SELECT 1 FROM service_desk_assignments WHERE ticket_id = $1 AND released_at IS NULL', [tickets[0]])).rowCount).toBe(0);
+			const transferredToken = randomBytes(32).toString('base64url'), transferredDesk = randomUUID();
+			await assignDesk(authPool, tickets[0], accounts[1], transferredDesk, `Meja ${randomUUID().slice(0, 8)}`);
+			await connectTablet(authPool, transferredDesk, transferredToken, accounts[1]);
 			expect((await customerView(authPool, transferredToken)).inspection_consent_request).toBeNull();
 			await createInspectionConsentRequest(authPool, accounts[1], { ...input, id: afterTransferId });
 			expect((await customerView(authPool, transferredToken)).inspection_consent_request.id).toBe(afterTransferId);

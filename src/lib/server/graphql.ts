@@ -4,8 +4,8 @@ import { adminActiveServices, callTicket, issueTicket, myQueueDesk, listTodayTic
 import { cancelServiceSession, findServiceSession, getServiceIntake, listServiceSessions, openServiceSession, saveServiceIntake, saveTransactionIntent } from './service-session';
 import { addServiceItem, listServiceItems } from './service-items';
 import { addInspectionNote, listInspectionNotes, listPendingInspections, pendingInspectionSummary, type InspectionInput } from './inspection';
-import { activeDesk, assignDesk, releaseDesk } from './service-desks';
-import { createCustomerPairing } from './customer-pairing';
+import { randomUUID } from 'node:crypto';
+import { activeDesk, myDesk, placeSessionAtMyDesk, releaseDesk, selectMyDesk } from './service-desks';
 import { getDraftOrder, listDraftItems, openDraftOrder, reviewDraftOrder } from './order-drafts';
 import { currentReferencePrices, publishReferencePrices, referencePriceHistory } from './reference-prices';
 import { getServiceStage, saveServiceStage } from './service-stage';
@@ -61,8 +61,9 @@ export const yoga = createYoga({
 			type QueueDesk { lanes: [QueueDeskLane!]!, active: [QueueDeskService!]! }
 			type ServiceStageState { stage: ServiceStage, version: Int! }
 			type ServiceStageResult { status: String!, stage: ServiceStage, version: Int! }
-			type DeskAssignment { id: ID!, desk_label: String!, assigned_at: String!, released_at: String }
-			type CustomerPairing { code: String!, expires_at: String! }
+			type DeskAssignment { id: ID!, desk_label: String!, assigned_at: String!, released_at: String, tablet_connected: Boolean }
+			type ServiceDesk { id: ID!, label: String!, has_tablet: Boolean!, held_by: String, showing: String }
+			type MyDesk { desk: ServiceDesk, desks: [ServiceDesk!]! }
 			type DraftOrder { id: ID!, ticket_id: ID!, created_at: String! }
 			type DraftOrderReviewInspection { phase: InspectionPhase!, kind: InspectionKind!, status: InspectionStatus!, weight_grams: String, purity_percent: String, customer_result: String }
 			type DraftOrderReviewItem { id: ID!, description: String!, inspections: [DraftOrderReviewInspection!]! }
@@ -118,8 +119,8 @@ export const yoga = createYoga({
 			extend type Mutation { createStockItem(id: ID!, name: String!, unit: String!): StockItem!, adjustStock(id: ID!, itemId: ID!, direction: String!, quantity: String!, reason: String!, expectedVersion: String): StockAdjustment!, resolveStockMovement(id: ID!, itemId: ID!): String!, correctStockMovement(input: StockCorrectionInput!): StockCorrection!, resolveStockCorrection(id: ID!, itemId: ID!): String! }
 			type AdminActiveService { ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, cs_name: String, session_started: Boolean!, desk_label: String, tablet_connected: Boolean!, service_stage: ServiceStage, since: String }
 			type AdminActiveServicePage { services: [AdminActiveService!]!, truncated: Boolean! }
-			type Query { adminActiveServices: AdminActiveServicePage!, inspectionConsentHistory(ticketId: ID!, after: ID): InspectionConsentHistoryPage!, inspectionConsentContext(ticketId: ID!): InspectionConsentContext, adminInspectionConsentPublication: InspectionConsentPublication, adminInspectionConsentDrafts: [InspectionConsentDraft!]!, adminPendingInspectionSummary: PendingInspectionSummary!, adminTransferSession(date: String!, lane: QueueLane!, number: Int!): TransferSession, adminTransferRecipient(email: String!): TransferRecipient, adminTransferHistory(ticketId: ID!): [TransferEvent!]!, service: String!, todayTickets: [QueueTicket!]!, todayTicketPage(after: ID): QueueTicketPage!, queueHistory(ticketId: ID!, after: ID): QueueHistoryPage!, myServiceSessions(after: ID): ServiceSessionPage!, myServiceSessionByTicket(date: String!, lane: QueueLane!, number: Int!): ServiceSessionEntry, myPendingInspections(after: ID): PendingInspectionPage!, myQueueDesk: QueueDesk!, serviceIntake(ticketId: ID!): ServiceIntake, serviceStage(ticketId: ID!): ServiceStageState, serviceItems(ticketId: ID!): [ServiceItem!]!, inspectionNotes(ticketId: ID!): [InspectionNote!]!, activeDesk(ticketId: ID!): DeskAssignment, draftOrder(ticketId: ID!): DraftOrder, draftOrderItems(ticketId: ID!): [ServiceItem!]!, adminReferencePrices: ReferencePrices, adminReferencePriceHistory(after: ID): ReferencePriceHistoryPage!, adminTodayQueueSummary: QueueSummary!, adminQueueSummary(serviceDate: String!): QueueSummary! }
-			type Mutation { resolveInspectionConsentRequest(id: ID!, ticketId: ID!): String!, createInspectionConsentRequest(id: ID!, ticketId: ID!, itemId: ID!, publicationId: ID!, action: String!): InspectionConsentRequestCreated!, publishInspectionConsentDraft(id: ID!, draftId: ID!, expectedId: ID): String!, saveInspectionConsentDraft(id: ID!, body: String!): InspectionConsentDraft!, resolveSessionTransfer(id: ID!, ticketId: ID!, previousOwnerId: ID!, newOwnerId: ID!, expectedVersion: Int!): String!, transferServiceSession(id: ID!, ticketId: ID!, previousOwnerId: ID!, newOwnerId: ID!, expectedVersion: Int!): TransferResult!, issueTicket(id: ID!, lane: QueueLane!): QueueTicket!, issueKioskTicket(id: ID!, lane: QueueLane!): QueueTicket!, callTicket(id: ID!): QueueTicket!, recallTicket(ticketId: ID!, requestId: ID!): QueueTicket!, setAbsence(ticketId: ID!, requestId: ID!, action: AbsenceAction!): QueueTicket!, setCancellation(ticketId: ID!, requestId: ID!, action: CancellationAction!): QueueTicket!, openServiceSession(ticketId: ID!): ServiceSession!, cancelServiceSession(ticketId: ID!, reason: String!): CancelledSession!, saveServiceIntake(ticketId: ID!, input: ServiceIntakeInput!): SavedIntake!, saveTransactionIntent(ticketId: ID!, intent: TransactionIntent, version: Int!): SavedTransactionIntent!, saveServiceStage(ticketId: ID!, id: ID!, stage: ServiceStage!, version: Int!): ServiceStageResult!, openDraftOrder(ticketId: ID!): DraftOrder!, addServiceItem(ticketId: ID!, id: ID!, description: String!): ServiceItem!, addInspectionNote(ticketId: ID!, input: InspectionInput!): InspectionNote!, assignDesk(ticketId: ID!, id: ID!, label: String!): DeskAssignment, releaseDesk(ticketId: ID!, id: ID!): DeskAssignment!, createCustomerPairing(ticketId: ID!, assignmentId: ID!): CustomerPairing!, publishReferencePrices(id: ID!, expectedId: ID, entries: [ReferencePriceInput!]!): PublishReferencePricesResult! }
+			type Query { myDesk: MyDesk!, adminActiveServices: AdminActiveServicePage!, inspectionConsentHistory(ticketId: ID!, after: ID): InspectionConsentHistoryPage!, inspectionConsentContext(ticketId: ID!): InspectionConsentContext, adminInspectionConsentPublication: InspectionConsentPublication, adminInspectionConsentDrafts: [InspectionConsentDraft!]!, adminPendingInspectionSummary: PendingInspectionSummary!, adminTransferSession(date: String!, lane: QueueLane!, number: Int!): TransferSession, adminTransferRecipient(email: String!): TransferRecipient, adminTransferHistory(ticketId: ID!): [TransferEvent!]!, service: String!, todayTickets: [QueueTicket!]!, todayTicketPage(after: ID): QueueTicketPage!, queueHistory(ticketId: ID!, after: ID): QueueHistoryPage!, myServiceSessions(after: ID): ServiceSessionPage!, myServiceSessionByTicket(date: String!, lane: QueueLane!, number: Int!): ServiceSessionEntry, myPendingInspections(after: ID): PendingInspectionPage!, myQueueDesk: QueueDesk!, serviceIntake(ticketId: ID!): ServiceIntake, serviceStage(ticketId: ID!): ServiceStageState, serviceItems(ticketId: ID!): [ServiceItem!]!, inspectionNotes(ticketId: ID!): [InspectionNote!]!, activeDesk(ticketId: ID!): DeskAssignment, draftOrder(ticketId: ID!): DraftOrder, draftOrderItems(ticketId: ID!): [ServiceItem!]!, adminReferencePrices: ReferencePrices, adminReferencePriceHistory(after: ID): ReferencePriceHistoryPage!, adminTodayQueueSummary: QueueSummary!, adminQueueSummary(serviceDate: String!): QueueSummary! }
+			type Mutation { resolveInspectionConsentRequest(id: ID!, ticketId: ID!): String!, createInspectionConsentRequest(id: ID!, ticketId: ID!, itemId: ID!, publicationId: ID!, action: String!): InspectionConsentRequestCreated!, publishInspectionConsentDraft(id: ID!, draftId: ID!, expectedId: ID): String!, saveInspectionConsentDraft(id: ID!, body: String!): InspectionConsentDraft!, resolveSessionTransfer(id: ID!, ticketId: ID!, previousOwnerId: ID!, newOwnerId: ID!, expectedVersion: Int!): String!, transferServiceSession(id: ID!, ticketId: ID!, previousOwnerId: ID!, newOwnerId: ID!, expectedVersion: Int!): TransferResult!, issueTicket(id: ID!, lane: QueueLane!): QueueTicket!, issueKioskTicket(id: ID!, lane: QueueLane!): QueueTicket!, callTicket(id: ID!): QueueTicket!, recallTicket(ticketId: ID!, requestId: ID!): QueueTicket!, setAbsence(ticketId: ID!, requestId: ID!, action: AbsenceAction!): QueueTicket!, setCancellation(ticketId: ID!, requestId: ID!, action: CancellationAction!): QueueTicket!, openServiceSession(ticketId: ID!): ServiceSession!, cancelServiceSession(ticketId: ID!, reason: String!): CancelledSession!, saveServiceIntake(ticketId: ID!, input: ServiceIntakeInput!): SavedIntake!, saveTransactionIntent(ticketId: ID!, intent: TransactionIntent, version: Int!): SavedTransactionIntent!, saveServiceStage(ticketId: ID!, id: ID!, stage: ServiceStage!, version: Int!): ServiceStageResult!, openDraftOrder(ticketId: ID!): DraftOrder!, addServiceItem(ticketId: ID!, id: ID!, description: String!): ServiceItem!, addInspectionNote(ticketId: ID!, input: InspectionInput!): InspectionNote!, releaseDesk(ticketId: ID!, id: ID!): DeskAssignment!, selectMyDesk(deskId: ID): MyDesk!, placeSessionAtMyDesk(ticketId: ID!, id: ID!): DeskAssignment, publishReferencePrices(id: ID!, expectedId: ID, entries: [ReferencePriceInput!]!): PublishReferencePricesResult! }
 		`,
 		resolvers: {
 			Query: {
@@ -178,6 +179,10 @@ export const yoga = createYoga({
 				inspectionNotes: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);
 					return listInspectionNotes(pool, ticketId, actorId);
+				},
+				myDesk: async (_parent: unknown, _args: unknown, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return myDesk(pool, actorId);
 				},
 				activeDesk: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);
@@ -240,7 +245,12 @@ export const yoga = createYoga({
 				},
 				openServiceSession: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);
-					return openServiceSession(pool, ticketId, actorId);
+					const existing = await pool.query('SELECT 1 FROM service_sessions WHERE ticket_id = $1', [ticketId]).catch(() => null);
+					const session = await openServiceSession(pool, ticketId, actorId);
+					// A newly started service goes to the CS's desk, so its tablet shows it at once. Reopening an
+					// older session never moves the desk; the CS can place it from the session.
+					if (existing && !existing.rowCount) await placeSessionAtMyDesk(pool, ticketId, actorId, randomUUID()).catch(() => null);
+					return session;
 				},
 				saveServiceIntake: async (_parent: unknown, { ticketId, input }: { ticketId: string; input: { discovery_source?: string | null; gold_ownership?: string | null; item_count?: number | null; intake_version: number } }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);
@@ -254,17 +264,17 @@ export const yoga = createYoga({
 					const { pool, actorId } = await queueAccess(request);
 					return addInspectionNote(pool, ticketId, actorId, input);
 				},
-				assignDesk: async (_parent: unknown, { ticketId, id, label }: { ticketId: string; id: string; label: string }, { request }: { request: Request }) => {
-					const { pool, actorId } = await queueAccess(request);
-					return assignDesk(pool, ticketId, actorId, id, label);
-				},
 				releaseDesk: async (_parent: unknown, { ticketId, id }: { ticketId: string; id: string }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);
 					return releaseDesk(pool, ticketId, actorId, id);
 				},
-				createCustomerPairing: async (_parent: unknown, { ticketId, assignmentId }: { ticketId: string; assignmentId: string }, { request }: { request: Request }) => {
+				selectMyDesk: async (_parent: unknown, { deskId }: { deskId?: string | null }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);
-					return createCustomerPairing(pool, ticketId, assignmentId, actorId);
+					return selectMyDesk(pool, actorId, deskId ?? null);
+				},
+				placeSessionAtMyDesk: async (_parent: unknown, { ticketId, id }: { ticketId: string; id: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return placeSessionAtMyDesk(pool, ticketId, actorId, id);
 				}
 			}
 		}

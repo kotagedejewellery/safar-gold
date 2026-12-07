@@ -1,6 +1,7 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { getContext, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
+	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { serviceStages } from '../../lib/service-stage';
 	type Lane = 'lm' | 'perhiasan';
 	type DeskLane = { lane: Lane; waiting: number; next_id: string | null; next_number: number | null };
@@ -8,6 +9,7 @@
 	type Session = { ticket_id: string; lane: Lane; number: number; service_date: string; cancelled: boolean };
 	type Inspection = { id: string; ticket_id: string; lane: Lane; number: number; service_date: string; description: string; phase: 'initial' | 'revalidation'; kind: string };
 	type Called = { ticket_id: string; label: string };
+	type ServiceDesk = { id: string; label: string; has_tablet: boolean; held_by: string | null; showing: string | null };
 
 	const query = `{ myQueueDesk { lanes { lane waiting next_id next_number } active { ticket_id lane number service_date session_started desk_label tablet_connected service_stage identity_complete } }
 		myServiceSessions { sessions { ticket_id lane number service_date cancelled } nextCursor }
@@ -20,6 +22,8 @@
 	let loading = $state(true), loadError = $state(false), inFlight = false;
 	let callingId = $state<string | null>(null), startingId = $state<string | null>(null);
 	let called = $state<Called | null>(null), notice = $state(''), actionError = $state('');
+	let deskInfo = $state<{ desk: ServiceDesk | null; desks: ServiceDesk[] } | null>(null), deskChoice = $state(''), deskBusy = $state(false), deskError = $state(''), deskSaved = $state('');
+	const deskQuery = 'desk { id label has_tablet held_by showing } desks { id label has_tablet held_by }';
 
 	const number = (item: { lane: Lane; number: number }) => `${item.lane === 'lm' ? 'LM' : 'P'}-${String(item.number).padStart(3, '0')}`;
 	const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
@@ -49,6 +53,26 @@
 			// Never show stale numbers: a CS could otherwise call a ticket that is no longer next.
 			lanes = null; active = []; sessions = []; inspections = []; loadError = true;
 		} finally { inFlight = false; loading = false; }
+	}
+
+	// The desk this CS works at: services started by this CS show on that desk's customer tablet.
+	async function loadDesk() {
+		try { deskInfo = (await graphql(`{ myDesk { ${deskQuery} } }`)).myDesk; deskChoice = deskInfo?.desk?.id ?? ''; deskError = ''; }
+		catch { deskInfo = null; deskError = 'Meja belum dapat dimuat. Muat ulang halaman untuk mencoba lagi.'; }
+	}
+	async function saveDesk(event: SubmitEvent) {
+		event.preventDefault();
+		if (deskBusy) return;
+		// Leaving a desk empties its tablet, so a service still shown there is confirmed first.
+		const leaving = deskInfo?.desk;
+		if (leaving?.showing && deskChoice !== leaving.id && !(await confirmAction(`${leaving.showing} masih tampil di tablet ${leaving.label}. Pindah meja dan kosongkan tablet tersebut? Data sesi tetap tersimpan; tampilkan lagi dari halaman sesi bila perlu.`))) return;
+		deskBusy = true; deskError = ''; deskSaved = '';
+		try {
+			deskInfo = (await graphql(`mutation($deskId: ID) { selectMyDesk(deskId: $deskId) { ${deskQuery} } }`, { deskId: deskChoice || null })).selectMyDesk;
+			deskChoice = deskInfo?.desk?.id ?? '';
+			deskSaved = deskInfo?.desk ? `Anda bekerja di ${deskInfo.desk.label}.` : 'Meja dilepas.';
+		} catch { deskError = 'Meja ini sedang dipakai CS lain untuk pelayanan. Pilih meja lain atau minta CS tersebut melepasnya.'; await loadDesk(); }
+		finally { deskBusy = false; }
 	}
 
 	async function call(lane: DeskLane) {
@@ -83,7 +107,7 @@
 	}
 
 	onMount(() => {
-		void load();
+		void load(); void loadDesk();
 		const timer = setInterval(() => { if (!document.hidden && !callingId && !startingId) void load(); }, 10000);
 		const visible = () => { if (!document.hidden) void load(); };
 		document.addEventListener('visibilitychange', visible);
@@ -92,6 +116,22 @@
 </script>
 
 <div class="desk">
+	<section class="mydesk" aria-labelledby="desk-mine-title">
+		<h2 id="desk-mine-title">Meja saya</h2>
+		{#if deskInfo && deskInfo.desks.length === 0}
+			<p>Admin belum menambahkan meja pelayanan.</p>
+		{:else if deskInfo}
+			<form onsubmit={saveDesk}>
+				<label class="sr-only" for="my-desk">Meja tempat Anda bekerja</label>
+				<select id="my-desk" bind:value={deskChoice} disabled={deskBusy}><option value="">Belum memilih meja</option>{#each deskInfo.desks as desk (desk.id)}<option value={desk.id}>{desk.label}{desk.has_tablet ? '' : ' · tanpa tablet'}{desk.held_by ? ` · dipakai ${desk.held_by}` : ''}</option>{/each}</select>
+				<button class="secondary" disabled={deskBusy || deskChoice === (deskInfo.desk?.id ?? '')}>{deskBusy ? 'Menyimpan…' : 'Simpan meja'}</button>
+			</form>
+			<p>{#if deskInfo.desk}Pelayanan yang Anda mulai tampil otomatis di {deskInfo.desk.has_tablet ? `tablet pelanggan ${deskInfo.desk.label}` : `${deskInfo.desk.label} (belum ada tablet pelanggan)`}.{:else}Pilih meja agar pelayanan yang Anda mulai tampil otomatis di tablet pelanggan.{/if}{#if deskInfo.desk?.showing} Sedang tampil: <strong>{deskInfo.desk.showing}</strong>.{/if}</p>
+		{/if}
+		{#if deskSaved}<p class="ok-text" role="status">{deskSaved}</p>{/if}
+		{#if deskError}<p class="state error" role="alert">{deskError}</p>{/if}
+	</section>
+
 	<section aria-labelledby="desk-call-title">
 		<div class="sec"><h2 id="desk-call-title">Panggil berikutnya</h2><small>Diperbarui otomatis setiap 10 detik</small></div>
 		{#if loadError}
@@ -124,7 +164,7 @@
 		<div class="sec"><h2 id="desk-active-title">Pelayanan aktif</h2><small>Nomor yang Anda panggil hari ini dan sesi Anda yang menempati meja</small></div>
 		{#if !loadError && !loading}
 			{#if active.length === 0}
-				<p class="state">Belum ada pelayanan aktif. Panggil nomor, mulai sesi, lalu tempatkan di meja Anda.</p>
+				<p class="state">Belum ada pelayanan aktif. Panggil nomor lalu mulai sesi; pelayanan tampil di tablet meja Anda.</p>
 			{:else}
 				<ul class="active">
 					{#each active as service (service.ticket_id)}
@@ -169,6 +209,12 @@
 
 <style>
 	.desk { container: desk / inline-size; display: grid; gap: 8px; }
+	.mydesk { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 16px; padding: 14px 18px; border: 1px solid #e9e1d2; border-radius: 14px; background: #fffcf6; }
+	.mydesk h2 { font-size: 1.1rem; } .mydesk form { display: flex; flex-wrap: wrap; gap: 8px; }
+	.mydesk select { min-width: 14rem; min-height: 44px; padding: 8px 12px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; font: inherit; }
+	.mydesk > p, .mydesk > .state { grid-column: 1 / -1; margin: 0; color: #526070; font-size: .875rem; } .mydesk .ok-text { color: #22543a; font-weight: 650; }
+	.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+	select:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.sec { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 16px; margin: 20px 0 12px; }
 	h2 { margin: 0; color: #182332; font: 700 1.3rem/1.25 'Safar Playfair', Georgia, serif; }
 	.sec small { color: #526070; font-size: .82rem; }
@@ -205,7 +251,7 @@
 	.more { margin: 8px 0 0; color: #526070; font-size: .82rem; }
 	button:focus-visible, a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	@container desk (max-width: 760px) {
-		.lanes, .cols { grid-template-columns: 1fr; }
+		.lanes, .cols, .mydesk { grid-template-columns: 1fr; }
 		.service { grid-template-columns: 1fr; gap: 10px; } .go { justify-self: start; }
 	}
 	@container desk (max-width: 420px) {

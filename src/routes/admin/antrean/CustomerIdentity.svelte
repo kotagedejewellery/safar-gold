@@ -7,7 +7,7 @@
 	import { intentLabels, ticketNumber } from '../../../lib/customer-format';
 	import { whatsappConsentWording } from '../../../lib/whatsapp-consent';
 	type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; transaction_intent: string | null; cancelled: boolean };
-	let { ticketId, onDirtyChange, open }: { ticketId: string; onDirtyChange: (dirty: boolean) => void; open: (ticketId: string) => void } = $props();
+	let { ticketId, onDirtyChange, onNameChange, open }: { ticketId: string; onDirtyChange: (dirty: boolean) => void; onNameChange?: (name: string) => void; open: (ticketId: string) => void } = $props();
 	let visits = $state<Visit[] | null>(null), moreVisits = $state(false);
 	let previousWhatsapp = $state<{ consent: boolean; recorded_at: string; service_date: string } | null>(null);
 	// consent: 'yes' | 'no' | '' (not asked yet). Name and phone are mandatory when saving.
@@ -19,6 +19,7 @@
 	const recordedAt = (value: string) => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 	let url = $derived(`/api/customer-identity?ticketId=${encodeURIComponent(ticketId)}`);
 	$effect(() => { onDirtyChange(version !== null && changed()); });
+	$effect(() => { onNameChange?.(saved.name); });
 
 	async function load(confirmDiscard = false) {
 		if (busy) return;

@@ -13,8 +13,8 @@
 	let verifying = $state(false);
 	function ticketNumber(lane: string, number: number) { return `${lane === 'lm' ? 'LM' : 'P'}-${String(number).padStart(3, '0')}`; }
 	const kind = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
+	// The desk tablet always follows its desk: an idle screen picks up the next service by itself.
 	onMount(() => {
-		if (!view) return;
 		return watchCustomerSession<View>((state) => { view = state.view; offline = state.offline; verifying = state.verifying; });
 	});
 </script>
@@ -66,15 +66,15 @@
 				{/each}
 			{/if}
 			<p>Silakan ikuti arahan CS selama pelayanan.</p>
-			<form method="POST" action="?/disconnect"><button class="secondary">Putuskan perangkat</button></form>
+		{:else if data.desk}
+			<div class="idle">
+				<h1>Selamat datang di Safar Gold</h1>
+				<p class="desk">{data.desk}</p>
+				<p role="status">Silakan duduk. CS akan segera melayani Anda, dan informasi pelayanan tampil di layar ini.</p>
+			</div>
 		{:else}
-			<h1>Hubungkan tablet</h1>
-			<p>Minta kode sekali pakai kepada CS, lalu masukkan kode untuk membuka sesi di meja Anda.</p>
-			{#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
-			<form method="POST" action="?/pair">
-				<label>Kode dari CS<input name="code" required minlength="24" maxlength="24" autocomplete="off" autocapitalize="none" spellcheck="false" /></label>
-				<button>Hubungkan</button>
-			</form>
+			<h1>Tablet belum ditempatkan</h1>
+			<p role="status">Tablet ini belum terhubung ke meja pelayanan. Hubungi admin Safar Gold.</p>
 		{/if}
 	</section>
 </main>
@@ -87,11 +87,12 @@
 	section { max-width: 900px; margin: auto; padding: clamp(32px, 6vw, 64px) clamp(20px, 4vw, 48px); }
 	h1 { margin: 0; color: #202b3a; font: 700 2rem system-ui, sans-serif; }
 	p { color: #606060; line-height: 1.5; }
-	form, label { display: grid; gap: 12px; }
-	label { gap: 6px; font-weight: 600; }
+	form { display: grid; gap: 12px; }
 	input { width: 100%; min-height: 52px; padding: 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; }
 	button { justify-self: start; min-height: 52px; padding: 12px 20px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }
+	.idle { display: grid; gap: 8px; padding-top: clamp(24px, 8vh, 96px); text-align: center; justify-items: center; }
+	.idle .desk { margin: 0; padding: 6px 18px; border: 1px solid #d9c9a3; border-radius: 999px; background: #f3eee3; color: #202b3a; font-weight: 650; }
 	.decisions { display: flex; flex-wrap: wrap; gap: 12px; }
 	input:focus-visible, button:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.ticket { display: grid; gap: 6px; padding: 24px; margin: 24px 0; border: 1px solid #dfd0b3; border-radius: 12px; background: #fffaf0; }

@@ -10,8 +10,9 @@
 	let loading = $state(true), busy = $state(false), storageError = $state(false), problem = $state(''), message = $state('');
 	const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 	let key = $derived(`safar-inspection-consent-request-${ticketId}`);
-	async function load() {
-		loading = true; if (!storageError) problem = '';
+	async function load(quiet = false) {
+		if (!quiet) loading = true;
+		if (!storageError) problem = '';
 		try { context = (await graphql('query($ticketId: ID!) { inspectionConsentContext(ticketId: $ticketId) { lane publication { id body } request { id item_description action_description created_at connected decision decided_at } } }', { ticketId })).inspectionConsentContext; }
 		catch { context = null; problem = 'Informasi permintaan tidak dapat dimuat. Periksa koneksi dan muat ulang.'; }
 		finally { loading = false; }
@@ -49,6 +50,12 @@
 			if (saved) { const value = JSON.parse(saved); if (![value.id, value.itemId, value.publicationId].every((v) => typeof v === 'string' && uuid.test(v)) || typeof value.action !== 'string' || !value.action.trim() || value.action.length > 500) throw new Error(); pending = value; itemId = value.itemId; action = value.action; }
 		} catch { storageError = true; problem = 'Permintaan tersimpan tidak dapat dibaca. Hubungi administrator.'; }
 		void load();
+		// While the customer has not answered on the connected tablet, the decision appears here by itself.
+		const timer = setInterval(() => {
+			const request = context?.request;
+			if (!busy && !loading && !pending && request && request.connected && request.decision === null && document.visibilityState === 'visible') void load(true);
+		}, 5000);
+		return () => clearInterval(timer);
 	});
 </script>
 
@@ -70,7 +77,7 @@
 				{#if pending}<button type="button" class="secondary" disabled={busy || storageError} onclick={resolve}>Periksa dan hentikan jika belum tersimpan</button>{/if}
 			</form>
 		{/if}
-		<button type="button" class="secondary" disabled={loading || busy} onclick={load}>Muat ulang informasi</button>
+		<button type="button" class="secondary" disabled={loading || busy} onclick={() => load()}>Muat ulang informasi</button>
 		{#if context?.lane === 'perhiasan'}<InspectionConsentHistory {ticketId} {graphql} />{/if}
 	</section>
 {/if}

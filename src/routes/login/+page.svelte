@@ -35,7 +35,7 @@
 			}
 			const result = await response.json();
 			password = '';
-			await goto(result.user?.role === 'kiosk' ? '/kios' : '/admin');
+			await goto(result.user?.role === 'kiosk' ? '/kios' : result.user?.role === 'customer_tablet' ? '/pelanggan' : '/admin');
 		} catch {
 			message = 'Tidak dapat terhubung. Periksa koneksi dan coba lagi.';
 		} finally {

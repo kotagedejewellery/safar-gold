@@ -1,38 +1,39 @@
-import { createHash, randomBytes } from 'node:crypto';
-import type { Pool } from 'pg';
+import { createHash } from 'node:crypto';
+import type { Pool, PoolClient } from 'pg';
+import { placedToday } from './desk-day';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 
-export async function createCustomerPairing(pool: Pool, ticketId: string, assignmentId: string, actorId: string) {
-	if (!uuid.test(ticketId) || !uuid.test(assignmentId)) throw new Error('Invalid assignment');
-	const code = randomBytes(18).toString('base64url');
-	const result = await pool.query(
-		`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $2 AND owner_id = $4 AND cancelled_at IS NULL FOR SHARE)
-		 INSERT INTO customer_pairings (desk_assignment_id, code_hash, code_expires_at, created_by)
-		 SELECT d.id, $3, now() + interval '10 minutes', $4 FROM service_desk_assignments d
-		 JOIN owned s ON s.ticket_id = d.ticket_id
-		 WHERE d.id = $1 AND d.released_at IS NULL
-		 ON CONFLICT (desk_assignment_id) DO UPDATE SET code_hash = EXCLUDED.code_hash,
-		 code_expires_at = EXCLUDED.code_expires_at, device_hash = NULL, device_expires_at = NULL,
-		 created_by = EXCLUDED.created_by, created_at = now()
-		 RETURNING code_expires_at::text AS expires_at`, [assignmentId, ticketId, digest(code), actorId]
+// A desk tablet signs in with its own account; its device token is derived on the server from that
+// account, so the tablet never handles a code or token. The token keeps the existing hashed device model.
+export const tabletToken = (userId: string) => createHash('sha256').update(`safar-customer-tablet:${userId}`).digest('base64url');
+
+// Connects a device token to a desk assignment, moving it away from any earlier assignment.
+export async function connectTablet(db: Pool | PoolClient, assignmentId: string, token: string, actorId: string) {
+	const hash = digest(token);
+	await db.query('UPDATE customer_pairings SET device_hash = NULL, device_expires_at = NULL WHERE device_hash = $1 AND desk_assignment_id <> $2', [hash, assignmentId]);
+	await db.query(
+		`INSERT INTO customer_pairings (desk_assignment_id, device_hash, device_expires_at, created_by) VALUES ($1, $2, 'infinity', $3)
+		 ON CONFLICT (desk_assignment_id) DO UPDATE SET code_hash = NULL, code_expires_at = NULL, device_hash = EXCLUDED.device_hash,
+		 device_expires_at = EXCLUDED.device_expires_at, created_by = EXCLUDED.created_by, created_at = now()`, [assignmentId, hash, actorId]
 	);
-	if (!result.rows.length) throw new Error('Assignment unavailable');
-	return { code, expires_at: result.rows[0].expires_at };
 }
 
-export async function pairCustomerDevice(pool: Pool, code: string) {
-	if (!/^[A-Za-z0-9_-]{24}$/.test(code)) return null;
-	const token = randomBytes(32).toString('base64url');
-	const result = await pool.query(
-		`UPDATE customer_pairings p SET code_hash = NULL, code_expires_at = NULL,
-		 device_hash = $2, device_expires_at = now() + interval '12 hours'
-		 FROM service_desk_assignments d
-		 WHERE p.desk_assignment_id = d.id AND p.code_hash = $1 AND p.code_expires_at > now() AND d.released_at IS NULL
-		 RETURNING p.desk_assignment_id`, [digest(code), digest(token)]
+// Stops a tablet account from showing any service, e.g. when it is taken off its desk.
+export async function disconnectTablet(db: Pool | PoolClient, userId: string) {
+	await db.query('UPDATE customer_pairings SET device_hash = NULL, device_expires_at = NULL WHERE device_hash = $1', [digest(tabletToken(userId))]);
+}
+
+// Connects the active tablet installed at the desk with this label, if there is one.
+export async function connectDeskTablet(client: PoolClient, assignmentId: string, label: string, actorId: string) {
+	const tablet = await client.query(
+		`SELECT t.user_id FROM service_desks k JOIN customer_tablets t ON t.desk_id = k.id JOIN "user" u ON u.id = t.user_id
+		 WHERE lower(btrim(k.label)) = lower(btrim($1)) AND u.banned IS NOT TRUE`, [label]
 	);
-	return result.rows.length ? token : null;
+	if (!tablet.rowCount) return false;
+	await connectTablet(client, assignmentId, tabletToken(tablet.rows[0].user_id), actorId);
+	return true;
 }
 
 export async function customerView(pool: Pool, token: string) {
@@ -55,7 +56,7 @@ export async function customerView(pool: Pool, token: string) {
 		 FROM customer_pairings p JOIN service_desk_assignments d ON d.id = p.desk_assignment_id
 		 JOIN queue_tickets t ON t.id = d.ticket_id
 		 JOIN service_sessions s ON s.ticket_id = d.ticket_id
-		 WHERE p.device_hash = $1 AND p.device_expires_at > now() AND d.released_at IS NULL`, [digest(token)]
+		 WHERE p.device_hash = $1 AND p.device_expires_at > now() AND ${placedToday('d')}`, [digest(token)]
 	);
 	return result.rows[0] ?? null;
 }
@@ -72,7 +73,7 @@ export async function decideInspectionConsent(pool: Pool, token: string, request
 			JOIN service_desk_assignments d ON d.id = r.assignment_id
 			JOIN customer_pairings p ON p.desk_assignment_id = d.id
 			WHERE r.id = $1 AND r.ticket_id = $2 AND r.created_by = s.owner_id
-			AND d.released_at IS NULL AND p.device_hash = $3 AND r.device_hash = $3 AND p.device_expires_at > now()
+			AND ${placedToday('d')} AND p.device_hash = $3 AND r.device_hash = $3 AND p.device_expires_at > now()
 			AND r.id = (SELECT latest.id FROM inspection_consent_requests latest WHERE latest.ticket_id = r.ticket_id ORDER BY latest.sequence DESC LIMIT 1)
 			FOR SHARE OF d, p`, [requestId, session.rows[0].ticket_id, digest(token)]);
 		if (!current.rowCount) throw new Error('Request unavailable');
@@ -83,9 +84,4 @@ export async function decideInspectionConsent(pool: Pool, token: string, request
 		await client.query('COMMIT');
 	} catch (error) { await client.query('ROLLBACK'); throw error; }
 	finally { client.release(); }
-}
-
-export async function disconnectCustomerDevice(pool: Pool, token: string) {
-	if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return;
-	await pool.query('UPDATE customer_pairings SET device_hash = NULL, device_expires_at = NULL WHERE device_hash = $1', [digest(token)]);
 }
