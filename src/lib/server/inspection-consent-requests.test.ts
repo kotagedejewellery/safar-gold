@@ -12,7 +12,7 @@ describe.skipIf(!local)('inspection consent request', () => {
 	afterAll(async () => { await authPool.end(); });
 	it('ties the reviewed information to the owner, item, publication and paired device', async ({ skip }) => {
 		const accounts: string[] = [];
-		const tickets = [randomUUID(), randomUUID()], items = [randomUUID(), randomUUID()], desks = [randomUUID(), randomUUID()];
+		const tickets = [randomUUID(), randomUUID()], items = [randomUUID(), randomUUID()], desks = [randomUUID(), randomUUID()], transferredDesk = randomUUID();
 		const draft = randomUUID(), publication = randomUUID(), id = randomUUID(), raceId = randomUUID(), nextId = randomUUID(), simultaneousId = randomUUID(), transferRequestId = randomUUID(), transferId = randomUUID(), afterTransferId = randomUUID(), replacementId = randomUUID();
 		const historyIds: string[] = [];
 		try {
@@ -116,7 +116,7 @@ describe.skipIf(!local)('inspection consent request', () => {
 			const transferredHistory = await inspectionConsentHistory(authPool, tickets[0], accounts[1], null);
 			expect(transferredHistory.entries.find((entry: { id: string }) => entry.id === transferRequestId).decision).toBe(concurrent[0].status === 'fulfilled' ? 'agree' : null);
 			expect((await authPool.query('SELECT 1 FROM service_desk_assignments WHERE ticket_id = $1 AND released_at IS NULL', [tickets[0]])).rowCount).toBe(0);
-			const transferredToken = randomBytes(32).toString('base64url'), transferredDesk = randomUUID();
+			const transferredToken = randomBytes(32).toString('base64url');
 			await assignDesk(authPool, tickets[0], accounts[1], transferredDesk, `Meja ${randomUUID().slice(0, 8)}`);
 			await connectTablet(authPool, transferredDesk, transferredToken, accounts[1]);
 			expect((await customerView(authPool, transferredToken)).inspection_consent_request).toBeNull();
@@ -136,6 +136,9 @@ describe.skipIf(!local)('inspection consent request', () => {
 				await authPool.query('DELETE FROM inspection_consent_requests WHERE id=$1 AND ticket_id=$2 AND created_by = ANY($3::text[])', [requestId, tickets[0], accounts]);
 			}
 			await authPool.query('DELETE FROM session_transfer_events WHERE id=$1 AND ticket_id=$2 AND actor_id=$3', [transferId, tickets[0], accounts[3] ?? '']);
+			// The desk the new owner placed the session at after the transfer.
+			await authPool.query('DELETE FROM customer_pairings WHERE desk_assignment_id=$1', [transferredDesk]);
+			await authPool.query('DELETE FROM service_desk_assignments WHERE id=$1 AND ticket_id=$2', [transferredDesk, tickets[0]]);
 			for (let i = 0; i < 2; i++) {
 				await authPool.query('DELETE FROM customer_pairings WHERE desk_assignment_id=$1', [desks[i]]);
 				await authPool.query('DELETE FROM service_desk_assignments WHERE id=$1 AND assigned_by=$2', [desks[i], accounts[i] ?? '']);

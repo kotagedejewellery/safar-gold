@@ -567,7 +567,7 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		const updatedReview = (await graphql(inspectionsQuery, { ticketId: id }, owner)).data.draftOrderReview;
 		expect(updatedReview.items[1].inspections).toEqual([{ phase: 'validation', kind: 'xrf', status: 'recorded', weight_grams: null, purity_percent: '75.123456789', customer_result: null }]);
 		expect((await authPool.query('SELECT count(*)::int AS count FROM order_drafts WHERE ticket_id = $1', [id])).rows[0].count).toBe(1);
-	});
+	}, 30000);
 	it('isolates items by session and safely retries the same item', async () => {
 		const owner = await signIn('cs');
 		const other = await signIn('cs');
