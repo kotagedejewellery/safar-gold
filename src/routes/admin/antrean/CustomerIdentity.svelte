@@ -1,10 +1,12 @@
 <script lang="ts">
+	import { sessionReadonly } from '../../../lib/session-readonly';
+	const readonly = sessionReadonly();
 	import { getContext } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { onMount } from 'svelte';
 	import { intentLabels, ticketNumber } from '../../../lib/customer-format';
 	import { whatsappConsentWording } from '../../../lib/whatsapp-consent';
-	type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; transaction_intent: string | null };
+	type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; transaction_intent: string | null; cancelled: boolean };
 	let { ticketId, onDirtyChange, open }: { ticketId: string; onDirtyChange: (dirty: boolean) => void; open: (ticketId: string) => void } = $props();
 	let visits = $state<Visit[] | null>(null), moreVisits = $state(false);
 	let previousWhatsapp = $state<{ consent: boolean; recorded_at: string; service_date: string } | null>(null);
@@ -65,16 +67,16 @@
 	<div class="profile-heading"><h3>Profil pelanggan</h3>{#if visits && visits.length}<span class="badge">Pelanggan kembali</span>{/if}{#if version !== null && (!saved.name || !saved.phone)}<span class="badge warn">Identitas belum lengkap</span>{/if}</div>
 	<p>Nama dan nomor HP wajib diisi; NIK opsional. Data ini hanya tersedia bagi CS penanggung jawab sesi. Kunjungan sebelumnya dicocokkan dari NIK atau nomor HP yang sama pada sesi Anda.</p>
 	{#if visits && visits.length}
-		<div class="visits"><strong>Kunjungan sebelumnya</strong><ol>{#each visits.slice(0, 5) as visit (visit.ticket_id)}<li><span class="ticket">{ticketNumber(visit)}</span><span>{visit.service_date}</span><span>{visit.transaction_intent ? intentLabels[visit.transaction_intent] : 'Keperluan belum dicatat'}</span><button type="button" class="secondary" disabled={busy} onclick={() => open(visit.ticket_id)} aria-label={`Buka sesi ${ticketNumber(visit)} tanggal ${visit.service_date}`}>Buka sesi</button></li>{/each}</ol>{#if moreVisits || visits.length > 5}<p>Kunjungan lainnya ada di menu Pelanggan.</p>{/if}</div>
+		<div class="visits"><strong>Kunjungan sebelumnya</strong><ol>{#each visits.slice(0, 5) as visit (visit.ticket_id)}<li><span class="ticket">{ticketNumber(visit)}</span><span>{visit.service_date}</span><span>{visit.transaction_intent ? intentLabels[visit.transaction_intent] : 'Keperluan belum dicatat'}{#if visit.cancelled} · <strong class="cancelled">Dibatalkan</strong>{/if}</span><button type="button" class="secondary" disabled={busy} onclick={() => open(visit.ticket_id)} aria-label={`Buka sesi ${ticketNumber(visit)} tanggal ${visit.service_date}`}>Buka sesi</button></li>{/each}</ol>{#if moreVisits || visits.length > 5}<p>Kunjungan lainnya ada di menu Pelanggan.</p>{/if}</div>
 	{/if}
 	{#if message}<p role="status">{message}</p>{/if}
 	{#if version !== null}
 	<form onsubmit={(event) => { event.preventDefault(); void save(); }}>
-		<label><span>Nama <span class="req">(wajib)</span></span><input bind:value={name} required maxlength="200" autocomplete="off" disabled={busy} /></label>
-		<label><span>Nomor HP <span class="req">(wajib)</span></span><input bind:value={phone} required type="tel" maxlength="32" autocomplete="off" disabled={busy} /></label>
-		<label>NIK<input bind:value={nik} inputmode="numeric" pattern={'[0-9]{16}'} maxlength="16" autocomplete="off" disabled={busy} aria-describedby="nik-help" /></label>
+		<label><span>Nama <span class="req">(wajib)</span></span><input bind:value={name} required maxlength="200" autocomplete="off" disabled={busy || readonly()} /></label>
+		<label><span>Nomor HP <span class="req">(wajib)</span></span><input bind:value={phone} required type="tel" maxlength="32" autocomplete="off" disabled={busy || readonly()} /></label>
+		<label>NIK<input bind:value={nik} inputmode="numeric" pattern={'[0-9]{16}'} maxlength="16" autocomplete="off" disabled={busy || readonly()} aria-describedby="nik-help" /></label>
 		<p id="nik-help">Jika diisi, masukkan 16 digit NIK.</p>
-		<fieldset class="consent" disabled={busy}>
+		<fieldset class="consent" disabled={busy || readonly()}>
 			<legend>Bersedia dihubungi lewat WhatsApp?</legend>
 			<p>Bacakan pertanyaan ini kepada pelanggan, lalu catat jawabannya. Jawaban dicatat beserta waktu, nama CS dan versi kalimat.</p>
 			<blockquote>{whatsappConsentWording.text}</blockquote>
@@ -82,7 +84,7 @@
 			{#if previousWhatsapp}<p class="previous">Jawaban pada kunjungan sebelumnya ({previousWhatsapp.service_date}): <strong>{previousWhatsapp.consent ? 'Bersedia' : 'Tidak bersedia'}</strong>. Tetap tanyakan dan catat jawaban untuk kunjungan ini.</p>{/if}
 			{#if consentAt && consent === saved.consent && consent}<p class="recorded">Dicatat {recordedAt(consentAt)}</p>{/if}
 		</fieldset>
-		<div class="actions"><button disabled={busy}>Simpan identitas</button><button type="button" class="secondary" disabled={busy} onclick={() => load(true)}>Muat ulang</button></div>
+		<div class="actions"><button disabled={busy || readonly()}>Simpan identitas</button><button type="button" class="secondary" disabled={busy} onclick={() => load(true)}>Muat ulang</button></div>
 	</form>
 	{:else}<button type="button" class="secondary" disabled={busy} onclick={() => load()}>{busy ? 'Memuat…' : 'Coba muat ulang'}</button>{/if}
 </section>
@@ -95,6 +97,7 @@
 	.consent { display: grid; gap: 8px; margin: 0; padding: 14px 16px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; } .consent legend { padding: 0 4px; font-weight: 700; } .consent p { margin: 0; font-size: .875rem; }
 	.choices { display: flex; flex-wrap: wrap; gap: 8px 20px; } .choices label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; } .choices input { width: 20px; min-height: 0; height: 20px; accent-color: #c89116; } .recorded { color: #526070; } .consent .previous { color: #3f4b5a; }
 	.consent blockquote { margin: 0; padding: 10px 14px; border-radius: 8px; background: #f7f1e3; color: #182332; font-size: .95rem; line-height: 1.5; }
+	.cancelled { color: #8e1e1e; font-weight: 700; }
 	.badge { padding: 3px 10px; border-radius: 99px; background: #f6e7b4; color: #5c4208; font-size: .78rem; font-weight: 700; }
 	.visits { margin: 0 0 16px; padding: 14px 16px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; }
 	.visits strong { font-size: .9rem; } .visits ol { margin: 6px 0 0; padding: 0; list-style: none; } .visits p { margin: 8px 0 0; font-size: .85rem; }

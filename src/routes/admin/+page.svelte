@@ -5,6 +5,7 @@
 	import SessionTransfer from './SessionTransfer.svelte';
 	import ConsentDrafts from './ConsentDrafts.svelte';
 	import CSDesk from './CSDesk.svelte';
+	import AdminActiveServices from './AdminActiveServices.svelte';
 	import type { PageData } from './$types';
 	let { data }: { data: PageData } = $props();
 	let currentPassword = $state('');
@@ -13,6 +14,8 @@
 	let passwordPending = $state(false);
 	let passwordMessage = $state('');
 	let passwordError = $state('');
+	// "Alihkan" on a running service opens the transfer card with that session looked up.
+	let transferRequest = $state<{ key: number; date: string; lane: 'lm' | 'perhiasan'; number: number } | null>(null);
 
 	async function changePassword(event: SubmitEvent) {
 		event.preventDefault();
@@ -37,11 +40,12 @@
 <svelte:head><title>Sistem operasional — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main class="dashboard" class:admin-dashboard={data.user.role === 'admin'} data-unsaved={Boolean(currentPassword || newPassword || confirmPassword)}>
 	<section class="intro">
-		<div>{#if data.user.role === 'admin'}<h1>Operasional toko</h1><p>Selamat datang, {data.user.name}. Pantau antrean dan pemeriksaan toko dalam satu tempat.</p>{:else}<h1>Selamat datang, {data.user.name}</h1><p>{data.user.role === 'cs' ? 'Panggil nomor berikutnya dan lanjutkan pelayanan Anda dari sini.' : 'Kelola kegiatan operasional Safar Gold dalam satu tempat.'}</p>{/if}</div>
+		<div>{#if data.user.role === 'admin'}<h1>Operasional toko</h1><p>Selamat datang, {data.user.name}. Pantau antrean, pelayanan berjalan dan pemeriksaan toko dalam satu tempat.</p>{:else}<h1>Selamat datang, {data.user.name}</h1><p>{data.user.role === 'cs' ? 'Panggil nomor berikutnya dan lanjutkan pelayanan Anda dari sini.' : 'Kelola kegiatan operasional Safar Gold dalam satu tempat.'}</p>{/if}</div>
 		{#if data.user.role === 'admin'}<a class="intro-action" href="/admin/antrean">Kelola antrean <span aria-hidden="true">→</span></a>{:else}<span class="role">{data.user.role === 'cs' ? 'Customer Service' : 'Finance'}</span>{/if}
 	</section>
 	{#if data.user.role === 'admin'}
 		<QueueSummary />
+		<AdminActiveServices onTransfer={(request) => transferRequest = { ...request, key: (transferRequest?.key ?? 0) + 1 }} />
 	{:else if data.user.role === 'cs'}
 		<CSDesk />
 	{:else}
@@ -50,7 +54,7 @@
 	<section class="tools" aria-labelledby="tools-title">
 		<h2 id="tools-title">{data.user.role === 'admin' ? 'Tindakan admin' : 'Akun'}</h2>
 		<div class="tools-grid" class:single={data.user.role !== 'admin'}>
-			{#if data.user.role === 'admin'}<SessionTransfer /><ConsentDrafts />{/if}
+			{#if data.user.role === 'admin'}<SessionTransfer request={transferRequest} /><ConsentDrafts />{/if}
 			<details id="keamanan" class="security dashboard-tool tool-card" open={page.url.hash === '#keamanan'}>
 				<summary><span class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3"/></svg></span><span class="tool-title"><strong>Ubah kata sandi</strong><small>Perbarui kata sandi akun Anda</small></span><span class="tool-toggle" aria-hidden="true"></span></summary>
 				<div class="tool-body">

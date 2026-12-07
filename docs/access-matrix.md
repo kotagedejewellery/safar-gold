@@ -22,6 +22,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Terbitkan dan lihat riwayat harga acuan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Lihat harga acuan terbaru | Ya | Ya | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya |
 | Lihat ringkasan antrean admin | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Pelayanan berjalan semua CS (nomor, nama CS, meja, tablet, tahap, durasi; tanpa identitas pelanggan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Meja kerja dashboard: nomor berikutnya per jalur dan pelayanan aktif | Ya, melalui GraphQL (dashboard admin tidak menampilkannya) | Ya; pelayanan aktif hanya milik sendiri | Tidak | Tidak | Tidak | Tidak |
 | Kelola stok manual dan lihat riwayat | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Simpan, lihat, dan tetapkan naskah persetujuan pemeriksaan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |

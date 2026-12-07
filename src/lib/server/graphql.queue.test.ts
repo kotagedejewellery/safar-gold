@@ -2,7 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
 import { yoga } from './graphql';
-import { callTicket, issueTicket, publicQueueAudio, publicQueueDisplay, recallTicket } from './queue';
+import { callTicket, issueTicket as issueQueueTicket, publicQueueAudio, publicQueueDisplay, recallTicket } from './queue';
+import { cancelWaitingTestTickets } from './test-ticket-cleanup';
 import { openServiceSession, saveTransactionIntent } from './service-session';
 import { openDraftOrder } from './order-drafts';
 import { addServiceItem } from './service-items';
@@ -18,7 +19,12 @@ import { GET as customerState } from '../../routes/pelanggan/state/+server';
 
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
+// Every number this file issues is tracked so the ones left waiting are cancelled afterwards.
+const issuedTickets = new Set<string>();
+const issueTicket: typeof issueQueueTicket = (pool, id, ...rest) => { issuedTickets.add(id); return issueQueueTicket(pool, id, ...rest); };
+
 async function graphql(query: string, variables: Record<string, unknown> = {}, cookie = '') {
+	if (/\bissue(Kiosk)?Ticket\(/.test(query) && typeof variables.id === 'string') issuedTickets.add(variables.id);
 	const response = await yoga.fetch('http://localhost:5173/api/graphql', {
 		method: 'POST',
 		headers: { 'content-type': 'application/json', cookie },
@@ -44,7 +50,7 @@ async function moveTicketToPast(id: string) {
 }
 
 describe.skipIf(!local)('queue GraphQL access', () => {
-	afterAll(async () => { await authPool.end(); });
+	afterAll(async () => { await cancelWaitingTestTickets(authPool, issuedTickets); await authPool.end(); });
 	it('rejects old owner writes waiting behind an ownership change', async () => {
 		const oldCookie = await signIn('cs'), nextCookie = await signIn('cs');
 		const oldUser = await auth.api.getSession({ headers: new Headers({ cookie: oldCookie }) });
@@ -428,7 +434,7 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect(new Set(seen).size).toBe(seen.length);
 		expect(seen).toEqual(expect.arrayContaining(ids));
 		expect((await graphql(query, { after: 'invalid' }, cs)).errors).toBeDefined();
-	});
+	}, 30000); // reads every number of the day, so it grows with the local test data of that day
 	it('opens one persistent session only for the CS who called the ticket', async () => {
 		const owner = await signIn('cs');
 		const other = await signIn('cs');

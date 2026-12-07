@@ -2,21 +2,29 @@
 	import { onMount } from 'svelte';
 	type Summary = { captured_at: string; lanes: { lane: 'lm' | 'perhiasan'; pending_notes: number; affected_sessions: number }[] };
 	let summary = $state<Summary | null>(null), loading = $state(true), error = $state('');
-	async function load() {
-		loading = true; error = '';
+	let refreshing = false;
+	async function load(background = false) {
+		if (background) { if (refreshing || loading) return; refreshing = true; } else { loading = true; error = ''; }
 		try {
 			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(8000), body: JSON.stringify({ query: '{ adminPendingInspectionSummary { captured_at lanes { lane pending_notes affected_sessions } } }' }) });
 			const result = await response.json();
 			if (!response.ok || result.errors || !result.data?.adminPendingInspectionSummary) throw new Error('Unavailable');
-			summary = result.data.adminPendingInspectionSummary;
+			summary = result.data.adminPendingInspectionSummary; error = '';
 		} catch { summary = null; error = 'Ringkasan pemeriksaan tidak dapat dimuat. Periksa koneksi atau sesi Anda, lalu coba lagi.'; }
-		finally { loading = false; }
+		finally { if (background) refreshing = false; else loading = false; }
 	}
-	onMount(() => { void load(); });
+	// Refreshes every 10 seconds like the queue summary; failed refreshes hide the figures.
+	onMount(() => {
+		void load();
+		const refresh = () => { if (!document.hidden) void load(true); };
+		const timer = setInterval(refresh, 10000);
+		document.addEventListener('visibilitychange', refresh);
+		return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
+	});
 </script>
 
 <section class="summary">
-	<div class="heading"><h2>Pemeriksaan tertunda</h2><span>Semua jalur</span><button disabled={loading} onclick={load}>{error ? 'Coba lagi' : 'Muat ulang pemeriksaan'}</button></div>
+	<div class="heading"><h2>Pemeriksaan tertunda</h2><span>Semua jalur</span><button disabled={loading} onclick={() => load()}>{error ? 'Coba lagi' : 'Muat ulang pemeriksaan'}</button></div>
 	<p>Catatan terbaru yang tertunda pada semua sesi, termasuk hari sebelumnya.</p>
 	{#if error}<p class="error" role="alert">{error}</p>{:else if loading}<div class="loading" role="status"><span>Memuat ringkasan…</span><div aria-hidden="true"></div><div aria-hidden="true"></div></div>{:else if summary}
 		{@const pendingCount = summary.lanes.reduce((total, lane) => total + lane.pending_notes, 0)}

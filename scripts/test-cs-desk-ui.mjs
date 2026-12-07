@@ -44,7 +44,15 @@ function adminGraphql(query, variables = {}) {
 	if (body.errors) throw new Error(`Admin GraphQL failed: ${JSON.stringify(body.errors)}`);
 	return body.data;
 }
-const issueLm = () => adminGraphql('mutation($id: ID!) { issueTicket(id: $id, lane: lm) { number } }', { id: randomUUID() });
+const issued = [];
+const issueLm = () => { const id = randomUUID(); issued.push(id); return adminGraphql('mutation($id: ID!) { issueTicket(id: $id, lane: lm) { number } }', { id }); };
+// Numbers this script issued and left waiting are cancelled, so they do not pile up in front of real numbers on the TV.
+function cancelLeftovers() {
+	if (!issued.length) return;
+	const today = adminGraphql('{ todayTickets { id status } }').todayTickets;
+	for (const ticket of today.filter((row) => issued.includes(row.id) && row.status === 'waiting'))
+		adminGraphql('mutation($ticketId: ID!, $requestId: ID!) { setCancellation(ticketId: $ticketId, requestId: $requestId, action: cancel) { id } }', { ticketId: ticket.id, requestId: randomUUID() });
+}
 const lmButton = () => runCs('eval', 'document.querySelector(".lane-lm .call")?.textContent ?? ""').trim().replace(/^"|"$/g, '');
 
 try {
@@ -107,6 +115,7 @@ try {
 	runCs('wait', '.lane-lm .call');
 	console.log('CS desk UI passed: call conflict, call and start session, deep link, active service link, 390px layout, and load error.');
 } finally {
+	try { cancelLeftovers(); } catch (error) { console.error(`Could not cancel leftover test numbers: ${error.message}`); }
 	browser(cs, 'close');
 	browser(admin, 'close');
 }

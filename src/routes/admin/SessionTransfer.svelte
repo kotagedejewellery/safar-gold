@@ -2,8 +2,11 @@
 	import { getContext } from 'svelte';
 	import '#lib/dashboard-controls.css';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
-	import { onMount } from 'svelte';
-	type Session = { ticket_id: string; owner_id: string; intake_version: number; owner_name: string; service_date: string; lane: string; number: number };
+	import { onMount, tick, untrack } from 'svelte';
+	// A row in "Pelayanan berjalan" can ask this card to look up its session; key changes on every request.
+	let { request = null }: { request?: { key: number; date: string; lane: 'lm' | 'perhiasan'; number: number } | null } = $props();
+	let card: HTMLDetailsElement;
+	type Session = { ticket_id: string; owner_id: string; intake_version: number; cancelled_at: string | null; cancel_reason: string | null; owner_name: string; service_date: string; lane: string; number: number };
 	type Recipient = { id: string; name: string; email: string };
 	type Transfer = { id: string; ticketId: string; previousOwnerId: string; newOwnerId: string; expectedVersion: number };
 	let date = $state(''), lane = $state('lm'), number = $state<number | undefined>(), email = $state('');
@@ -21,7 +24,7 @@
 	async function searchSession() {
 		busy = true; error = ''; notice = ''; session = null; history = [];
 		try {
-			const data = await query('query($date: String!, $lane: QueueLane!, $number: Int!) { adminTransferSession(date: $date, lane: $lane, number: $number) { ticket_id owner_id intake_version owner_name service_date lane number } }', { date, lane, number });
+			const data = await query('query($date: String!, $lane: QueueLane!, $number: Int!) { adminTransferSession(date: $date, lane: $lane, number: $number) { ticket_id owner_id intake_version cancelled_at cancel_reason owner_name service_date lane number } }', { date, lane, number });
 			session = data.adminTransferSession;
 			if (!session) { notice = 'Sesi tidak ditemukan.'; return; }
 			history = (await query('query($ticketId: ID!) { adminTransferHistory(ticketId: $ticketId) { id actor_name previous_owner_name new_owner_name created_at } }', { ticketId: session.ticket_id })).adminTransferHistory;
@@ -38,7 +41,7 @@
 		if (busy || storageError) return;
 		error = ''; notice = '';
 		if (!pending) {
-			if (!session || !recipient || session.owner_id === recipient.id) return;
+			if (!session || !recipient || session.owner_id === recipient.id || session.cancelled_at) return;
 			if (!(await confirmAction(`Alihkan sesi dari ${session.owner_name} kepada ${recipient.name}? Tablet pelanggan perlu dipasangkan kembali.`))) return;
 			try { const next = { id: crypto.randomUUID(), ticketId: session.ticket_id, previousOwnerId: session.owner_id, newOwnerId: recipient.id, expectedVersion: session.intake_version }; sessionStorage.setItem(key, JSON.stringify(next)); pending = next; }
 			catch { error = 'Penyimpanan browser tidak tersedia. Pengalihan belum dikirim.'; return; }
@@ -68,9 +71,20 @@
 		// Unresolved work from an earlier attempt must stay visible, so the card opens itself.
 		if (pending || storageError) open = true;
 	});
+	$effect(() => {
+		const next = request;
+		if (!next) return;
+		// Only a new request re-runs this; the form's own fields and state are not tracked.
+		untrack(() => {
+			if (pending || storageError || busy) return;
+			date = next.date; lane = next.lane; number = next.number; open = true;
+			void searchSession();
+			void tick().then(() => card?.scrollIntoView({ block: 'start' }));
+		});
+	});
 </script>
 
-<details class="transfer dashboard-tool tool-card" bind:open>
+<details class="transfer dashboard-tool tool-card" bind:open bind:this={card}>
 	<summary><span class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h14l-3-3M20 16H6l3 3"/></svg></span><span class="tool-title"><strong>Alihkan sesi CS</strong><small>Pindahkan sesi pelanggan ke CS lain</small></span><span class="tool-toggle" aria-hidden="true"></span></summary>
 	<div class="tool-body">
 	<p>Cari sesi dan akun CS penerima. Pengalihan memutus tablet pelanggan; CS penerima perlu memasangkannya kembali.</p>
@@ -86,16 +100,18 @@
 			<button disabled={busy || storageError}>Cari sesi</button>
 		</form>
 		{#if session}<p>Sesi: {session.lane === 'lm' ? 'LM' : 'P'}-{session.number} · {session.service_date} · CS saat ini: <strong>{session.owner_name}</strong></p>
+			{#if session.cancelled_at}<p class="error" role="status">Pelayanan ini sudah dibatalkan CS ({session.cancel_reason}) dan tidak dapat dialihkan.</p>{/if}
 			{#if history.length}<h3>Riwayat pengalihan (hingga 100 terbaru)</h3><ul>{#each history as event (event.id)}<li>{event.previous_owner_name} → {event.new_owner_name} · {event.actor_name} · {new Date(event.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</li>{/each}</ul>{/if}
 		{/if}
 		<form onsubmit={(event) => { event.preventDefault(); void searchRecipient(); }}><h3>Cari CS penerima</h3><label>Email CS penerima<input type="email" required maxlength="254" disabled={busy} bind:value={email} oninput={() => { recipient = null; }} /></label><button disabled={busy || storageError}>Cari CS</button></form>
 		{#if recipient}<p>CS penerima: <strong>{recipient.name}</strong> · {recipient.email}</p>{/if}
-		<div class="transfer-final"><h3>Konfirmasi pengalihan</h3><p>Tablet pelanggan akan terputus dan perlu dipasangkan kembali oleh CS penerima.</p><button disabled={busy || storageError || !session || !recipient || session.owner_id === recipient.id} onclick={transfer}>Alihkan sesi</button></div>
+		<div class="transfer-final"><h3>Konfirmasi pengalihan</h3><p>Tablet pelanggan akan terputus dan perlu dipasangkan kembali oleh CS penerima.</p><button disabled={busy || storageError || !session || !recipient || session.owner_id === recipient.id || Boolean(session.cancelled_at)} onclick={transfer}>Alihkan sesi</button></div>
 	{/if}
 	</div>
 </details>
 
 <style>
+	.transfer { scroll-margin-top: 110px; }
 	h3 { font-size: 1rem; }
 	p, li { color: #606060; line-height: 1.5; overflow-wrap: anywhere; }
 	form, label { display: grid; gap: 10px; } form { margin: 20px 0; } label { font-weight: 600; }

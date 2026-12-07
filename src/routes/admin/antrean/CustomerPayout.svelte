@@ -1,12 +1,16 @@
 <script lang="ts">
+	import { sessionReadonly } from '../../../lib/session-readonly';
+	const readonly = sessionReadonly();
 	import { getContext, onMount } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	// The customer's bank account for the payout when the customer sells. Bank, number and holder are saved together.
-	let { ticketId, onDirtyChange }: { ticketId: string; onDirtyChange: (dirty: boolean) => void } = $props();
+	// Shown when the customer sells, and also while an account is still stored after the intent changed, so it can be cleared.
+	let { ticketId, sells, onDirtyChange }: { ticketId: string; sells: boolean; onDirtyChange: (dirty: boolean) => void } = $props();
 	let bank = $state(''), accountNumber = $state(''), accountName = $state('');
 	let version = $state<number | null>(null), busy = $state(false), message = $state('');
 	let saved = $state({ bank: '', accountNumber: '', accountName: '' });
 	const changed = () => bank !== saved.bank || accountNumber !== saved.accountNumber || accountName !== saved.accountName;
+	let stored = $derived(Boolean(saved.bank || saved.accountNumber || saved.accountName));
 	let url = $derived(`/api/customer-payout?ticketId=${encodeURIComponent(ticketId)}`);
 	$effect(() => { onDirtyChange(version !== null && changed()); });
 
@@ -42,26 +46,32 @@
 	onMount(() => { void load(); });
 </script>
 
+{#if sells || stored}
 <section class="payout" aria-labelledby="payout-heading">
 	<h2 id="payout-heading">Rekening pelanggan</h2>
 	<p>Untuk pembayaran kepada pelanggan yang menjual. Periksa ulang dengan buku tabungan atau aplikasi bank pelanggan. Data ini hanya tersedia bagi CS penanggung jawab sesi.</p>
+	{#if !sells && stored}<p class="note" role="status">Keperluan sesi ini bukan pelanggan menjual, tetapi data rekening masih tersimpan. Kosongkan ketiga isian lalu simpan bila rekening tidak diperlukan.</p>{/if}
 	{#if message}<p role="status">{message}</p>{/if}
 	{#if version !== null}
 	<form onsubmit={(event) => { event.preventDefault(); void save(); }}>
 		<fieldset disabled={busy}>
+			<fieldset class="fields" disabled={readonly()}>
 			<label>Nama bank<input bind:value={bank} maxlength="100" autocomplete="off" placeholder="Contoh: BCA, BRI, Mandiri" /></label>
 			<label>Nomor rekening<input bind:value={accountNumber} inputmode="numeric" maxlength="40" autocomplete="off" /></label>
 			<label>Nama pemilik rekening<input bind:value={accountName} maxlength="200" autocomplete="off" /></label>
-			<div class="actions"><button>Simpan rekening</button><button type="button" class="secondary" onclick={() => load(true)}>Muat ulang</button></div>
+			</fieldset>
+			<div class="actions"><button disabled={readonly()}>Simpan rekening</button><button type="button" class="secondary" onclick={() => load(true)}>Muat ulang</button></div>
 		</fieldset>
 	</form>
 	{:else}<button type="button" class="secondary" disabled={busy} onclick={() => load()}>{busy ? 'Memuat…' : 'Coba muat ulang'}</button>{/if}
 </section>
+{/if}
 
 <style>
 	.payout { margin-top: 24px; padding: 26px; border: 1px solid #e9e1d2; border-radius: 16px; background: #fffcf6; }
 	h2 { margin: 0 0 6px; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.4rem; }
 	p { margin: 0 0 14px; color: #606060; line-height: 1.5; }
+	.note { padding: 10px 14px; border-radius: 8px; background: #f8e2c2; color: #5c3a04; }
 	fieldset { display: grid; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0; }
 	label { display: grid; gap: 6px; font-weight: 600; }
 	input { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; }

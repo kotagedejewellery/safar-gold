@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { sessionReadonly } from '../../../lib/session-readonly';
+	const readonly = sessionReadonly();
 	import { getContext } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { onMount } from 'svelte';
@@ -104,9 +106,9 @@
 	{#if pairCode}<p>Kode sekali pakai (berlaku 10 menit): <strong class="code">{pairCode}</strong></p><p>Masukkan kode pada halaman tablet pelanggan. Jangan bagikan kepada orang lain.</p>{/if}
 	{#if loaded && (!assignment || pending)}
 		<form onsubmit={(event) => { event.preventDefault(); void assign(); }}>
-			<label>Nama meja<input required maxlength="40" placeholder="Contoh: Meja 2" aria-describedby="desk-public-note" bind:value={label} disabled={busy || storageError || pending !== null} /></label>
+			<label>Nama meja<input required maxlength="40" placeholder="Contoh: Meja 2" aria-describedby="desk-public-note" bind:value={label} disabled={busy || storageError || pending !== null || readonly()} /></label>
 			<p id="desk-public-note" class="public-note">Nama meja tampil di TV antrean dan dibacakan oleh suara panggilan. Jangan tulis nama atau data pelanggan.</p>
-			<button disabled={loading || busy || storageError}>{pending ? 'Coba lagi' : 'Tempatkan meja'}</button>
+			<button disabled={loading || busy || storageError || readonly()}>{pending ? 'Coba lagi' : 'Tempatkan meja'}</button>
 		</form>
 	{/if}
 	<button class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang meja</button>

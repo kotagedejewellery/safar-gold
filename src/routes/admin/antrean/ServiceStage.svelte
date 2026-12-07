@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { sessionReadonly } from '../../../lib/session-readonly';
+	const readonly = sessionReadonly();
 	import { getContext, onMount } from 'svelte';
 	import { serviceStages, type ServiceStage } from '../../../lib/service-stage';
 	let { ticketId, graphql }: { ticketId: string; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
@@ -59,8 +61,8 @@
 	{#if loading}<p>Memuat tahap…</p>{:else if ready}<p>Tahap saat ini: <strong>{stage ? serviceStages[stage] : 'Belum ditentukan'}</strong></p>{/if}
 	{#if pending}<p>Hasil permintaan sebelumnya belum dipastikan. Gunakan Coba lagi pada tab ini.</p>{/if}
 	<form onsubmit={(event) => { event.preventDefault(); void save(); }}>
-		<label>Tahap yang ditampilkan<select bind:value={choice} disabled={busy || !!pending || !ready || storageError}><option value="" disabled>Pilih tahap</option>{#each Object.entries(serviceStages) as [value, label]}<option {value}>{label}</option>{/each}</select></label>
-		<div class="actions"><button disabled={busy || loading || storageError || (!pending && (!ready || !choice || choice === stage))}>{pending ? 'Coba lagi' : 'Simpan tahap'}</button><button type="button" class="secondary" disabled={busy || loading} onclick={() => refresh(true)}>Muat ulang tahap</button></div>
+		<label>Tahap yang ditampilkan<select bind:value={choice} disabled={busy || !!pending || !ready || storageError || readonly()}><option value="" disabled>Pilih tahap</option>{#each Object.entries(serviceStages) as [value, label]}<option {value}>{label}</option>{/each}</select></label>
+		<div class="actions"><button disabled={busy || loading || storageError || readonly() || (!pending && (!ready || !choice || choice === stage))}>{pending ? 'Coba lagi' : 'Simpan tahap'}</button><button type="button" class="secondary" disabled={busy || loading} onclick={() => refresh(true)}>Muat ulang tahap</button></div>
 	</form>
 </div>
 

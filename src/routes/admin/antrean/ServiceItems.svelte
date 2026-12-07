@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { sessionReadonly } from '../../../lib/session-readonly';
+	const readonly = sessionReadonly();
 	import { onMount } from 'svelte';
 	import InspectionNotes from './InspectionNotes.svelte';
 	import ItemPhotos from './ItemPhotos.svelte';
@@ -73,8 +75,8 @@
 	{#if notice}<p role="status">{notice}</p>{/if}
 	{#if loading}<p>Memuat barang…</p>{:else if !listError && items.length === 0}<p>Belum ada barang yang dicatat.</p>{:else if !listError}<ul>{#each items as item (item.id)}<li>{item.description}</li>{/each}</ul>{/if}
 	<form onsubmit={(event) => { event.preventDefault(); void add(); }}>
-		<label>Nama atau keterangan barang<input required maxlength="200" bind:value={description} disabled={busy || storageError || pending !== null} /></label>
-		<div class="actions"><button disabled={busy || storageError}>{pending ? 'Coba lagi' : 'Tambah barang'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang barang</button></div>
+		<label>Nama atau keterangan barang<input required maxlength="200" bind:value={description} disabled={busy || storageError || pending !== null || readonly()} /></label>
+		<div class="actions"><button disabled={busy || storageError || readonly()}>{pending ? 'Coba lagi' : 'Tambah barang'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang barang</button></div>
 	</form>
 	<ItemPhotos {ticketId} {items} />
 	<InspectionConsentRequest {ticketId} {items} {graphql} />

@@ -20,7 +20,7 @@ export const sqlPhoneKey = (value: string) => `(CASE WHEN regexp_replace(${value
 	ELSE regexp_replace(${value}, '\\D', '', 'g') END)`;
 
 export type CustomerSearch = { kind: 'name' | 'phone' | 'nik'; value: string } | null;
-export type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; name: string | null; phone: string | null; nik: string | null; transaction_intent: string | null; whatsapp_consent?: boolean | null; whatsapp_consent_at?: string | null };
+export type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; name: string | null; phone: string | null; nik: string | null; transaction_intent: string | null; whatsapp_consent?: boolean | null; whatsapp_consent_at?: string | null; cancelled?: boolean };
 export type Customer = { name: string | null; phone: string | null; nik: string | null; visits: Visit[] };
 
 const sessionLimit = 200;
@@ -96,10 +96,10 @@ export function publicCustomer(customer: Customer) {
 		visits: customer.visits.map(publicVisit)
 	};
 }
-export const publicVisit = ({ ticket_id, lane, number, service_date, transaction_intent }: Visit) => ({ ticket_id, lane, number, service_date, transaction_intent });
+export const publicVisit = ({ ticket_id, lane, number, service_date, transaction_intent, cancelled }: Visit) => ({ ticket_id, lane, number, service_date, transaction_intent, cancelled: cancelled ?? false });
 
 const visitColumns = `s.ticket_id, t.lane, t.number, t.service_date::text AS service_date, s.customer_name AS name,
-	s.customer_phone AS phone, s.customer_nik AS nik, s.transaction_intent, s.whatsapp_consent,
+	s.customer_phone AS phone, s.customer_nik AS nik, s.transaction_intent, s.whatsapp_consent, s.cancelled_at IS NOT NULL AS cancelled,
 	to_char(s.whatsapp_consent_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS whatsapp_consent_at`;
 
 /** The owner's sessions sharing a NIK or phone key with the seed visits (one hop), newest first. */

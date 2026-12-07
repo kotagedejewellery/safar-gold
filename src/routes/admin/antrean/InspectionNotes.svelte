@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { sessionReadonly } from '../../../lib/session-readonly';
+	const readonly = sessionReadonly();
 	import { getContext } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { onMount } from 'svelte';
@@ -104,7 +106,7 @@
 	<h4>Riwayat catatan</h4>
 	{#if loading}<p>Memuat pemeriksaan…</p>{:else if !listError && notes.length === 0}<p>Belum ada catatan pemeriksaan.</p>{:else if !listError}<ul>{#each notes as entry (entry.id)}<li><strong>{items.find((item) => item.id === entry.item_id)?.description ?? 'Barang'}</strong> · {entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · {entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}{#if entry.weight_grams != null} · {entry.weight_grams} gram{/if}{#if entry.purity_percent != null} · {entry.purity_percent}%{/if}{#if entry.customer_result} · Hasil untuk pelanggan: {entry.customer_result}{/if}{#if entry.note} · Internal: {entry.note}{/if} <span>({new Date(entry.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB)</span></li>{/each}</ul>{/if}
 	<form onsubmit={(event) => { event.preventDefault(); void save(); }}>
-		<fieldset disabled={busy || storageError || pending !== null}>
+		<fieldset disabled={busy || storageError || pending !== null || readonly()}>
 			<label>Barang<select bind:this={itemSelect} bind:value={itemId} required><option value="">Pilih barang</option>{#each items as item (item.id)}<option value={item.id}>{item.description}</option>{/each}</select></label>
 			<label>Tahap<select bind:value={phase}><option value="initial">Pemeriksaan awal</option><option value="validation">Validasi ulang</option></select></label>
 			<label>Jenis pemeriksaan<select bind:value={kind}><option value="magnet">Magnet</option><option value="weight">Berat</option><option value="water">Timbangan air</option><option value="xrf">XRF</option></select></label>
@@ -114,7 +116,7 @@
 			<label>Catatan internal CS<textarea maxlength="1000" rows="3" bind:value={note} required={status === 'recorded'}></textarea></label>
 			{#if status === 'recorded'}<label>Hasil untuk pelanggan (opsional)<textarea maxlength="1000" rows="3" bind:value={customerResult} aria-describedby="customer-result-help"></textarea></label><p id="customer-result-help">Teks ini akan terlihat pada tablet pelanggan yang terhubung.</p>{/if}
 		</fieldset>
-		<div class="actions"><button disabled={busy || storageError || (!pending && items.length === 0)}>{pending ? 'Coba lagi' : 'Simpan catatan'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang pemeriksaan</button></div>
+		<div class="actions"><button disabled={busy || storageError || (!pending && items.length === 0) || readonly()}>{pending ? 'Coba lagi' : 'Simpan catatan'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang pemeriksaan</button></div>
 	</form>
 </div>
 

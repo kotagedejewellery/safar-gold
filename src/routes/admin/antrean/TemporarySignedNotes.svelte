@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { sessionReadonly } from '../../../lib/session-readonly';
+	const readonly = sessionReadonly();
 	import { onMount } from 'svelte';
 	let { ticketId }: { ticketId: string } = $props();
 	type Pending = { id: string; hash: string; type: string };
@@ -50,9 +52,9 @@
 	{#if listError}<p role="alert">{listError}</p>{:else if loading}<p>Memuat dokumen…</p>{:else if notes.length === 0}<p>Belum ada salinan.</p>{:else}<ul>{#each notes as note (note.id)}<li><a href={`${base}&id=${note.id}`}>Unduh salinan · {new Date(note.created_at).toLocaleString('id-ID', { timeZone:'Asia/Jakarta' })} WIB</a></li>{/each}</ul>{/if}
 	{#if cursors.length > 1 || nextCursor}<div class="actions"><button type="button" class="secondary" disabled={loading || busy || cursors.length === 1} onclick={() => refresh(cursors.slice(0,-1))}>Sebelumnya</button><span>Halaman {cursors.length}</span><button type="button" class="secondary" disabled={loading || busy || !nextCursor} onclick={() => nextCursor && refresh([...cursors,nextCursor])}>Berikutnya</button></div>{/if}
 	<form onsubmit={(event) => { event.preventDefault(); void upload(); }}>
-		<label>Berkas nota<input type="file" accept="image/jpeg,image/png,application/pdf" required bind:this={fileInput} disabled={busy || storageError} onchange={(event) => { file = event.currentTarget.files?.[0] ?? null; }} /></label>
+		<label>Berkas nota<input type="file" accept="image/jpeg,image/png,application/pdf" required bind:this={fileInput} disabled={busy || storageError || readonly()} onchange={(event) => { file = event.currentTarget.files?.[0] ?? null; }} /></label>
 		{#if pending}<p>Pilih berkas yang sama untuk mencoba lagi atau periksa hasil unggah.</p><button type="button" class="secondary" disabled={busy || storageError} onclick={resolve}>Periksa hasil unggah</button>{/if}
-		<div class="actions"><button disabled={busy || storageError}>{pending ? 'Coba lagi' : 'Simpan salinan'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={() => refresh()}>Muat ulang</button></div>
+		<div class="actions"><button disabled={busy || storageError || readonly()}>{pending ? 'Coba lagi' : 'Simpan salinan'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={() => refresh()}>Muat ulang</button></div>
 	</form>
 </section>
 <style>

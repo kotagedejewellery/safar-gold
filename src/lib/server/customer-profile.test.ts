@@ -55,7 +55,7 @@ describe.skipIf(!local)('customer profile queries', () => {
 		try {
 			await client.query('BEGIN');
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text, number int, service_date date) ON COMMIT DROP');
-			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, started_at timestamptz, customer_name text, customer_phone text, customer_nik text, transaction_intent text, whatsapp_consent boolean, whatsapp_consent_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, started_at timestamptz, customer_name text, customer_phone text, customer_nik text, transaction_intent text, whatsapp_consent boolean, whatsapp_consent_at timestamptz, cancelled_at timestamptz) ON COMMIT DROP');
 			const pool = client as unknown as Pool;
 			const t = Array.from({ length: 5 }, () => randomUUID());
 			await client.query('INSERT INTO queue_tickets SELECT id, \'lm\', n, current_date FROM unnest($1::uuid[]) WITH ORDINALITY AS x(id, n)', [t]);
@@ -82,7 +82,7 @@ describe.skipIf(!local)('customer profile queries', () => {
 			expect((await listCustomers(pool, 'cs-b', { kind: 'nik', value: '3201000000000001' })).customers[0].visits.map((visit) => visit.ticket_id)).toEqual([t[3]]);
 
 			const previous = await previousVisits(pool, 'cs-a', t[1]);
-			expect(previous.visits).toEqual([{ ticket_id: t[0], lane: 'lm', number: 1, service_date: expect.any(String), transaction_intent: 'customer_sells' }]);
+			expect(previous.visits).toEqual([{ ticket_id: t[0], lane: 'lm', number: 1, service_date: expect.any(String), transaction_intent: 'customer_sells', cancelled: false }]);
 			expect(previous.previous_whatsapp).toMatchObject({ consent: true, recorded_at: expect.stringMatching(/Z$/) });
 			expect((await previousVisits(pool, 'cs-a', t[0])).previous_whatsapp).toBeNull();
 
@@ -103,6 +103,11 @@ describe.skipIf(!local)('customer profile queries', () => {
 			expect((await previousVisits(pool, 'cs-a', t[2])).visits).toEqual([]);
 			expect((await previousVisits(pool, 'cs-b', t[1])).visits).toEqual([]);
 			expect((await previousVisits(pool, 'cs-b', t[3])).visits).toEqual([]);
+			// A cancelled visit stays in the history, marked as such.
+			await client.query('UPDATE service_sessions SET cancelled_at = now() WHERE ticket_id = $1', [t[0]]);
+			const marked = (await listCustomers(pool, 'cs-a', { kind: 'phone', value: '6281211112222' })).customers[0].visits;
+			expect(marked.map((visit) => [visit.ticket_id, visit.cancelled])).toEqual([[t[1], false], [t[0], true]]);
+			expect((await previousVisits(pool, 'cs-a', t[1])).visits.map((visit) => visit.cancelled)).toEqual([true]);
 		} finally { await client.query('ROLLBACK'); client.release(); }
 	}, 30000);
 	it('serves the customer list and visits to CS only, without full NIKs', async () => {

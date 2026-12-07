@@ -1,15 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
-import { issueTicket } from './queue';
+import { issueTicket as issueQueueTicket } from './queue';
+import { cancelWaitingTestTickets } from './test-ticket-cleanup';
 import { yoga } from './graphql';
 import { GET as kioskState } from '../../routes/kios/state/+server';
 import { POST as finishKioskRequest } from '../../routes/kios/request/+server';
 
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
+// Every number this file issues is tracked so the ones left waiting are cancelled afterwards.
+const issuedTickets = new Set<string>();
+const issueTicket: typeof issueQueueTicket = (pool, id, ...rest) => { issuedTickets.add(id); return issueQueueTicket(pool, id, ...rest); };
+
 describe.skipIf(!local)('kiosk logout', () => {
-	afterAll(async () => { await authPool.end(); });
+	afterAll(async () => { await cancelWaitingTestTickets(authPool, issuedTickets); await authPool.end(); });
 	async function session(role: 'kiosk' | 'admin' | 'cs') {
 		const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
 		await auth.api.createUser({ body: { email, password, name: 'Synthetic test', role } });

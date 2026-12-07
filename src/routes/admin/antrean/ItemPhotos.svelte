@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { sessionReadonly } from '../../../lib/session-readonly';
+	const readonly = sessionReadonly();
 	import { onMount } from 'svelte';
 	let { ticketId, items }: { ticketId: string; items: { id: string; description: string }[] } = $props();
 	type Pending = { id: string; itemId: string; hash: string; type: string };
@@ -82,10 +84,10 @@
 		<ul>{#each photos as photo (photo.id)}<li><a href={`${base}&id=${photo.id}`} target="_blank" rel="noopener">Lihat foto {items.find((item) => item.id === photo.item_id)?.description ?? 'barang'} · {new Date(photo.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</a></li>{/each}</ul>
 	{/if}
 	<form onsubmit={(event) => { event.preventDefault(); void upload(); }}>
-		<label>Barang<select bind:value={itemId} required disabled={busy || storageError || pending !== null}><option value="">Pilih barang</option>{#each items as item (item.id)}<option value={item.id}>{item.description}</option>{/each}</select></label>
-		<label>Foto<input type="file" accept="image/jpeg,image/png" required bind:this={fileInput} disabled={busy || storageError} onchange={(event) => { file = event.currentTarget.files?.[0] ?? null; }} /></label>
+		<label>Barang<select bind:value={itemId} required disabled={busy || storageError || pending !== null || readonly()}><option value="">Pilih barang</option>{#each items as item (item.id)}<option value={item.id}>{item.description}</option>{/each}</select></label>
+		<label>Foto<input type="file" accept="image/jpeg,image/png" required bind:this={fileInput} disabled={busy || storageError || readonly()} onchange={(event) => { file = event.currentTarget.files?.[0] ?? null; }} /></label>
 		{#if pending}<p>Pilih foto yang sama untuk mencoba lagi. Jika foto tidak tersedia, periksa hasil dan hentikan permintaan yang belum tersimpan.</p><button type="button" class="secondary" disabled={busy || storageError} onclick={resolve}>Periksa hasil unggah</button>{/if}
-		<div class="actions"><button disabled={busy || storageError || !items.length}>{pending ? 'Coba lagi' : 'Simpan foto'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang foto</button></div>
+		<div class="actions"><button disabled={busy || storageError || !items.length || readonly()}>{pending ? 'Coba lagi' : 'Simpan foto'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang foto</button></div>
 	</form>
 </div>
 

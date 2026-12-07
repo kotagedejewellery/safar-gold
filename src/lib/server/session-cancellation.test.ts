@@ -12,8 +12,8 @@ import { openDraftOrder } from './order-drafts';
 import { addInspectionNote } from './inspection';
 import { saveItemPhoto } from './item-photos';
 import { saveNote } from './temporary-signed-notes';
-import { transferSession } from './session-transfer';
-import { myQueueDesk } from './queue';
+import { findTransferSession, transferSession } from './session-transfer';
+import { listTodayTicketPage, myQueueDesk, recallTicket } from './queue';
 
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]);
@@ -92,7 +92,17 @@ describe.skipIf(!local)('session cancellation and payout account', () => {
 			const identityUrl = new URL(`http://localhost:5173/api/customer-identity?ticketId=${closing}`);
 			await expect(saveIdentity({ request: new Request(identityUrl, { method: 'POST', headers: { cookie: cs.cookie, origin: identityUrl.origin, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Batal Uji', phone: '0811-2222-3333', nik: '', version: await version(closing, 'identity_version') }) }), url: identityUrl } as Parameters<typeof saveIdentity>[0])).rejects.toMatchObject({ status: 409 });
 			await expect(writePayout(cs.cookie, closing, { ...account, version: await version(closing, 'payout_version') })).rejects.toMatchObject({ status: 409 });
+			// The admin transfer search shows the cancellation so the form can refuse it up front.
+			const found = (await authPool.query('SELECT service_date::text AS d, number FROM queue_tickets WHERE id = $1', [closing])).rows[0];
+			expect(await findTransferSession(authPool, found.d, 'perhiasan', found.number)).toMatchObject({ ticket_id: closing, cancel_reason: 'Pelanggan tidak jadi menjual' });
+			expect((await findTransferSession(authPool, found.d, 'perhiasan', (await authPool.query('SELECT number FROM queue_tickets WHERE id = $1', [open])).rows[0].number)).cancelled_at).toBeNull();
 			await expect(transferSession(authPool, admin.id, randomUUID(), closing, cs.id, other.id, await version(closing, 'intake_version'))).rejects.toThrow();
+
+			// The customer has left: the number of a cancelled service is not called again, and the ticket list says why.
+			await expect(recallTicket(authPool, closing, randomUUID(), cs.id)).rejects.toThrow();
+			await expect(recallTicket(authPool, open, randomUUID(), cs.id)).resolves.toMatchObject({ id: open });
+			const page = (await listTodayTicketPage(authPool, null, cs.id)).tickets.filter((row: { id: string }) => tickets.includes(row.id));
+			expect(Object.fromEntries(page.map((row: { id: string; service_cancelled: boolean }) => [row.id, row.service_cancelled]))).toEqual({ [open]: false, [closing]: true });
 
 			// Lists: the cancelled session leaves the dashboard's active services but stays in the session list, marked.
 			const desk = await myQueueDesk(authPool, cs.id);
@@ -112,7 +122,7 @@ describe.skipIf(!local)('session cancellation and payout account', () => {
 				await authPool.query('DELETE FROM service_desk_assignments WHERE ticket_id = $1', [id]);
 				await authPool.query('DELETE FROM inspection_notes WHERE item_id IN (SELECT id FROM service_items WHERE ticket_id = $1)', [id]);
 				await authPool.query('DELETE FROM item_photos WHERE item_id IN (SELECT id FROM service_items WHERE ticket_id = $1)', [id]);
-				for (const table of ['service_items', 'order_drafts', 'service_stage_events', 'temporary_signed_notes', 'queue_audio_events', 'session_transfer_events', 'whatsapp_consent_events']) await authPool.query(`DELETE FROM ${table} WHERE ticket_id = $1`, [id]);
+				for (const table of ['queue_recall_events', 'service_items', 'order_drafts', 'service_stage_events', 'temporary_signed_notes', 'queue_audio_events', 'session_transfer_events', 'whatsapp_consent_events']) await authPool.query(`DELETE FROM ${table} WHERE ticket_id = $1`, [id]);
 				await authPool.query('DELETE FROM service_sessions WHERE ticket_id = $1', [id]);
 				await authPool.query('DELETE FROM queue_tickets WHERE id = $1', [id]);
 			}

@@ -14,21 +14,22 @@ describe.skipIf(!local)('today queue summary', () => {
 		try {
 			await client.query('BEGIN');
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text, status text, service_date date) ON COMMIT DROP');
-			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, cancelled_at timestamptz) ON COMMIT DROP');
 			const empty = await todayQueueSummary(client as unknown as Pool);
 			expect(empty.lanes.map((lane) => lane.total)).toEqual([0, 0]);
-			const ids = Array.from({ length: 5 }, () => randomUUID());
+			const ids = Array.from({ length: 6 }, () => randomUUID());
 			await client.query(`INSERT INTO queue_tickets VALUES
 				($1, 'lm', 'waiting', (now() AT TIME ZONE 'Asia/Jakarta')::date),
 				($2, 'lm', 'called', (now() AT TIME ZONE 'Asia/Jakarta')::date),
 				($3, 'perhiasan', 'absent', (now() AT TIME ZONE 'Asia/Jakarta')::date),
 				($4, 'perhiasan', 'cancelled', (now() AT TIME ZONE 'Asia/Jakarta')::date),
-				($5, 'lm', 'waiting', (now() AT TIME ZONE 'Asia/Jakarta')::date - 1)`, ids);
-			await client.query('INSERT INTO service_sessions VALUES ($1), ($2)', [ids[1], ids[4]]);
+				($5, 'lm', 'waiting', (now() AT TIME ZONE 'Asia/Jakarta')::date - 1),
+				($6, 'lm', 'called', (now() AT TIME ZONE 'Asia/Jakarta')::date)`, ids);
+			await client.query('INSERT INTO service_sessions VALUES ($1, NULL), ($2, NULL), ($3, now())', [ids[1], ids[4], ids[5]]);
 			const summary = await todayQueueSummary(client as unknown as Pool);
 			expect(summary.lanes.map(({ service_date, captured_at, ...lane }) => lane)).toEqual([
-				{ lane: 'lm', total: 2, waiting: 1, called: 1, absent: 0, cancelled: 0, sessions_opened: 1 },
-				{ lane: 'perhiasan', total: 2, waiting: 0, called: 0, absent: 1, cancelled: 1, sessions_opened: 0 }
+				{ lane: 'lm', total: 3, waiting: 1, called: 2, absent: 0, cancelled: 0, sessions_opened: 2, sessions_cancelled: 1 },
+				{ lane: 'perhiasan', total: 2, waiting: 0, called: 0, absent: 1, cancelled: 1, sessions_opened: 0, sessions_cancelled: 0 }
 			]);
 			expect(summary.service_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 			expect(Number.isNaN(Date.parse(summary.captured_at))).toBe(false);

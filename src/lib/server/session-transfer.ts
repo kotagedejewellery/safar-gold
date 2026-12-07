@@ -4,7 +4,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export async function findTransferSession(pool: Pool, date: string, lane: string, number: number) {
 	if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000') || !Number.isFinite(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date || !['lm', 'perhiasan'].includes(lane) || !Number.isInteger(number) || number < 1 || number > 2147483647) throw new Error('Invalid session search');
-	const result = await pool.query('SELECT s.ticket_id, s.owner_id, s.intake_version, u.name AS owner_name, t.service_date::text AS service_date, t.lane, t.number FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id JOIN "user" u ON u.id = s.owner_id WHERE t.service_date = $1::date AND t.lane = $2 AND t.number = $3', [date, lane, number]);
+	const result = await pool.query('SELECT s.ticket_id, s.owner_id, s.intake_version, s.cancelled_at::text AS cancelled_at, s.cancel_reason, u.name AS owner_name, t.service_date::text AS service_date, t.lane, t.number FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id JOIN "user" u ON u.id = s.owner_id WHERE t.service_date = $1::date AND t.lane = $2 AND t.number = $3', [date, lane, number]);
 	return result.rows[0] ?? null;
 }
 

@@ -44,47 +44,11 @@ jobs:
       - run: npm run check
       - name: Prepare isolated test database
         run: |
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/001_queue.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 --single-transaction -f migrations/002_auth.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/003_queue_calls.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/004_service_sessions.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/005_session_intake.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/006_service_items.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/007_inspection_notes.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/008_inspection_weight.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/009_service_desks.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/010_customer_pairing.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/011_queue_recalls.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/012_customer_inspection_result.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/013_queue_absence.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/014_queue_cancellation.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/015_item_photos.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/016_photo_request_cancellations.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/017_inspection_purity.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/018_transaction_intent.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/019_order_drafts.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/020_reference_prices.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/021_queue_audio_events.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/022_service_stage.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/023_session_transfers.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/024_transfer_version.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/025_transfer_cancellations.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/026_portrait_video.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/027_video_upload_requests.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/028_inspection_consent_drafts.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/029_inspection_consent_publications.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/030_inspection_consent_requests.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/031_inspection_consent_request_cancellations.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/032_inspection_consent_decisions.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/033_temporary_signed_notes.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/034_temporary_signed_notes_pdf.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/035_session_customer_identity.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/036_manual_stock.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/037_stock_corrections.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/038_kiosk_logout_attempts.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/039_kiosk_pending_tickets.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/040_kiosk_completed_tickets.sql
-          psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 -f migrations/041_queue_audio_desk.sql
+          # Every migration, in order, so a new file can never be skipped. 002 keeps its single transaction.
+          for file in migrations/[0-9][0-9][0-9]_*.sql; do
+            if [ "$file" = migrations/002_auth.sql ]; then single=--single-transaction; else single=; fi
+            psql -h 127.0.0.1 -p 55440 -U safar_system_local -d safar_system_local -v ON_ERROR_STOP=1 $single -f "$file"
+          done
       - run: npx vitest run --silent=passed-only --maxWorkers=4
       - name: Test kiosk browser flow
         env:

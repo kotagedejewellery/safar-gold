@@ -15,7 +15,8 @@ export async function todayQueueSummary(pool: Pool, serviceDate: string | null =
 		count(t.id) FILTER (WHERE t.status = 'called')::int AS called,
 		count(t.id) FILTER (WHERE t.status = 'absent')::int AS absent,
 		count(t.id) FILTER (WHERE t.status = 'cancelled')::int AS cancelled,
-		count(s.ticket_id)::int AS sessions_opened
+		count(s.ticket_id)::int AS sessions_opened,
+		count(s.ticket_id) FILTER (WHERE s.cancelled_at IS NOT NULL)::int AS sessions_cancelled
 		FROM (VALUES ('lm'), ('perhiasan')) AS lanes(lane)
 		CROSS JOIN snapshot
 		LEFT JOIN queue_tickets t ON t.lane = lanes.lane AND t.service_date = snapshot.service_date
@@ -141,6 +142,8 @@ export async function recallTicket(pool: Pool, ticketId: string, requestId: stri
 			`INSERT INTO queue_recall_events (id, ticket_id, actor_id)
 			 SELECT $1, id, $3 FROM queue_tickets WHERE id = $2 AND status = 'called' AND called_by = $3
 			 AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+			 -- A cancelled service is not called again: the customer has left.
+			 AND NOT EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id AND cancelled_at IS NOT NULL)
 			 ON CONFLICT (id) DO NOTHING`, [requestId, ticketId, actorId]
 		);
 		const result = await client.query(
@@ -222,6 +225,7 @@ export async function listTodayTicketPage(pool: Pool, after: string | null, acto
 	if (after && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(after)) throw new Error('Invalid cursor');
 	const result = await pool.query(
 		`SELECT id, lane, number, service_date::text AS service_date, status,
+		 EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id AND cancelled_at IS NOT NULL) AS service_cancelled,
 		 COALESCE(called_by = $2, false) AS can_open_service,
 		 (COALESCE(called_by = $2, false) AND NOT EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id)) AS can_change_absence,
 		 COALESCE((SELECT owner_id = $2 FROM service_sessions WHERE ticket_id = queue_tickets.id), called_by = $2, false) AS can_start_service FROM queue_tickets
@@ -294,4 +298,25 @@ export async function myQueueDesk(pool: Pool, actorId: string) {
 		 ORDER BY COALESCE(s.started_at, (SELECT max(e.called_at) FROM queue_call_events e WHERE e.ticket_id = t.id)) DESC NULLS LAST, t.id LIMIT 20`, [actorId]
 	);
 	return { lanes: lanes.rows, active: active.rows };
+}
+
+// Store-wide view of services in progress for admins: same rules as a CS's active services, across all CS,
+// with the CS name and no customer identity. Includes numbers called today whose session has not started.
+export async function adminActiveServices(pool: Pool) {
+	const result = await pool.query(
+		`SELECT t.id AS ticket_id, t.lane, t.number, t.service_date::text AS service_date, u.name AS cs_name,
+		 s.ticket_id IS NOT NULL AS session_started, d.desk_label,
+		 COALESCE(p.device_hash IS NOT NULL AND p.device_expires_at > now(), false) AS tablet_connected, s.service_stage,
+		 to_char(COALESCE(s.started_at, (SELECT max(e.called_at) FROM queue_call_events e WHERE e.ticket_id = t.id)) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS since
+		 FROM queue_tickets t
+		 LEFT JOIN service_sessions s ON s.ticket_id = t.id
+		 LEFT JOIN service_desk_assignments d ON d.ticket_id = t.id AND d.released_at IS NULL
+		 LEFT JOIN customer_pairings p ON p.desk_assignment_id = d.id
+		 LEFT JOIN "user" u ON u.id = COALESCE(s.owner_id, t.called_by)
+		 WHERE (s.ticket_id IS NOT NULL AND s.cancelled_at IS NULL AND (d.id IS NOT NULL OR (t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+		   AND NOT EXISTS (SELECT 1 FROM service_desk_assignments h WHERE h.ticket_id = t.id))))
+		 OR (s.ticket_id IS NULL AND t.status = 'called' AND t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date)
+		 ORDER BY COALESCE(s.started_at, (SELECT max(e.called_at) FROM queue_call_events e WHERE e.ticket_id = t.id)) DESC NULLS LAST, t.id LIMIT 51`
+	);
+	return { services: result.rows.slice(0, 50), truncated: result.rows.length > 50 };
 }

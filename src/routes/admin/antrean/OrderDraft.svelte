@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { sessionReadonly } from '../../../lib/session-readonly';
+	const readonly = sessionReadonly();
 	let { ticketId, intent, revision, graphql }: { ticketId: string; intent: string | null; revision: number; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
 	type Inspection = { phase: 'initial' | 'validation'; kind: 'magnet' | 'weight' | 'water' | 'xrf'; status: 'pending' | 'recorded'; weight_grams: string | null; purity_percent: string | null; customer_result: string | null };
 	type Draft = { id: string; intent: 'customer_buys' | 'customer_sells' | null; items: { id: string; description: string; inspections: Inspection[] }[] };
@@ -37,7 +39,7 @@
 		<p>Daftar dan hasil terbaru masih dapat berubah. Hasil ini bukan keputusan akhir pemeriksaan atau persetujuan transaksi.</p>
 		{#if draft.items.length === 0}<p>Belum ada barang yang dicatat pada sesi.</p>{:else}<ul>{#each draft.items as item (item.id)}<li><strong>{item.description}</strong>{#if item.inspections.length === 0}<p>Belum ada catatan pemeriksaan.</p>{:else}<ul>{#each item.inspections as entry (`${entry.phase}-${entry.kind}`)}<li>{entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · {entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}{#if entry.weight_grams !== null} · {entry.weight_grams} gram{/if}{#if entry.purity_percent !== null} · {entry.purity_percent}%{/if}{#if entry.customer_result} · {entry.customer_result}{/if}</li>{/each}</ul>{/if}</li>{/each}</ul>{/if}
 	{:else if !error}<p>{intent ? 'Jenis transaksi sudah dipilih. Anda dapat menyiapkan draf.' : 'Simpan keperluan pelanggan terlebih dahulu untuk membuat draf.'}</p>
-		<button disabled={busy || !intent} onclick={open}>{busy ? 'Menyiapkan…' : 'Siapkan draf order'}</button>
+		<button disabled={busy || !intent || readonly()} onclick={open}>{busy ? 'Menyiapkan…' : 'Siapkan draf order'}</button>
 	{/if}
 	<button class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang draf</button>
 </div>

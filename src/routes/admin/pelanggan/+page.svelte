@@ -2,7 +2,7 @@
 	import '#lib/admin-workspace.css';
 	import { onMount } from 'svelte';
 	import { intentLabels, ticketNumber } from '../../../lib/customer-format';
-	type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; transaction_intent: string | null };
+	type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; transaction_intent: string | null; cancelled: boolean };
 	type Customer = { name: string | null; phone: string | null; nik_masked: string | null; nik_ticket_id: string | null; whatsapp_consent: boolean | null; visits: Visit[] };
 	type Search = { kind: 'phone' | 'nik' | 'name'; value: string } | null;
 
@@ -97,7 +97,7 @@
 							<div class="count"><b>{customer.visits.length}</b> kunjungan{#if customer.visits.length > 1}<span class="badge">Pelanggan kembali</span>{/if}</div>
 							<details>
 								<summary>Kunjungan · terakhir {customer.visits[0].service_date}</summary>
-								<ol>{#each customer.visits as visit (visit.ticket_id)}<li><span class="ticket">{ticketNumber(visit)}</span><span>{visit.service_date}</span><span>{visit.transaction_intent ? intentLabels[visit.transaction_intent] : 'Keperluan belum dicatat'}</span><a href={`/admin/antrean?sesi=${visit.ticket_id}`} aria-label={`Buka sesi ${ticketNumber(visit)} tanggal ${visit.service_date}`}>Buka sesi</a></li>{/each}</ol>
+								<ol>{#each customer.visits as visit (visit.ticket_id)}<li><span class="ticket">{ticketNumber(visit)}</span><span>{visit.service_date}</span><span>{visit.transaction_intent ? intentLabels[visit.transaction_intent] : 'Keperluan belum dicatat'}{#if visit.cancelled} · <strong class="cancelled">Dibatalkan</strong>{/if}</span><a href={`/admin/antrean?sesi=${visit.ticket_id}`} aria-label={`Buka sesi ${ticketNumber(visit)} tanggal ${visit.service_date}`}>Buka sesi</a></li>{/each}</ol>
 								{#if erasing === key(customer)}
 									<div class="erase" role="group" aria-label={`Hapus identitas ${customer.name ?? ''}`}>
 										<p><strong>Hapus identitas dari {customer.visits.length} sesi?</strong> Nama, nomor HP, NIK dan izin WhatsApp dihapus permanen. Lakukan hanya atas permintaan pelanggan; data barang, pemeriksaan dan dokumen tidak ikut terhapus.</p>
@@ -136,6 +136,7 @@
 	details summary { min-height: 44px; display: flex; align-items: center; color: #71520b; font-weight: 700; cursor: pointer; }
 	details ol { margin: 4px 0 0; padding: 0; list-style: none; }
 	details ol li { display: grid; grid-template-columns: 4.5rem 6.5rem minmax(0, 1fr) auto; align-items: baseline; gap: 10px; padding: 8px 0; border-top: 1px dashed #e9e1d2; color: #526070; font-size: .875rem; }
+	.cancelled { color: #8e1e1e; font-weight: 700; }
 	.ticket { color: #182332; font-weight: 700; font-variant-numeric: tabular-nums; }
 	details a { color: #71520b; font-weight: 700; text-underline-offset: 4px; }
 	summary:focus-visible, .link:focus-visible, details a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }

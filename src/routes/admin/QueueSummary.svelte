@@ -2,26 +2,36 @@
 	import { onMount } from 'svelte';
 	import PendingInspectionSummary from './PendingInspectionSummary.svelte';
 	import { waitingBarWidth } from './waitingBarWidth';
-	type Lane = { lane: 'lm' | 'perhiasan'; total: number; waiting: number; called: number; absent: number; cancelled: number; sessions_opened: number };
+	type Lane = { lane: 'lm' | 'perhiasan'; total: number; waiting: number; called: number; absent: number; cancelled: number; sessions_opened: number; sessions_cancelled: number };
 	type Summary = { service_date: string; captured_at: string; lanes: Lane[] };
 	let summary = $state<Summary | null>(null);
 	let serviceDate = $state('');
 	let loading = $state(true), error = $state('');
-	async function load(date: string | null = null) {
+	// Today's figures refresh every 10 seconds (like the CS desk); a report for another date stays as loaded.
+	let viewingToday = $state(true), refreshing = false;
+	async function load(date: string | null = null, background = false) {
 		if (loading && summary) return;
-		loading = true; error = '';
+		if (background) { if (refreshing) return; refreshing = true; } else { loading = true; error = ''; }
 		try {
-			const fields = 'service_date captured_at lanes { lane total waiting called absent cancelled sessions_opened }';
+			const fields = 'service_date captured_at lanes { lane total waiting called absent cancelled sessions_opened sessions_cancelled }';
 			const query = date === null ? `{ adminTodayQueueSummary { ${fields} } }` : `query($date: String!) { adminQueueSummary(serviceDate: $date) { ${fields} } }`;
 			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(8000), body: JSON.stringify({ query, variables: date === null ? {} : { date } }) });
 			const result = await response.json();
 			if (!response.ok || result.errors || !result.data) throw new Error('Unavailable');
 			summary = date === null ? result.data.adminTodayQueueSummary : result.data.adminQueueSummary;
-			if (date === null && summary) serviceDate = summary.service_date;
+			if (!background) viewingToday = date === null;
+			if (date === null && summary && !background) serviceDate = summary.service_date;
+			error = '';
 		} catch { summary = null; error = 'Ringkasan tidak dapat dimuat. Periksa koneksi atau sesi Anda, lalu coba lagi.'; }
-		finally { loading = false; }
+		finally { if (background) refreshing = false; else loading = false; }
 	}
-	onMount(() => { void load(); });
+	onMount(() => {
+		void load();
+		const refresh = () => { if (!document.hidden && viewingToday && !loading) void load(null, true); };
+		const timer = setInterval(refresh, 10000);
+		document.addEventListener('visibilitychange', refresh);
+		return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
+	});
 </script>
 
 <section class="overview" aria-labelledby="overview-heading">
@@ -36,12 +46,12 @@
 	{#if error}<p class="error" role="alert">{error}</p><button disabled={loading} onclick={() => load(serviceDate || null)}>Coba lagi</button>
 	{:else if loading}<p class="loading" role="status">Memuat ringkasan antrean...</p>
 	{:else if summary}
-		<p class="updated">Tanggal antrean {summary.service_date} <span>Diperbarui {new Date(summary.captured_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</span></p>
+		<p class="updated">Tanggal antrean {summary.service_date} <span>Diperbarui {new Date(summary.captured_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB{viewingToday ? ' · diperbarui otomatis' : ''}</span></p>
 		<div class="totals" aria-label="Ringkasan antrean">
 			<div><span>Nomor diterbitkan</span><strong>{summary.lanes.reduce((n, lane) => n + lane.total, 0)}</strong><small>Semua jalur</small></div>
 			<div class:attention={summary.lanes.some((lane) => lane.waiting > 0)}><span>Menunggu</span><strong>{summary.lanes.reduce((n, lane) => n + lane.waiting, 0)}</strong><small>Nomor dalam antrean</small></div>
 			<div><span>Dipanggil</span><strong>{summary.lanes.reduce((n, lane) => n + lane.called, 0)}</strong><small>Termasuk sesi dibuka</small></div>
-			<div><span>Sesi dibuka</span><strong>{summary.lanes.reduce((n, lane) => n + lane.sessions_opened, 0)}</strong><small>Termasuk yang belum selesai</small></div>
+			<div><span>Sesi dibuka</span><strong>{summary.lanes.reduce((n, lane) => n + lane.sessions_opened, 0)}</strong><small>{summary.lanes.reduce((n, lane) => n + lane.sessions_cancelled, 0)} pelayanan dibatalkan</small></div>
 		</div>
 	{/if}
 	</div>
@@ -55,8 +65,8 @@
 				{/each}</div>
 				<details><summary>Lihat rincian status</summary>
 				<!-- svelte-ignore a11y_no_noninteractive_tabindex (The scroll region must be keyboard accessible.) -->
-				<div class="table-wrap" tabindex="0" role="region" aria-label="Laporan antrean, dapat digeser ke samping"><table><thead><tr><th scope="col">Jalur</th><th scope="col">Diterbitkan</th><th scope="col">Menunggu</th><th scope="col">Dipanggil</th><th scope="col">Tidak hadir</th><th scope="col">Dibatalkan</th><th scope="col">Sesi dibuka</th></tr></thead><tbody>{#each summary.lanes as lane}<tr><th scope="row">{lane.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</th><td>{lane.total}</td><td>{lane.waiting}</td><td>{lane.called}</td><td>{lane.absent}</td><td>{lane.cancelled}</td><td>{lane.sessions_opened}</td></tr>{/each}</tbody></table></div></details>
-				<p class="note">Sesi dibuka mencakup sesi yang belum selesai. Status dipanggil juga mencakup tiket dengan sesi terbuka.</p>
+				<div class="table-wrap" tabindex="0" role="region" aria-label="Laporan antrean, dapat digeser ke samping"><table><thead><tr><th scope="col">Jalur</th><th scope="col">Diterbitkan</th><th scope="col">Menunggu</th><th scope="col">Dipanggil</th><th scope="col">Tidak hadir</th><th scope="col">Nomor dibatalkan</th><th scope="col">Sesi dibuka</th><th scope="col">Pelayanan dibatalkan</th></tr></thead><tbody>{#each summary.lanes as lane}<tr><th scope="row">{lane.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</th><td>{lane.total}</td><td>{lane.waiting}</td><td>{lane.called}</td><td>{lane.absent}</td><td>{lane.cancelled}</td><td>{lane.sessions_opened}</td><td>{lane.sessions_cancelled}</td></tr>{/each}</tbody></table></div></details>
+				<p class="note">Nomor dibatalkan: nomor yang dibatalkan sebelum dipanggil. Sesi dibuka mencakup pelayanan yang masih berjalan dan yang dibatalkan CS. Status dipanggil juga mencakup tiket dengan sesi terbuka.</p>
 			{:else}<p>Rincian jalur belum tersedia.</p>{/if}
 		</section>
 		<PendingInspectionSummary />

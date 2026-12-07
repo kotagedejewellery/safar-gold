@@ -1,6 +1,6 @@
 <script lang="ts">
 	let { open, disabled }: { open: (ticketId: string) => void; disabled: boolean } = $props();
-	type Session = { ticket_id: string; name: string | null; lane: 'lm' | 'perhiasan'; number: number; service_date: string };
+	type Session = { ticket_id: string; name: string | null; lane: 'lm' | 'perhiasan'; number: number; service_date: string; cancelled: boolean };
 	let kind = $state<'phone' | 'nik' | 'name'>('phone'), value = $state('');
 	let query = $state<{ kind: 'phone' | 'nik' | 'name'; value: string } | null>(null);
 	let sessions = $state<Session[]>([]), cursors = $state<(string | null)[]>([null]), next = $state<string | null>(null);
@@ -28,12 +28,13 @@
 		<button disabled={busy}>Cari sesi</button>
 	</form>
 	{#if message}<p role="alert">{message}</p>{:else if busy}<p>Memuat hasil…</p>{:else if searched && sessions.length === 0}<p role="status">Tidak ada sesi yang cocok di daftar Anda.</p>{:else if searched}
-		<ul>{#each sessions as session (session.ticket_id)}<li><span>{session.name ?? 'Nama belum dicatat'} · {session.lane === 'lm' ? 'LM' : 'Perhiasan'} {session.number} · {session.service_date}</span> <button type="button" class="secondary" {disabled} onclick={() => open(session.ticket_id)}>Buka sesi</button></li>{/each}</ul>
+		<ul>{#each sessions as session (session.ticket_id)}<li><span>{session.name ?? 'Nama belum dicatat'} · {session.lane === 'lm' ? 'LM' : 'Perhiasan'} {session.number} · {session.service_date}{#if session.cancelled} · <strong class="cancelled">Dibatalkan</strong>{/if}</span> <button type="button" class="secondary" {disabled} onclick={() => open(session.ticket_id)}>Buka sesi</button></li>{/each}</ul>
 		{#if cursors.length > 1 || next}<div class="actions"><button type="button" class="secondary" disabled={busy || cursors.length === 1} onclick={() => query && search(query, cursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {cursors.length}</span><button type="button" class="secondary" disabled={busy || !next} onclick={() => query && next && search(query, [...cursors, next])}>Berikutnya</button></div>{/if}
 	{/if}
 </div>
 
 <style>
+	.cancelled { color: #8e1e1e; font-weight: 700; }
 	.customer-search { margin: 20px 0; }
 	h3 { font-family: 'Safar Playfair', Georgia, serif; font-size: 1.1rem; }
 	p, li { color: #606060; line-height: 1.5; }

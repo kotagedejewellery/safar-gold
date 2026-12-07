@@ -66,6 +66,10 @@ try {
 	run('wait', '500');
 	if (value('document.documentElement.scrollWidth') > 390) throw new Error('Session page overflows at 390px');
 	run('set', 'viewport', '1440', '1000');
+	// Changing the intent away from "menjual" keeps the stored account visible with a note, so it can be cleared.
+	run('eval', `(() => { const form = [...document.querySelectorAll('form.intake')].find((f) => f.querySelector('h2')?.textContent.startsWith('Jenis transaksi')); const select = form.querySelector('select'); select.value = 'customer_buys'; select.dispatchEvent(new Event('change', { bubbles: true })); form.requestSubmit(); return true; })()`);
+	run('wait', '--text', 'bukan pelanggan menjual');
+	if (value('document.querySelector(".payout input[maxlength=\\"100\\"]").value') !== 'BCA') throw new Error('Stored account hidden after intent change');
 
 	// Cancellation: a reason is required, then a confirmation; the session becomes read-only.
 	snapshot = run('snapshot', '-i');
@@ -84,7 +88,12 @@ try {
 	run('wait', '.cancelled-banner');
 	const banner = value('document.querySelector(".cancelled-banner").textContent');
 	if (!banner.includes('Pelayanan dibatalkan') || !banner.includes('Pelanggan tidak jadi menjual (uji)')) throw new Error(`Unexpected banner: ${banner}`);
-	if (value('document.querySelector("fieldset.session-body").disabled') !== true) throw new Error('Cancelled session is still editable');
+	// Only saving controls are disabled; reload and navigation stay usable.
+	const controls = value(`JSON.stringify({ name: document.querySelector('.identity input[maxlength="200"]').disabled, save: [...document.querySelectorAll('.identity button')].find((b) => b.textContent.includes('Simpan identitas')).disabled, reload: [...document.querySelectorAll('.identity button')].find((b) => b.textContent.trim() === 'Muat ulang').disabled, item: [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Tambah barang')).disabled, itemReload: [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Muat ulang barang')).disabled })`);
+	if (JSON.stringify(JSON.parse(controls)) !== JSON.stringify({ name: true, save: true, reload: false, item: true, itemReload: false })) throw new Error(`Unexpected read-only controls: ${controls}`);
+	// The ticket of a cancelled service is marked and cannot be called again.
+	run('wait', '--fn', `[...document.querySelectorAll('#nomor-hari-ini tr')].some((row) => row.textContent.includes('${label}') && row.textContent.includes('Pelayanan dibatalkan'))`);
+	if (value(`[...document.querySelectorAll('#nomor-hari-ini tr')].find((row) => row.textContent.includes('${label}'))?.textContent.includes('Panggil ulang') ?? true`)) throw new Error('Recall still offered for a cancelled service');
 	if (value('Boolean(document.querySelector(".cancel-session"))')) throw new Error('Cancel action still shown');
 	run('wait', '--fn', `[...document.querySelectorAll('tr')].some((row) => row.textContent.includes('${label}') && row.textContent.includes('Dibatalkan'))`);
 	// The server refuses writes too: the item form is disabled in the page, so try the API directly.
@@ -98,7 +107,7 @@ try {
 	const sessions = value('document.querySelector("[aria-labelledby=\\"desk-sessions-title\\"]").textContent');
 	if (!sessions.includes(label) || !sessions.includes('Dibatalkan')) throw new Error(`Dashboard session list does not mark ${label} as cancelled: ${sessions}`);
 	if (value(`[...document.querySelectorAll('[aria-labelledby="desk-active-title"] li')].some((row) => row.textContent.includes('${label}'))`)) throw new Error(`Cancelled ${label} is still an active service`);
-	console.log('CS cancel UI passed: payout account for a selling customer, cancellation with reason and confirmation, read-only session, server refusal, session list and dashboard markers, 390px layout.');
+	console.log('CS cancel UI passed: payout account for a selling customer, account kept visible after the intent changes, cancellation with reason and confirmation, only saving controls disabled, ticket marked and not recallable, server refusal, session list and dashboard markers, 390px layout.');
 } finally {
 	browser('close');
 }

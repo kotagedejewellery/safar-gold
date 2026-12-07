@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { sessionReadonly } from '../../../lib/session-readonly';
+	const readonly = sessionReadonly();
 	import { onMount } from 'svelte';
 	import InspectionConsentHistory from './InspectionConsentHistory.svelte';
 	let { ticketId, items, graphql }: { ticketId: string; items: { id: string; description: string }[]; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
@@ -61,10 +63,10 @@
 		{#if context?.publication || pending}
 			{#if !pending && context?.publication}<p>Naskah yang akan ditampilkan:</p><p class="text">{context.publication.body}</p>{/if}
 			<form onsubmit={send}>
-				<label>Barang<select bind:value={itemId} required disabled={busy || !!pending || storageError}><option value="">Pilih barang</option>{#each items as item (item.id)}<option value={item.id}>{item.description}</option>{/each}</select></label>
-				<label>Tindakan yang akan dijelaskan<textarea bind:value={action} required maxlength="500" rows="3" disabled={busy || !!pending || storageError}></textarea></label>
+				<label>Barang<select bind:value={itemId} required disabled={busy || !!pending || storageError || readonly()}><option value="">Pilih barang</option>{#each items as item (item.id)}<option value={item.id}>{item.description}</option>{/each}</select></label>
+				<label>Tindakan yang akan dijelaskan<textarea bind:value={action} required maxlength="500" rows="3" disabled={busy || !!pending || storageError || readonly()}></textarea></label>
 				{#if pending}<p>Hasil sebelumnya belum dipastikan. Coba lagi pada tab ini.</p>{/if}
-				<button disabled={busy || storageError || (!pending && (loading || !context?.publication))}>{pending ? 'Coba lagi' : 'Siapkan untuk tablet'}</button>
+				<button disabled={busy || storageError || readonly() || (!pending && (loading || !context?.publication))}>{pending ? 'Coba lagi' : 'Siapkan untuk tablet'}</button>
 				{#if pending}<button type="button" class="secondary" disabled={busy || storageError} onclick={resolve}>Periksa dan hentikan jika belum tersimpan</button>{/if}
 			</form>
 		{/if}
