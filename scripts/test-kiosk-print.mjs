@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { waitForLoginHydration } from './ui-login-hydration.mjs';
 
 const base = new URL(process.env.SAFAR_UI_TEST_URL ?? 'http://127.0.0.1:4178');
 if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(base.hostname)) throw Error('Loopback server required');
@@ -34,6 +35,7 @@ try {
 	}
 	if (!port || browser.exitCode !== null) throw Error(`Chrome DevTools did not start (exit code ${browser.exitCode ?? 'none'}, binary ${chrome}): ${browserLog.trim().slice(-1500) || 'no Chrome output'}`);
 	run('open', new URL('/login', base).href);
+	waitForLoginHydration(run);
 	let snapshot = run('snapshot', '-i');
 	run('fill', ref(snapshot, 'textbox "Email"'), email);
 	run('fill', ref(snapshot, 'textbox "Kata sandi"'), password);

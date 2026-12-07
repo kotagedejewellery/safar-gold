@@ -1,4 +1,5 @@
 import { spawnSync } from 'node:child_process';
+import { waitForLoginHydration } from './ui-login-hydration.mjs';
 import { randomUUID } from 'node:crypto';
 
 const base = new URL(process.env.SAFAR_UI_TEST_URL ?? 'http://127.0.0.1:4178');
@@ -14,21 +15,9 @@ function check(expression, message) {
 }
 // On a cold dev server (CI) client modules can still be compiling after the page renders. Before hydration the
 // password toggle and the JavaScript sign-in handler do nothing, so wait until the toggle reacts, then restore it.
-function waitForHydration() {
-	for (let attempt = 0; attempt < 60; attempt++) {
-		run('eval', 'document.querySelector(".password-toggle").click()');
-		if (run('eval', 'document.querySelector("#password").type').includes('text')) {
-			run('eval', 'document.querySelector(".password-toggle").click()');
-			check('document.querySelector("#password").type === "password"', 'Password toggle did not restore after the hydration check');
-			return;
-		}
-		run('wait', '500');
-	}
-	throw new Error('Login page did not hydrate within 30 seconds');
-}
 try {
 	run('open', new URL('/login', base).href);
-	waitForHydration();
+	waitForLoginHydration(run);
 	run('snapshot', '-i');
 	for (const [width, height, compact] of [[1920, 1080, false], [768, 1024, true], [320, 568, true], [901, 400, true]]) {
 		run('set', 'viewport', String(width), String(height));

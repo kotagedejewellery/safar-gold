@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { waitForLoginHydration } from './ui-login-hydration.mjs';
 
 const base = new URL(process.env.SAFAR_UI_TEST_URL ?? 'http://127.0.0.1:4178');
 if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(base.hostname)) throw new Error('Loopback test server required');
@@ -18,6 +19,7 @@ function ref(snapshot, label) {
 }
 try {
 	run('open', new URL('/login', base).href);
+	waitForLoginHydration(run);
 	let snapshot = run('snapshot', '-i');
 	run('fill', ref(snapshot, 'textbox "Email"'), email);
 	run('fill', ref(snapshot, 'textbox "Kata sandi"'), password);
@@ -135,6 +137,7 @@ try {
 	snapshot = run('snapshot', '-i'); run('fill', ref(snapshot, 'textbox "Kata sandi kios"'), password);
 	snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Keluar dari kios"'));
 	run('wait', '--url', '**/login');
+	waitForLoginHydration(run);
 	snapshot = run('snapshot', '-i'); run('fill', ref(snapshot, 'textbox "Email"'), email); run('fill', ref(snapshot, 'textbox "Kata sandi"'), password);
 	run('click', ref(snapshot, 'button "Masuk"')); run('wait', '--url', '**/kios'); run('wait', '--text', 'Logam mulia');
 	run('network', 'route', '**/kios/state', '--body', JSON.stringify({ active: true, pending: { id: randomUUID(), lane: 'lm', number: 42, service_date: '2000-01-01', previous_day: true } }));

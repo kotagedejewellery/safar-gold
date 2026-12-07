@@ -1,5 +1,6 @@
 ﻿import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { waitForLoginHydration } from './ui-login-hydration.mjs';
 
 const base = new URL(process.env.SAFAR_UI_TEST_URL ?? 'http://127.0.0.1:4181');
 if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(base.hostname)) throw new Error('Loopback server required');
@@ -18,7 +19,7 @@ function ref(snapshot, label) {
 }
 function check(expression, message) { if (!run('eval', expression).includes('true')) throw new Error(message); }
 try {
-	run('open', new URL('/login', base).href); let snapshot = run('snapshot', '-i');
+	run('open', new URL('/login', base).href); waitForLoginHydration(run); let snapshot = run('snapshot', '-i');
 	run('fill', ref(snapshot, 'textbox "Email"'), email); run('fill', ref(snapshot, 'textbox "Kata sandi"'), password);
 	run('click', ref(snapshot, 'button "Masuk"')); run('wait', '--url', '**/kios'); run('wait', '--text', 'Ambil nomor antrean');
 	snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Petugas"')); snapshot = run('snapshot', '-i');

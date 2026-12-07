@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { waitForLoginHydration } from './ui-login-hydration.mjs';
 
 const base = new URL(process.env.SAFAR_UI_TEST_URL ?? 'http://127.0.0.1:4178');
 if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(base.hostname)) throw new Error('UI test requires a loopback-only test server');
@@ -23,6 +24,7 @@ function ref(snapshot, label) {
 }
 try {
 	run('open', new URL('/login', base).href);
+	waitForLoginHydration(run);
 	let snapshot = run('snapshot', '-i');
 	run('fill', ref(snapshot, 'textbox "Email"'), email);
 	run('fill', ref(snapshot, 'textbox "Kata sandi"'), password);

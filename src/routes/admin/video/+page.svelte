@@ -71,13 +71,13 @@
 <svelte:head><title>Video TV | Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main data-unsaved={Boolean(selected || pending)}><section class="admin-workspace">
 	<h1>Video TV portrait</h1><p>Unggah video MP4 hingga 50 MiB, periksa video, lalu terbitkan untuk TV. Hanya satu video aktif pada satu waktu.</p>
-	<div class="page-grid"><div class="page-panel">{#if pending}<p>Unggahan {pending.name} belum dipastikan. Pilih file yang sama untuk mencoba ulang, atau periksa dan hentikan permintaan.</p>{/if}
+	<div class="page-grid"><div class="page-panel"><h2>Unggah video</h2>{#if pending}<p>Unggahan {pending.name} belum dipastikan. Pilih file yang sama untuk mencoba ulang, atau periksa dan hentikan permintaan.</p>{/if}
 	<label>File video <input bind:this={fileInput} type="file" accept="video/mp4" disabled={busy || storageError} onchange={(e) => { selected = e.currentTarget.files?.[0] ?? null; }} /></label>
 	<button onclick={upload} disabled={!selected || busy || storageError}>{pending ? 'Coba unggah lagi' : 'Unggah video'}</button>
 	{#if pending}<button class="secondary" onclick={resolve} disabled={busy || storageError}>Periksa dan hentikan jika belum tersimpan</button>{/if}
 	{#if problem}<p role="alert" class="error">{problem}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
-	</div><div class="page-panel"><h2>Video tersimpan</h2><button class="secondary" onclick={load} disabled={loading || busy}>Muat ulang daftar</button>
-	{#if loading}<p>Memuat video…</p>{:else if ready && !videos.length}<p>Belum ada video yang diunggah.</p>{:else if ready}
+	</div><div class="page-panel"><div class="panel-heading"><h2>Video tersimpan</h2><button class="secondary" onclick={load} disabled={loading || busy}>Muat ulang daftar</button></div>
+	{#if loading}<p>Memuat video…</p>{:else if ready && !videos.length}<p class="empty">Belum ada video yang diunggah.</p>{:else if ready}
 		{#each videos as video (video.id)}<article><h3>{video.filename}</h3><p>{video.active ? 'Video aktif untuk TV' : 'Belum aktif'}</p>
 			<!-- svelte-ignore a11y_media_has_caption: Captions are provided in the uploaded content when available. -->
 			<video controls preload="metadata" poster={logo} src={`/api/portrait-video/${video.id}`} aria-label={`Pratinjau ${video.filename}`}></video>
@@ -88,7 +88,7 @@
 <style>
 	:global(body) { margin: 0; background: var(--video-paper); color: var(--video-ink); font-family: 'Safar Manrope', system-ui, sans-serif; }
 	section { max-width: 1050px; padding: 40px clamp(20px,4vw,48px); } h1, h2 { font-family: 'Safar Playfair', Georgia, serif; text-wrap: balance; } p { line-height: 1.5; color: var(--video-muted); }
-	label { display: block; margin: 20px 0 12px; } input { display: block; margin-top: 8px; max-width: 100%; }
+	label { display: block; margin: 16px 0 12px; font-weight: 600; } input { display: block; margin-top: 8px; max-width: 100%; }
 	input[type='file'] { box-sizing: border-box; width: min(100%, 420px); min-height: 48px; padding: 6px; border: 1px solid #bfc6ce; border-radius: 8px; background: #fff; color: #526070; font: inherit; font-size: .9rem; }
 	input[type='file']::file-selector-button { min-height: 34px; margin-right: 12px; padding: 6px 14px; border: 1px solid #c9c5bb; border-radius: 6px; background: #fffdf6; color: #202b3a; font: inherit; font-weight: 650; cursor: pointer; }
 	input[type='file']:hover:not(:disabled)::file-selector-button { background: #f5efe2; }

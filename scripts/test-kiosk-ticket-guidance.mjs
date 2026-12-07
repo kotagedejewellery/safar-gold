@@ -1,5 +1,6 @@
 ﻿import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import { waitForLoginHydration } from './ui-login-hydration.mjs';
 const base = new URL(process.env.SAFAR_UI_TEST_URL ?? 'http://127.0.0.1:4181');
 if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(base.hostname)) throw Error('Loopback server required');
 const { SAFAR_UI_KIOSK_EMAIL: email, SAFAR_UI_KIOSK_PASSWORD: password } = process.env;
@@ -9,7 +10,7 @@ function run(...args) { const r = spawnSync(process.env.AGENT_BROWSER_BIN ?? 'ag
 function ref(snapshot, label) { const m = snapshot.split('\n').find(line => line.includes(label))?.match(/\bref=(e\d+)\]/); if (!m) throw Error(`Missing ${label}`); return `@${m[1]}`; }
 function check(expr, message) { if (!run('eval', expr).includes('true')) throw Error(message); }
 try {
- run('open', new URL('/login', base).href); let snap = run('snapshot', '-i');
+ run('open', new URL('/login', base).href); waitForLoginHydration(run); let snap = run('snapshot', '-i');
  run('fill', ref(snap, 'textbox "Email"'), email); run('fill', ref(snap, 'textbox "Kata sandi"'), password); run('click', ref(snap, 'button "Masuk"'));
  run('wait', '--url', '**/kios'); run('wait', '--text', 'Ambil nomor antrean'); run('snapshot', '-i');
  check('!!document.querySelector(".staff-button svg[aria-hidden=true]") && document.querySelectorAll(".choice-action svg[aria-hidden=true]").length === 2', 'Accessible service icons missing');

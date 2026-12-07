@@ -30,7 +30,7 @@
 		{#if form?.kioskMessage}<p class="success" role="status">{form.kioskMessage}</p>{/if}
 		{#if form?.staffError}<p class="error" role="alert">{form.staffError}</p>{/if}
 		{#if form?.staffMessage}<p class="success" role="status">{form.staffMessage}</p>{/if}
-		{#if data.users.length === 0}<p>Belum ada pengguna pada halaman ini.</p>{:else}
+		{#if data.users.length === 0}<p class="empty">Belum ada pengguna pada halaman ini.</p>{:else}
 		<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>{#each data.users as user (user.id)}<tr><td>{user.name}</td><td>{user.email}</td><td>{user.role === 'cs' ? 'CS' : user.role === 'finance' ? 'Finance' : user.role === 'kiosk' ? 'Kios' : user.role === 'admin' ? 'Admin' : (user.role ?? 'Tidak ditetapkan')}</td><td>{user.banned ? 'Nonaktif' : 'Aktif'}</td><td>{#if user.role === 'kiosk' || user.role === 'cs' || user.role === 'finance'}<form method="POST" onsubmit={async (event) => { event.preventDefault(); const target = event.currentTarget; if (await confirmAction(user.banned ? `Aktifkan kembali akun ${user.name}?` : `Nonaktifkan akun ${user.name} dan cabut semua sesi masuknya?${user.role === 'cs' ? ' Sesi pelayanan tetap pada CS ini hingga dialihkan admin. Tablet tetap terhubung sampai sesi dialihkan atau sambungan diputus.' : ''}`)) target.submit(); }}><input type="hidden" name="userId" value={user.id} /><input type="hidden" name="operation" value={user.role === 'kiosk' ? (user.banned ? 'enable-kiosk' : 'disable-kiosk') : (user.banned ? 'enable-staff' : 'disable-staff')} /><button type="submit" class="secondary" aria-label={`${user.banned ? 'Aktifkan' : 'Nonaktifkan'} akun ${user.name}`}>{user.banned ? 'Aktifkan' : 'Nonaktifkan'}</button></form>{:else}—{/if}</td></tr>{/each}</tbody></table></div>{/if}
 		{#if data.page > 1 || data.hasNext}<nav aria-label="Halaman pengguna"><a aria-disabled={data.page === 1} href={data.page === 1 ? undefined : `?page=${data.page - 1}`}>Sebelumnya</a><span>Halaman {data.page}</span><a aria-disabled={!data.hasNext} href={data.hasNext ? `?page=${data.page + 1}` : undefined}>Berikutnya</a></nav>{/if}
 		</div></div>
@@ -61,8 +61,11 @@
 	th, td { padding: 14px 16px; border-bottom: 1px solid #eeeae2; }
 	th { color: #606060; font-size: .8rem; }
 	tr:last-child td { border-bottom: 0; }
-	nav { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin-top: 18px; }
-	a[aria-disabled="true"] { color: #777; text-decoration: none; }
+	nav { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
+	nav a { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 16px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fffdf6; color: #202b3a; font-weight: 650; text-decoration: none; }
+	nav a:hover:not([aria-disabled="true"]) { background: #f5efe2; }
+	a[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+	td:first-child { min-width: 9rem; } td:nth-child(2) { overflow-wrap: anywhere; }
 
 
 </style>

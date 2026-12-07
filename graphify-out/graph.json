@@ -10,7 +10,7 @@
       "_callable_class": true,
       "_origin": "ast",
       "community": 15,
-      "community_name": "InspectionNotes.svelte",
+      "community_name": "vitest",
       "file_type": "code",
       "norm_label": "inspectionnote",
       "source_file": "src/lib/inspection-summary.ts",
@@ -108,12 +108,240 @@
       "source_location": "L2"
     },
     {
+      "id": "scripts_test_tv_ui_checkaudiolayout",
+      "label": "checkAudioLayout()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 102,
+      "community_name": "test-tv-ui.mjs",
+      "file_type": "code",
+      "norm_label": "checkaudiolayout()",
+      "source_file": "scripts/test-tv-ui.mjs",
+      "source_location": "L39"
+    },
+    {
+      "id": "scripts_test_tv_ui_evaluate",
+      "label": "evaluate()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 102,
+      "community_name": "test-tv-ui.mjs",
+      "file_type": "code",
+      "norm_label": "evaluate()",
+      "source_file": "scripts/test-tv-ui.mjs",
+      "source_location": "L12"
+    },
+    {
+      "id": "scripts_test_tv_ui_run",
+      "label": "run()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 102,
+      "community_name": "test-tv-ui.mjs",
+      "file_type": "code",
+      "norm_label": "run()",
+      "source_file": "scripts/test-tv-ui.mjs",
+      "source_location": "L7"
+    },
+    {
+      "id": "scripts_test_admin_ui_browser",
+      "label": "browser()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 103,
+      "community_name": "ui-login-hydration.mjs",
+      "file_type": "code",
+      "norm_label": "browser()",
+      "source_file": "scripts/test-admin-ui.mjs",
+      "source_location": "L12"
+    },
+    {
+      "id": "scripts_test_admin_ui_ref",
+      "label": "ref()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 103,
+      "community_name": "ui-login-hydration.mjs",
+      "file_type": "code",
+      "norm_label": "ref()",
+      "source_file": "scripts/test-admin-ui.mjs",
+      "source_location": "L22"
+    },
+    {
+      "id": "scripts_test_admin_ui_run",
+      "label": "run()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 103,
+      "community_name": "ui-login-hydration.mjs",
+      "file_type": "code",
+      "norm_label": "run()",
+      "source_file": "scripts/test-admin-ui.mjs",
+      "source_location": "L17"
+    },
+    {
+      "id": "scripts_test_kiosk_mismatch_ref",
+      "label": "ref()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 103,
+      "community_name": "ui-login-hydration.mjs",
+      "file_type": "code",
+      "norm_label": "ref()",
+      "source_file": "scripts/test-kiosk-mismatch.mjs",
+      "source_location": "L10"
+    },
+    {
+      "id": "scripts_test_kiosk_mismatch_run",
+      "label": "run()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 103,
+      "community_name": "ui-login-hydration.mjs",
+      "file_type": "code",
+      "norm_label": "run()",
+      "source_file": "scripts/test-kiosk-mismatch.mjs",
+      "source_location": "L9"
+    },
+    {
+      "id": "scripts_ui_login_hydration_waitforloginhydration",
+      "label": "waitForLoginHydration()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 103,
+      "community_name": "ui-login-hydration.mjs",
+      "file_type": "code",
+      "norm_label": "waitforloginhydration()",
+      "source_file": "scripts/ui-login-hydration.mjs",
+      "source_location": "L4"
+    },
+    {
+      "id": "scripts_test_cs_stage_ui_browser",
+      "label": "browser()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 104,
+      "community_name": "test-cs-stage-ui.mjs",
+      "file_type": "code",
+      "norm_label": "browser()",
+      "source_file": "scripts/test-cs-stage-ui.mjs",
+      "source_location": "L10"
+    },
+    {
+      "id": "scripts_test_cs_stage_ui_ref",
+      "label": "ref()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 104,
+      "community_name": "test-cs-stage-ui.mjs",
+      "file_type": "code",
+      "norm_label": "ref()",
+      "source_file": "scripts/test-cs-stage-ui.mjs",
+      "source_location": "L20"
+    },
+    {
+      "id": "scripts_test_cs_stage_ui_run",
+      "label": "run()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 104,
+      "community_name": "test-cs-stage-ui.mjs",
+      "file_type": "code",
+      "norm_label": "run()",
+      "source_file": "scripts/test-cs-stage-ui.mjs",
+      "source_location": "L15"
+    },
+    {
+      "id": "scripts_test_kiosk_password_visibility_check",
+      "label": "check()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 105,
+      "community_name": "test-kiosk-password-visibility.mjs",
+      "file_type": "code",
+      "norm_label": "check()",
+      "source_file": "scripts/test-kiosk-password-visibility.mjs",
+      "source_location": "L20"
+    },
+    {
+      "id": "scripts_test_kiosk_password_visibility_ref",
+      "label": "ref()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 105,
+      "community_name": "test-kiosk-password-visibility.mjs",
+      "file_type": "code",
+      "norm_label": "ref()",
+      "source_file": "scripts/test-kiosk-password-visibility.mjs",
+      "source_location": "L15"
+    },
+    {
+      "id": "scripts_test_kiosk_password_visibility_run",
+      "label": "run()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 105,
+      "community_name": "test-kiosk-password-visibility.mjs",
+      "file_type": "code",
+      "norm_label": "run()",
+      "source_file": "scripts/test-kiosk-password-visibility.mjs",
+      "source_location": "L10"
+    },
+    {
+      "id": "scripts_test_login_ui_check",
+      "label": "check()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "test-login-ui.mjs",
+      "file_type": "code",
+      "norm_label": "check()",
+      "source_file": "scripts/test-login-ui.mjs",
+      "source_location": "L13"
+    },
+    {
+      "id": "scripts_test_login_ui_run",
+      "label": "run()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "test-login-ui.mjs",
+      "file_type": "code",
+      "norm_label": "run()",
+      "source_file": "scripts/test-login-ui.mjs",
+      "source_location": "L8"
+    },
+    {
+      "id": "scripts_test_dashboard_states_ref",
+      "label": "ref()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 110,
+      "community_name": "ref_node_crypto",
+      "file_type": "code",
+      "norm_label": "ref()",
+      "source_file": "scripts/test-dashboard-states.mjs",
+      "source_location": "L10"
+    },
+    {
+      "id": "scripts_test_dashboard_states_run",
+      "label": "run()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 110,
+      "community_name": "ref_node_crypto",
+      "file_type": "code",
+      "norm_label": "run()",
+      "source_file": "scripts/test-dashboard-states.mjs",
+      "source_location": "L9"
+    },
+    {
       "id": "src_lib_inspection_summary_latestinspectionnotes",
       "label": "latestInspectionNotes()",
       "_callable": true,
       "_origin": "ast",
       "community": 15,
-      "community_name": "InspectionNotes.svelte",
+      "community_name": "vitest",
       "file_type": "code",
       "norm_label": "latestinspectionnotes()",
       "source_file": "src/lib/inspection-summary.ts",
@@ -125,11 +353,59 @@
       "_callable": true,
       "_origin": "ast",
       "community": 15,
-      "community_name": "InspectionNotes.svelte",
+      "community_name": "vitest",
       "file_type": "code",
       "norm_label": "validpurity()",
       "source_file": "src/lib/purity.ts",
       "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_item_photos_getitemphoto",
+      "label": "getItemPhoto()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "getitemphoto()",
+      "source_file": "src/lib/server/item-photos.ts",
+      "source_location": "L66"
+    },
+    {
+      "id": "src_lib_server_item_photos_listitemphotos",
+      "label": "listItemPhotos()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "listitemphotos()",
+      "source_file": "src/lib/server/item-photos.ts",
+      "source_location": "L6"
+    },
+    {
+      "id": "src_lib_server_item_photos_resolvephotorequest",
+      "label": "resolvePhotoRequest()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "resolvephotorequest()",
+      "source_file": "src/lib/server/item-photos.ts",
+      "source_location": "L40"
+    },
+    {
+      "id": "src_lib_server_item_photos_saveitemphoto",
+      "label": "saveItemPhoto()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "saveitemphoto()",
+      "source_file": "src/lib/server/item-photos.ts",
+      "source_location": "L14"
     },
     {
       "id": "src_routes_admin_antrean_inspectionnotes_continueinspection",
@@ -137,7 +413,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 15,
-      "community_name": "InspectionNotes.svelte",
+      "community_name": "vitest",
       "file_type": "code",
       "norm_label": "continueinspection()",
       "source_file": "src/routes/admin/antrean/InspectionNotes.svelte",
@@ -149,7 +425,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 15,
-      "community_name": "InspectionNotes.svelte",
+      "community_name": "vitest",
       "file_type": "code",
       "norm_label": "refresh()",
       "source_file": "src/routes/admin/antrean/InspectionNotes.svelte",
@@ -161,11 +437,131 @@
       "_callable": true,
       "_origin": "ast",
       "community": 15,
-      "community_name": "InspectionNotes.svelte",
+      "community_name": "vitest",
       "file_type": "code",
       "norm_label": "save()",
       "source_file": "src/routes/admin/antrean/InspectionNotes.svelte",
       "source_location": "L47"
+    },
+    {
+      "id": "src_routes_api_item_photos_photos_test_signin",
+      "label": "signIn()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "signin()",
+      "source_file": "src/routes/api/item-photos/photos.test.ts",
+      "source_location": "L11"
+    },
+    {
+      "id": "src_routes_api_item_photos_server_actor",
+      "label": "actor()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "actor()",
+      "source_file": "src/routes/api/item-photos/+server.ts",
+      "source_location": "L6"
+    },
+    {
+      "id": "src_routes_api_item_photos_server_get",
+      "label": "GET()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "get()",
+      "source_file": "src/routes/api/item-photos/+server.ts",
+      "source_location": "L15"
+    },
+    {
+      "id": "src_routes_api_item_photos_server_post",
+      "label": "POST()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "post()",
+      "source_file": "src/routes/api/item-photos/+server.ts",
+      "source_location": "L28"
+    },
+    {
+      "id": "src_routes_tv_price_rotation_nextpriceindex",
+      "label": "nextPriceIndex()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "nextpriceindex()",
+      "source_file": "src/routes/tv/price-rotation.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_admin_antrean_customeridentity_load",
+      "label": "load()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "load()",
+      "source_file": "src/routes/admin/antrean/CustomerIdentity.svelte",
+      "source_location": "L12"
+    },
+    {
+      "id": "src_routes_admin_antrean_customeridentity_save",
+      "label": "save()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "save()",
+      "source_file": "src/routes/admin/antrean/CustomerIdentity.svelte",
+      "source_location": "L25"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_call",
+      "label": "call()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "call()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L207"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_changeabsence",
+      "label": "changeAbsence()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "changeabsence()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L247"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_changecancellation",
+      "label": "changeCancellation()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "changecancellation()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L273"
     },
     {
       "id": "src_routes_admin_antrean_page_clearsearchresult",
@@ -180,6 +576,30 @@
       "source_location": "L163"
     },
     {
+      "id": "src_routes_admin_antrean_page_discardabsence",
+      "label": "discardAbsence()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "discardabsence()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L267"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_discardcancellation",
+      "label": "discardCancellation()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "discardcancellation()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L293"
+    },
+    {
       "id": "src_routes_admin_antrean_page_discardrecall",
       "label": "discardRecall()",
       "_callable": true,
@@ -192,6 +612,30 @@
       "source_location": "L241"
     },
     {
+      "id": "src_routes_admin_antrean_page_graphql",
+      "label": "graphql()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "graphql()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L63"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_issue",
+      "label": "issue()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "issue()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L176"
+    },
+    {
       "id": "src_routes_admin_antrean_page_label",
       "label": "label()",
       "_callable": true,
@@ -202,6 +646,174 @@
       "norm_label": "label()",
       "source_file": "src/routes/admin/antrean/+page.svelte",
       "source_location": "L354"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_loadpage",
+      "label": "loadPage()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "loadpage()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L73"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_loadpendinginspections",
+      "label": "loadPendingInspections()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "loadpendinginspections()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L165"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_loadsessions",
+      "label": "loadSessions()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "loadsessions()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L138"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_number",
+      "label": "number()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "number()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L355"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_opensession",
+      "label": "openSession()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "opensession()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L299"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_recall",
+      "label": "recall()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "recall()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L222"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_refresh",
+      "label": "refresh()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "refresh()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L88"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_saveintake",
+      "label": "saveIntake()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "saveintake()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L122"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_saveintent",
+      "label": "saveIntent()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "saveintent()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L111"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_searchsession",
+      "label": "searchSession()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "searchsession()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L154"
+    },
+    {
+      "id": "src_routes_admin_antrean_page_selectsession",
+      "label": "selectSession()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "selectsession()",
+      "source_file": "src/routes/admin/antrean/+page.svelte",
+      "source_location": "L90"
+    },
+    {
+      "id": "src_routes_admin_antrean_servicestage_refresh",
+      "label": "refresh()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "refresh()",
+      "source_file": "src/routes/admin/antrean/ServiceStage.svelte",
+      "source_location": "L11"
+    },
+    {
+      "id": "src_routes_admin_antrean_servicestage_save",
+      "label": "save()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "save()",
+      "source_file": "src/routes/admin/antrean/ServiceStage.svelte",
+      "source_location": "L22"
+    },
+    {
+      "id": "src_lib_server_inspection_consent_drafts_test_graphql",
+      "label": "graphql()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 27,
+      "community_name": "auth",
+      "file_type": "code",
+      "norm_label": "graphql()",
+      "source_file": "src/lib/server/inspection-consent-drafts.test.ts",
+      "source_location": "L7"
     },
     {
       "id": "src_lib_server_kiosk_logout_test_request",
@@ -238,30 +850,6 @@
       "norm_label": "get()",
       "source_file": "src/routes/kios/state/+server.ts",
       "source_location": "L5"
-    },
-    {
-      "id": "scripts_test_kiosk_print_ref",
-      "label": "ref()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "ref()",
-      "source_file": "scripts/test-kiosk-print.mjs",
-      "source_location": "L25"
-    },
-    {
-      "id": "scripts_test_production_compose_docker",
-      "label": "docker()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "docker()",
-      "source_file": "scripts/test-production-compose.mjs",
-      "source_location": "L15"
     },
     {
       "id": "src_lib_server_portrait_video_currentvideo",
@@ -420,76 +1008,40 @@
       "source_location": "L17"
     },
     {
-      "id": "src_lib_server_auth_test_change",
-      "label": "change()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "ref_node_crypto",
-      "file_type": "code",
-      "norm_label": "change()",
-      "source_file": "src/lib/server/auth.test.ts",
-      "source_location": "L78"
-    },
-    {
-      "id": "src_lib_server_auth_test_cookie",
-      "label": "cookie()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "ref_node_crypto",
-      "file_type": "code",
-      "norm_label": "cookie()",
-      "source_file": "src/lib/server/auth.test.ts",
-      "source_location": "L72"
-    },
-    {
-      "id": "src_lib_server_inspection_consent_drafts_test_graphql",
-      "label": "graphql()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "ref_node_crypto",
-      "file_type": "code",
-      "norm_label": "graphql()",
-      "source_file": "src/lib/server/inspection-consent-drafts.test.ts",
-      "source_location": "L7"
-    },
-    {
-      "id": "src_lib_server_manual_stock_test_graphql",
-      "label": "graphql()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "ref_node_crypto",
-      "file_type": "code",
-      "norm_label": "graphql()",
-      "source_file": "src/lib/server/manual-stock.test.ts",
-      "source_location": "L14"
-    },
-    {
-      "id": "src_lib_server_manual_stock_test_user",
-      "label": "user()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "ref_node_crypto",
-      "file_type": "code",
-      "norm_label": "user()",
-      "source_file": "src/lib/server/manual-stock.test.ts",
-      "source_location": "L8"
-    },
-    {
       "id": "src_lib_server_queue_publicqueueaudio",
       "label": "publicQueueAudio()",
       "_callable": true,
       "_origin": "ast",
       "community": 54,
-      "community_name": "ref_node_crypto",
+      "community_name": "authPool",
       "file_type": "code",
       "norm_label": "publicqueueaudio()",
       "source_file": "src/lib/server/queue.ts",
       "source_location": "L121"
+    },
+    {
+      "id": "src_lib_server_reference_prices_test_graphql",
+      "label": "graphql()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 54,
+      "community_name": "authPool",
+      "file_type": "code",
+      "norm_label": "graphql()",
+      "source_file": "src/lib/server/reference-prices.test.ts",
+      "source_location": "L14"
+    },
+    {
+      "id": "src_lib_server_reference_prices_test_signin",
+      "label": "signIn()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 54,
+      "community_name": "authPool",
+      "file_type": "code",
+      "norm_label": "signin()",
+      "source_file": "src/lib/server/reference-prices.test.ts",
+      "source_location": "L8"
     },
     {
       "id": "src_routes_api_queue_audio_server_get",
@@ -497,10 +1049,22 @@
       "_callable": true,
       "_origin": "ast",
       "community": 54,
-      "community_name": "ref_node_crypto",
+      "community_name": "authPool",
       "file_type": "code",
       "norm_label": "get()",
       "source_file": "src/routes/api/queue-audio/+server.ts",
+      "source_location": "L6"
+    },
+    {
+      "id": "src_routes_api_reference_prices_server_get",
+      "label": "GET()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 54,
+      "community_name": "authPool",
+      "file_type": "code",
+      "norm_label": "get()",
+      "source_file": "src/routes/api/reference-prices/+server.ts",
       "source_location": "L6"
     },
     {
@@ -696,6 +1260,18 @@
       "source_location": "L4"
     },
     {
+      "id": "src_routes_admin_layout_server_load",
+      "label": "load()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 64,
+      "community_name": "@sveltejs/kit",
+      "file_type": "code",
+      "norm_label": "load()",
+      "source_file": "src/routes/admin/+layout.server.ts",
+      "source_location": "L4"
+    },
+    {
       "id": "src_routes_admin_stok_page_server_load",
       "label": "load()",
       "_callable": true,
@@ -828,148 +1404,40 @@
       "source_location": "L37"
     },
     {
-      "id": "src_routes_admin_antrean_page_graphql",
-      "label": "graphql()",
+      "id": "src_routes_api_health_server_get",
+      "label": "GET()",
       "_callable": true,
       "_origin": "ast",
-      "community": 67,
-      "community_name": "graphql",
+      "community": 66,
+      "community_name": "SessionTransfer.svelte",
       "file_type": "code",
-      "norm_label": "graphql()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L63"
+      "norm_label": "get()",
+      "source_file": "src/routes/api/health/+server.ts",
+      "source_location": "L4"
     },
     {
-      "id": "src_routes_admin_antrean_page_issue",
-      "label": "issue()",
+      "id": "scripts_test_kiosk_print_ref",
+      "label": "ref()",
       "_callable": true,
       "_origin": "ast",
       "community": 67,
-      "community_name": "graphql",
+      "community_name": "test-production-compose.mjs",
       "file_type": "code",
-      "norm_label": "issue()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L176"
+      "norm_label": "ref()",
+      "source_file": "scripts/test-kiosk-print.mjs",
+      "source_location": "L26"
     },
     {
-      "id": "src_routes_admin_antrean_page_loadpage",
-      "label": "loadPage()",
+      "id": "scripts_test_production_compose_docker",
+      "label": "docker()",
       "_callable": true,
       "_origin": "ast",
       "community": 67,
-      "community_name": "graphql",
+      "community_name": "test-production-compose.mjs",
       "file_type": "code",
-      "norm_label": "loadpage()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L73"
-    },
-    {
-      "id": "src_routes_admin_antrean_page_loadpendinginspections",
-      "label": "loadPendingInspections()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 67,
-      "community_name": "graphql",
-      "file_type": "code",
-      "norm_label": "loadpendinginspections()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L165"
-    },
-    {
-      "id": "src_routes_admin_antrean_page_loadsessions",
-      "label": "loadSessions()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 67,
-      "community_name": "graphql",
-      "file_type": "code",
-      "norm_label": "loadsessions()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L138"
-    },
-    {
-      "id": "src_routes_admin_antrean_page_opensession",
-      "label": "openSession()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 67,
-      "community_name": "graphql",
-      "file_type": "code",
-      "norm_label": "opensession()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L299"
-    },
-    {
-      "id": "src_routes_admin_antrean_page_saveintake",
-      "label": "saveIntake()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 67,
-      "community_name": "graphql",
-      "file_type": "code",
-      "norm_label": "saveintake()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L122"
-    },
-    {
-      "id": "src_routes_admin_antrean_page_saveintent",
-      "label": "saveIntent()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 67,
-      "community_name": "graphql",
-      "file_type": "code",
-      "norm_label": "saveintent()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L111"
-    },
-    {
-      "id": "src_routes_admin_antrean_page_searchsession",
-      "label": "searchSession()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 67,
-      "community_name": "graphql",
-      "file_type": "code",
-      "norm_label": "searchsession()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L154"
-    },
-    {
-      "id": "src_routes_admin_antrean_page_selectsession",
-      "label": "selectSession()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 67,
-      "community_name": "graphql",
-      "file_type": "code",
-      "norm_label": "selectsession()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L90"
-    },
-    {
-      "id": "src_routes_admin_antrean_servicestage_refresh",
-      "label": "refresh()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 67,
-      "community_name": "graphql",
-      "file_type": "code",
-      "norm_label": "refresh()",
-      "source_file": "src/routes/admin/antrean/ServiceStage.svelte",
-      "source_location": "L11"
-    },
-    {
-      "id": "src_routes_admin_antrean_servicestage_save",
-      "label": "save()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 67,
-      "community_name": "graphql",
-      "file_type": "code",
-      "norm_label": "save()",
-      "source_file": "src/routes/admin/antrean/ServiceStage.svelte",
-      "source_location": "L22"
+      "norm_label": "docker()",
+      "source_file": "scripts/test-production-compose.mjs",
+      "source_location": "L15"
     },
     {
       "id": "src_lib_server_temporary_signed_notes_getnote",
@@ -1128,6 +1596,30 @@
       "source_location": "L6"
     },
     {
+      "id": "src_lib_server_auth_test_change",
+      "label": "change()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 75,
+      "community_name": "auth.ts",
+      "file_type": "code",
+      "norm_label": "change()",
+      "source_file": "src/lib/server/auth.test.ts",
+      "source_location": "L78"
+    },
+    {
+      "id": "src_lib_server_auth_test_cookie",
+      "label": "cookie()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 75,
+      "community_name": "auth.ts",
+      "file_type": "code",
+      "norm_label": "cookie()",
+      "source_file": "src/lib/server/auth.test.ts",
+      "source_location": "L72"
+    },
+    {
       "id": "src_routes_admin_antrean_tiket_id_page_server_load",
       "label": "load()",
       "_callable": true,
@@ -1137,18 +1629,6 @@
       "file_type": "code",
       "norm_label": "load()",
       "source_file": "src/routes/admin/antrean/tiket/[id]/+page.server.ts",
-      "source_location": "L4"
-    },
-    {
-      "id": "src_routes_admin_layout_server_load",
-      "label": "load()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 75,
-      "community_name": "auth.ts",
-      "file_type": "code",
-      "norm_label": "load()",
-      "source_file": "src/routes/admin/+layout.server.ts",
       "source_location": "L4"
     },
     {
@@ -1176,279 +1656,39 @@
       "source_location": "L68"
     },
     {
-      "id": "src_lib_server_item_photos_getitemphoto",
-      "label": "getItemPhoto()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 79,
-      "community_name": "photos.test.ts",
-      "file_type": "code",
-      "norm_label": "getitemphoto()",
-      "source_file": "src/lib/server/item-photos.ts",
-      "source_location": "L66"
-    },
-    {
-      "id": "src_lib_server_item_photos_listitemphotos",
-      "label": "listItemPhotos()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 79,
-      "community_name": "photos.test.ts",
-      "file_type": "code",
-      "norm_label": "listitemphotos()",
-      "source_file": "src/lib/server/item-photos.ts",
-      "source_location": "L6"
-    },
-    {
-      "id": "src_lib_server_item_photos_resolvephotorequest",
-      "label": "resolvePhotoRequest()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 79,
-      "community_name": "photos.test.ts",
-      "file_type": "code",
-      "norm_label": "resolvephotorequest()",
-      "source_file": "src/lib/server/item-photos.ts",
-      "source_location": "L40"
-    },
-    {
-      "id": "src_lib_server_item_photos_saveitemphoto",
-      "label": "saveItemPhoto()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 79,
-      "community_name": "photos.test.ts",
-      "file_type": "code",
-      "norm_label": "saveitemphoto()",
-      "source_file": "src/lib/server/item-photos.ts",
-      "source_location": "L14"
-    },
-    {
-      "id": "src_routes_api_item_photos_photos_test_signin",
-      "label": "signIn()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 79,
-      "community_name": "photos.test.ts",
-      "file_type": "code",
-      "norm_label": "signin()",
-      "source_file": "src/routes/api/item-photos/photos.test.ts",
-      "source_location": "L11"
-    },
-    {
-      "id": "src_routes_api_item_photos_server_actor",
-      "label": "actor()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 79,
-      "community_name": "photos.test.ts",
-      "file_type": "code",
-      "norm_label": "actor()",
-      "source_file": "src/routes/api/item-photos/+server.ts",
-      "source_location": "L6"
-    },
-    {
-      "id": "src_routes_api_item_photos_server_get",
-      "label": "GET()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 79,
-      "community_name": "photos.test.ts",
-      "file_type": "code",
-      "norm_label": "get()",
-      "source_file": "src/routes/api/item-photos/+server.ts",
-      "source_location": "L15"
-    },
-    {
-      "id": "src_routes_api_item_photos_server_post",
-      "label": "POST()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 79,
-      "community_name": "photos.test.ts",
-      "file_type": "code",
-      "norm_label": "post()",
-      "source_file": "src/routes/api/item-photos/+server.ts",
-      "source_location": "L28"
-    },
-    {
-      "id": "scripts_backup_restore_drill_docker",
-      "label": "docker()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "docker()",
-      "source_file": "scripts/backup-restore-drill.mjs",
-      "source_location": "L7"
-    },
-    {
-      "id": "scripts_backup_restore_drill_videomatches",
-      "label": "videoMatches()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "videomatches()",
-      "source_file": "scripts/backup-restore-drill.mjs",
-      "source_location": "L76"
-    },
-    {
-      "id": "scripts_test_admin_ui_browser",
-      "label": "browser()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "browser()",
-      "source_file": "scripts/test-admin-ui.mjs",
-      "source_location": "L11"
-    },
-    {
-      "id": "scripts_test_admin_ui_ref",
-      "label": "ref()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "ref()",
-      "source_file": "scripts/test-admin-ui.mjs",
-      "source_location": "L21"
-    },
-    {
-      "id": "scripts_test_admin_ui_run",
-      "label": "run()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "run()",
-      "source_file": "scripts/test-admin-ui.mjs",
-      "source_location": "L16"
-    },
-    {
-      "id": "scripts_test_cs_stage_ui_browser",
-      "label": "browser()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "browser()",
-      "source_file": "scripts/test-cs-stage-ui.mjs",
-      "source_location": "L9"
-    },
-    {
-      "id": "scripts_test_cs_stage_ui_ref",
-      "label": "ref()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "ref()",
-      "source_file": "scripts/test-cs-stage-ui.mjs",
-      "source_location": "L19"
-    },
-    {
-      "id": "scripts_test_cs_stage_ui_run",
-      "label": "run()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "run()",
-      "source_file": "scripts/test-cs-stage-ui.mjs",
-      "source_location": "L14"
-    },
-    {
-      "id": "scripts_test_dashboard_states_ref",
-      "label": "ref()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "ref()",
-      "source_file": "scripts/test-dashboard-states.mjs",
-      "source_location": "L9"
-    },
-    {
-      "id": "scripts_test_dashboard_states_run",
-      "label": "run()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "run()",
-      "source_file": "scripts/test-dashboard-states.mjs",
-      "source_location": "L8"
-    },
-    {
-      "id": "scripts_test_kiosk_mismatch_ref",
-      "label": "ref()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "ref()",
-      "source_file": "scripts/test-kiosk-mismatch.mjs",
-      "source_location": "L9"
-    },
-    {
-      "id": "scripts_test_kiosk_mismatch_run",
-      "label": "run()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "run()",
-      "source_file": "scripts/test-kiosk-mismatch.mjs",
-      "source_location": "L8"
-    },
-    {
-      "id": "scripts_test_kiosk_password_visibility_check",
+      "id": "scripts_test_kiosk_ticket_guidance_check",
       "label": "check()",
       "_callable": true,
       "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
+      "community": 79,
+      "community_name": "test-kiosk-ticket-guidance.mjs",
       "file_type": "code",
       "norm_label": "check()",
-      "source_file": "scripts/test-kiosk-password-visibility.mjs",
-      "source_location": "L19"
+      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
+      "source_location": "L11"
     },
     {
-      "id": "scripts_test_kiosk_password_visibility_ref",
+      "id": "scripts_test_kiosk_ticket_guidance_ref",
       "label": "ref()",
       "_callable": true,
       "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
+      "community": 79,
+      "community_name": "test-kiosk-ticket-guidance.mjs",
       "file_type": "code",
       "norm_label": "ref()",
-      "source_file": "scripts/test-kiosk-password-visibility.mjs",
-      "source_location": "L14"
+      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
+      "source_location": "L10"
     },
     {
-      "id": "scripts_test_kiosk_password_visibility_run",
+      "id": "scripts_test_kiosk_ticket_guidance_run",
       "label": "run()",
       "_callable": true,
       "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
+      "community": 79,
+      "community_name": "test-kiosk-ticket-guidance.mjs",
       "file_type": "code",
       "norm_label": "run()",
-      "source_file": "scripts/test-kiosk-password-visibility.mjs",
+      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
       "source_location": "L9"
     },
     {
@@ -1457,47 +1697,11 @@
       "_callable": true,
       "_origin": "ast",
       "community": 81,
-      "community_name": "ref_node_child_process",
+      "community_name": "session",
       "file_type": "code",
       "norm_label": "run()",
       "source_file": "scripts/test-kiosk-print.mjs",
-      "source_location": "L20"
-    },
-    {
-      "id": "scripts_test_kiosk_ticket_guidance_check",
-      "label": "check()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "check()",
-      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
-      "source_location": "L10"
-    },
-    {
-      "id": "scripts_test_kiosk_ticket_guidance_ref",
-      "label": "ref()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "ref()",
-      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
-      "source_location": "L9"
-    },
-    {
-      "id": "scripts_test_kiosk_ticket_guidance_run",
-      "label": "run()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "run()",
-      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
-      "source_location": "L8"
+      "source_location": "L21"
     },
     {
       "id": "scripts_test_kiosk_ui_ref",
@@ -1505,11 +1709,11 @@
       "_callable": true,
       "_origin": "ast",
       "community": 81,
-      "community_name": "ref_node_child_process",
+      "community_name": "session",
       "file_type": "code",
       "norm_label": "ref()",
       "source_file": "scripts/test-kiosk-ui.mjs",
-      "source_location": "L14"
+      "source_location": "L15"
     },
     {
       "id": "scripts_test_kiosk_ui_run",
@@ -1517,95 +1721,11 @@
       "_callable": true,
       "_origin": "ast",
       "community": 81,
-      "community_name": "ref_node_child_process",
+      "community_name": "session",
       "file_type": "code",
       "norm_label": "run()",
       "source_file": "scripts/test-kiosk-ui.mjs",
-      "source_location": "L9"
-    },
-    {
-      "id": "scripts_test_login_ui_check",
-      "label": "check()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "check()",
-      "source_file": "scripts/test-login-ui.mjs",
-      "source_location": "L12"
-    },
-    {
-      "id": "scripts_test_login_ui_run",
-      "label": "run()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "run()",
-      "source_file": "scripts/test-login-ui.mjs",
-      "source_location": "L7"
-    },
-    {
-      "id": "scripts_test_login_ui_waitforhydration",
-      "label": "waitForHydration()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "waitforhydration()",
-      "source_file": "scripts/test-login-ui.mjs",
-      "source_location": "L17"
-    },
-    {
-      "id": "scripts_test_production_migrations_docker",
-      "label": "docker()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "docker()",
-      "source_file": "scripts/test-production-migrations.mjs",
-      "source_location": "L7"
-    },
-    {
-      "id": "scripts_test_tv_ui_checkaudiolayout",
-      "label": "checkAudioLayout()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "checkaudiolayout()",
-      "source_file": "scripts/test-tv-ui.mjs",
-      "source_location": "L39"
-    },
-    {
-      "id": "scripts_test_tv_ui_evaluate",
-      "label": "evaluate()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "evaluate()",
-      "source_file": "scripts/test-tv-ui.mjs",
-      "source_location": "L12"
-    },
-    {
-      "id": "scripts_test_tv_ui_run",
-      "label": "run()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "run()",
-      "source_file": "scripts/test-tv-ui.mjs",
-      "source_location": "L7"
+      "source_location": "L10"
     },
     {
       "id": "src_lib_server_kiosk_logout_test_session",
@@ -1613,7 +1733,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 81,
-      "community_name": "ref_node_child_process",
+      "community_name": "session",
       "file_type": "code",
       "norm_label": "session()",
       "source_file": "src/lib/server/kiosk-logout.test.ts",
@@ -1680,208 +1800,28 @@
       "source_location": "L68"
     },
     {
-      "id": "src_routes_admin_antrean_page_call",
-      "label": "call()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 88,
-      "community_name": "number",
-      "file_type": "code",
-      "norm_label": "call()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L207"
-    },
-    {
-      "id": "src_routes_admin_antrean_page_changeabsence",
-      "label": "changeAbsence()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 88,
-      "community_name": "number",
-      "file_type": "code",
-      "norm_label": "changeabsence()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L247"
-    },
-    {
-      "id": "src_routes_admin_antrean_page_changecancellation",
-      "label": "changeCancellation()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 88,
-      "community_name": "number",
-      "file_type": "code",
-      "norm_label": "changecancellation()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L273"
-    },
-    {
-      "id": "src_routes_admin_antrean_page_discardabsence",
-      "label": "discardAbsence()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 88,
-      "community_name": "number",
-      "file_type": "code",
-      "norm_label": "discardabsence()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L267"
-    },
-    {
-      "id": "src_routes_admin_antrean_page_discardcancellation",
-      "label": "discardCancellation()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 88,
-      "community_name": "number",
-      "file_type": "code",
-      "norm_label": "discardcancellation()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L293"
-    },
-    {
-      "id": "src_routes_admin_antrean_page_number",
-      "label": "number()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 88,
-      "community_name": "number",
-      "file_type": "code",
-      "norm_label": "number()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L355"
-    },
-    {
-      "id": "src_routes_admin_antrean_page_recall",
-      "label": "recall()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 88,
-      "community_name": "number",
-      "file_type": "code",
-      "norm_label": "recall()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L222"
-    },
-    {
-      "id": "src_routes_admin_antrean_page_refresh",
-      "label": "refresh()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 88,
-      "community_name": "number",
-      "file_type": "code",
-      "norm_label": "refresh()",
-      "source_file": "src/routes/admin/antrean/+page.svelte",
-      "source_location": "L88"
-    },
-    {
-      "id": "src_lib_server_reference_prices_test_graphql",
+      "id": "src_lib_server_manual_stock_test_graphql",
       "label": "graphql()",
       "_callable": true,
       "_origin": "ast",
-      "community": 89,
-      "community_name": "reference-prices.test.ts",
+      "community": 88,
+      "community_name": "manual-stock.test.ts",
       "file_type": "code",
       "norm_label": "graphql()",
-      "source_file": "src/lib/server/reference-prices.test.ts",
+      "source_file": "src/lib/server/manual-stock.test.ts",
       "source_location": "L14"
     },
     {
-      "id": "src_lib_server_reference_prices_test_signin",
-      "label": "signIn()",
+      "id": "src_lib_server_manual_stock_test_user",
+      "label": "user()",
       "_callable": true,
       "_origin": "ast",
-      "community": 89,
-      "community_name": "reference-prices.test.ts",
+      "community": 88,
+      "community_name": "manual-stock.test.ts",
       "file_type": "code",
-      "norm_label": "signin()",
-      "source_file": "src/lib/server/reference-prices.test.ts",
+      "norm_label": "user()",
+      "source_file": "src/lib/server/manual-stock.test.ts",
       "source_location": "L8"
-    },
-    {
-      "id": "src_routes_api_reference_prices_server_get",
-      "label": "GET()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "reference-prices.test.ts",
-      "file_type": "code",
-      "norm_label": "get()",
-      "source_file": "src/routes/api/reference-prices/+server.ts",
-      "source_location": "L6"
-    },
-    {
-      "id": "src_lib_server_customer_pairing_createcustomerpairing",
-      "label": "createCustomerPairing()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 91,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "createcustomerpairing()",
-      "source_file": "src/lib/server/customer-pairing.ts",
-      "source_location": "L7"
-    },
-    {
-      "id": "src_lib_server_customer_pairing_customerview",
-      "label": "customerView()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 91,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "customerview()",
-      "source_file": "src/lib/server/customer-pairing.ts",
-      "source_location": "L38"
-    },
-    {
-      "id": "src_lib_server_customer_pairing_decideinspectionconsent",
-      "label": "decideInspectionConsent()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 91,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "decideinspectionconsent()",
-      "source_file": "src/lib/server/customer-pairing.ts",
-      "source_location": "L63"
-    },
-    {
-      "id": "src_lib_server_customer_pairing_digest",
-      "label": "digest()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 91,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "digest()",
-      "source_file": "src/lib/server/customer-pairing.ts",
-      "source_location": "L5"
-    },
-    {
-      "id": "src_lib_server_customer_pairing_disconnectcustomerdevice",
-      "label": "disconnectCustomerDevice()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 91,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "disconnectcustomerdevice()",
-      "source_file": "src/lib/server/customer-pairing.ts",
-      "source_location": "L88"
-    },
-    {
-      "id": "src_lib_server_customer_pairing_paircustomerdevice",
-      "label": "pairCustomerDevice()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 91,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "paircustomerdevice()",
-      "source_file": "src/lib/server/customer-pairing.ts",
-      "source_location": "L25"
     },
     {
       "id": "src_lib_server_graphql_adminaccess",
@@ -2664,30 +2604,6 @@
       "source_location": "L5"
     },
     {
-      "id": "src_routes_pelanggan_page_server_load",
-      "label": "load()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 91,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "load()",
-      "source_file": "src/routes/pelanggan/+page.server.ts",
-      "source_location": "L7"
-    },
-    {
-      "id": "src_routes_pelanggan_state_server_get",
-      "label": "GET()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 91,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "get()",
-      "source_file": "src/routes/pelanggan/state/+server.ts",
-      "source_location": "L6"
-    },
-    {
       "id": "src_routes_admin_harga_page_graphql",
       "label": "graphql()",
       "_callable": true,
@@ -2784,52 +2700,136 @@
       "source_location": "L37"
     },
     {
-      "id": "src_routes_tv_price_rotation_nextpriceindex",
-      "label": "nextPriceIndex()",
+      "id": "src_lib_server_customer_pairing_createcustomerpairing",
+      "label": "createCustomerPairing()",
       "_callable": true,
       "_origin": "ast",
       "community": 95,
-      "community_name": "price-timing.test.ts",
+      "community_name": "customer-pairing.ts",
       "file_type": "code",
-      "norm_label": "nextpriceindex()",
-      "source_file": "src/routes/tv/price-rotation.ts",
-      "source_location": "L1"
+      "norm_label": "createcustomerpairing()",
+      "source_file": "src/lib/server/customer-pairing.ts",
+      "source_location": "L7"
     },
     {
-      "id": "src_routes_admin_antrean_customeridentity_load",
-      "label": "load()",
+      "id": "src_lib_server_customer_pairing_customerview",
+      "label": "customerView()",
       "_callable": true,
       "_origin": "ast",
-      "community": 96,
-      "community_name": "svelte",
+      "community": 95,
+      "community_name": "customer-pairing.ts",
       "file_type": "code",
-      "norm_label": "load()",
-      "source_file": "src/routes/admin/antrean/CustomerIdentity.svelte",
-      "source_location": "L12"
+      "norm_label": "customerview()",
+      "source_file": "src/lib/server/customer-pairing.ts",
+      "source_location": "L38"
     },
     {
-      "id": "src_routes_admin_antrean_customeridentity_save",
-      "label": "save()",
+      "id": "src_lib_server_customer_pairing_decideinspectionconsent",
+      "label": "decideInspectionConsent()",
       "_callable": true,
       "_origin": "ast",
-      "community": 96,
-      "community_name": "svelte",
+      "community": 95,
+      "community_name": "customer-pairing.ts",
       "file_type": "code",
-      "norm_label": "save()",
-      "source_file": "src/routes/admin/antrean/CustomerIdentity.svelte",
+      "norm_label": "decideinspectionconsent()",
+      "source_file": "src/lib/server/customer-pairing.ts",
+      "source_location": "L63"
+    },
+    {
+      "id": "src_lib_server_customer_pairing_digest",
+      "label": "digest()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 95,
+      "community_name": "customer-pairing.ts",
+      "file_type": "code",
+      "norm_label": "digest()",
+      "source_file": "src/lib/server/customer-pairing.ts",
+      "source_location": "L5"
+    },
+    {
+      "id": "src_lib_server_customer_pairing_disconnectcustomerdevice",
+      "label": "disconnectCustomerDevice()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 95,
+      "community_name": "customer-pairing.ts",
+      "file_type": "code",
+      "norm_label": "disconnectcustomerdevice()",
+      "source_file": "src/lib/server/customer-pairing.ts",
+      "source_location": "L88"
+    },
+    {
+      "id": "src_lib_server_customer_pairing_paircustomerdevice",
+      "label": "pairCustomerDevice()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 95,
+      "community_name": "customer-pairing.ts",
+      "file_type": "code",
+      "norm_label": "paircustomerdevice()",
+      "source_file": "src/lib/server/customer-pairing.ts",
       "source_location": "L25"
     },
     {
-      "id": "src_routes_api_health_server_get",
+      "id": "src_routes_pelanggan_page_server_load",
+      "label": "load()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 95,
+      "community_name": "customer-pairing.ts",
+      "file_type": "code",
+      "norm_label": "load()",
+      "source_file": "src/routes/pelanggan/+page.server.ts",
+      "source_location": "L7"
+    },
+    {
+      "id": "src_routes_pelanggan_state_server_get",
       "label": "GET()",
       "_callable": true,
       "_origin": "ast",
-      "community": 97,
-      "community_name": "health.test.ts",
+      "community": 95,
+      "community_name": "customer-pairing.ts",
       "file_type": "code",
       "norm_label": "get()",
-      "source_file": "src/routes/api/health/+server.ts",
-      "source_location": "L4"
+      "source_file": "src/routes/pelanggan/state/+server.ts",
+      "source_location": "L6"
+    },
+    {
+      "id": "scripts_backup_restore_drill_docker",
+      "label": "docker()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 96,
+      "community_name": "ref_node_child_process",
+      "file_type": "code",
+      "norm_label": "docker()",
+      "source_file": "scripts/backup-restore-drill.mjs",
+      "source_location": "L7"
+    },
+    {
+      "id": "scripts_backup_restore_drill_videomatches",
+      "label": "videoMatches()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 96,
+      "community_name": "ref_node_child_process",
+      "file_type": "code",
+      "norm_label": "videomatches()",
+      "source_file": "scripts/backup-restore-drill.mjs",
+      "source_location": "L76"
+    },
+    {
+      "id": "scripts_test_production_migrations_docker",
+      "label": "docker()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 96,
+      "community_name": "ref_node_child_process",
+      "file_type": "code",
+      "norm_label": "docker()",
+      "source_file": "scripts/test-production-migrations.mjs",
+      "source_location": "L7"
     },
     {
       "id": "src_routes_admin_waitingbarwidth_waitingbarwidth",
@@ -3228,6 +3228,149 @@
       "source_location": "L59"
     },
     {
+      "id": "scripts_test_tv_ui",
+      "label": "test-tv-ui.mjs",
+      "_origin": "ast",
+      "community": 102,
+      "community_name": "test-tv-ui.mjs",
+      "file_type": "code",
+      "norm_label": "test-tv-ui.mjs",
+      "source_file": "scripts/test-tv-ui.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_test_tv_ui_base",
+      "label": "base",
+      "_origin": "ast",
+      "community": 102,
+      "community_name": "test-tv-ui.mjs",
+      "file_type": "code",
+      "norm_label": "base",
+      "source_file": "scripts/test-tv-ui.mjs",
+      "source_location": "L4"
+    },
+    {
+      "id": "scripts_test_tv_ui_prices",
+      "label": "prices",
+      "_origin": "ast",
+      "community": 102,
+      "community_name": "test-tv-ui.mjs",
+      "file_type": "code",
+      "norm_label": "prices",
+      "source_file": "scripts/test-tv-ui.mjs",
+      "source_location": "L20"
+    },
+    {
+      "id": "scripts_test_tv_ui_tickets",
+      "label": "tickets",
+      "_origin": "ast",
+      "community": 102,
+      "community_name": "test-tv-ui.mjs",
+      "file_type": "code",
+      "norm_label": "tickets",
+      "source_file": "scripts/test-tv-ui.mjs",
+      "source_location": "L16"
+    },
+    {
+      "id": "scripts_test_admin_ui",
+      "label": "test-admin-ui.mjs",
+      "_origin": "ast",
+      "community": 103,
+      "community_name": "ui-login-hydration.mjs",
+      "file_type": "code",
+      "norm_label": "test-admin-ui.mjs",
+      "source_file": "scripts/test-admin-ui.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_test_admin_ui_base",
+      "label": "base",
+      "_origin": "ast",
+      "community": 103,
+      "community_name": "ui-login-hydration.mjs",
+      "file_type": "code",
+      "norm_label": "base",
+      "source_file": "scripts/test-admin-ui.mjs",
+      "source_location": "L5"
+    },
+    {
+      "id": "scripts_test_kiosk_mismatch",
+      "label": "test-kiosk-mismatch.mjs",
+      "_origin": "ast",
+      "community": 103,
+      "community_name": "ui-login-hydration.mjs",
+      "file_type": "code",
+      "norm_label": "test-kiosk-mismatch.mjs",
+      "source_file": "scripts/test-kiosk-mismatch.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_test_kiosk_mismatch_base",
+      "label": "base",
+      "_origin": "ast",
+      "community": 103,
+      "community_name": "ui-login-hydration.mjs",
+      "file_type": "code",
+      "norm_label": "base",
+      "source_file": "scripts/test-kiosk-mismatch.mjs",
+      "source_location": "L4"
+    },
+    {
+      "id": "scripts_ui_login_hydration",
+      "label": "ui-login-hydration.mjs",
+      "_origin": "ast",
+      "community": 103,
+      "community_name": "ui-login-hydration.mjs",
+      "file_type": "code",
+      "norm_label": "ui-login-hydration.mjs",
+      "source_file": "scripts/ui-login-hydration.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_test_cs_stage_ui",
+      "label": "test-cs-stage-ui.mjs",
+      "_origin": "ast",
+      "community": 104,
+      "community_name": "test-cs-stage-ui.mjs",
+      "file_type": "code",
+      "norm_label": "test-cs-stage-ui.mjs",
+      "source_file": "scripts/test-cs-stage-ui.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_test_cs_stage_ui_base",
+      "label": "base",
+      "_origin": "ast",
+      "community": 104,
+      "community_name": "test-cs-stage-ui.mjs",
+      "file_type": "code",
+      "norm_label": "base",
+      "source_file": "scripts/test-cs-stage-ui.mjs",
+      "source_location": "L5"
+    },
+    {
+      "id": "scripts_test_kiosk_password_visibility",
+      "label": "test-kiosk-password-visibility.mjs",
+      "_origin": "ast",
+      "community": 105,
+      "community_name": "test-kiosk-password-visibility.mjs",
+      "file_type": "code",
+      "norm_label": "test-kiosk-password-visibility.mjs",
+      "source_file": "scripts/test-kiosk-password-visibility.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_test_kiosk_password_visibility_base",
+      "label": "base",
+      "_origin": "ast",
+      "community": 105,
+      "community_name": "test-kiosk-password-visibility.mjs",
+      "file_type": "code",
+      "norm_label": "base",
+      "source_file": "scripts/test-kiosk-password-visibility.mjs",
+      "source_location": "L5"
+    },
+    {
       "id": "migrations_041_queue_audio_desk",
       "label": "041_queue_audio_desk.sql",
       "_origin": "ast",
@@ -3237,6 +3380,28 @@
       "norm_label": "041_queue_audio_desk.sql",
       "source_file": "migrations/041_queue_audio_desk.sql",
       "source_location": null
+    },
+    {
+      "id": "scripts_test_login_ui",
+      "label": "test-login-ui.mjs",
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "test-login-ui.mjs",
+      "file_type": "code",
+      "norm_label": "test-login-ui.mjs",
+      "source_file": "scripts/test-login-ui.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_test_login_ui_base",
+      "label": "base",
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "test-login-ui.mjs",
+      "file_type": "code",
+      "norm_label": "base",
+      "source_file": "scripts/test-login-ui.mjs",
+      "source_location": "L5"
     },
     {
       "id": "product",
@@ -3345,6 +3510,72 @@
       "norm_label": "users",
       "source_file": "PRODUCT.md",
       "source_location": "L9"
+    },
+    {
+      "id": "scripts_migrate_production",
+      "label": "migrate-production.mjs",
+      "_origin": "ast",
+      "community": 110,
+      "community_name": "ref_node_crypto",
+      "file_type": "code",
+      "norm_label": "migrate-production.mjs",
+      "source_file": "scripts/migrate-production.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_migrate_production_files",
+      "label": "files",
+      "_origin": "ast",
+      "community": 110,
+      "community_name": "ref_node_crypto",
+      "file_type": "code",
+      "norm_label": "files",
+      "source_file": "scripts/migrate-production.mjs",
+      "source_location": "L9"
+    },
+    {
+      "id": "scripts_migrate_production_pool",
+      "label": "pool",
+      "_origin": "ast",
+      "community": 110,
+      "community_name": "ref_node_crypto",
+      "file_type": "code",
+      "norm_label": "pool",
+      "source_file": "scripts/migrate-production.mjs",
+      "source_location": "L15"
+    },
+    {
+      "id": "scripts_migrate_production_target",
+      "label": "target",
+      "_origin": "ast",
+      "community": 110,
+      "community_name": "ref_node_crypto",
+      "file_type": "code",
+      "norm_label": "target",
+      "source_file": "scripts/migrate-production.mjs",
+      "source_location": "L5"
+    },
+    {
+      "id": "scripts_test_dashboard_states",
+      "label": "test-dashboard-states.mjs",
+      "_origin": "ast",
+      "community": 110,
+      "community_name": "ref_node_crypto",
+      "file_type": "code",
+      "norm_label": "test-dashboard-states.mjs",
+      "source_file": "scripts/test-dashboard-states.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_test_dashboard_states_origin",
+      "label": "origin",
+      "_origin": "ast",
+      "community": 110,
+      "community_name": "ref_node_crypto",
+      "file_type": "code",
+      "norm_label": "origin",
+      "source_file": "scripts/test-dashboard-states.mjs",
+      "source_location": "L4"
     },
     {
       "id": "migrations_012_customer_inspection_result",
@@ -3599,7 +3830,7 @@
       "label": "inspection-summary.ts",
       "_origin": "ast",
       "community": 15,
-      "community_name": "InspectionNotes.svelte",
+      "community_name": "vitest",
       "file_type": "code",
       "norm_label": "inspection-summary.ts",
       "source_file": "src/lib/inspection-summary.ts",
@@ -3610,7 +3841,7 @@
       "label": "inspection-summary.test.ts",
       "_origin": "ast",
       "community": 15,
-      "community_name": "InspectionNotes.svelte",
+      "community_name": "vitest",
       "file_type": "code",
       "norm_label": "inspection-summary.test.ts",
       "source_file": "src/lib/inspection-summary.test.ts",
@@ -3621,7 +3852,7 @@
       "label": "purity.ts",
       "_origin": "ast",
       "community": 15,
-      "community_name": "InspectionNotes.svelte",
+      "community_name": "vitest",
       "file_type": "code",
       "norm_label": "purity.ts",
       "source_file": "src/lib/purity.ts",
@@ -3632,22 +3863,132 @@
       "label": "purity.test.ts",
       "_origin": "ast",
       "community": 15,
-      "community_name": "InspectionNotes.svelte",
+      "community_name": "vitest",
       "file_type": "code",
       "norm_label": "purity.test.ts",
       "source_file": "src/lib/purity.test.ts",
       "source_location": "L1"
     },
     {
+      "id": "src_lib_server_item_photos",
+      "label": "item-photos.ts",
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "item-photos.ts",
+      "source_file": "src/lib/server/item-photos.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_item_photos_photolimit",
+      "label": "photoLimit",
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "photolimit",
+      "source_file": "src/lib/server/item-photos.ts",
+      "source_location": "L4"
+    },
+    {
       "id": "src_routes_admin_antrean_inspectionnotes",
       "label": "InspectionNotes.svelte",
       "_origin": "ast",
       "community": 15,
-      "community_name": "InspectionNotes.svelte",
+      "community_name": "vitest",
       "file_type": "code",
       "norm_label": "inspectionnotes.svelte",
       "source_file": "src/routes/admin/antrean/InspectionNotes.svelte",
       "source_location": "L1"
+    },
+    {
+      "id": "src_routes_api_item_photos_photos_test",
+      "label": "photos.test.ts",
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "photos.test.ts",
+      "source_file": "src/routes/api/item-photos/photos.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_api_item_photos_photos_test_local",
+      "label": "local",
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "local",
+      "source_file": "src/routes/api/item-photos/photos.test.ts",
+      "source_location": "L9"
+    },
+    {
+      "id": "src_routes_api_item_photos_server",
+      "label": "item-photos/+server.ts",
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "item-photos/+server.ts",
+      "source_file": "src/routes/api/item-photos/+server.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_api_item_photos_server_headers",
+      "label": "headers",
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "headers",
+      "source_file": "src/routes/api/item-photos/+server.ts",
+      "source_location": "L13"
+    },
+    {
+      "id": "src_routes_tv_price_rotation",
+      "label": "price-rotation.ts",
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "price-rotation.ts",
+      "source_file": "src/routes/tv/price-rotation.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_tv_price_rotation_test",
+      "label": "price-rotation.test.ts",
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "price-rotation.test.ts",
+      "source_file": "src/routes/tv/price-rotation.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_tv_price_timing_test",
+      "label": "price-timing.test.ts",
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "code",
+      "norm_label": "price-timing.test.ts",
+      "source_file": "src/routes/tv/price-timing.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "ref_vitest",
+      "label": "vitest",
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "vitest",
+      "file_type": "concept",
+      "norm_label": "vitest",
+      "source_file": "package.json",
+      "source_location": "L28"
     },
     {
       "id": "docs_usulan_ikon_kios_tv",
@@ -3977,6 +4318,28 @@
       "source_location": null
     },
     {
+      "id": "src_routes_admin_antrean_tiket_id_types",
+      "label": "./$types",
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "confidence": "EXTRACTED",
+      "file_type": "code",
+      "norm_label": "./$types",
+      "source_file": "src/routes/admin/antrean/tiket/[id]/$types"
+    },
+    {
+      "id": "src_routes_admin_antrean_customeridentity",
+      "label": "CustomerIdentity.svelte",
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "customeridentity.svelte",
+      "source_file": "src/routes/admin/antrean/CustomerIdentity.svelte",
+      "source_location": "L1"
+    },
+    {
       "id": "src_routes_admin_antrean_customersessionsearch",
       "label": "CustomerSessionSearch.svelte",
       "_origin": "ast",
@@ -4285,6 +4648,50 @@
       "source_location": "L45"
     },
     {
+      "id": "src_routes_admin_antrean_servicestage",
+      "label": "ServiceStage.svelte",
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "servicestage.svelte",
+      "source_file": "src/routes/admin/antrean/ServiceStage.svelte",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_admin_antrean_servicestage_key",
+      "label": "key",
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "key",
+      "source_file": "src/routes/admin/antrean/ServiceStage.svelte",
+      "source_location": "L10"
+    },
+    {
+      "id": "src_routes_admin_antrean_tiket_id_page",
+      "label": "[id]/+page.svelte",
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "code",
+      "norm_label": "[id]/+page.svelte",
+      "source_file": "src/routes/admin/antrean/tiket/[id]/+page.svelte",
+      "source_location": "L1"
+    },
+    {
+      "id": "ref_svelte",
+      "label": "svelte",
+      "_origin": "ast",
+      "community": 26,
+      "community_name": "antrean/+page.svelte",
+      "file_type": "concept",
+      "norm_label": "svelte",
+      "source_file": "package.json",
+      "source_location": "L24"
+    },
+    {
       "id": "src_lib_server_auth_auth",
       "label": "auth",
       "_origin": "ast",
@@ -4294,6 +4701,28 @@
       "norm_label": "auth",
       "source_file": "src/lib/server/auth.ts",
       "source_location": "L10"
+    },
+    {
+      "id": "src_lib_server_inspection_consent_drafts_test",
+      "label": "inspection-consent-drafts.test.ts",
+      "_origin": "ast",
+      "community": 27,
+      "community_name": "auth",
+      "file_type": "code",
+      "norm_label": "inspection-consent-drafts.test.ts",
+      "source_file": "src/lib/server/inspection-consent-drafts.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_inspection_consent_drafts_test_local",
+      "label": "local",
+      "_origin": "ast",
+      "community": 27,
+      "community_name": "auth",
+      "file_type": "code",
+      "norm_label": "local",
+      "source_file": "src/lib/server/inspection-consent-drafts.test.ts",
+      "source_location": "L6"
     },
     {
       "id": "src_lib_server_kiosk_logout_test",
@@ -4552,6 +4981,18 @@
       "norm_label": "tech stack",
       "source_file": "specs/order-lifecycle-hardening.md",
       "source_location": "L7"
+    },
+    {
+      "id": "specs_order_lifecycle_hardening_testing_strategy",
+      "label": "Testing Strategy",
+      "_origin": "ast",
+      "community": 30,
+      "community_name": "Spec: Order Lifecycle Hardening",
+      "file_type": "document",
+      "node_kind": "heading",
+      "norm_label": "testing strategy",
+      "source_file": "specs/order-lifecycle-hardening.md",
+      "source_location": "L83"
     },
     {
       "id": "migrations_017_inspection_purity",
@@ -5238,50 +5679,6 @@
       "source_location": "L2"
     },
     {
-      "id": "scripts_migrate_production",
-      "label": "migrate-production.mjs",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "migrate-production.mjs",
-      "source_file": "scripts/migrate-production.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_migrate_production_files",
-      "label": "files",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "files",
-      "source_file": "scripts/migrate-production.mjs",
-      "source_location": "L9"
-    },
-    {
-      "id": "scripts_migrate_production_pool",
-      "label": "pool",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "pool",
-      "source_file": "scripts/migrate-production.mjs",
-      "source_location": "L15"
-    },
-    {
-      "id": "scripts_migrate_production_target",
-      "label": "target",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "target",
-      "source_file": "scripts/migrate-production.mjs",
-      "source_location": "L5"
-    },
-    {
       "id": "scripts_test_deploy_production",
       "label": "test-deploy-production.mjs",
       "_origin": "ast",
@@ -5301,7 +5698,7 @@
       "file_type": "code",
       "norm_label": "result",
       "source_file": "scripts/test-deploy-production.mjs",
-      "source_location": "L79"
+      "source_location": "L93"
     },
     {
       "id": "scripts_test_deploy_production_script",
@@ -5313,105 +5710,6 @@
       "norm_label": "script",
       "source_file": "scripts/test-deploy-production.mjs",
       "source_location": "L6"
-    },
-    {
-      "id": "scripts_test_kiosk_print",
-      "label": "test-kiosk-print.mjs",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "test-kiosk-print.mjs",
-      "source_file": "scripts/test-kiosk-print.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_test_kiosk_print_base",
-      "label": "base",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "base",
-      "source_file": "scripts/test-kiosk-print.mjs",
-      "source_location": "L7"
-    },
-    {
-      "id": "scripts_test_kiosk_print_browser",
-      "label": "browser",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "browser",
-      "source_file": "scripts/test-kiosk-print.mjs",
-      "source_location": "L16"
-    },
-    {
-      "id": "scripts_test_production_compose",
-      "label": "test-production-compose.mjs",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "test-production-compose.mjs",
-      "source_file": "scripts/test-production-compose.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_test_production_compose_base",
-      "label": "base",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "base",
-      "source_file": "scripts/test-production-compose.mjs",
-      "source_location": "L13"
-    },
-    {
-      "id": "scripts_test_production_compose_dir",
-      "label": "dir",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "dir",
-      "source_file": "scripts/test-production-compose.mjs",
-      "source_location": "L11"
-    },
-    {
-      "id": "scripts_test_production_compose_env",
-      "label": "env",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "env",
-      "source_file": "scripts/test-production-compose.mjs",
-      "source_location": "L13"
-    },
-    {
-      "id": "scripts_test_production_compose_override",
-      "label": "override",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "override",
-      "source_file": "scripts/test-production-compose.mjs",
-      "source_location": "L13"
-    },
-    {
-      "id": "scripts_test_production_compose_temproot",
-      "label": "tempRoot",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "temproot",
-      "source_file": "scripts/test-production-compose.mjs",
-      "source_location": "L10"
     },
     {
       "id": "src_lib_server_portrait_video",
@@ -5458,6 +5756,28 @@
       "source_location": "L6"
     },
     {
+      "id": "src_routes_api_portrait_video_id_server",
+      "label": "[id]/+server.ts",
+      "_origin": "ast",
+      "community": 4,
+      "community_name": "portrait-video.test.ts",
+      "file_type": "code",
+      "norm_label": "[id]/+server.ts",
+      "source_file": "src/routes/api/portrait-video/[id]/+server.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_api_portrait_video_server",
+      "label": "portrait-video/+server.ts",
+      "_origin": "ast",
+      "community": 4,
+      "community_name": "portrait-video.test.ts",
+      "file_type": "code",
+      "norm_label": "portrait-video/+server.ts",
+      "source_file": "src/routes/api/portrait-video/+server.ts",
+      "source_location": "L1"
+    },
+    {
       "id": "src_routes_api_portrait_videos_server",
       "label": "portrait-videos/+server.ts",
       "_origin": "ast",
@@ -5478,30 +5798,6 @@
       "norm_label": "headers",
       "source_file": "src/routes/api/portrait-videos/+server.ts",
       "source_location": "L12"
-    },
-    {
-      "id": "safar_status_safar_gold_sistem_baru",
-      "label": "Safar Gold \u2014 sistem baru",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "document",
-      "node_kind": "heading",
-      "norm_label": "safar gold \u2014 sistem baru",
-      "source_file": "SAFAR-STATUS.md",
-      "source_location": "L1"
-    },
-    {
-      "id": "specs_order_lifecycle_hardening_testing_strategy",
-      "label": "Testing Strategy",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "document",
-      "node_kind": "heading",
-      "norm_label": "testing strategy",
-      "source_file": "specs/order-lifecycle-hardening.md",
-      "source_location": "L83"
     },
     {
       "id": "migrations_002_auth",
@@ -6085,6 +6381,17 @@
       "norm_label": "@types/pg",
       "source_file": "package.json",
       "source_location": "L23"
+    },
+    {
+      "id": "ref_typescript",
+      "label": "typescript",
+      "_origin": "ast",
+      "community": 42,
+      "community_name": "package.json",
+      "file_type": "concept",
+      "norm_label": "typescript",
+      "source_file": "package.json",
+      "source_location": "L26"
     },
     {
       "id": "ref_vite",
@@ -7115,84 +7422,18 @@
       "label": "authPool",
       "_origin": "ast",
       "community": 54,
-      "community_name": "ref_node_crypto",
+      "community_name": "authPool",
       "file_type": "code",
       "norm_label": "authpool",
       "source_file": "src/lib/server/auth.ts",
       "source_location": "L8"
     },
     {
-      "id": "src_lib_server_auth_test",
-      "label": "auth.test.ts",
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "ref_node_crypto",
-      "file_type": "code",
-      "norm_label": "auth.test.ts",
-      "source_file": "src/lib/server/auth.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_auth_test_islocal",
-      "label": "isLocal",
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "ref_node_crypto",
-      "file_type": "code",
-      "norm_label": "islocal",
-      "source_file": "src/lib/server/auth.test.ts",
-      "source_location": "L6"
-    },
-    {
-      "id": "src_lib_server_inspection_consent_drafts_test",
-      "label": "inspection-consent-drafts.test.ts",
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "ref_node_crypto",
-      "file_type": "code",
-      "norm_label": "inspection-consent-drafts.test.ts",
-      "source_file": "src/lib/server/inspection-consent-drafts.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_inspection_consent_drafts_test_local",
-      "label": "local",
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "ref_node_crypto",
-      "file_type": "code",
-      "norm_label": "local",
-      "source_file": "src/lib/server/inspection-consent-drafts.test.ts",
-      "source_location": "L6"
-    },
-    {
-      "id": "src_lib_server_manual_stock_test",
-      "label": "manual-stock.test.ts",
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "ref_node_crypto",
-      "file_type": "code",
-      "norm_label": "manual-stock.test.ts",
-      "source_file": "src/lib/server/manual-stock.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_manual_stock_test_local",
-      "label": "local",
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "ref_node_crypto",
-      "file_type": "code",
-      "norm_label": "local",
-      "source_file": "src/lib/server/manual-stock.test.ts",
-      "source_location": "L6"
-    },
-    {
       "id": "src_lib_server_queue_audio_test",
       "label": "queue-audio.test.ts",
       "_origin": "ast",
       "community": 54,
-      "community_name": "ref_node_crypto",
+      "community_name": "authPool",
       "file_type": "code",
       "norm_label": "queue-audio.test.ts",
       "source_file": "src/lib/server/queue-audio.test.ts",
@@ -7203,77 +7444,55 @@
       "label": "local",
       "_origin": "ast",
       "community": 54,
-      "community_name": "ref_node_crypto",
+      "community_name": "authPool",
       "file_type": "code",
       "norm_label": "local",
       "source_file": "src/lib/server/queue-audio.test.ts",
       "source_location": "L8"
     },
     {
-      "id": "src_lib_server_queue_summary_test",
-      "label": "queue-summary.test.ts",
+      "id": "src_lib_server_reference_prices_test",
+      "label": "reference-prices.test.ts",
       "_origin": "ast",
       "community": 54,
-      "community_name": "ref_node_crypto",
+      "community_name": "authPool",
       "file_type": "code",
-      "norm_label": "queue-summary.test.ts",
-      "source_file": "src/lib/server/queue-summary.test.ts",
+      "norm_label": "reference-prices.test.ts",
+      "source_file": "src/lib/server/reference-prices.test.ts",
       "source_location": "L1"
     },
     {
-      "id": "src_lib_server_queue_summary_test_local",
+      "id": "src_lib_server_reference_prices_test_local",
       "label": "local",
       "_origin": "ast",
       "community": 54,
-      "community_name": "ref_node_crypto",
+      "community_name": "authPool",
       "file_type": "code",
       "norm_label": "local",
-      "source_file": "src/lib/server/queue-summary.test.ts",
-      "source_location": "L8"
-    },
-    {
-      "id": "src_lib_server_session_search_test",
-      "label": "session-search.test.ts",
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "ref_node_crypto",
-      "file_type": "code",
-      "norm_label": "session-search.test.ts",
-      "source_file": "src/lib/server/session-search.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_session_search_test_local",
-      "label": "local",
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "ref_node_crypto",
-      "file_type": "code",
-      "norm_label": "local",
-      "source_file": "src/lib/server/session-search.test.ts",
-      "source_location": "L8"
+      "source_file": "src/lib/server/reference-prices.test.ts",
+      "source_location": "L7"
     },
     {
       "id": "src_routes_api_queue_audio_server",
       "label": "queue-audio/+server.ts",
       "_origin": "ast",
       "community": 54,
-      "community_name": "ref_node_crypto",
+      "community_name": "authPool",
       "file_type": "code",
       "norm_label": "queue-audio/+server.ts",
       "source_file": "src/routes/api/queue-audio/+server.ts",
       "source_location": "L1"
     },
     {
-      "id": "ref_vitest",
-      "label": "vitest",
+      "id": "src_routes_api_reference_prices_server",
+      "label": "reference-prices/+server.ts",
       "_origin": "ast",
       "community": 54,
-      "community_name": "ref_node_crypto",
-      "file_type": "concept",
-      "norm_label": "vitest",
-      "source_file": "package.json",
-      "source_location": "L28"
+      "community_name": "authPool",
+      "file_type": "code",
+      "norm_label": "reference-prices/+server.ts",
+      "source_file": "src/routes/api/reference-prices/+server.ts",
+      "source_location": "L1"
     },
     {
       "id": "src_lib_queueicon",
@@ -7754,6 +7973,18 @@
       "source_location": "L1"
     },
     {
+      "id": "safar_status_safar_gold_sistem_baru",
+      "label": "Safar Gold \u2014 sistem baru",
+      "_origin": "ast",
+      "community": 59,
+      "community_name": "deployment.md",
+      "file_type": "document",
+      "node_kind": "heading",
+      "norm_label": "safar gold \u2014 sistem baru",
+      "source_file": "SAFAR-STATUS.md",
+      "source_location": "L1"
+    },
+    {
       "id": "specs_session_transfer",
       "label": "session-transfer.md",
       "_origin": "ast",
@@ -8072,6 +8303,39 @@
       "source_location": "L3"
     },
     {
+      "id": "src_routes_admin_access_test",
+      "label": "access.test.ts",
+      "_origin": "ast",
+      "community": 64,
+      "community_name": "@sveltejs/kit",
+      "file_type": "code",
+      "norm_label": "access.test.ts",
+      "source_file": "src/routes/admin/access.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_admin_access_test_event",
+      "label": "event",
+      "_origin": "ast",
+      "community": 64,
+      "community_name": "@sveltejs/kit",
+      "file_type": "code",
+      "norm_label": "event",
+      "source_file": "src/routes/admin/access.test.ts",
+      "source_location": "L7"
+    },
+    {
+      "id": "src_routes_admin_access_test_getsession",
+      "label": "getSession",
+      "_origin": "ast",
+      "community": 64,
+      "community_name": "@sveltejs/kit",
+      "file_type": "code",
+      "norm_label": "getsession",
+      "source_file": "src/routes/admin/access.test.ts",
+      "source_location": "L3"
+    },
+    {
       "id": "src_routes_admin_antrean_page_server",
       "label": "antrean/+page.server.ts",
       "_origin": "ast",
@@ -8091,6 +8355,17 @@
       "file_type": "code",
       "norm_label": "harga/+page.server.ts",
       "source_file": "src/routes/admin/harga/+page.server.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_admin_layout_server",
+      "label": "+layout.server.ts",
+      "_origin": "ast",
+      "community": 64,
+      "community_name": "@sveltejs/kit",
+      "file_type": "code",
+      "norm_label": "+layout.server.ts",
+      "source_file": "src/routes/admin/+layout.server.ts",
       "source_location": "L1"
     },
     {
@@ -8116,25 +8391,14 @@
       "source_location": "L1"
     },
     {
-      "id": "src_routes_api_portrait_video_id_server",
-      "label": "[id]/+server.ts",
+      "id": "src_routes_api_health_server",
+      "label": "health/+server.ts",
       "_origin": "ast",
       "community": 64,
       "community_name": "@sveltejs/kit",
       "file_type": "code",
-      "norm_label": "[id]/+server.ts",
-      "source_file": "src/routes/api/portrait-video/[id]/+server.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_api_portrait_video_server",
-      "label": "portrait-video/+server.ts",
-      "_origin": "ast",
-      "community": 64,
-      "community_name": "@sveltejs/kit",
-      "file_type": "code",
-      "norm_label": "portrait-video/+server.ts",
-      "source_file": "src/routes/api/portrait-video/+server.ts",
+      "norm_label": "health/+server.ts",
+      "source_file": "src/routes/api/health/+server.ts",
       "source_location": "L1"
     },
     {
@@ -8380,25 +8644,124 @@
       "source_location": "L12"
     },
     {
-      "id": "src_routes_admin_antrean_servicestage",
-      "label": "ServiceStage.svelte",
+      "id": "src_routes_api_health_health_test",
+      "label": "health.test.ts",
       "_origin": "ast",
-      "community": 67,
-      "community_name": "graphql",
+      "community": 66,
+      "community_name": "SessionTransfer.svelte",
       "file_type": "code",
-      "norm_label": "servicestage.svelte",
-      "source_file": "src/routes/admin/antrean/ServiceStage.svelte",
+      "norm_label": "health.test.ts",
+      "source_file": "src/routes/api/health/health.test.ts",
       "source_location": "L1"
     },
     {
-      "id": "src_routes_admin_antrean_servicestage_key",
-      "label": "key",
+      "id": "src_routes_api_health_health_test_query",
+      "label": "{ query }",
+      "_origin": "ast",
+      "community": 66,
+      "community_name": "SessionTransfer.svelte",
+      "file_type": "code",
+      "norm_label": "{ query }",
+      "source_file": "src/routes/api/health/health.test.ts",
+      "source_location": "L3"
+    },
+    {
+      "id": "scripts_test_kiosk_print",
+      "label": "test-kiosk-print.mjs",
       "_origin": "ast",
       "community": 67,
-      "community_name": "graphql",
+      "community_name": "test-production-compose.mjs",
       "file_type": "code",
-      "norm_label": "key",
-      "source_file": "src/routes/admin/antrean/ServiceStage.svelte",
+      "norm_label": "test-kiosk-print.mjs",
+      "source_file": "scripts/test-kiosk-print.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_test_kiosk_print_base",
+      "label": "base",
+      "_origin": "ast",
+      "community": 67,
+      "community_name": "test-production-compose.mjs",
+      "file_type": "code",
+      "norm_label": "base",
+      "source_file": "scripts/test-kiosk-print.mjs",
+      "source_location": "L8"
+    },
+    {
+      "id": "scripts_test_kiosk_print_browser",
+      "label": "browser",
+      "_origin": "ast",
+      "community": 67,
+      "community_name": "test-production-compose.mjs",
+      "file_type": "code",
+      "norm_label": "browser",
+      "source_file": "scripts/test-kiosk-print.mjs",
+      "source_location": "L17"
+    },
+    {
+      "id": "scripts_test_production_compose",
+      "label": "test-production-compose.mjs",
+      "_origin": "ast",
+      "community": 67,
+      "community_name": "test-production-compose.mjs",
+      "file_type": "code",
+      "norm_label": "test-production-compose.mjs",
+      "source_file": "scripts/test-production-compose.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_test_production_compose_base",
+      "label": "base",
+      "_origin": "ast",
+      "community": 67,
+      "community_name": "test-production-compose.mjs",
+      "file_type": "code",
+      "norm_label": "base",
+      "source_file": "scripts/test-production-compose.mjs",
+      "source_location": "L13"
+    },
+    {
+      "id": "scripts_test_production_compose_dir",
+      "label": "dir",
+      "_origin": "ast",
+      "community": 67,
+      "community_name": "test-production-compose.mjs",
+      "file_type": "code",
+      "norm_label": "dir",
+      "source_file": "scripts/test-production-compose.mjs",
+      "source_location": "L11"
+    },
+    {
+      "id": "scripts_test_production_compose_env",
+      "label": "env",
+      "_origin": "ast",
+      "community": 67,
+      "community_name": "test-production-compose.mjs",
+      "file_type": "code",
+      "norm_label": "env",
+      "source_file": "scripts/test-production-compose.mjs",
+      "source_location": "L13"
+    },
+    {
+      "id": "scripts_test_production_compose_override",
+      "label": "override",
+      "_origin": "ast",
+      "community": 67,
+      "community_name": "test-production-compose.mjs",
+      "file_type": "code",
+      "norm_label": "override",
+      "source_file": "scripts/test-production-compose.mjs",
+      "source_location": "L13"
+    },
+    {
+      "id": "scripts_test_production_compose_temproot",
+      "label": "tempRoot",
+      "_origin": "ast",
+      "community": 67,
+      "community_name": "test-production-compose.mjs",
+      "file_type": "code",
+      "norm_label": "temproot",
+      "source_file": "scripts/test-production-compose.mjs",
       "source_location": "L10"
     },
     {
@@ -8801,6 +9164,21 @@
       "source_location": "L1"
     },
     {
+      "id": "scripts_deploy_production_verify_public",
+      "label": "verify_public()",
+      "_origin": "ast",
+      "community": 73,
+      "community_name": "deploy-production.sh",
+      "file_type": "code",
+      "metadata": {
+        "language": "bash",
+        "kind": "bash_function"
+      },
+      "norm_label": "verify_public()",
+      "source_file": "scripts/deploy-production.sh",
+      "source_location": "L71"
+    },
+    {
       "id": "scripts_deploy_production_wait_health",
       "label": "wait_health()",
       "_origin": "ast",
@@ -8950,37 +9328,26 @@
       "source_location": "L1"
     },
     {
-      "id": "src_routes_admin_access_test",
-      "label": "access.test.ts",
+      "id": "src_lib_server_auth_test",
+      "label": "auth.test.ts",
       "_origin": "ast",
       "community": 75,
       "community_name": "auth.ts",
       "file_type": "code",
-      "norm_label": "access.test.ts",
-      "source_file": "src/routes/admin/access.test.ts",
+      "norm_label": "auth.test.ts",
+      "source_file": "src/lib/server/auth.test.ts",
       "source_location": "L1"
     },
     {
-      "id": "src_routes_admin_access_test_event",
-      "label": "event",
+      "id": "src_lib_server_auth_test_islocal",
+      "label": "isLocal",
       "_origin": "ast",
       "community": 75,
       "community_name": "auth.ts",
       "file_type": "code",
-      "norm_label": "event",
-      "source_file": "src/routes/admin/access.test.ts",
-      "source_location": "L7"
-    },
-    {
-      "id": "src_routes_admin_access_test_getsession",
-      "label": "getSession",
-      "_origin": "ast",
-      "community": 75,
-      "community_name": "auth.ts",
-      "file_type": "code",
-      "norm_label": "getsession",
-      "source_file": "src/routes/admin/access.test.ts",
-      "source_location": "L3"
+      "norm_label": "islocal",
+      "source_file": "src/lib/server/auth.test.ts",
+      "source_location": "L6"
     },
     {
       "id": "src_routes_admin_antrean_tiket_id_page_server",
@@ -8991,17 +9358,6 @@
       "file_type": "code",
       "norm_label": "[id]/+page.server.ts",
       "source_file": "src/routes/admin/antrean/tiket/[id]/+page.server.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_admin_layout_server",
-      "label": "+layout.server.ts",
-      "_origin": "ast",
-      "community": 75,
-      "community_name": "auth.ts",
-      "file_type": "code",
-      "norm_label": "+layout.server.ts",
-      "source_file": "src/routes/admin/+layout.server.ts",
       "source_location": "L1"
     },
     {
@@ -9205,70 +9561,26 @@
       "source_location": "L1"
     },
     {
-      "id": "src_lib_server_item_photos",
-      "label": "item-photos.ts",
+      "id": "scripts_test_kiosk_ticket_guidance",
+      "label": "test-kiosk-ticket-guidance.mjs",
       "_origin": "ast",
       "community": 79,
-      "community_name": "photos.test.ts",
+      "community_name": "test-kiosk-ticket-guidance.mjs",
       "file_type": "code",
-      "norm_label": "item-photos.ts",
-      "source_file": "src/lib/server/item-photos.ts",
+      "norm_label": "test-kiosk-ticket-guidance.mjs",
+      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
       "source_location": "L1"
     },
     {
-      "id": "src_lib_server_item_photos_photolimit",
-      "label": "photoLimit",
+      "id": "scripts_test_kiosk_ticket_guidance_base",
+      "label": "base",
       "_origin": "ast",
       "community": 79,
-      "community_name": "photos.test.ts",
+      "community_name": "test-kiosk-ticket-guidance.mjs",
       "file_type": "code",
-      "norm_label": "photolimit",
-      "source_file": "src/lib/server/item-photos.ts",
+      "norm_label": "base",
+      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
       "source_location": "L4"
-    },
-    {
-      "id": "src_routes_api_item_photos_photos_test",
-      "label": "photos.test.ts",
-      "_origin": "ast",
-      "community": 79,
-      "community_name": "photos.test.ts",
-      "file_type": "code",
-      "norm_label": "photos.test.ts",
-      "source_file": "src/routes/api/item-photos/photos.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_api_item_photos_photos_test_local",
-      "label": "local",
-      "_origin": "ast",
-      "community": 79,
-      "community_name": "photos.test.ts",
-      "file_type": "code",
-      "norm_label": "local",
-      "source_file": "src/routes/api/item-photos/photos.test.ts",
-      "source_location": "L9"
-    },
-    {
-      "id": "src_routes_api_item_photos_server",
-      "label": "item-photos/+server.ts",
-      "_origin": "ast",
-      "community": 79,
-      "community_name": "photos.test.ts",
-      "file_type": "code",
-      "norm_label": "item-photos/+server.ts",
-      "source_file": "src/routes/api/item-photos/+server.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_api_item_photos_server_headers",
-      "label": "headers",
-      "_origin": "ast",
-      "community": 79,
-      "community_name": "photos.test.ts",
-      "file_type": "code",
-      "norm_label": "headers",
-      "source_file": "src/routes/api/item-photos/+server.ts",
-      "source_location": "L13"
     },
     {
       "id": "specs_safar_gold_implementation_plan_hal_yang_tidak_boleh_diasumsikan_selesai",
@@ -9367,154 +9679,11 @@
       "source_location": "L39"
     },
     {
-      "id": "scripts_backup_restore_drill",
-      "label": "backup-restore-drill.mjs",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "backup-restore-drill.mjs",
-      "source_file": "scripts/backup-restore-drill.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_test_admin_ui",
-      "label": "test-admin-ui.mjs",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "test-admin-ui.mjs",
-      "source_file": "scripts/test-admin-ui.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_test_admin_ui_base",
-      "label": "base",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "base",
-      "source_file": "scripts/test-admin-ui.mjs",
-      "source_location": "L4"
-    },
-    {
-      "id": "scripts_test_cs_stage_ui",
-      "label": "test-cs-stage-ui.mjs",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "test-cs-stage-ui.mjs",
-      "source_file": "scripts/test-cs-stage-ui.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_test_cs_stage_ui_base",
-      "label": "base",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "base",
-      "source_file": "scripts/test-cs-stage-ui.mjs",
-      "source_location": "L4"
-    },
-    {
-      "id": "scripts_test_dashboard_states",
-      "label": "test-dashboard-states.mjs",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "test-dashboard-states.mjs",
-      "source_file": "scripts/test-dashboard-states.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_test_dashboard_states_origin",
-      "label": "origin",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "origin",
-      "source_file": "scripts/test-dashboard-states.mjs",
-      "source_location": "L3"
-    },
-    {
-      "id": "scripts_test_kiosk_mismatch",
-      "label": "test-kiosk-mismatch.mjs",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "test-kiosk-mismatch.mjs",
-      "source_file": "scripts/test-kiosk-mismatch.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_test_kiosk_mismatch_base",
-      "label": "base",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "base",
-      "source_file": "scripts/test-kiosk-mismatch.mjs",
-      "source_location": "L3"
-    },
-    {
-      "id": "scripts_test_kiosk_password_visibility",
-      "label": "test-kiosk-password-visibility.mjs",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "test-kiosk-password-visibility.mjs",
-      "source_file": "scripts/test-kiosk-password-visibility.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_test_kiosk_password_visibility_base",
-      "label": "base",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "base",
-      "source_file": "scripts/test-kiosk-password-visibility.mjs",
-      "source_location": "L4"
-    },
-    {
-      "id": "scripts_test_kiosk_ticket_guidance",
-      "label": "test-kiosk-ticket-guidance.mjs",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "test-kiosk-ticket-guidance.mjs",
-      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_test_kiosk_ticket_guidance_base",
-      "label": "base",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "base",
-      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
-      "source_location": "L3"
-    },
-    {
       "id": "scripts_test_kiosk_ui",
       "label": "test-kiosk-ui.mjs",
       "_origin": "ast",
       "community": 81,
-      "community_name": "ref_node_child_process",
+      "community_name": "session",
       "file_type": "code",
       "norm_label": "test-kiosk-ui.mjs",
       "source_file": "scripts/test-kiosk-ui.mjs",
@@ -9525,88 +9694,11 @@
       "label": "base",
       "_origin": "ast",
       "community": 81,
-      "community_name": "ref_node_child_process",
+      "community_name": "session",
       "file_type": "code",
       "norm_label": "base",
       "source_file": "scripts/test-kiosk-ui.mjs",
-      "source_location": "L4"
-    },
-    {
-      "id": "scripts_test_login_ui",
-      "label": "test-login-ui.mjs",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "test-login-ui.mjs",
-      "source_file": "scripts/test-login-ui.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_test_login_ui_base",
-      "label": "base",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "base",
-      "source_file": "scripts/test-login-ui.mjs",
-      "source_location": "L4"
-    },
-    {
-      "id": "scripts_test_production_migrations",
-      "label": "test-production-migrations.mjs",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "test-production-migrations.mjs",
-      "source_file": "scripts/test-production-migrations.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_test_tv_ui",
-      "label": "test-tv-ui.mjs",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "test-tv-ui.mjs",
-      "source_file": "scripts/test-tv-ui.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_test_tv_ui_base",
-      "label": "base",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "base",
-      "source_file": "scripts/test-tv-ui.mjs",
-      "source_location": "L4"
-    },
-    {
-      "id": "scripts_test_tv_ui_prices",
-      "label": "prices",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "prices",
-      "source_file": "scripts/test-tv-ui.mjs",
-      "source_location": "L20"
-    },
-    {
-      "id": "scripts_test_tv_ui_tickets",
-      "label": "tickets",
-      "_origin": "ast",
-      "community": 81,
-      "community_name": "ref_node_child_process",
-      "file_type": "code",
-      "norm_label": "tickets",
-      "source_file": "scripts/test-tv-ui.mjs",
-      "source_location": "L16"
+      "source_location": "L5"
     },
     {
       "id": "specs_transaction_foundation_v1_aturan_teknis_untuk_implementasi_berikutnya",
@@ -9962,59 +10054,26 @@
       "source_location": "L1"
     },
     {
-      "id": "src_routes_admin_antrean_tiket_id_types",
-      "label": "./$types",
+      "id": "src_lib_server_manual_stock_test",
+      "label": "manual-stock.test.ts",
       "_origin": "ast",
       "community": 88,
-      "community_name": "number",
-      "confidence": "EXTRACTED",
+      "community_name": "manual-stock.test.ts",
       "file_type": "code",
-      "norm_label": "./$types",
-      "source_file": "src/routes/admin/antrean/tiket/[id]/$types"
-    },
-    {
-      "id": "src_routes_admin_antrean_tiket_id_page",
-      "label": "[id]/+page.svelte",
-      "_origin": "ast",
-      "community": 88,
-      "community_name": "number",
-      "file_type": "code",
-      "norm_label": "[id]/+page.svelte",
-      "source_file": "src/routes/admin/antrean/tiket/[id]/+page.svelte",
+      "norm_label": "manual-stock.test.ts",
+      "source_file": "src/lib/server/manual-stock.test.ts",
       "source_location": "L1"
     },
     {
-      "id": "src_lib_server_reference_prices_test",
-      "label": "reference-prices.test.ts",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "reference-prices.test.ts",
-      "file_type": "code",
-      "norm_label": "reference-prices.test.ts",
-      "source_file": "src/lib/server/reference-prices.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_reference_prices_test_local",
+      "id": "src_lib_server_manual_stock_test_local",
       "label": "local",
       "_origin": "ast",
-      "community": 89,
-      "community_name": "reference-prices.test.ts",
+      "community": 88,
+      "community_name": "manual-stock.test.ts",
       "file_type": "code",
       "norm_label": "local",
-      "source_file": "src/lib/server/reference-prices.test.ts",
-      "source_location": "L7"
-    },
-    {
-      "id": "src_routes_api_reference_prices_server",
-      "label": "reference-prices/+server.ts",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "reference-prices.test.ts",
-      "file_type": "code",
-      "norm_label": "reference-prices/+server.ts",
-      "source_file": "src/routes/api/reference-prices/+server.ts",
-      "source_location": "L1"
+      "source_file": "src/lib/server/manual-stock.test.ts",
+      "source_location": "L6"
     },
     {
       "id": "design",
@@ -10365,17 +10424,6 @@
       "source_location": "L19"
     },
     {
-      "id": "src_lib_server_customer_pairing",
-      "label": "customer-pairing.ts",
-      "_origin": "ast",
-      "community": 91,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "customer-pairing.ts",
-      "source_file": "src/lib/server/customer-pairing.ts",
-      "source_location": "L1"
-    },
-    {
       "id": "src_lib_server_graphql",
       "label": "graphql.ts",
       "_origin": "ast",
@@ -10563,6 +10611,28 @@
       "source_location": "L9"
     },
     {
+      "id": "src_lib_server_queue_summary_test",
+      "label": "queue-summary.test.ts",
+      "_origin": "ast",
+      "community": 91,
+      "community_name": "graphql.ts",
+      "file_type": "code",
+      "norm_label": "queue-summary.test.ts",
+      "source_file": "src/lib/server/queue-summary.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_queue_summary_test_local",
+      "label": "local",
+      "_origin": "ast",
+      "community": 91,
+      "community_name": "graphql.ts",
+      "file_type": "code",
+      "norm_label": "local",
+      "source_file": "src/lib/server/queue-summary.test.ts",
+      "source_location": "L8"
+    },
+    {
       "id": "src_lib_server_queue_test",
       "label": "queue.test.ts",
       "_origin": "ast",
@@ -10629,6 +10699,28 @@
       "source_location": "L1"
     },
     {
+      "id": "src_lib_server_session_search_test",
+      "label": "session-search.test.ts",
+      "_origin": "ast",
+      "community": 91,
+      "community_name": "graphql.ts",
+      "file_type": "code",
+      "norm_label": "session-search.test.ts",
+      "source_file": "src/lib/server/session-search.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_session_search_test_local",
+      "label": "local",
+      "_origin": "ast",
+      "community": 91,
+      "community_name": "graphql.ts",
+      "file_type": "code",
+      "norm_label": "local",
+      "source_file": "src/lib/server/session-search.test.ts",
+      "source_location": "L8"
+    },
+    {
       "id": "src_lib_server_session_transfer",
       "label": "session-transfer.ts",
       "_origin": "ast",
@@ -10651,17 +10743,6 @@
       "source_location": "L1"
     },
     {
-      "id": "src_routes_pelanggan_page_server",
-      "label": "pelanggan/+page.server.ts",
-      "_origin": "ast",
-      "community": 91,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "pelanggan/+page.server.ts",
-      "source_file": "src/routes/pelanggan/+page.server.ts",
-      "source_location": "L1"
-    },
-    {
       "id": "src_routes_pelanggan_page_server_actions",
       "label": "actions",
       "_origin": "ast",
@@ -10671,17 +10752,6 @@
       "norm_label": "actions",
       "source_file": "src/routes/pelanggan/+page.server.ts",
       "source_location": "L15"
-    },
-    {
-      "id": "src_routes_pelanggan_state_server",
-      "label": "pelanggan/state/+server.ts",
-      "_origin": "ast",
-      "community": 91,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "pelanggan/state/+server.ts",
-      "source_file": "src/routes/pelanggan/state/+server.ts",
-      "source_location": "L1"
     },
     {
       "id": "ref_pg",
@@ -10795,102 +10865,58 @@
       "source_location": "L7"
     },
     {
-      "id": "src_routes_tv_price_rotation",
-      "label": "price-rotation.ts",
+      "id": "src_lib_server_customer_pairing",
+      "label": "customer-pairing.ts",
       "_origin": "ast",
       "community": 95,
-      "community_name": "price-timing.test.ts",
+      "community_name": "customer-pairing.ts",
       "file_type": "code",
-      "norm_label": "price-rotation.ts",
-      "source_file": "src/routes/tv/price-rotation.ts",
+      "norm_label": "customer-pairing.ts",
+      "source_file": "src/lib/server/customer-pairing.ts",
       "source_location": "L1"
     },
     {
-      "id": "src_routes_tv_price_rotation_test",
-      "label": "price-rotation.test.ts",
+      "id": "src_routes_pelanggan_page_server",
+      "label": "pelanggan/+page.server.ts",
       "_origin": "ast",
       "community": 95,
-      "community_name": "price-timing.test.ts",
+      "community_name": "customer-pairing.ts",
       "file_type": "code",
-      "norm_label": "price-rotation.test.ts",
-      "source_file": "src/routes/tv/price-rotation.test.ts",
+      "norm_label": "pelanggan/+page.server.ts",
+      "source_file": "src/routes/pelanggan/+page.server.ts",
       "source_location": "L1"
     },
     {
-      "id": "src_routes_tv_price_timing_test",
-      "label": "price-timing.test.ts",
+      "id": "src_routes_pelanggan_state_server",
+      "label": "pelanggan/state/+server.ts",
       "_origin": "ast",
       "community": 95,
-      "community_name": "price-timing.test.ts",
+      "community_name": "customer-pairing.ts",
       "file_type": "code",
-      "norm_label": "price-timing.test.ts",
-      "source_file": "src/routes/tv/price-timing.test.ts",
+      "norm_label": "pelanggan/state/+server.ts",
+      "source_file": "src/routes/pelanggan/state/+server.ts",
       "source_location": "L1"
     },
     {
-      "id": "ref_typescript",
-      "label": "typescript",
-      "_origin": "ast",
-      "community": 95,
-      "community_name": "price-timing.test.ts",
-      "file_type": "concept",
-      "norm_label": "typescript",
-      "source_file": "package.json",
-      "source_location": "L26"
-    },
-    {
-      "id": "src_routes_admin_antrean_customeridentity",
-      "label": "CustomerIdentity.svelte",
+      "id": "scripts_backup_restore_drill",
+      "label": "backup-restore-drill.mjs",
       "_origin": "ast",
       "community": 96,
-      "community_name": "svelte",
+      "community_name": "ref_node_child_process",
       "file_type": "code",
-      "norm_label": "customeridentity.svelte",
-      "source_file": "src/routes/admin/antrean/CustomerIdentity.svelte",
+      "norm_label": "backup-restore-drill.mjs",
+      "source_file": "scripts/backup-restore-drill.mjs",
       "source_location": "L1"
     },
     {
-      "id": "ref_svelte",
-      "label": "svelte",
+      "id": "scripts_test_production_migrations",
+      "label": "test-production-migrations.mjs",
       "_origin": "ast",
       "community": 96,
-      "community_name": "svelte",
-      "file_type": "concept",
-      "norm_label": "svelte",
-      "source_file": "package.json",
-      "source_location": "L24"
-    },
-    {
-      "id": "src_routes_api_health_health_test",
-      "label": "health.test.ts",
-      "_origin": "ast",
-      "community": 97,
-      "community_name": "health.test.ts",
+      "community_name": "ref_node_child_process",
       "file_type": "code",
-      "norm_label": "health.test.ts",
-      "source_file": "src/routes/api/health/health.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_api_health_health_test_query",
-      "label": "{ query }",
-      "_origin": "ast",
-      "community": 97,
-      "community_name": "health.test.ts",
-      "file_type": "code",
-      "norm_label": "{ query }",
-      "source_file": "src/routes/api/health/health.test.ts",
-      "source_location": "L3"
-    },
-    {
-      "id": "src_routes_api_health_server",
-      "label": "health/+server.ts",
-      "_origin": "ast",
-      "community": 97,
-      "community_name": "health.test.ts",
-      "file_type": "code",
-      "norm_label": "health/+server.ts",
-      "source_file": "src/routes/api/health/+server.ts",
+      "norm_label": "test-production-migrations.mjs",
+      "source_file": "scripts/test-production-migrations.mjs",
       "source_location": "L1"
     },
     {
@@ -10936,6 +10962,18 @@
       "external": true,
       "file_type": "concept",
       "norm_label": "urllib_request",
+      "source_file": "",
+      "type": "external"
+    },
+    {
+      "id": "ref_node_crypto",
+      "label": "ref_node_crypto",
+      "_origin": "semantic",
+      "community": 110,
+      "community_name": "ref_node_crypto",
+      "external": true,
+      "file_type": "concept",
+      "norm_label": "ref_node_crypto",
       "source_file": "",
       "type": "external"
     },
@@ -10988,18 +11026,6 @@
       "type": "external"
     },
     {
-      "id": "ref_node_os",
-      "label": "ref_node_os",
-      "_origin": "semantic",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "external": true,
-      "file_type": "concept",
-      "norm_label": "ref_node_os",
-      "source_file": "",
-      "type": "external"
-    },
-    {
       "id": "ref_node_path",
       "label": "ref_node_path",
       "_origin": "semantic",
@@ -11008,6 +11034,18 @@
       "external": true,
       "file_type": "concept",
       "norm_label": "ref_node_path",
+      "source_file": "",
+      "type": "external"
+    },
+    {
+      "id": "ref_node_stream",
+      "label": "ref_node_stream",
+      "_origin": "semantic",
+      "community": 4,
+      "community_name": "portrait-video.test.ts",
+      "external": true,
+      "file_type": "concept",
+      "norm_label": "ref_node_stream",
       "source_file": "",
       "type": "external"
     },
@@ -11024,18 +11062,6 @@
       "type": "external"
     },
     {
-      "id": "ref_node_crypto",
-      "label": "ref_node_crypto",
-      "_origin": "semantic",
-      "community": 54,
-      "community_name": "ref_node_crypto",
-      "external": true,
-      "file_type": "concept",
-      "norm_label": "ref_node_crypto",
-      "source_file": "",
-      "type": "external"
-    },
-    {
       "id": "ref_path",
       "label": "ref_path",
       "_origin": "semantic",
@@ -11044,18 +11070,6 @@
       "external": true,
       "file_type": "concept",
       "norm_label": "ref_path",
-      "source_file": "",
-      "type": "external"
-    },
-    {
-      "id": "ref_node_stream",
-      "label": "ref_node_stream",
-      "_origin": "semantic",
-      "community": 64,
-      "community_name": "@sveltejs/kit",
-      "external": true,
-      "file_type": "concept",
-      "norm_label": "ref_node_stream",
       "source_file": "",
       "type": "external"
     },
@@ -11080,6 +11094,18 @@
       "external": true,
       "file_type": "concept",
       "norm_label": "src_lib_video_tokens",
+      "source_file": "",
+      "type": "external"
+    },
+    {
+      "id": "ref_node_os",
+      "label": "ref_node_os",
+      "_origin": "semantic",
+      "community": 67,
+      "community_name": "test-production-compose.mjs",
+      "external": true,
+      "file_type": "concept",
+      "norm_label": "ref_node_os",
       "source_file": "",
       "type": "external"
     },
@@ -11156,10 +11182,22 @@
       "type": "external"
     },
     {
+      "id": "application",
+      "label": "application",
+      "_origin": "semantic",
+      "community": 83,
+      "community_name": "application",
+      "external": true,
+      "file_type": "concept",
+      "norm_label": "application",
+      "source_file": "",
+      "type": "external"
+    },
+    {
       "id": "ref_node_child_process",
       "label": "ref_node_child_process",
       "_origin": "semantic",
-      "community": 81,
+      "community": 96,
       "community_name": "ref_node_child_process",
       "external": true,
       "file_type": "concept",
@@ -11171,23 +11209,11 @@
       "id": "ref_node_timers",
       "label": "ref_node_timers",
       "_origin": "semantic",
-      "community": 81,
+      "community": 96,
       "community_name": "ref_node_child_process",
       "external": true,
       "file_type": "concept",
       "norm_label": "ref_node_timers",
-      "source_file": "",
-      "type": "external"
-    },
-    {
-      "id": "application",
-      "label": "application",
-      "_origin": "semantic",
-      "community": 83,
-      "community_name": "application",
-      "external": true,
-      "file_type": "concept",
-      "norm_label": "application",
       "source_file": "",
       "type": "external"
     }
@@ -11218,6 +11244,18 @@
       "weight": 1.0
     },
     {
+      "source": "scripts_deploy_production_sh__entry",
+      "target": "scripts_deploy_production_verify_public",
+      "relation": "calls",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "source_file": "scripts/deploy-production.sh",
+      "source_location": "L78",
+      "weight": 1.0
+    },
+    {
       "source": "scripts_test_admin_ui_run",
       "target": "scripts_test_admin_ui_browser",
       "relation": "calls",
@@ -11226,7 +11264,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-admin-ui.mjs",
-      "source_location": "L17",
+      "source_location": "L18",
       "weight": 1.0
     },
     {
@@ -11238,7 +11276,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-cs-stage-ui.mjs",
-      "source_location": "L15",
+      "source_location": "L16",
       "weight": 1.0
     },
     {
@@ -11250,7 +11288,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-kiosk-password-visibility.mjs",
-      "source_location": "L19",
+      "source_location": "L20",
       "weight": 1.0
     },
     {
@@ -11262,7 +11300,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
-      "source_location": "L10",
+      "source_location": "L11",
       "weight": 1.0
     },
     {
@@ -11274,31 +11312,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "scripts/test-login-ui.mjs",
-      "source_location": "L13",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_login_ui_waitforhydration",
-      "target": "scripts_test_login_ui_run",
-      "relation": "calls",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "source_file": "scripts/test-login-ui.mjs",
-      "source_location": "L19",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_login_ui_waitforhydration",
-      "target": "scripts_test_login_ui_check",
-      "relation": "calls",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "source_file": "scripts/test-login-ui.mjs",
-      "source_location": "L22",
+      "source_location": "L14",
       "weight": 1.0
     },
     {
@@ -13695,6 +13709,114 @@
       "context": "import",
       "source_file": "scripts/generate-auth-migration.mjs",
       "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_admin_ui",
+      "target": "scripts_ui_login_hydration_waitforloginhydration",
+      "relation": "imports",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-admin-ui.mjs",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_cs_stage_ui",
+      "target": "scripts_ui_login_hydration_waitforloginhydration",
+      "relation": "imports",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-cs-stage-ui.mjs",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_dashboard_states",
+      "target": "scripts_ui_login_hydration_waitforloginhydration",
+      "relation": "imports",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-dashboard-states.mjs",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_mismatch",
+      "target": "scripts_ui_login_hydration_waitforloginhydration",
+      "relation": "imports",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-kiosk-mismatch.mjs",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_password_visibility",
+      "target": "scripts_ui_login_hydration_waitforloginhydration",
+      "relation": "imports",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-kiosk-password-visibility.mjs",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_print",
+      "target": "scripts_ui_login_hydration_waitforloginhydration",
+      "relation": "imports",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-kiosk-print.mjs",
+      "source_location": "L6",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_ticket_guidance",
+      "target": "scripts_ui_login_hydration_waitforloginhydration",
+      "relation": "imports",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_ui",
+      "target": "scripts_ui_login_hydration_waitforloginhydration",
+      "relation": "imports",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-kiosk-ui.mjs",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_login_ui",
+      "target": "scripts_ui_login_hydration_waitforloginhydration",
+      "relation": "imports",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-login-ui.mjs",
+      "source_location": "L2",
       "weight": 1.0
     },
     {
@@ -16950,6 +17072,18 @@
       "weight": 1.0
     },
     {
+      "source": "scripts_test_admin_ui",
+      "target": "scripts_ui_login_hydration",
+      "relation": "imports_from",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-admin-ui.mjs",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
       "source": "scripts_test_cs_stage_ui",
       "target": "ref_node_child_process",
       "relation": "imports_from",
@@ -16974,6 +17108,18 @@
       "weight": 1.0
     },
     {
+      "source": "scripts_test_cs_stage_ui",
+      "target": "scripts_ui_login_hydration",
+      "relation": "imports_from",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-cs-stage-ui.mjs",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
       "source": "scripts_test_dashboard_states",
       "target": "ref_node_child_process",
       "relation": "imports_from",
@@ -16995,6 +17141,18 @@
       "context": "import",
       "source_file": "scripts/test-dashboard-states.mjs",
       "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_dashboard_states",
+      "target": "scripts_ui_login_hydration",
+      "relation": "imports_from",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-dashboard-states.mjs",
+      "source_location": "L3",
       "weight": 1.0
     },
     {
@@ -17046,6 +17204,18 @@
       "weight": 1.0
     },
     {
+      "source": "scripts_test_kiosk_mismatch",
+      "target": "scripts_ui_login_hydration",
+      "relation": "imports_from",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-kiosk-mismatch.mjs",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
       "source": "scripts_test_kiosk_password_visibility",
       "target": "ref_node_child_process",
       "relation": "imports_from",
@@ -17067,6 +17237,18 @@
       "context": "import",
       "source_file": "scripts/test-kiosk-password-visibility.mjs",
       "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_password_visibility",
+      "target": "scripts_ui_login_hydration",
+      "relation": "imports_from",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-kiosk-password-visibility.mjs",
+      "source_location": "L3",
       "weight": 1.0
     },
     {
@@ -17130,6 +17312,18 @@
       "weight": 1.0
     },
     {
+      "source": "scripts_test_kiosk_print",
+      "target": "scripts_ui_login_hydration",
+      "relation": "imports_from",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-kiosk-print.mjs",
+      "source_location": "L6",
+      "weight": 1.0
+    },
+    {
       "source": "scripts_test_kiosk_ticket_guidance",
       "target": "ref_node_child_process",
       "relation": "imports_from",
@@ -17151,6 +17345,18 @@
       "context": "import",
       "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
       "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_ticket_guidance",
+      "target": "scripts_ui_login_hydration",
+      "relation": "imports_from",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
+      "source_location": "L3",
       "weight": 1.0
     },
     {
@@ -17178,6 +17384,18 @@
       "weight": 1.0
     },
     {
+      "source": "scripts_test_kiosk_ui",
+      "target": "scripts_ui_login_hydration",
+      "relation": "imports_from",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-kiosk-ui.mjs",
+      "source_location": "L3",
+      "weight": 1.0
+    },
+    {
       "source": "scripts_test_login_ui",
       "target": "ref_node_child_process",
       "relation": "imports_from",
@@ -17191,7 +17409,7 @@
     },
     {
       "source": "scripts_test_login_ui",
-      "target": "ref_node_crypto",
+      "target": "scripts_ui_login_hydration",
       "relation": "imports_from",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -17199,6 +17417,18 @@
       "context": "import",
       "source_file": "scripts/test-login-ui.mjs",
       "source_location": "L2",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_login_ui",
+      "target": "ref_node_crypto",
+      "relation": "imports_from",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "import",
+      "source_file": "scripts/test-login-ui.mjs",
+      "source_location": "L3",
       "weight": 1.0
     },
     {
@@ -23235,18 +23465,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-admin-ui.mjs",
-      "source_location": "L11",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_admin_ui",
-      "target": "scripts_test_admin_ui_run",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-admin-ui.mjs",
-      "source_location": "L16",
+      "source_location": "L12",
       "weight": 1.0
     },
     {
@@ -23257,7 +23476,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-admin-ui.mjs",
-      "source_location": "L21",
+      "source_location": "L22",
       "weight": 1.0
     },
     {
@@ -23268,40 +23487,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-admin-ui.mjs",
-      "source_location": "L4",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_cs_stage_ui",
-      "target": "scripts_test_cs_stage_ui_run",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-cs-stage-ui.mjs",
-      "source_location": "L14",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_cs_stage_ui",
-      "target": "scripts_test_cs_stage_ui_ref",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-cs-stage-ui.mjs",
-      "source_location": "L19",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_cs_stage_ui",
-      "target": "scripts_test_cs_stage_ui_base",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-cs-stage-ui.mjs",
-      "source_location": "L4",
+      "source_location": "L5",
       "weight": 1.0
     },
     {
@@ -23312,29 +23498,29 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-cs-stage-ui.mjs",
-      "source_location": "L9",
+      "source_location": "L10",
       "weight": 1.0
     },
     {
-      "source": "scripts_test_dashboard_states",
-      "target": "scripts_test_dashboard_states_origin",
+      "source": "scripts_test_cs_stage_ui",
+      "target": "scripts_test_cs_stage_ui_ref",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
-      "source_file": "scripts/test-dashboard-states.mjs",
-      "source_location": "L3",
+      "source_file": "scripts/test-cs-stage-ui.mjs",
+      "source_location": "L20",
       "weight": 1.0
     },
     {
-      "source": "scripts_test_dashboard_states",
-      "target": "scripts_test_dashboard_states_run",
+      "source": "scripts_test_cs_stage_ui",
+      "target": "scripts_test_cs_stage_ui_base",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
-      "source_file": "scripts/test-dashboard-states.mjs",
-      "source_location": "L8",
+      "source_file": "scripts/test-cs-stage-ui.mjs",
+      "source_location": "L5",
       "weight": 1.0
     },
     {
@@ -23345,7 +23531,18 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-dashboard-states.mjs",
-      "source_location": "L9",
+      "source_location": "L10",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_dashboard_states",
+      "target": "scripts_test_dashboard_states_origin",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "scripts/test-dashboard-states.mjs",
+      "source_location": "L4",
       "weight": 1.0
     },
     {
@@ -23367,7 +23564,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-deploy-production.mjs",
-      "source_location": "L79",
+      "source_location": "L93",
       "weight": 1.0
     },
     {
@@ -23427,35 +23624,24 @@
     },
     {
       "source": "scripts_test_kiosk_mismatch",
-      "target": "scripts_test_kiosk_mismatch_base",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-kiosk-mismatch.mjs",
-      "source_location": "L3",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_kiosk_mismatch",
-      "target": "scripts_test_kiosk_mismatch_run",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-kiosk-mismatch.mjs",
-      "source_location": "L8",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_kiosk_mismatch",
       "target": "scripts_test_kiosk_mismatch_ref",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-kiosk-mismatch.mjs",
-      "source_location": "L9",
+      "source_location": "L10",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_mismatch",
+      "target": "scripts_test_kiosk_mismatch_base",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "scripts/test-kiosk-mismatch.mjs",
+      "source_location": "L4",
       "weight": 1.0
     },
     {
@@ -23466,7 +23652,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-kiosk-password-visibility.mjs",
-      "source_location": "L14",
+      "source_location": "L15",
       "weight": 1.0
     },
     {
@@ -23477,7 +23663,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-kiosk-password-visibility.mjs",
-      "source_location": "L19",
+      "source_location": "L20",
       "weight": 1.0
     },
     {
@@ -23488,18 +23674,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-kiosk-password-visibility.mjs",
-      "source_location": "L4",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_kiosk_password_visibility",
-      "target": "scripts_test_kiosk_password_visibility_run",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-kiosk-password-visibility.mjs",
-      "source_location": "L9",
+      "source_location": "L5",
       "weight": 1.0
     },
     {
@@ -23510,18 +23685,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-kiosk-print.mjs",
-      "source_location": "L16",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_kiosk_print",
-      "target": "scripts_test_kiosk_print_run",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-kiosk-print.mjs",
-      "source_location": "L20",
+      "source_location": "L17",
       "weight": 1.0
     },
     {
@@ -23532,7 +23696,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-kiosk-print.mjs",
-      "source_location": "L25",
+      "source_location": "L26",
       "weight": 1.0
     },
     {
@@ -23543,39 +23707,6 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-kiosk-print.mjs",
-      "source_location": "L7",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_kiosk_ticket_guidance",
-      "target": "scripts_test_kiosk_ticket_guidance_check",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
-      "source_location": "L10",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_kiosk_ticket_guidance",
-      "target": "scripts_test_kiosk_ticket_guidance_base",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
-      "source_location": "L3",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_kiosk_ticket_guidance",
-      "target": "scripts_test_kiosk_ticket_guidance_run",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
       "source_location": "L8",
       "weight": 1.0
     },
@@ -23587,7 +23718,29 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
-      "source_location": "L9",
+      "source_location": "L10",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_ticket_guidance",
+      "target": "scripts_test_kiosk_ticket_guidance_check",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
+      "source_location": "L11",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_ticket_guidance",
+      "target": "scripts_test_kiosk_ticket_guidance_base",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
+      "source_location": "L4",
       "weight": 1.0
     },
     {
@@ -23598,7 +23751,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-kiosk-ui.mjs",
-      "source_location": "L14",
+      "source_location": "L15",
       "weight": 1.0
     },
     {
@@ -23609,18 +23762,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-kiosk-ui.mjs",
-      "source_location": "L4",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_kiosk_ui",
-      "target": "scripts_test_kiosk_ui_run",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-kiosk-ui.mjs",
-      "source_location": "L9",
+      "source_location": "L5",
       "weight": 1.0
     },
     {
@@ -23631,18 +23773,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-login-ui.mjs",
-      "source_location": "L12",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_login_ui",
-      "target": "scripts_test_login_ui_waitforhydration",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-login-ui.mjs",
-      "source_location": "L17",
+      "source_location": "L13",
       "weight": 1.0
     },
     {
@@ -23653,18 +23784,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "scripts/test-login-ui.mjs",
-      "source_location": "L4",
-      "weight": 1.0
-    },
-    {
-      "source": "scripts_test_login_ui",
-      "target": "scripts_test_login_ui_run",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "scripts/test-login-ui.mjs",
-      "source_location": "L7",
+      "source_location": "L5",
       "weight": 1.0
     },
     {
@@ -23808,6 +23928,17 @@
       "confidence_score": 1.0,
       "source_file": "scripts/test-tv-ui.mjs",
       "source_location": "L7",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_ui_login_hydration",
+      "target": "scripts_ui_login_hydration_waitforloginhydration",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "scripts/ui-login-hydration.mjs",
+      "source_location": "L4",
       "weight": 1.0
     },
     {
@@ -27903,6 +28034,17 @@
       "weight": 1.0
     },
     {
+      "source": "scripts_deploy_production",
+      "target": "scripts_deploy_production_verify_public",
+      "relation": "defines",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "scripts/deploy-production.sh",
+      "source_location": "L71",
+      "weight": 1.0
+    },
+    {
       "source": "src_lib_server_graphql",
       "target": "src_lib_server_auth",
       "relation": "dynamic_import",
@@ -30065,6 +30207,114 @@
       "weight": 1.0
     },
     {
+      "source": "scripts_test_admin_ui",
+      "target": "scripts_test_admin_ui_run",
+      "relation": "indirect_call",
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "context": "argument",
+      "source_file": "scripts/test-admin-ui.mjs",
+      "source_location": "L31",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_cs_stage_ui",
+      "target": "scripts_test_cs_stage_ui_run",
+      "relation": "indirect_call",
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "context": "argument",
+      "source_file": "scripts/test-cs-stage-ui.mjs",
+      "source_location": "L27",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_dashboard_states",
+      "target": "scripts_test_dashboard_states_run",
+      "relation": "indirect_call",
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "context": "argument",
+      "source_file": "scripts/test-dashboard-states.mjs",
+      "source_location": "L12",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_mismatch",
+      "target": "scripts_test_kiosk_mismatch_run",
+      "relation": "indirect_call",
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "context": "argument",
+      "source_file": "scripts/test-kiosk-mismatch.mjs",
+      "source_location": "L12",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_password_visibility",
+      "target": "scripts_test_kiosk_password_visibility_run",
+      "relation": "indirect_call",
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "context": "argument",
+      "source_file": "scripts/test-kiosk-password-visibility.mjs",
+      "source_location": "L22",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_print",
+      "target": "scripts_test_kiosk_print_run",
+      "relation": "indirect_call",
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "context": "argument",
+      "source_file": "scripts/test-kiosk-print.mjs",
+      "source_location": "L38",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_ticket_guidance",
+      "target": "scripts_test_kiosk_ticket_guidance_run",
+      "relation": "indirect_call",
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "context": "argument",
+      "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
+      "source_location": "L13",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_kiosk_ui",
+      "target": "scripts_test_kiosk_ui_run",
+      "relation": "indirect_call",
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "context": "argument",
+      "source_file": "scripts/test-kiosk-ui.mjs",
+      "source_location": "L22",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_login_ui",
+      "target": "scripts_test_login_ui_run",
+      "relation": "indirect_call",
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "context": "argument",
+      "source_file": "scripts/test-login-ui.mjs",
+      "source_location": "L20",
+      "weight": 1.0
+    },
+    {
       "source": "src_lib_customer_session_refresh_watchcustomersession",
       "target": "src_lib_customer_session_refresh_watchcustomersession_visibilitychanged",
       "relation": "indirect_call",
@@ -30181,7 +30431,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/test-admin-ui.mjs",
-      "source_location": "L12",
+      "source_location": "L13",
       "weight": 1.0
     },
     {
@@ -30193,7 +30443,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/test-cs-stage-ui.mjs",
-      "source_location": "L10",
+      "source_location": "L11",
       "weight": 1.0
     },
     {
@@ -30205,7 +30455,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/test-dashboard-states.mjs",
-      "source_location": "L8",
+      "source_location": "L9",
       "weight": 1.0
     },
     {
@@ -30217,7 +30467,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/test-kiosk-mismatch.mjs",
-      "source_location": "L8",
+      "source_location": "L9",
       "weight": 1.0
     },
     {
@@ -30229,7 +30479,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/test-kiosk-password-visibility.mjs",
-      "source_location": "L10",
+      "source_location": "L11",
       "weight": 1.0
     },
     {
@@ -30241,7 +30491,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/test-kiosk-print.mjs",
-      "source_location": "L21",
+      "source_location": "L22",
       "weight": 1.0
     },
     {
@@ -30253,7 +30503,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/test-kiosk-ticket-guidance.mjs",
-      "source_location": "L8",
+      "source_location": "L9",
       "weight": 1.0
     },
     {
@@ -30265,7 +30515,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/test-kiosk-ui.mjs",
-      "source_location": "L10",
+      "source_location": "L11",
       "weight": 1.0
     },
     {
@@ -30277,7 +30527,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "scripts/test-login-ui.mjs",
-      "source_location": "L8",
+      "source_location": "L9",
       "weight": 1.0
     },
     {
@@ -30474,5 +30724,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "3579779ee5bd384cd78e34c86587cd125ab54004"
+  "built_at_commit": "5f1c95e7a3ba84c60aec1beff0b9f8a85323f7c6"
 }
