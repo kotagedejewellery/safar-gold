@@ -10,7 +10,12 @@ const { SAFAR_UI_KIOSK_EMAIL: email, SAFAR_UI_KIOSK_PASSWORD: password, SAFAR_CH
 if (!email?.endsWith('@example.test') || !password || !chrome) throw Error('Synthetic kiosk account and SAFAR_CHROME_BIN required');
 const session = `safar-print-${randomUUID()}`;
 const profile = await mkdtemp(join(tmpdir(), 'safar-print-'));
-const browser = spawn(chrome, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', 'about:blank'], { windowsHide: true, stdio: 'ignore' });
+// Ubuntu 24.04+ runners restrict unprivileged user namespaces (AppArmor), so Chrome's sandbox cannot start
+// there; this throwaway headless browser only opens the loopback test server with a temporary profile.
+const ciLinux = process.platform === 'linux' && !!process.env.CI;
+const browser = spawn(chrome, ['--headless=new', ...(ciLinux ? ['--no-sandbox', '--disable-dev-shm-usage'] : []), '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', 'about:blank'], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
+let browserLog = '';
+browser.stderr.on('data', (chunk) => { browserLog = (browserLog + chunk).slice(-4000); });
 let port;
 function run(...args) {
 	const result = spawnSync(process.env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', session, '--cdp', String(port), ...args], { encoding: 'utf8', windowsHide: true });
@@ -23,11 +28,11 @@ function ref(snapshot, label) {
 	return `@${match[1]}`;
 }
 try {
-	for (let attempt = 0; attempt < 100 && !port; attempt++) {
+	for (let attempt = 0; attempt < 300 && !port && browser.exitCode === null; attempt++) {
 		try { port = Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]); }
 		catch { await new Promise(resolve => setTimeout(resolve, 100)); }
 	}
-	if (!port || browser.exitCode !== null) throw Error('Chrome DevTools did not start');
+	if (!port || browser.exitCode !== null) throw Error(`Chrome DevTools did not start (exit code ${browser.exitCode ?? 'none'}, binary ${chrome}): ${browserLog.trim().slice(-1500) || 'no Chrome output'}`);
 	run('open', new URL('/login', base).href);
 	let snapshot = run('snapshot', '-i');
 	run('fill', ref(snapshot, 'textbox "Email"'), email);
