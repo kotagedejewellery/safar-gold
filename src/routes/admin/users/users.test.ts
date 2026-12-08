@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from '../../../lib/server/auth';
 import { actions, load } from './+page.server';
+import { actions as deskActions } from '../meja/+page.server';
 import { yoga } from '../../../lib/server/graphql';
 import { GET as kioskState } from '../../kios/state/+server';
 import { issueTicket, callTicket } from '../../../lib/server/queue';
@@ -15,7 +16,7 @@ import { GET as getNote, POST as postNote } from '../../api/temporary-signed-not
 import { GET as getIdentity, POST as saveIdentity } from '../../api/customer-identity/+server';
 import { POST as searchIdentity } from '../../api/customer-identity/search/+server';
 
-const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
 async function signIn(role: 'admin' | 'cs' | 'finance') {
 	const email = `${randomUUID()}@example.test`;
@@ -30,6 +31,10 @@ function event(cookie: string, values: Record<string, string>) {
 	for (const [key, value] of Object.entries(values)) data.set(key, value);
 	return { request: new Request('http://localhost:5173/admin/users', { method: 'POST', headers: { cookie }, body: data }) } as Parameters<NonNullable<typeof actions.default>>[0];
 }
+
+// Desk actions moved to /admin/meja; they read the same form request.
+const deskEvent = (cookie: string, values: Record<string, string>) => event(cookie, values) as unknown as Parameters<NonNullable<typeof deskActions.default>>[0];
+
 
 const testDesks = new Set<string>();
 describe.skipIf(!local)('staff account management', () => {
@@ -91,6 +96,23 @@ describe.skipIf(!local)('staff account management', () => {
 		const cookie = await signIn('cs');
 		const request = new Request('http://localhost:5173/admin/users', { headers: { cookie } });
 		await expect(load({ request, url: new URL(request.url) } as Parameters<typeof load>[0])).rejects.toMatchObject({ status: 403 });
+	});
+	it('searches users by name or email, filters by role and treats wildcards literally', async () => {
+		const admin = await signIn('admin');
+		const tag = randomUUID().slice(0, 8);
+		const password = `${randomUUID()}-${randomUUID()}`;
+		await auth.api.createUser({ body: { email: `cari-${tag}@example.test`, password, name: `Finance ${tag}`, role: 'finance' } });
+		await auth.api.createUser({ body: { email: `lain-${tag}@example.test`, password, name: `CS_${tag}`, role: 'cs' } });
+		const list = async (query: string) => {
+			const request = new Request(`http://localhost:5173/admin/users?${query}`, { headers: { cookie: admin } });
+			return (await load({ request, url: new URL(request.url) } as Parameters<typeof load>[0])) as { users: { name: string; role: string | null }[]; counts: Record<string, number> };
+		};
+		const byTag = await list(`q=${tag}`);
+		expect(byTag.users.map((user) => user.name).sort()).toEqual([`CS_${tag}`, `Finance ${tag}`]);
+		expect(byTag.counts).toEqual({ cs: 1, finance: 1 });
+		expect((await list(`q=cari-${tag}`)).users.map((user) => user.name)).toEqual([`Finance ${tag}`]);
+		expect((await list(`q=${tag}&peran=cs`)).users.map((user) => user.name)).toEqual([`CS_${tag}`]);
+		expect((await list(`q=${encodeURIComponent(`_${tag}`)}`)).users.map((user) => user.name)).toEqual([`CS_${tag}`]);
 	});
 	it('allows only administrators to disable and reactivate CS and Finance accounts', async () => {
 		const admin = await signIn('admin');
@@ -246,9 +268,9 @@ describe.skipIf(!local)('staff account management', () => {
 		const admin = await signIn('admin');
 		const cs = await signIn('cs');
 		const label = `Meja ${randomUUID().slice(0, 8)}`;
-		for (const actor of ['', cs]) await expect(actions.default!(event(actor, { operation: 'create-desk', label }))).rejects.toMatchObject({ status: actor ? 403 : 303 });
-		expect(await actions.default!(event(admin, { operation: 'create-desk', label }))).toEqual({ deskMessage: `${label} ditambahkan.` });
-		expect(await actions.default!(event(admin, { operation: 'create-desk', label: ` ${label.toUpperCase()} ` }))).toMatchObject({ status: 400, data: { deskError: 'Nama meja sudah terdaftar.' } });
+		for (const actor of ['', cs]) await expect(deskActions.default!(deskEvent(actor, { operation: 'create-desk', label }))).rejects.toMatchObject({ status: actor ? 403 : 303 });
+		expect(await deskActions.default!(deskEvent(admin, { operation: 'create-desk', label }))).toEqual({ deskMessage: `${label} ditambahkan.` });
+		expect(await deskActions.default!(deskEvent(admin, { operation: 'create-desk', label: ` ${label.toUpperCase()} ` }))).toMatchObject({ status: 400, data: { deskError: 'Nama meja sudah terdaftar.' } });
 		const deskId = (await authPool.query('SELECT id FROM service_desks WHERE label = $1', [label])).rows[0].id;
 		testDesks.add(deskId);
 		const tablet = { name: 'Tablet Uji', email: `${randomUUID()}@example.test`, password: `${randomUUID()}-${randomUUID()}`, role: 'customer_tablet' };

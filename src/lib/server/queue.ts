@@ -143,8 +143,8 @@ export async function recallTicket(pool: Pool, ticketId: string, requestId: stri
 			`INSERT INTO queue_recall_events (id, ticket_id, actor_id)
 			 SELECT $1, id, $3 FROM queue_tickets WHERE id = $2 AND status = 'called' AND called_by = $3
 			 AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
-			 -- A cancelled service is not called again: the customer has left.
-			 AND NOT EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id AND cancelled_at IS NOT NULL)
+			 -- A cancelled or completed service is not called again: the customer has left.
+			 AND NOT EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id AND (cancelled_at IS NOT NULL OR completed_at IS NOT NULL))
 			 ON CONFLICT (id) DO NOTHING`, [requestId, ticketId, actorId]
 		);
 		const result = await client.query(
@@ -226,7 +226,9 @@ export async function listTodayTicketPage(pool: Pool, after: string | null, acto
 	if (after && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(after)) throw new Error('Invalid cursor');
 	const result = await pool.query(
 		`SELECT id, lane, number, service_date::text AS service_date, status,
+		 to_char(created_at AT TIME ZONE 'Asia/Jakarta', 'HH24:MI') AS issued_time,
 		 EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id AND cancelled_at IS NOT NULL) AS service_cancelled,
+		 EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id AND completed_at IS NOT NULL) AS service_completed,
 		 COALESCE(called_by = $2, false) AS can_open_service,
 		 (COALESCE(called_by = $2, false) AND NOT EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id)) AS can_change_absence,
 		 COALESCE((SELECT owner_id = $2 FROM service_sessions WHERE ticket_id = queue_tickets.id), called_by = $2, false) AS can_start_service FROM queue_tickets
@@ -292,7 +294,7 @@ export async function myQueueDesk(pool: Pool, actorId: string) {
 		 LEFT JOIN service_sessions s ON s.ticket_id = t.id
 		 LEFT JOIN service_desk_assignments d ON d.ticket_id = t.id AND ${placedToday('d')}
 		 LEFT JOIN customer_pairings p ON p.desk_assignment_id = d.id
-		 WHERE (s.owner_id = $1 AND s.cancelled_at IS NULL AND (d.id IS NOT NULL OR (t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+		 WHERE (s.owner_id = $1 AND s.cancelled_at IS NULL AND s.completed_at IS NULL AND (d.id IS NOT NULL OR (t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
 		   AND NOT EXISTS (SELECT 1 FROM service_desk_assignments h WHERE h.ticket_id = t.id))))
 		 OR (s.ticket_id IS NULL AND t.called_by = $1 AND t.status = 'called' AND t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date)
 		 -- Most recent activity first (session start, else the call), so a just-called number is never cut off.
@@ -314,7 +316,7 @@ export async function adminActiveServices(pool: Pool) {
 		 LEFT JOIN service_desk_assignments d ON d.ticket_id = t.id AND ${placedToday('d')}
 		 LEFT JOIN customer_pairings p ON p.desk_assignment_id = d.id
 		 LEFT JOIN "user" u ON u.id = COALESCE(s.owner_id, t.called_by)
-		 WHERE (s.ticket_id IS NOT NULL AND s.cancelled_at IS NULL AND (d.id IS NOT NULL OR (t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+		 WHERE (s.ticket_id IS NOT NULL AND s.cancelled_at IS NULL AND s.completed_at IS NULL AND (d.id IS NOT NULL OR (t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
 		   AND NOT EXISTS (SELECT 1 FROM service_desk_assignments h WHERE h.ticket_id = t.id))))
 		 OR (s.ticket_id IS NULL AND t.status = 'called' AND t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date)
 		 ORDER BY COALESCE(s.started_at, (SELECT max(e.called_at) FROM queue_call_events e WHERE e.ticket_id = t.id)) DESC NULLS LAST, t.id LIMIT 51`

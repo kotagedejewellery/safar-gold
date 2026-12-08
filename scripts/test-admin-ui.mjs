@@ -37,6 +37,11 @@ try {
 	run('set', 'viewport', '1200', '900');
 	run('open', new URL('/admin/antrean', base).href);
 	run('wait', '#pemeriksaan-tertunda button:not(:disabled)');
+	// Antrean opens its Operasional submenu (Antrean, Pengalihan sesi); close it to measure the full-width layout.
+	snapshot = run('snapshot', '-i');
+	if (!snapshot.includes('link "Pengalihan sesi"')) throw new Error('Operasional submenu should list Pengalihan sesi');
+	run('click', ref(snapshot, 'button "Tutup submenu"'));
+	if (run('eval', 'document.activeElement.getAttribute("aria-label")').trim().replaceAll('"', '') !== 'Operasional') throw new Error('Closing the submenu should return focus to its group button');
 	let layout = run('eval', 'getComputedStyle(document.querySelector(\'.page-grid\')).gridTemplateColumns');
 	if (layout.trim().replaceAll('"', '').split(/\s+/).length !== 2) throw new Error('Queue should have two columns with the sidebar collapsed');
 	snapshot = run('snapshot', '-i');
@@ -54,8 +59,8 @@ try {
 	run('click', ref(snapshot, 'button "Pengelolaan"'));
 	run('open', new URL('/admin', base).href);
 	run('set', 'viewport', '1000', '900');
-	const columns = run('eval', 'getComputedStyle(document.querySelector(".tools-grid")).gridTemplateColumns').trim().replaceAll('"', '').split(/\s+/);
-	if (columns.length !== 1) throw new Error('Dashboard admin tools should stack in one column at intermediate widths');
+	snapshot = run('snapshot');
+	if (snapshot.includes('Tindakan admin') || snapshot.includes('Ubah kata sandi')) throw new Error('Dashboard should no longer hold admin tools or the password form');
 	run('set', 'viewport', '1440', '900');
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Pengelolaan"'));
@@ -109,17 +114,14 @@ try {
 	if (!snapshot.includes('heading "Harga acuan"')) throw new Error('Cancelling logout did not preserve the page');
 	run('click', ref(snapshot, 'DisclosureTriangle "Menu akun'));
 	snapshot = run('snapshot', '-i');
-	run('click', ref(snapshot, 'link "Ubah kata sandi"'));
-	run('wait', '--url', '**/admin#keamanan');
+	run('click', ref(snapshot, 'link "Akun saya"'));
+	run('wait', '--url', '**/admin/akun');
 	snapshot = run('snapshot', '-i');
 	if (!snapshot.includes('textbox "Kata sandi saat ini"')) throw new Error('Password form did not open from account menu');
-	run('click', ref(snapshot, 'DisclosureTriangle "Ubah kata sandi'));
+	run('open', new URL('/admin#keamanan', base).href);
+	run('wait', '--url', '**/admin/akun');
 	snapshot = run('snapshot', '-i');
-	run('click', ref(snapshot, 'DisclosureTriangle "Menu akun'));
-	snapshot = run('snapshot', '-i');
-	run('click', ref(snapshot, 'link "Ubah kata sandi"'));
-	snapshot = run('snapshot', '-i');
-	if (!snapshot.includes('textbox "Kata sandi saat ini"')) throw new Error('Password form did not reopen on the current page');
+	if (!snapshot.includes('textbox "Kata sandi saat ini"')) throw new Error('Old password link did not redirect to Akun saya');
 	run('set', 'viewport', '1024', '600');
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Buka menu"'));
@@ -132,15 +134,15 @@ try {
 	if (!snapshot.includes('button "Buka menu" [expanded=false')) throw new Error('Short viewport drawer did not close');
 	for (const [width, height] of [[1440, 900], [768, 1024]]) {
 		run('set', 'viewport', String(width), String(height));
-		for (const path of ['/admin/antrean', '/admin/users', '/admin/harga', '/admin/stok', '/admin/video']) {
+		for (const path of ['/admin/antrean', '/admin/users', '/admin/meja', '/admin/pengalihan-sesi', '/admin/naskah-persetujuan', '/admin/akun', '/admin/harga', '/admin/stok', '/admin/video']) {
 			run('open', new URL(path, base).href);
 			run('wait', '.admin-workspace h1');
-			const raw = JSON.parse(run('eval', 'JSON.stringify({panel:!!document.querySelector(".admin-workspace .page-panel"),overflow:document.documentElement.scrollWidth > innerWidth,heading:getComputedStyle(document.querySelector(".admin-workspace h1")).color})'));
+			const raw = JSON.parse(run('eval', 'JSON.stringify({panel:!!document.querySelector(".admin-workspace :is(.page-panel, .dashboard-tool, .table-wrap)"),overflow:document.documentElement.scrollWidth > innerWidth,heading:getComputedStyle(document.querySelector(".admin-workspace h1")).color})'));
 			const result = typeof raw === 'string' ? JSON.parse(raw) : raw;
 			if (!result.panel || result.overflow || result.heading !== 'rgb(24, 35, 50)') throw new Error(`Admin workspace layout failed at ${path} (${width}px)`);
 		}
 	}
-	console.log('Admin UI passed: nested navigation, direct route, sticky header, full-height rail, unsaved price, tablet accordion, Escape and cancelled logout.');
+	console.log('Admin UI passed: nested navigation, direct route, sticky header, full-height rail, unsaved price, tablet accordion, Escape, cancelled logout, account page and moved admin pages.');
 } finally {
 	browser('close');
 }

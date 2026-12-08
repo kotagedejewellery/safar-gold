@@ -5,14 +5,14 @@ Status: ditetapkan Desember 2026 berdasarkan jawaban Safar dan rekomendasi tim p
 ## Akses
 
 - CS hanya melihat pelanggan dari sesi yang ia layani sendiri. Tidak ada data pelanggan bersama antar-CS.
-- Admin dan Finance tidak dapat membaca identitas pelanggan. Pengalihan sesi oleh admin memindahkan akses ke CS pengganti.
+- Admin dan Finance tidak dapat membaca NIK maupun nomor HP. Finance melihat nama pelanggan pada pengajuan pembayaran; admin tidak. Pengalihan sesi oleh admin memindahkan akses ke CS pengganti.
 - NIK di daftar hanya dikirim dalam bentuk tersamar dan dibuka satu per satu oleh CS pemilik sesi.
 
 ## Data yang dicatat
 
 - **Wajib** saat identitas disimpan: nama dan nomor HP (diperiksa setelah dinormalisasi, 9–15 digit).
 - **Opsional**: NIK 16 digit.
-- **Rekening pelanggan** (nama bank, nomor rekening, nama pemilik) dicatat CS pemilik sesi bila pelanggan menjual; ketiganya diisi bersamaan. Finance akan dapat melihatnya bersama fitur konfirmasi pembayaran; admin tidak.
+- **Rekening pelanggan** (nama bank, nomor rekening, nama pemilik) dicatat CS pemilik sesi bila pelanggan menjual; ketiganya diisi bersamaan. Finance melihatnya hanya pada pengajuan pembayaran kepada pelanggan, untuk mengonfirmasi transfer; admin tidak.
 - **Sumber mengenal Safar** dan **kepemilikan emas** memakai pilihan baku di `src/lib/intake-options.ts`, ditambah "Lainnya" dengan keterangan.
 - **Kepemilikan emas** berarti asal-usul barang (milik pribadi, warisan, hadiah, milik keluarga). Bukti kepemilikan seperti nota atau surat bukan bagian dari isian ini; salinan nota dicatat terpisah sebagai dokumen sementara.
 

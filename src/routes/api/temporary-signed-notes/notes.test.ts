@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from '../../../lib/server/auth';
 import { GET, POST } from './+server';
 
-const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 describe.skipIf(!local)('temporary signed notes', () => {
 	afterAll(async () => { await authPool.end(); });
 	it('stores private session documents and safely resolves uncertain uploads', async () => {

@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import { advanceStage } from './service-stage';
 import { validPurity } from '../purity';
+import { refuseWhenPaid } from './payment-lock';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type InspectionInput = { id: string; itemId: string; phase: string; kind: string; status: string; note: string; weight_grams?: string | null; customer_result?: string | null; purity_percent?: string | null };
@@ -10,7 +11,7 @@ export async function pendingInspectionSummary(pool: Pool) {
 		SELECT DISTINCT ON (n.item_id, n.phase, n.kind) n.status, i.ticket_id, t.lane
 		FROM inspection_notes n JOIN service_items i ON i.id = n.item_id
 		JOIN service_sessions s ON s.ticket_id = i.ticket_id JOIN queue_tickets t ON t.id = s.ticket_id
-		WHERE s.cancelled_at IS NULL
+		WHERE s.cancelled_at IS NULL AND s.completed_at IS NULL
 		ORDER BY n.item_id, n.phase, n.kind, n.created_at DESC, n.id DESC
 	), counts AS (
 		SELECT lane, count(*)::int AS pending_notes, count(DISTINCT ticket_id)::int AS affected_sessions
@@ -31,7 +32,7 @@ export async function listPendingInspections(pool: Pool, actorId: string, after:
 				i.description, t.id AS ticket_id, t.lane, t.number, t.service_date::text AS service_date
 			FROM inspection_notes n JOIN service_items i ON i.id = n.item_id
 			JOIN service_sessions s ON s.ticket_id = i.ticket_id JOIN queue_tickets t ON t.id = s.ticket_id
-			WHERE s.owner_id = $1 AND s.cancelled_at IS NULL ORDER BY n.item_id, n.phase, n.kind, n.created_at DESC, n.id DESC
+			WHERE s.owner_id = $1 AND s.cancelled_at IS NULL AND s.completed_at IS NULL ORDER BY n.item_id, n.phase, n.kind, n.created_at DESC, n.id DESC
 		)
 		SELECT id, ticket_id, lane, number, service_date, description, phase, kind, created_at::text AS created_at
 		FROM latest WHERE status = 'pending' AND ($2::uuid IS NULL OR (created_at, id) < (
@@ -68,8 +69,9 @@ export async function addInspectionNote(pool: Pool, ticketId: string, actorId: s
 	const client = await pool.connect();
 	try {
 	await client.query('BEGIN');
+	await refuseWhenPaid(client, ticketId);
 	const result = await client.query(
-		`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $3 AND owner_id = $4 AND cancelled_at IS NULL FOR NO KEY UPDATE)
+		`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $3 AND owner_id = $4 AND cancelled_at IS NULL AND completed_at IS NULL FOR NO KEY UPDATE)
 		 INSERT INTO inspection_notes (id, item_id, actor_id, phase, kind, status, note, weight_grams, customer_result, purity_percent)
 		 SELECT $1, i.id, $4, $5, $6, $7, $8, $9::numeric, $10, $11::numeric FROM service_items i
 		 JOIN owned s ON s.ticket_id = i.ticket_id

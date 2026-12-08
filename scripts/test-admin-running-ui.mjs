@@ -69,19 +69,19 @@ try {
 	const called = newService(false);
 	run('admin', 'wait', '--fn', `(${rowText(called.label)}).includes('Dipanggil, sesi belum dimulai')`);
 
-	// "Alihkan" opens the transfer card with that session already looked up.
+	// "Alihkan" opens the Pengalihan sesi page with that session already looked up.
 	run('admin', 'eval', `[...document.querySelectorAll('.running li')].find((row) => row.querySelector('.num strong')?.textContent === '${running.label}').querySelector('button').click()`);
 	run('admin', 'wait', '--text', `Sesi: P-${running.number} · ${running.date}`);
-	if (value('admin', 'document.querySelector("details.transfer").open') !== true) throw new Error('Transfer card did not open');
-	if (value('admin', 'Number(document.querySelector("details.transfer input[type=number]").value)') !== running.number) throw new Error('Transfer form was not prefilled');
+	if (!value('admin', 'location.pathname').endsWith('/admin/pengalihan-sesi')) throw new Error('Alihkan did not open the transfer page');
+	if (value('admin', 'Number(document.querySelector(".transfer input[type=number]").value)') !== running.number) throw new Error('Transfer form was not prefilled');
 
 	// A cancelled service is shown as such and cannot be transferred.
-	run('admin', 'fill', 'details.transfer input[type="number"]', String(cancelled.number));
-	run('admin', 'select', 'details.transfer select', 'perhiasan');
+	run('admin', 'fill', '.transfer input[type="number"]', String(cancelled.number));
+	run('admin', 'select', '.transfer select', 'perhiasan');
 	let snapshot = run('admin', 'snapshot', '-i');
 	run('admin', 'click', ref(snapshot, 'button "Cari sesi"'));
 	run('admin', 'wait', '--text', 'sudah dibatalkan CS');
-	if (value('admin', '[...document.querySelectorAll("details.transfer button")].find((b) => b.textContent.trim() === "Alihkan sesi").disabled') !== true) throw new Error('Transfer of a cancelled service is not blocked');
+	if (value('admin', '[...document.querySelectorAll(".transfer button")].find((b) => b.textContent.trim() === "Alihkan sesi").disabled') !== true) throw new Error('Transfer of a cancelled service is not blocked');
 
 	run('admin', 'set', 'viewport', '390', '844');
 	run('admin', 'wait', '500');

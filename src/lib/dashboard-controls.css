@@ -12,22 +12,6 @@
 .dashboard-tool button:disabled { opacity: .55; cursor: not-allowed; }
 .dashboard-tool button:focus-visible, .dashboard-tool input:focus-visible, .dashboard-tool select:focus-visible, .dashboard-tool textarea:focus-visible, .dashboard-tool summary:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 .dashboard-tool .error { color: #8e1e1e; }
-@container dashboard (max-width: 600px) { .dashboard-tool.dashboard-tool { padding: 18px; } }
-/* Collapsible task cards: the summary is the card header, and an open card spans the whole grid row. */
-.tool-card.tool-card { padding: 0; overflow: hidden; }
-.tool-card > summary { display: flex; align-items: center; gap: 14px; min-height: 88px; padding: 18px 22px; list-style: none; cursor: pointer; }
-.tool-card > summary::-webkit-details-marker { display: none; }
-.tool-card > summary:hover { background: #fbf5e7; }
-.tool-card > summary:focus-visible { outline: 3px solid #9b7110; outline-offset: -3px; }
-.tool-card[open] { grid-column: 1 / -1; }
-.tool-card[open] > summary { border-bottom: 1px solid #e9e1d2; }
-.tool-icon { display: grid; flex: none; place-items: center; width: 44px; height: 44px; border-radius: 10px; background: #182332; color: #e7c77f; }
-.tool-icon svg { width: 22px; height: 22px; }
-.tool-title { display: grid; gap: 3px; min-width: 0; }
-.tool-title strong { color: #182332; font-size: 1rem; }
-.tool-title small { color: #526070; font-size: .85rem; font-weight: 500; line-height: 1.4; }
-.tool-toggle { margin-left: auto; color: #71520b; font-size: .875rem; font-weight: 700; white-space: nowrap; }
-.tool-toggle::before { content: 'Buka'; }
-.tool-card[open] .tool-toggle::before { content: 'Tutup'; }
-.tool-body { max-width: 760px; padding: 6px 24px 24px; }
-@container dashboard (max-width: 600px) { .tool-card > summary { padding: 16px; } .tool-body { padding: 4px 16px 18px; } }
+@container admin-content (max-width: 600px) { .dashboard-tool.dashboard-tool { padding: 18px; } }
+.tool-body { max-width: 760px; }
+.tool-body > p:first-child, .tool-body > h3:first-child { margin-top: 0; }

@@ -8,7 +8,7 @@ import { GET as getIdentity, POST as saveIdentity } from '../../routes/api/custo
 import { POST as eraseIdentity } from '../../routes/api/customer-identity/erase/+server';
 import { groupVisits, listCustomers, phoneKey, previousVisits, validSearch, type Visit } from './customer-profile';
 
-const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
 describe('customer phone key and grouping', () => {
 	it('treats local, +62 and 62 forms of the same number as one key', () => {

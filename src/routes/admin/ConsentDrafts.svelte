@@ -9,7 +9,6 @@
 	let loading = $state(true), busy = $state(false), storageError = $state(false), problem = $state(''), message = $state('');
 	let current = $state<Publication | null>(null), currentReady = $state(false), review = $state<{ draft: Draft; expectedId: string | null } | null>(null);
 	let pendingPublication = $state<PendingPublication | null>(null), publicationStorageError = $state(false);
-	let open = $state(false);
 	const key = 'safar-inspection-consent-draft-pending';
 	const publicationKey = 'safar-inspection-consent-publication-pending';
 	const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -80,15 +79,12 @@
 				pendingPublication = value;
 			}
 		} catch { publicationStorageError = true; problem = 'Penetapan tertunda tidak dapat dibaca. Hubungi administrator.'; }
-		// Unresolved work from an earlier attempt must stay visible, so the card opens itself.
-		if (pending || pendingPublication || storageError || publicationStorageError) open = true;
 		void load();
 		void loadCurrent();
 	});
 </script>
 
-<details class="dashboard-tool tool-card" bind:open data-unsaved={Boolean(body || pending || pendingPublication)}>
-	<summary><span class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/></svg></span><span class="tool-title"><strong>Naskah persetujuan</strong><small>Draf dan penetapan redaksi pemeriksaan</small></span><span class="tool-toggle" aria-hidden="true"></span></summary>
+<div class="dashboard-tool" data-unsaved={Boolean(body || pending || pendingPublication)}>
 	<div class="tool-body">
 	<p>Siapkan dan tinjau redaksi Safar. Penetapan naskah tidak mencatat persetujuan pelanggan atau memberi izin memotong barang.</p>
 	<h3>Naskah yang ditetapkan</h3>
@@ -121,7 +117,7 @@
 		{/each}
 	{/if}
 	</div>
-</details>
+</div>
 <style>
 	p { color: #606060; line-height: 1.5; }
 	form { display: grid; gap: 12px; }

@@ -5,7 +5,8 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Kemampuan | Admin | CS | Finance | Kios | Pelanggan | Publik |
 | --- | --- | --- | --- | --- | --- | --- |
 | Halaman operasional | Ya | Ya | Ya | Tidak | Tidak | Tidak |
-| Kelola akun dan status CS, Finance, kios, tablet pelanggan (buat, ubah nama dan email, atur ulang kata sandi, nonaktifkan; peran tetap dan akun admin lain tidak dapat diubah); daftarkan meja pelayanan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Ubah kata sandi sendiri (Akun saya) | Ya | Ya | Ya | Tidak | Tidak | Tidak |
+| Kelola akun dan status CS, Finance, kios, tablet pelanggan (buat, ubah nama dan email, atur ulang kata sandi, nonaktifkan; peran tetap dan akun admin lain tidak dapat diubah) di Pengguna; daftarkan meja pelayanan di Meja & tablet | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Kelola antrean dan lihat riwayat antrean hari ini | Ya | Ya | Tidak | Tidak | Tidak | Tidak |
 | Ambil nomor melalui kios | Tidak melalui operasi kios | Tidak melalui operasi kios | Tidak | Ya | Melalui perangkat kios | Tidak |
 | Sesi, data awal, barang, catatan pemeriksaan, draf dan meja | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Ringkasan terbatas untuk sesi terpasang | Tidak |
@@ -14,22 +15,28 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Menu Pelanggan dan kunjungan sebelumnya (dikelompokkan dari NIK atau nomor HP yang sama) | Tidak | Sesi milik CS sendiri; NIK disamarkan di daftar dan dibuka per permintaan | Tidak | Tidak | Tidak | Tidak |
 | Catat izin dihubungi lewat WhatsApp | Tidak | CS pemilik sesi; jawaban terakhir dan riwayat perubahan dicatat dengan waktu dan CS | Tidak | Tidak | Pelanggan menjawab sendiri di tablet yang terpasang atas permintaan CS; tercatat dengan akun tablet dan permintaannya | Tidak |
 | Minta pelanggan memeriksa identitas dan menjawab izin WhatsApp di tablet; lihat hasilnya | Tidak | CS pemilik sesi, setelah identitas disimpan dan sesi tampil di tablet meja | Tidak | Tidak | Tablet yang terpasang: nama, nomor HP dan NIK tersamar selama permintaan terbuka dan masih sesuai data tersimpan | Tidak |
-| Rekening pelanggan untuk pembayaran (bank, nomor, nama pemilik) | Tidak | CS pemilik sesi | Belum; menyusul bersama fitur konfirmasi pembayaran | Tidak | Tidak | Tidak |
-| Rincian transaksi: nominal manual per barang disimpan sebagai versi, dengan riwayat versi | Sesi sendiri | Sesi sendiri | Belum; menyusul bersama fitur konfirmasi pembayaran | Tidak | Tidak | Tidak |
+| Rekening pelanggan untuk pembayaran (bank, nomor, nama pemilik) | Tidak | CS pemilik sesi | Ya, hanya pada pengajuan pembayaran kepada pelanggan (halaman Pembayaran) | Tidak | Tidak | Tidak |
+| Rincian transaksi: nominal manual per barang disimpan sebagai versi, dengan riwayat versi | Sesi sendiri | Sesi sendiri | Versi yang diajukan, di halaman Pembayaran | Tidak | Tidak | Tidak |
+| Ajukan rincian versi terbaru ke Finance (membuat invoice internal J-/BB-YYYYMMDD-NNN) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
+| Konfirmasi pembayaran (tunai, atau transfer dengan referensi/keterangan) dan batalkan konfirmasi dengan alasan | Tidak | Tidak | Ya | Tidak | Tidak | Tidak |
+| Lihat daftar, ringkasan dan invoice internal pembayaran; cari menurut nomor invoice atau antrean | Hanya-baca, tanpa nama dan rekening pelanggan | Status pembayaran sesi sendiri | Ya, dengan nama pelanggan; rekening hanya untuk pembayaran kepada pelanggan | Tidak | Tidak | Tidak |
+| Selesaikan pelayanan yang sudah dibayar (sesi menjadi hanya-baca, meja dilepas, konfirmasi tidak dapat dibatalkan lagi) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
+| Tutup kas harian (rekap tetap, tidak dapat dibuka kembali; setelahnya konfirmasi pada tanggal itu tidak dapat dicatat atau dibatalkan) | Tidak | Tidak | Ya | Tidak | Tidak | Tidak |
+| Lihat rekap dan riwayat tutup kas, cetak dan unduh CSV (tanpa data pelanggan) | Hanya-baca | Tidak | Ya | Tidak | Tidak | Tidak |
 | Batalkan pelayanan dengan alasan (sesi menjadi hanya-baca, meja dilepas) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
 | Hapus identitas pelanggan atas permintaan | Tidak | Sesi milik CS sendiri; dengan alasan, diaudit tanpa data pribadi | Tidak | Tidak | Tidak | Tidak |
 | Unggah dan lihat foto barang | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
 | Pilih meja kerja (satu CS per meja; pindah meja mengosongkan tablet meja lama) | Ya | Ya | Tidak | Tidak | Tidak | Tidak |
 | Ubah nama meja, lepas atau pasang akun tablet pada meja | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Tampilkan sesi pada tablet pelanggan di meja | Sesi sendiri di meja yang dipilih | Sesi sendiri di meja yang dipilih | Tidak | Tidak | Akun tablet yang terikat ke meja; tanpa kode. Tablet melihat nomor, meja, tahap, keperluan, jumlah barang dibawa, barang dan hasil pemeriksaan | Tidak |
-| Cari dan alihkan penanggung jawab sesi | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Cari dan alihkan penanggung jawab sesi (halaman Pengalihan sesi) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Terbitkan dan lihat riwayat harga acuan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Lihat harga acuan terbaru | Ya | Ya | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya |
 | Lihat ringkasan antrean admin | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Pelayanan berjalan semua CS (nomor, nama CS, meja, tablet, tahap, durasi; tanpa identitas pelanggan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Meja kerja dashboard: nomor berikutnya per jalur dan pelayanan aktif | Ya, melalui GraphQL (dashboard admin tidak menampilkannya) | Ya; pelayanan aktif hanya milik sendiri | Tidak | Tidak | Tidak | Tidak |
 | Kelola stok manual dan lihat riwayat | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
-| Simpan, lihat, dan tetapkan naskah persetujuan pemeriksaan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Simpan, lihat, dan tetapkan naskah persetujuan pemeriksaan (halaman Naskah persetujuan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Siapkan penjelasan pemeriksaan untuk tablet | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tidak | Tidak |
 | Lihat keputusan pemeriksaan | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tablet yang terpasang | Tidak |
 | Lihat riwayat permintaan dan naskah pemeriksaan | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tidak | Tidak |

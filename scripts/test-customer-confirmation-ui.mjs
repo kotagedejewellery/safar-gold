@@ -1,8 +1,7 @@
 // Browser check of the customer confirmation on the desk tablet: the CS saves the identity and sends a request,
 // the tablet shows the identity with a masked NIK, the customer confirms it and answers the WhatsApp question,
 // the identity leaves the tablet, and the CS form shows the confirmation with the tablet answer.
-// It uses the fixed synthetic desk "Meja Uji Tablet" and its tablet account (see test-desk-tablet-ui.mjs, which
-// registers them), issues one queue number of its own and cancels it afterwards; run it on a local or disposable database.
+// It uses the fixed local desk and its tablet account from `npm run seed:local-accounts`, issues one queue number of its own and cancels it afterwards; run it on a local or disposable database.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { waitForLoginHydration } from './ui-login-hydration.mjs';
@@ -10,7 +9,7 @@ import { waitForLoginHydration } from './ui-login-hydration.mjs';
 const origin = new URL(process.env.SAFAR_UI_TEST_URL ?? 'http://127.0.0.1:4178');
 if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(origin.hostname)) throw new Error('Loopback test server required');
 const { SAFAR_UI_CS_EMAIL: csEmail, SAFAR_UI_CS_PASSWORD: csPassword } = process.env;
-if (!csEmail || !csPassword) throw new Error('Provide a synthetic CS account via SAFAR_UI_CS_EMAIL and SAFAR_UI_CS_PASSWORD');
+if (!csEmail || !csPassword || !process.env.SAFAR_UI_TABLET_EMAIL || !process.env.SAFAR_UI_TABLET_PASSWORD) throw new Error('Provide the fixed CS and tablet accounts via SAFAR_UI_CS_* and SAFAR_UI_TABLET_* (npm run seed:local-accounts)');
 const cs = `safar-confirm-cs-${randomUUID()}`, tb = `safar-confirm-tablet-${randomUUID()}`;
 const runner = (s) => (...a) => { const r = spawnSync(process.env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', s, ...a], { encoding: 'utf8', windowsHide: true }); if (r.error) throw r.error; if (r.status) throw new Error(`Browser command failed: ${a.join(' ').slice(0, 120)}: ${r.stdout}${r.stderr}`); return r.stdout; };
 const runCs = runner(cs), runTb = runner(tb);
@@ -23,8 +22,8 @@ let id, original;
 try {
 	login(runCs, csEmail, csPassword, '/admin');
 	const my = gql('{ myDesk { desk { id } desks { id label } } }').myDesk; original = my.desk?.id ?? null;
-	gql('mutation($d: ID) { selectMyDesk(deskId: $d) { desk { label } } }', { d: my.desks.find((d) => d.label === 'Meja Uji Tablet').id });
-	login(runTb, 'desk-tablet-ui@example.test', 'synthetic-tablet-ui-2026', '/pelanggan');
+	gql('mutation($d: ID) { selectMyDesk(deskId: $d) { desk { label } } }', { d: my.desks.find((d) => d.label === (process.env.SAFAR_UI_DESK_LABEL ?? 'Meja 1')).id });
+	login(runTb, process.env.SAFAR_UI_TABLET_EMAIL, process.env.SAFAR_UI_TABLET_PASSWORD, '/pelanggan');
 	id = randomUUID();
 	gql('mutation($id: ID!) { issueTicket(id: $id, lane: lm) { number } }', { id }); gql('mutation($id: ID!) { callTicket(id: $id) { id } }', { id }); gql('mutation($t: ID!) { openServiceSession(ticketId: $t) { ticket_id } }', { t: id });
 	gql('mutation($t: ID!, $i: ID!) { placeSessionAtMyDesk(ticketId: $t, id: $i) { desk_label } }', { t: id, i: randomUUID() });

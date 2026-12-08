@@ -8,7 +8,7 @@ import { currentVideo, listVideos, publishVideo, resolveVideoUpload, uploadVideo
 import { GET, POST } from '../../routes/api/portrait-videos/+server';
 import { GET as videoFile } from '../../routes/api/portrait-video/[id]/+server';
 
-const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 describe.skipIf(!local)('portrait video publication', () => {
 	afterAll(async () => { await authPool.end(); });
 	it('restricts management to admin and rejects cross-origin uploads', async () => {

@@ -20,7 +20,7 @@ export async function saveItemPhoto(pool: Pool, ticketId: string, actorId: strin
 	try {
 	await client.query('BEGIN');
 	await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [id.toLowerCase()]);
-	const owner = await client.query('SELECT 1 FROM service_sessions WHERE ticket_id = $1 AND owner_id = $2 AND cancelled_at IS NULL FOR SHARE', [ticketId, actorId]);
+	const owner = await client.query('SELECT 1 FROM service_sessions WHERE ticket_id = $1 AND owner_id = $2 AND cancelled_at IS NULL AND completed_at IS NULL FOR SHARE', [ticketId, actorId]);
 	if (!owner.rowCount) throw new Error('Photo unavailable');
 	const cancelled = await client.query('SELECT 1 FROM photo_request_cancellations WHERE id = $1', [id]);
 	if (cancelled.rowCount) throw new Error('Photo request cancelled');

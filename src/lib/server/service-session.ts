@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { isSessionPaid, refuseWhenPaid } from './payment-lock';
 import { advanceStage } from './service-stage';
 import { discoverySources, goldOwnerships, validChoice } from '../intake-options';
 
@@ -29,7 +30,7 @@ export async function openServiceSession(pool: Pool, ticketId: string, ownerId: 
 export async function listServiceSessions(pool: Pool, ownerId: string, after: string | null) {
 	if (after && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(after)) throw new Error('Invalid cursor');
 	const result = await pool.query(
-		`SELECT s.ticket_id, s.started_at::text AS started_at, t.lane, t.number, t.service_date::text AS service_date, s.cancelled_at IS NOT NULL AS cancelled
+		`SELECT s.ticket_id, s.started_at::text AS started_at, t.lane, t.number, t.service_date::text AS service_date, s.cancelled_at IS NOT NULL AS cancelled, s.completed_at IS NOT NULL AS completed
 		 FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id
 		 WHERE s.owner_id = $1 AND ($2::uuid IS NULL OR (s.started_at, s.ticket_id) < (
 			SELECT started_at, ticket_id FROM service_sessions WHERE ticket_id = $2 AND owner_id = $1
@@ -41,7 +42,7 @@ export async function listServiceSessions(pool: Pool, ownerId: string, after: st
 
 export async function findServiceSession(pool: Pool, ownerId: string, date: string, lane: string, number: number) {
 	if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date) || date.startsWith('0000') || !Number.isFinite(Date.parse(`${date}T00:00:00Z`)) || new Date(`${date}T00:00:00Z`).toISOString().slice(0, 10) !== date || !['lm', 'perhiasan'].includes(lane) || !Number.isInteger(number) || number < 1 || number > 2147483647) throw new Error('Invalid session search');
-	const result = await pool.query(`SELECT s.ticket_id, s.started_at::text AS started_at, t.lane, t.number, t.service_date::text AS service_date, s.cancelled_at IS NOT NULL AS cancelled
+	const result = await pool.query(`SELECT s.ticket_id, s.started_at::text AS started_at, t.lane, t.number, t.service_date::text AS service_date, s.cancelled_at IS NOT NULL AS cancelled, s.completed_at IS NOT NULL AS completed
 		FROM queue_tickets t JOIN service_sessions s ON s.ticket_id = t.id
 		WHERE s.owner_id = $1 AND t.service_date = $2::date AND t.lane = $3 AND t.number = $4`, [ownerId, date, lane, number]);
 	return result.rows[0] ?? null;
@@ -52,7 +53,7 @@ export async function getServiceIntake(pool: Pool, ticketId: string, ownerId: st
 	const result = await pool.query(
 		`SELECT s.ticket_id, t.lane, t.number, t.service_date::text AS service_date,
 		 s.discovery_source, s.gold_ownership, s.item_count, s.intake_version, s.transaction_intent,
-		 s.cancelled_at::text AS cancelled_at, s.cancel_reason
+		 s.cancelled_at::text AS cancelled_at, s.cancel_reason, s.completed_at::text AS completed_at
 		 FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id
 		 WHERE s.ticket_id = $1 AND s.owner_id = $2`, [ticketId, ownerId]
 	);
@@ -61,13 +62,20 @@ export async function getServiceIntake(pool: Pool, ticketId: string, ownerId: st
 
 export async function saveTransactionIntent(pool: Pool, ticketId: string, ownerId: string, intent: string | null, version: number) {
 	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ticketId) || (intent !== null && !['customer_buys', 'customer_sells'].includes(intent)) || !Number.isInteger(version) || version < 0) throw new Error('Invalid transaction intent');
-	const result = await pool.query(
-		`UPDATE service_sessions SET transaction_intent = $3, intake_version = intake_version + 1
-		 WHERE ticket_id = $1 AND owner_id = $2 AND intake_version = $4 AND cancelled_at IS NULL
-		 RETURNING transaction_intent, intake_version`, [ticketId, ownerId, intent, version]
-	);
-	if (!result.rows.length) throw new Error('Session unavailable or changed');
-	return result.rows[0];
+	const client = await pool.connect();
+	try {
+		await client.query('BEGIN');
+		await refuseWhenPaid(client, ticketId);
+		const result = await client.query(
+			`UPDATE service_sessions SET transaction_intent = $3, intake_version = intake_version + 1
+			 WHERE ticket_id = $1 AND owner_id = $2 AND intake_version = $4 AND cancelled_at IS NULL AND completed_at IS NULL
+			 RETURNING transaction_intent, intake_version`, [ticketId, ownerId, intent, version]
+		);
+		if (!result.rows.length) throw new Error('Session unavailable or changed');
+		await client.query('COMMIT');
+		return result.rows[0];
+	} catch (error) { await client.query('ROLLBACK'); throw error; }
+	finally { client.release(); }
 }
 
 export async function saveServiceIntake(pool: Pool, ticketId: string, ownerId: string, input: { discovery_source: string | null; gold_ownership: string | null; item_count: number | null; intake_version: number }) {
@@ -83,7 +91,7 @@ export async function saveServiceIntake(pool: Pool, ticketId: string, ownerId: s
 		await client.query('BEGIN');
 		const result = await client.query(
 			`UPDATE service_sessions SET discovery_source = $3, gold_ownership = $4, item_count = $5, intake_version = intake_version + 1
-			 WHERE ticket_id = $1 AND owner_id = $2 AND intake_version = $6 AND cancelled_at IS NULL
+			 WHERE ticket_id = $1 AND owner_id = $2 AND intake_version = $6 AND cancelled_at IS NULL AND completed_at IS NULL
 			 RETURNING ticket_id, discovery_source, gold_ownership, item_count, intake_version`,
 			[ticketId, ownerId, discovery_source, gold_ownership, item_count, intake_version]
 		);
@@ -102,6 +110,10 @@ export async function cancelServiceSession(pool: Pool, ticketId: string, ownerId
 	const client = await pool.connect();
 	try {
 		await client.query('BEGIN');
+		await client.query('SELECT 1 FROM service_sessions WHERE ticket_id = $1 AND owner_id = $2 FOR NO KEY UPDATE', [ticketId, ownerId]);
+		// A paid transaction cannot be cancelled here; Finance first cancels its confirmation.
+		if (await isSessionPaid(client, ticketId)) throw new Error('Payment confirmed');
+		if ((await client.query('SELECT 1 FROM service_sessions WHERE ticket_id = $1 AND completed_at IS NOT NULL', [ticketId])).rowCount) throw new Error('Service completed');
 		const result = await client.query(
 			`UPDATE service_sessions SET cancelled_at = COALESCE(cancelled_at, now()), cancelled_by = COALESCE(cancelled_by, $2), cancel_reason = COALESCE(cancel_reason, $3)
 			 WHERE ticket_id = $1 AND owner_id = $2
@@ -111,6 +123,26 @@ export async function cancelServiceSession(pool: Pool, ticketId: string, ownerId
 		await client.query('UPDATE service_desk_assignments SET released_at = now() WHERE ticket_id = $1 AND released_at IS NULL', [ticketId]);
 		await client.query('COMMIT');
 		return result.rows[0];
+	} catch (error) { await client.query('ROLLBACK'); throw error; }
+	finally { client.release(); }
+}
+
+// The session's CS completes a service once Finance has confirmed its payment. The session becomes read-only like a
+// cancelled one, its desk is released (ending the customer tablet's access) and the confirmation can no longer be
+// cancelled. Repeating the request after it succeeded returns the same result.
+export async function completeServiceSession(pool: Pool, ticketId: string, ownerId: string) {
+	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ticketId)) throw new Error('Invalid ticket identifier');
+	const client = await pool.connect();
+	try {
+		await client.query('BEGIN');
+		const session = await client.query('SELECT cancelled_at, completed_at::text AS completed_at FROM service_sessions WHERE ticket_id = $1 AND owner_id = $2 FOR NO KEY UPDATE', [ticketId, ownerId]);
+		if (!session.rows.length || session.rows[0].cancelled_at) throw new Error('Session unavailable');
+		if (session.rows[0].completed_at) { await client.query('COMMIT'); return { status: 'completed', completed_at: session.rows[0].completed_at }; }
+		if (!(await isSessionPaid(client, ticketId))) { await client.query('COMMIT'); return { status: 'not_paid', completed_at: null }; }
+		const result = await client.query('UPDATE service_sessions SET completed_at = now(), completed_by = $2 WHERE ticket_id = $1 RETURNING completed_at::text AS completed_at', [ticketId, ownerId]);
+		await client.query('UPDATE service_desk_assignments SET released_at = now() WHERE ticket_id = $1 AND released_at IS NULL', [ticketId]);
+		await client.query('COMMIT');
+		return { status: 'completed', completed_at: result.rows[0].completed_at };
 	} catch (error) { await client.query('ROLLBACK'); throw error; }
 	finally { client.release(); }
 }

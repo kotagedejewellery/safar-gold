@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { advanceStage } from './service-stage';
+import { refuseWhenPaid } from './payment-lock';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -18,8 +19,9 @@ export async function addServiceItem(pool: Pool, ticketId: string, ownerId: stri
 	const client = await pool.connect();
 	try {
 	await client.query('BEGIN');
+	await refuseWhenPaid(client, ticketId);
 	const result = await client.query(
-		`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $2 AND owner_id = $4 AND cancelled_at IS NULL FOR NO KEY UPDATE)
+		`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $2 AND owner_id = $4 AND cancelled_at IS NULL AND completed_at IS NULL FOR NO KEY UPDATE)
 		 INSERT INTO service_items (id, ticket_id, description)
 		 SELECT $1, ticket_id, $3 FROM owned
 		 ON CONFLICT (id) DO UPDATE SET id = service_items.id

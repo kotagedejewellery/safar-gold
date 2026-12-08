@@ -6,7 +6,7 @@ import { addInspectionNote } from './inspection';
 import { saveServiceIntake } from './service-session';
 import { advanceStageNow, getServiceStage, saveServiceStage } from './service-stage';
 
-const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
 describe.skipIf(!local)('automatic service stage', () => {
 	afterAll(async () => { await authPool.end(); });

@@ -41,7 +41,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 			whatsapp_consent = CASE WHEN $7 THEN $8::boolean ELSE whatsapp_consent END,
 			whatsapp_consent_at = CASE WHEN NOT $7 THEN whatsapp_consent_at WHEN $8::boolean IS NULL THEN NULL WHEN whatsapp_consent IS NOT DISTINCT FROM $8::boolean THEN whatsapp_consent_at ELSE now() END,
 			whatsapp_consent_by = CASE WHEN NOT $7 THEN whatsapp_consent_by WHEN $8::boolean IS NULL THEN NULL WHEN whatsapp_consent IS NOT DISTINCT FROM $8::boolean THEN whatsapp_consent_by ELSE $2 END
-			WHERE ticket_id = $1 AND owner_id = $2 AND identity_version = $6 AND cancelled_at IS NULL RETURNING ticket_id, identity_version
+			WHERE ticket_id = $1 AND owner_id = $2 AND identity_version = $6 AND cancelled_at IS NULL AND completed_at IS NULL RETURNING ticket_id, identity_version
 		), recorded AS (
 			INSERT INTO whatsapp_consent_events (ticket_id, consent, recorded_by, wording_version)
 			SELECT updated.ticket_id, $8::boolean, $2, CASE WHEN $8::boolean IS NULL THEN NULL ELSE $9 END FROM updated, previous WHERE $7 AND previous.whatsapp_consent IS DISTINCT FROM $8::boolean

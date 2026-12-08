@@ -5,7 +5,7 @@ import { auth, authPool } from './auth';
 import { yoga } from './graphql';
 import { findServiceSession } from './service-session';
 
-const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 describe.skipIf(!local)('session search', () => {
 	afterAll(async () => { await authPool.end(); });
 	it('matches ticket date, lane, number and owner without exposing other sessions', async () => {
@@ -13,7 +13,7 @@ describe.skipIf(!local)('session search', () => {
 		try {
 			await client.query('BEGIN');
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, service_date date, lane text, number int) ON COMMIT DROP');
-			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, started_at timestamptz, cancelled_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, started_at timestamptz, cancelled_at timestamptz, completed_at timestamptz) ON COMMIT DROP');
 			const ids = Array.from({ length: 4 }, () => randomUUID());
 			await client.query("INSERT INTO queue_tickets VALUES ($1, '2026-01-01', 'lm', 1), ($2, '2026-01-01', 'perhiasan', 1), ($3, '2026-01-02', 'lm', 1), ($4, '2026-01-01', 'lm', 2)", ids);
 			await client.query("INSERT INTO service_sessions VALUES ($1, 'owner', now()), ($2, 'other', now()), ($3, 'owner', now())", ids.slice(0, 3));

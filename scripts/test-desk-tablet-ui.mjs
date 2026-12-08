@@ -1,8 +1,8 @@
 // Browser check of the desk tablet flow without a pairing code: an administrator registers a desk and its
 // customer tablet account, the CS selects that desk on the dashboard, a started service appears on the tablet
 // by itself, releasing the desk returns the tablet to its welcome screen, and staff sign it out with its password.
-// It reuses one fixed synthetic desk and tablet account and issues one queue number of its own; run it on a
-// local or disposable database.
+// It uses the fixed local desk and tablet account from `npm run seed:local-accounts` and issues one queue
+// number of its own; run it on a local or disposable database.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { waitForLoginHydration } from './ui-login-hydration.mjs';
@@ -11,8 +11,9 @@ const origin = new URL(process.env.SAFAR_UI_TEST_URL ?? 'http://127.0.0.1:4178')
 if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(origin.hostname)) throw new Error('Loopback test server required');
 const { SAFAR_UI_CS_EMAIL: csEmail, SAFAR_UI_CS_PASSWORD: csPassword, SAFAR_UI_ADMIN_EMAIL: adminEmail, SAFAR_UI_ADMIN_PASSWORD: adminPassword } = process.env;
 if (!csEmail || !csPassword || !adminEmail || !adminPassword) throw new Error('Provide synthetic accounts via SAFAR_UI_CS_EMAIL, SAFAR_UI_CS_PASSWORD, SAFAR_UI_ADMIN_EMAIL and SAFAR_UI_ADMIN_PASSWORD');
-const desk = 'Meja Uji Tablet';
-const tablet = { email: 'desk-tablet-ui@example.test', password: 'synthetic-tablet-ui-2026' };
+const desk = process.env.SAFAR_UI_DESK_LABEL ?? 'Meja 1';
+const tablet = { email: process.env.SAFAR_UI_TABLET_EMAIL, password: process.env.SAFAR_UI_TABLET_PASSWORD };
+if (!tablet.email || !tablet.password) throw new Error('Provide the fixed tablet account via SAFAR_UI_TABLET_EMAIL and SAFAR_UI_TABLET_PASSWORD (npm run seed:local-accounts)');
 const sessions = { admin: `safar-desk-admin-${randomUUID()}`, cs: `safar-desk-cs-${randomUUID()}`, tablet: `safar-desk-tablet-${randomUUID()}` };
 
 function browser(session, ...args) {
@@ -51,28 +52,13 @@ const choose = (run, selector, text) => run('eval', `(() => { const s = document
 const tabletText = () => parse(runTablet('eval', 'JSON.stringify(document.querySelector("main").textContent)'));
 
 try {
-	// Administrator: one desk and one tablet account for it (kept between runs).
+	// Administrator: the desk page lists the fixed desk with its tablet and offers renaming and taking the tablet off.
 	login(runAdmin, adminEmail, adminPassword, '/admin');
-	runAdmin('open', new URL('/admin/users', origin).href);
-	runAdmin('wait', '.desks');
-	if (!parse(runAdmin('eval', `JSON.stringify([...document.querySelectorAll('.desks td:first-child')].some((cell) => cell.textContent.trim() === ${JSON.stringify(desk)}))`))) {
-		runAdmin('fill', '.desk-form input[name="label"]', desk);
-		runAdmin('click', '.desk-form button');
-		runAdmin('wait', '--text', `${desk} ditambahkan.`);
-	}
-	const hasTablet = parse(runAdmin('eval', `JSON.stringify([...document.querySelectorAll('.desks tr')].some((row) => row.cells[0]?.textContent.trim() === ${JSON.stringify(desk)} && row.cells[1]?.textContent.trim() !== 'Belum ada'))`));
-	if (!hasTablet) {
-		runAdmin('fill', 'input[name="name"]', 'Tablet Meja Uji');
-		runAdmin('fill', 'input[name="email"]', tablet.email);
-		runAdmin('fill', 'input[name="password"]', tablet.password);
-		choose(runAdmin, 'select[name="role"]', 'Tablet pelanggan');
-		runAdmin('wait', 'select[name="deskId"]');
-		choose(runAdmin, 'select[name="deskId"]', desk);
-		runAdmin('click', 'form button[type="submit"]');
-		runAdmin('wait', '--text', 'Akun berhasil dibuat.');
-	}
-	// Each desk row offers renaming and taking its tablet off the desk.
-	if (!parse(runAdmin('eval', `JSON.stringify([...document.querySelectorAll('.desks tr')].some((row) => row.cells[0]?.textContent.trim() === ${JSON.stringify(desk)} && row.textContent.includes('Ubah nama') && row.textContent.includes('Lepas tablet')))`))) throw new Error('Desk row actions missing');
+	runAdmin('open', new URL('/admin/meja', origin).href);
+	runAdmin('wait', '.desk-form');
+	const deskRow = `[...document.querySelectorAll('tbody tr')].find((row) => row.cells[0]?.textContent.trim() === ${JSON.stringify(desk)})`;
+	if (!parse(runAdmin('eval', `JSON.stringify(Boolean(${deskRow}))`))) throw new Error(`${desk} is missing; run npm run seed:local-accounts`);
+	if (!parse(runAdmin('eval', `JSON.stringify(${deskRow}.cells[1].textContent.includes('Terpasang') && ${deskRow}.textContent.includes('Ubah nama') && ${deskRow}.textContent.includes('Lepas tablet'))`))) throw new Error('Desk row must show its active tablet with rename and take-off actions');
 
 	// Tablet: signs in once and waits at the desk's welcome screen; there is no code to enter.
 	login(runTablet, tablet.email, tablet.password, '/pelanggan');
@@ -153,7 +139,7 @@ try {
 	runTablet('wait', '--url', '**/login');
 	runTablet('open', new URL('/pelanggan', origin).href);
 	runTablet('wait', '--url', '**/login');
-	console.log('Desk tablet UI passed: admin registers a desk and its tablet account, tablet signs in once and waits at its desk, CS selects the desk, a started service appears on the tablet without a code, short network drop keeps the service with a reconnecting mark and a long one hides it until it recovers, release and placement follow the desk, 390px layout, staff sign-out with the tablet password.');
+	console.log('Desk tablet UI passed: admin sees the desk with its tablet on Meja & tablet, tablet signs in once and waits at its desk, CS selects the desk, a started service appears on the tablet without a code, short network drop keeps the service with a reconnecting mark and a long one hides it until it recovers, release and placement follow the desk, 390px layout, staff sign-out with the tablet password.');
 } finally {
 	try { graphql('mutation { selectMyDesk(deskId: null) { desk { id } } }'); } catch { /* the CS may not be signed in */ }
 	for (const session of Object.values(sessions)) browser(session, 'close');

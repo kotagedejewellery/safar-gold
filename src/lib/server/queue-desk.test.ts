@@ -5,7 +5,7 @@ import { auth, authPool } from './auth';
 import { yoga } from './graphql';
 import { adminActiveServices, myQueueDesk } from './queue';
 
-const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
 describe.skipIf(!local)('CS queue desk', () => {
 	afterAll(async () => { await authPool.end(); });
@@ -14,7 +14,7 @@ describe.skipIf(!local)('CS queue desk', () => {
 		try {
 			await client.query('BEGIN');
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text, number int, status text, service_date date, called_by text) ON COMMIT DROP');
-			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, service_stage text, customer_name text, customer_phone text, started_at timestamptz DEFAULT now(), cancelled_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, service_stage text, customer_name text, customer_phone text, started_at timestamptz DEFAULT now(), cancelled_at timestamptz, completed_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE queue_call_events (ticket_id uuid, called_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE service_desk_assignments (id uuid, ticket_id uuid, desk_label text, released_at timestamptz, assigned_at timestamptz DEFAULT now()) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE customer_pairings (desk_assignment_id uuid, device_hash text, device_expires_at timestamptz) ON COMMIT DROP');
@@ -64,7 +64,7 @@ describe.skipIf(!local)('CS queue desk', () => {
 		try {
 			await client.query('BEGIN');
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text, number int, status text, service_date date, called_by text) ON COMMIT DROP');
-			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, service_stage text, customer_name text, started_at timestamptz DEFAULT now(), cancelled_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, service_stage text, customer_name text, started_at timestamptz DEFAULT now(), cancelled_at timestamptz, completed_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE queue_call_events (ticket_id uuid, called_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE service_desk_assignments (id uuid, ticket_id uuid, desk_label text, released_at timestamptz, assigned_at timestamptz DEFAULT now()) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE customer_pairings (desk_assignment_id uuid, device_hash text, device_expires_at timestamptz) ON COMMIT DROP');

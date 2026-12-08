@@ -6,7 +6,7 @@ import { openServiceSession } from '../../../lib/server/service-session';
 import { addServiceItem } from '../../../lib/server/service-items';
 import { GET, POST } from './+server';
 
-const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
 async function signIn(role: 'admin' | 'cs' | 'finance' | 'kiosk') {
 	const email = `${randomUUID()}@example.test`;

@@ -20,16 +20,15 @@
 </script>
 
 <section class="history" aria-label={`Riwayat ${ticketNumber}`}>
-	<h3>Riwayat {ticketNumber}</h3>
+	<h3 id="queue-history-title">Riwayat {ticketNumber}</h3>
 	{#if error}<p role="alert">{error}</p>{:else if loading}<p>Memuat riwayat…</p>{:else if events.length === 0}<p>Belum ada tindakan yang dicatat.</p>{:else}
 		<ol>{#each events as event (event.event_id)}<li><strong>{labels[event.action] ?? 'Tindakan antrean'}</strong><span>{event.actor_name} · {new Date(event.occurred_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</span></li>{/each}</ol>
 	{/if}
-	<div class="actions">{#if cursors.length > 1 || nextCursor}<button disabled={loading || cursors.length === 1} onclick={() => load(cursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {cursors.length}</span><button disabled={loading || !nextCursor} onclick={() => nextCursor && load([...cursors, nextCursor])}>Berikutnya</button>{/if}<button disabled={loading} onclick={() => load([null])}>Muat ulang</button></div>
+	<div class="actions">{#if cursors.length > 1 || nextCursor}<button class="secondary" disabled={loading || cursors.length === 1} onclick={() => load(cursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {cursors.length}</span><button class="secondary" disabled={loading || !nextCursor} onclick={() => nextCursor && load([...cursors, nextCursor])}>Berikutnya</button>{/if}<button class="secondary" disabled={loading} onclick={() => load([null])}>Muat ulang</button></div>
 </section>
 
 <style>
-	.history { margin-top: 24px; padding: 20px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
-	h3 { margin: 0; font: 1.25rem 'Safar Playfair', Georgia, serif; }
+		h3 { margin: 0; padding: 8px 88px 0 0; font: 1.25rem 'Safar Playfair', Georgia, serif; }
 	p, span { color: #606060; line-height: 1.5; }
 	ol { margin: 16px 0; padding-left: 24px; }
 	li { padding: 8px 0; }

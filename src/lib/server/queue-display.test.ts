@@ -6,7 +6,7 @@ import { callTicket, publicQueueDisplay, recallTicket } from './queue';
 // The public display shows only the latest call per lane, which other test files change while running in
 // parallel. These checks run on one connection whose temporary tables shadow the shared ones, so no other
 // test can become the latest call between an action and its assertion.
-const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 describe.skipIf(!local)('public queue display', () => {
 	it('shows the latest call per lane with only its active desk, and a recall makes a ticket latest again', async () => {
 		const client = new Client({ connectionString: process.env.DATABASE_URL });

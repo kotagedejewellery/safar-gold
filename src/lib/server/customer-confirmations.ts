@@ -21,7 +21,7 @@ export async function requestCustomerConfirmation(pool: Pool, actor: string, inp
 	try {
 		await client.query('BEGIN');
 		const session = await client.query(`SELECT owner_id, identity_version, customer_name, customer_phone FROM service_sessions
-			WHERE ticket_id = $1 AND cancelled_at IS NULL FOR NO KEY UPDATE`, [ticketId]);
+			WHERE ticket_id = $1 AND cancelled_at IS NULL AND completed_at IS NULL FOR NO KEY UPDATE`, [ticketId]);
 		if (!session.rowCount || session.rows[0].owner_id !== actor) throw new Error('Session unavailable');
 		const saved = await client.query('SELECT ticket_id, identity_version, created_by FROM customer_confirmation_requests WHERE id = $1', [id]);
 		if (saved.rowCount) {
@@ -96,7 +96,7 @@ export async function answerCustomerConfirmation(pool: Pool, token: string, tabl
 	try {
 		await client.query('BEGIN');
 		const session = await client.query(`SELECT s.ticket_id, s.identity_version FROM service_sessions s JOIN customer_confirmation_requests r ON r.ticket_id = s.ticket_id
-			WHERE r.id = $1 AND s.cancelled_at IS NULL FOR UPDATE OF s`, [requestId]);
+			WHERE r.id = $1 AND s.cancelled_at IS NULL AND s.completed_at IS NULL FOR UPDATE OF s`, [requestId]);
 		if (!session.rowCount) throw new Error('Request unavailable');
 		const { ticket_id: ticketId, identity_version: version } = session.rows[0];
 		const answered = await client.query('SELECT identity_correct, whatsapp_consent FROM customer_confirmation_answers WHERE request_id = $1', [requestId]);

@@ -3,7 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
 
 const url = process.env.DATABASE_URL;
-const isLocal = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(url ?? '');
+const isLocal = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(url ?? '');
 
 describe.skipIf(!isLocal)('authentication on the dedicated local database', () => {
 	afterAll(async () => { await authPool.end(); });

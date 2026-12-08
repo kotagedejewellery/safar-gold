@@ -15,7 +15,7 @@ import { saveNote } from './temporary-signed-notes';
 import { findTransferSession, transferSession } from './session-transfer';
 import { listTodayTicketPage, myQueueDesk, recallTicket } from './queue';
 
-const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]);
 
 describe.skipIf(!local)('session cancellation and payout account', () => {

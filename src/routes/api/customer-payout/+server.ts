@@ -1,9 +1,10 @@
 import { error, json } from '@sveltejs/kit';
 import { auth, authPool } from '../../../lib/server/auth';
+import { isSessionPaid } from '../../../lib/server/payment-lock';
 import type { RequestHandler } from './$types';
 
 // The customer's bank account for payouts when the customer sells. Only the CS who owns the session can read
-// or change it, like the customer identity; Finance access comes with the payment confirmation module.
+// or change it, like the customer identity. Finance reads it with the payment request; it is locked while paid.
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const headers = { 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff' };
 
@@ -35,11 +36,22 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	const number = rawNumber.replace(/[\s-]/g, '');
 	const empty = !bank.trim() && !number && !name.trim();
 	if (!empty && (bank.trim().length < 2 || bank.trim().length > 100 || !/^[0-9]{5,30}$/.test(number) || !name.trim() || name.trim().length > 200)) error(400, 'Isi nama bank, nomor rekening (5–30 angka) dan nama pemilik rekening, atau kosongkan ketiganya.');
-	const result = await authPool.query(
-		`UPDATE service_sessions SET payout_bank = $3, payout_account_number = $4, payout_account_name = $5, payout_version = payout_version + 1
-		 WHERE ticket_id = $1 AND owner_id = $2 AND payout_version = $6 AND cancelled_at IS NULL RETURNING payout_version AS version`,
-		[ticket, owner, empty ? null : bank.trim(), empty ? null : number, empty ? null : name.trim(), version]
-	);
-	if (!result.rowCount) error(409, 'Sesi tidak tersedia, sudah dibatalkan, atau data telah berubah. Muat ulang dan periksa kembali.');
+	// The session row is locked first; the paid check then sees a confirmation committed while waiting.
+	const client = await authPool.connect();
+	let result, paid = false;
+	try {
+		await client.query('BEGIN');
+		await client.query('SELECT 1 FROM service_sessions WHERE ticket_id = $1 FOR NO KEY UPDATE', [ticket]);
+		paid = await isSessionPaid(client, ticket);
+		result = paid ? null : await client.query(
+			`UPDATE service_sessions SET payout_bank = $3, payout_account_number = $4, payout_account_name = $5, payout_version = payout_version + 1
+			 WHERE ticket_id = $1 AND owner_id = $2 AND payout_version = $6 AND cancelled_at IS NULL AND completed_at IS NULL RETURNING payout_version AS version`,
+			[ticket, owner, empty ? null : bank.trim(), empty ? null : number, empty ? null : name.trim(), version]
+		);
+		await client.query('COMMIT');
+	} catch (cause) { await client.query('ROLLBACK'); throw cause; }
+	finally { client.release(); }
+	if (paid) error(409, 'Pembayaran sudah dikonfirmasi Finance, jadi rekening tidak dapat diubah. Minta Finance membatalkan konfirmasinya terlebih dahulu.');
+	if (!result?.rowCount) error(409, 'Sesi tidak tersedia, sudah dibatalkan, atau data telah berubah. Muat ulang dan periksa kembali.');
 	return json(result.rows[0], { headers });
 };

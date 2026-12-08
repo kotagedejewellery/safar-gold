@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { beforeNavigate, goto } from '$app/navigation';
+	import { afterNavigate, beforeNavigate, goto } from '$app/navigation';
 	import { page } from '$app/state';
-	import { setContext, tick } from 'svelte';
+	import { onMount, setContext, tick } from 'svelte';
 	import logo from '#lib/assets/safar-logo.webp';
 	import type { LayoutData } from './$types';
 	let { data, children }: { data: LayoutData; children: import('svelte').Snippet } = $props();
@@ -42,31 +42,55 @@
 	const links = [
 		{ href: '/admin', label: 'Dashboard', roles: ['admin', 'cs', 'finance'] },
 		{ href: '/admin/antrean', label: 'Antrean', roles: ['admin', 'cs'] },
+		{ href: '/admin/pengalihan-sesi', label: 'Pengalihan sesi', roles: ['admin'] },
 		{ href: '/admin/pelanggan', label: 'Pelanggan', roles: ['cs'] },
+		{ href: '/admin/pembayaran', label: 'Pembayaran', roles: ['finance', 'admin'] },
+		{ href: '/admin/tutup-kas', label: 'Tutup kas', roles: ['finance', 'admin'] },
 		{ href: '/admin/users', label: 'Pengguna', roles: ['admin'] },
+		{ href: '/admin/meja', label: 'Meja & tablet', roles: ['admin'] },
 		{ href: '/admin/harga', label: 'Harga acuan', roles: ['admin'] },
 		{ href: '/admin/stok', label: 'Stok manual', roles: ['admin'] },
-		{ href: '/admin/video', label: 'Video TV', roles: ['admin'] }
+		{ href: '/admin/naskah-persetujuan', label: 'Naskah persetujuan', roles: ['admin'] },
+		{ href: '/admin/video', label: 'Video TV', roles: ['admin'] },
+		// Reached from the account menu, not the sidebar.
+		{ href: '/admin/akun', label: 'Akun saya', roles: ['admin', 'cs', 'finance'] }
 	];
 	let current = $derived(links.findLast((link) => page.url.pathname === link.href || (link.href !== '/admin' && page.url.pathname.startsWith(`${link.href}/`)))?.label ?? 'Dashboard');
 	const groups = [
 		{ label: 'Dashboard', paths: ['/admin'] },
-		{ label: 'Operasional', paths: ['/admin/antrean'] },
+		{ label: 'Operasional', paths: ['/admin/antrean', '/admin/pengalihan-sesi'] },
 		{ label: 'Pelanggan', paths: ['/admin/pelanggan'] },
-		{ label: 'Pengelolaan', paths: ['/admin/harga', '/admin/stok'] },
+		{ label: 'Pembayaran', paths: ['/admin/pembayaran'] },
+		{ label: 'Tutup kas', paths: ['/admin/tutup-kas'] },
+		{ label: 'Pengelolaan', paths: ['/admin/harga', '/admin/stok', '/admin/naskah-persetujuan'] },
 		{ label: 'Media', paths: ['/admin/video'] },
-		{ label: 'Administrasi', paths: ['/admin/users'] }
+		{ label: 'Administrasi', paths: ['/admin/users', '/admin/meja'] }
 	];
+	// Finance sees how many payments wait, from any page; refreshed on navigation and every 30 seconds.
+	let pendingPayments = $state(0);
+	async function loadPendingPayments() {
+		if (data.user.role !== 'finance') return;
+		try {
+			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ financeSummary { pending } }' }) });
+			const result = await response.json();
+			if (response.ok && result.data) pendingPayments = result.data.financeSummary.pending;
+		} catch { /* the count stays as it was until the next refresh */ }
+	}
+	afterNavigate(() => { void loadPendingPayments(); });
+	onMount(() => {
+		if (data.user.role !== 'finance') return;
+		const timer = setInterval(() => { if (document.visibilityState === 'visible') void loadPendingPayments(); }, 30000);
+		return () => clearInterval(timer);
+	});
 	let navigation = $derived(groups.map(group => ({ ...group, items: links.filter(link => group.paths.includes(link.href) && link.roles.includes(data.user.role)) })).filter(group => group.items.length));
 	let activeGroup = $derived(navigation.find(group => group.items.some(link => link.label === current)));
 	let groupOverride = $state<string | null>(null);
 	let expandedGroup = $derived(groupOverride ?? (activeGroup && activeGroup.items.length > 1 ? activeGroup.label : ''));
-	let groupButton = $state<HTMLButtonElement>();
 	$effect(() => {
 		const path = page.url.pathname;
 		groupOverride = null;
 	});
-	async function collapseGroup() { groupOverride = ''; await tick(); groupButton?.focus(); }
+	async function collapseGroup() { const label = expandedGroup; groupOverride = ''; await tick(); document.querySelector<HTMLButtonElement>(`button.rail-control[aria-label="${label}"]`)?.focus(); }
 	async function signOut() {
 		if (signingOut) return;
 		if (!signedOut && !confirmDiscard()) return;
@@ -91,6 +115,11 @@
 						{:else if href === '/admin/users'}<circle cx="9" cy="8" r="3"/><path d="M3 20v-1a6 6 0 0 1 12 0v1M16 5a3 3 0 0 1 0 6m2 3a5 5 0 0 1 3 5v1"/>
 						{:else if href === '/admin/harga'}<path d="M20 13 13 20a2 2 0 0 1-2.8 0L4 13.8V4h9.8L20 10.2a2 2 0 0 1 0 2.8Z"/><circle cx="8.5" cy="8.5" r="1"/>
 						{:else if href === '/admin/stok'}<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>
+						{:else if href === '/admin/tutup-kas'}<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h4"/><path d="m14 16.5 1.5 1.5 3-3"/>
+						{:else if href === '/admin/pembayaran'}<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9.5v5M18 9.5v5"/>
+						{:else if href === '/admin/pengalihan-sesi'}<path d="M4 8h14l-3-3M20 16H6l3 3"/>
+						{:else if href === '/admin/naskah-persetujuan'}<path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/>
+						{:else if href === '/admin/meja'}<rect x="3" y="4" width="11" height="15" rx="1.5"/><path d="M8 16h1M17 9h4v10h-4zM3 22h18"/>
 						{:else}<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>{/if}
 					</svg>
 {/snippet}
@@ -111,12 +140,12 @@
 				{#each navigation as group}
 					<div class="nav-group">
 						{#if group.items.length === 1}
-							<a class="rail-control" href={group.items[0].href} aria-label={group.label} class:active={activeGroup?.label === group.label} aria-current={activeGroup?.label === group.label ? 'page' : undefined} onclick={() => menuOpen = false}>
-								{@render menuIcon(group.items[0].href)}<span class="nav-label">{group.label}</span>
+							<a class="rail-control" href={group.items[0].href} aria-label={group.label === 'Pembayaran' && pendingPayments ? `Pembayaran, ${pendingPayments} menunggu konfirmasi` : group.label} class:active={activeGroup?.label === group.label} aria-current={activeGroup?.label === group.label ? 'page' : undefined} onclick={() => menuOpen = false}>
+								{@render menuIcon(group.items[0].href)}<span class="nav-label">{group.label}</span>{#if group.label === 'Pembayaran' && pendingPayments}<span class="nav-badge" aria-hidden="true">{pendingPayments > 99 ? '99+' : pendingPayments}</span>{/if}
 							</a>
 						{:else}
-							<button class="rail-control" bind:this={groupButton} aria-label={group.label} class:active={activeGroup?.label === group.label} aria-expanded={expandedGroup === group.label} aria-controls="management-menu" onclick={() => groupOverride = expandedGroup === group.label ? '' : group.label}>
-								{@render menuIcon('/admin/stok')}<span class="nav-label">{group.label}</span><svg class="submenu-indicator" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 2 4 4-4 4" /></svg>
+							<button class="rail-control" aria-label={group.label} class:active={activeGroup?.label === group.label} aria-expanded={expandedGroup === group.label} aria-controls="management-menu" onclick={() => groupOverride = expandedGroup === group.label ? '' : group.label}>
+								{@render menuIcon(group.label === 'Pengelolaan' ? '/admin/stok' : group.items[0].href)}<span class="nav-label">{group.label}</span><svg class="submenu-indicator" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 2 4 4-4 4" /></svg>
 							</button>
 							{#if expandedGroup === group.label}
 								<section class="subpanel" id="management-menu" aria-label={group.label}>
@@ -138,7 +167,7 @@
 			<div class="heading"><button class="menu" bind:this={menuButton} aria-label="Buka menu" aria-controls="admin-menu" aria-expanded={menuOpen} onclick={openMenu}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button><div class="page-heading"><span class="crumb">Safar Gold <span>/</span> {#if activeGroup && activeGroup.items.length > 1}{activeGroup.label}<span>/</span>{/if}<strong aria-current="page">{current}</strong></span></div></div>
 			<details class="account" bind:this={accountDetails} bind:open={accountOpen}>
 				<summary class="account-trigger" bind:this={accountTrigger} aria-label={`Menu akun ${data.user.name}`}><span class="avatar" aria-hidden="true">{data.user.name.slice(0, 1).toUpperCase()}</span><span class="account-name">{data.user.name}<small>{data.user.role === 'cs' ? 'CS' : data.user.role === 'finance' ? 'Finance' : 'Admin'}</small></span><svg class="account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-				<div class="account-menu"><a href="/admin#keamanan" onclick={(event) => { accountOpen = false; if (page.url.pathname === '/admin' && page.url.hash === '#keamanan') { event.preventDefault(); const security = document.getElementById('keamanan') as HTMLDetailsElement | null; if (security) { security.open = true; security.scrollIntoView(); security.querySelector('summary')?.focus(); } } }}>Ubah kata sandi</a><button onclick={() => { accountOpen = false; signOutError = ''; logoutDialog.showModal(); }}>Keluar</button></div>
+				<div class="account-menu"><a href="/admin/akun" onclick={() => { accountOpen = false; }}>Akun saya</a><button onclick={() => { accountOpen = false; signOutError = ''; logoutDialog.showModal(); }}>Keluar</button></div>
 			</details>
 		</header>
 		<div class="content">{@render children()}</div>
@@ -174,6 +203,8 @@
 	.rail-control { position: relative; display: flex; align-items: center; justify-content: center; width: 52px; min-height: 48px; padding: 0; margin: 0 auto; border: 1px solid transparent; border-radius: 14px; color: #ede9e1; background: transparent; text-decoration: none; }
 	svg { width: 22px; height: 22px; flex-shrink: 0; }
 	.rail-control:hover { background: #344255; color: #fffdf8; }
+	.nav-badge { position: absolute; top: 2px; right: 2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: #c89116; color: #182332; font-size: .72rem; font-weight: 800; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+	.rail-control.active .nav-badge { background: #182332; color: #fffcf5; }
 	.rail-control[aria-expanded="true"] { border-color: var(--gold); }
 	.rail-control.active { background: var(--gold); color: #182332; border-radius: 12px; }
 	.rail-control.active:hover { background: #f0d99e; }
@@ -204,6 +235,8 @@
 	.sub-link[aria-current="page"]:hover { background: #405169; }
 	.workspace { min-width: 0; flex: 1; }
 	.topbar { position: sticky; top: 12px; z-index: 10; min-height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 24px; background: #fffcf5; color: #242321; border: 1px solid #e9e1d2; border-radius: 12px; }
+	/* The sticky bar sits 8–12px below the viewport edge; this strip in the page colour keeps scrolled content out of that gap. */
+	.topbar::before { content: ''; position: absolute; top: -13px; left: -1px; right: -1px; height: 12px; background: #f8f6f0; pointer-events: none; }
 	.heading { display: flex; align-items: center; gap: 12px; min-width: 0; }
 	.page-heading { display: grid; gap: 2px; min-width: 0; } .crumb strong { color: #182332; font-weight: 700; }
 	.crumb { font-size: .875rem; color: #625c53; line-height: 1.5; }

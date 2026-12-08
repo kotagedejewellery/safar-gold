@@ -37,7 +37,7 @@ export async function createInspectionConsentRequest(pool: Pool, actor: string, 
 	try {
 		await client.query('BEGIN');
 		await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`inspection-consent-request:${id}`]);
-		const session = await client.query(`SELECT s.owner_id, t.lane FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id WHERE s.ticket_id = $1 AND s.cancelled_at IS NULL FOR SHARE OF s`, [ticketId]);
+		const session = await client.query(`SELECT s.owner_id, t.lane FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id WHERE s.ticket_id = $1 AND s.cancelled_at IS NULL AND s.completed_at IS NULL FOR SHARE OF s`, [ticketId]);
 		if (!session.rowCount || session.rows[0].owner_id !== actor || session.rows[0].lane !== 'perhiasan') throw new Error('Session unavailable');
 		if ((await client.query('SELECT 1 FROM inspection_consent_request_cancellations WHERE id = $1', [id])).rowCount) throw new Error('Request cancelled');
 		const saved = await client.query('SELECT ticket_id, item_id, publication_id, action_description, created_by FROM inspection_consent_requests WHERE id = $1', [id]);

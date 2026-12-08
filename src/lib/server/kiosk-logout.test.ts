@@ -7,7 +7,7 @@ import { yoga } from './graphql';
 import { GET as kioskState } from '../../routes/kios/state/+server';
 import { POST as finishKioskRequest } from '../../routes/kios/request/+server';
 
-const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
 // Every number this file issues is tracked so the ones left waiting are cancelled afterwards.
 const issuedTickets = new Set<string>();

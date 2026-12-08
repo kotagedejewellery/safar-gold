@@ -1,16 +1,22 @@
 import type { Pool } from 'pg';
 import { reviewReadySql } from './service-stage';
+import { isSessionPaid } from './payment-lock';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const rupiah = /^[1-9]\d{0,11}$/;
 
 // Items and inspection notes are only ever added, so the ids of both describe the recorded data completely.
-const basisSql = (ticket: string) => `md5(COALESCE((SELECT string_agg(i.id::text || ':' || COALESCE((SELECT string_agg(n.id::text, ',' ORDER BY n.id)
+export const basisSql = (ticket: string) => `md5(COALESCE((SELECT string_agg(i.id::text || ':' || COALESCE((SELECT string_agg(n.id::text, ',' ORDER BY n.id)
 	FROM inspection_notes n WHERE n.item_id = i.id), ''), ';' ORDER BY i.id) FROM service_items i WHERE i.ticket_id = ${ticket}), ''))`;
 const latestInspectionsSql = (item: string) => `COALESCE((SELECT jsonb_agg(jsonb_build_object('phase', n.phase, 'kind', n.kind, 'status', n.status,
 	'weight_grams', n.weight_grams::text, 'purity_percent', n.purity_percent::text, 'customer_result', n.customer_result) ORDER BY n.phase, n.kind)
 	FROM (SELECT DISTINCT ON (phase, kind) phase, kind, status, weight_grams, purity_percent, customer_result
 		FROM inspection_notes WHERE item_id = ${item} ORDER BY phase, kind, created_at DESC, id DESC) n), '[]'::jsonb)`;
+
+// A new version may be saved (and a saved one stays current) only while the session is ready: when the customer buys,
+// once an item is recorded; when the customer sells, with the same readiness as Tinjau informasi.
+export const transactionReadySql = (s: string) => `((${s}.transaction_intent = 'customer_buys' AND EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id))
+	OR (${s}.transaction_intent = 'customer_sells' AND ${reviewReadySql(s)}))`;
 
 // The session's versions, newest first. A version is "current" only while it is the newest one, the session's
 // items, inspection notes and intent are still those it was saved from and the session is still ready; otherwise
@@ -19,8 +25,7 @@ const latestInspectionsSql = (item: string) => `COALESCE((SELECT jsonb_agg(jsonb
 export async function listTransactionVersions(pool: Pool, ticketId: string, ownerId: string) {
 	if (!uuid.test(ticketId)) throw new Error('Invalid session');
 	const session = await pool.query(`SELECT s.transaction_intent AS intent, s.cancelled_at IS NOT NULL AS cancelled, ${basisSql('s.ticket_id')} AS basis,
-		(s.transaction_intent = 'customer_buys' AND EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = s.ticket_id))
-			OR (s.transaction_intent = 'customer_sells' AND ${reviewReadySql('s')}) AS ready
+		${transactionReadySql('s')} AS ready
 		FROM service_sessions s WHERE s.ticket_id = $1 AND s.owner_id = $2`, [ticketId, ownerId]);
 	if (!session.rows.length) return null;
 	const { intent, cancelled, basis, ready } = session.rows[0];
@@ -53,7 +58,7 @@ export async function saveTransactionVersion(pool: Pool, ticketId: string, owner
 		const session = await client.query(`SELECT s.transaction_intent AS intent, o.id AS draft_id,
 			(s.transaction_intent = 'customer_buys') OR ${reviewReadySql('s')} AS ready
 			FROM service_sessions s LEFT JOIN order_drafts o ON o.ticket_id = s.ticket_id
-			WHERE s.ticket_id = $1 AND s.owner_id = $2 AND s.cancelled_at IS NULL FOR NO KEY UPDATE OF s`, [ticketId, ownerId]);
+			WHERE s.ticket_id = $1 AND s.owner_id = $2 AND s.cancelled_at IS NULL AND s.completed_at IS NULL FOR NO KEY UPDATE OF s`, [ticketId, ownerId]);
 		if (!session.rows.length) throw new Error('Session unavailable');
 		const existing = await client.query(`SELECT v.ticket_id, v.created_by, v.version,
 			(SELECT jsonb_object_agg(t.item_id::text, t.amount_rupiah::text) FROM transaction_version_items t WHERE t.version_id = v.id) AS amounts
@@ -69,6 +74,8 @@ export async function saveTransactionVersion(pool: Pool, ticketId: string, owner
 		const { intent, draft_id: draftId, ready } = session.rows[0];
 		if (!draftId || !intent) throw new Error('Draft unavailable');
 		const latest = (await client.query('SELECT COALESCE(max(version), 0) AS version FROM transaction_versions WHERE ticket_id = $1', [ticketId])).rows[0].version;
+		// Once Finance confirmed the payment, the amounts stay as paid until Finance cancels its confirmation.
+		if (await isSessionPaid(client, ticketId)) { await client.query('COMMIT'); return { status: 'paid', version: latest }; }
 		if (latest !== expectedVersion) { await client.query('COMMIT'); return { status: 'conflict', version: latest }; }
 		const items = await client.query(`SELECT i.id, i.description, ${latestInspectionsSql('i.id')} AS inspections
 			FROM service_items i WHERE i.ticket_id = $1 ORDER BY i.created_at, i.id`, [ticketId]);

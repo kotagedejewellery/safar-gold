@@ -6,13 +6,13 @@
 	type Lane = 'lm' | 'perhiasan';
 	type DeskLane = { lane: Lane; waiting: number; next_id: string | null; next_number: number | null };
 	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; session_started: boolean; desk_label: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; identity_complete: boolean };
-	type Session = { ticket_id: string; lane: Lane; number: number; service_date: string; cancelled: boolean };
+	type Session = { ticket_id: string; lane: Lane; number: number; service_date: string; cancelled: boolean; completed: boolean };
 	type Inspection = { id: string; ticket_id: string; lane: Lane; number: number; service_date: string; description: string; phase: 'initial' | 'revalidation'; kind: string };
 	type Called = { ticket_id: string; label: string };
 	type ServiceDesk = { id: string; label: string; has_tablet: boolean; held_by: string | null; showing: string | null };
 
 	const query = `{ myQueueDesk { lanes { lane waiting next_id next_number } active { ticket_id lane number service_date session_started desk_label tablet_connected service_stage identity_complete } }
-		myServiceSessions { sessions { ticket_id lane number service_date cancelled } nextCursor }
+		myServiceSessions { sessions { ticket_id lane number service_date cancelled completed } nextCursor }
 		myPendingInspections { inspections { id ticket_id lane number service_date description phase kind } nextCursor } }`;
 	const kinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
 	const laneNames: Record<Lane, string> = { lm: 'Logam mulia', perhiasan: 'Perhiasan' };
@@ -192,7 +192,7 @@
 			<section class="panel" aria-labelledby="desk-sessions-title">
 				<div class="panel-head"><h2 id="desk-sessions-title">Sesi saya</h2><a href="/admin/antrean#sesi-saya">Lihat semua</a></div>
 				{#if sessions.length === 0}<p class="empty">Belum ada sesi yang Anda mulai.</p>{:else}
-					<ul>{#each sessions.slice(0, 4) as session (session.ticket_id)}<li><strong>{number(session)}</strong><span>{laneNames[session.lane]} · {session.service_date}{session.cancelled ? ' · Dibatalkan' : ''}</span><a href={sessionHref(session.ticket_id)} aria-label={`Buka sesi ${number(session)} tanggal ${session.service_date}`}>Buka</a></li>{/each}</ul>
+					<ul>{#each sessions.slice(0, 4) as session (session.ticket_id)}<li><strong>{number(session)}</strong><span>{laneNames[session.lane]} · {session.service_date}{session.cancelled ? ' · Dibatalkan' : session.completed ? ' · Selesai' : ''}</span><a href={sessionHref(session.ticket_id)} aria-label={`Buka sesi ${number(session)} tanggal ${session.service_date}`}>Buka</a></li>{/each}</ul>
 					{#if moreSessions || sessions.length > 4}<p class="more">Sesi lainnya ada di halaman Antrean.</p>{/if}
 				{/if}
 			</section>

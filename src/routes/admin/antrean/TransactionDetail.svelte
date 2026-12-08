@@ -1,16 +1,23 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
-	import { sessionReadonly } from '../../../lib/session-readonly';
+	import { getContext, onMount } from 'svelte';
+	import { sessionCompleted, sessionReadonly } from '../../../lib/session-readonly';
 	const readonly = sessionReadonly();
+	const onCompleted = sessionCompleted();
+	const confirmAction = getContext<((message: string) => Promise<boolean>) | undefined>('safar-admin-confirm') ?? (async (message: string) => confirm(message));
 	type Inspection = { phase: 'initial' | 'validation'; kind: 'magnet' | 'weight' | 'water' | 'xrf'; status: 'pending' | 'recorded'; weight_grams: string | null; purity_percent: string | null };
 	type Item = { id: string; description: string; inspections: Inspection[] };
 	type Version = { id: string; version: number; intent: 'customer_buys' | 'customer_sells'; total_rupiah: string; created_at: string; author: string; status: 'current' | 'stale' | 'superseded';
 		items: { item_id: string; description: string; amount_rupiah: string; inspections: Inspection[] }[] };
-	type Detail = { ready: boolean; latest_version: number; versions: Version[] };
+	type PaymentEvent = { action: 'confirmed' | 'cancelled'; method: 'cash' | 'transfer' | null; reference: string | null; note: string | null; reason: string | null; actor_name: string; created_at: string };
+	type Payment = { id: string; invoice_number: string; version: number; status: 'pending' | 'paid' | 'outdated' | 'replaced'; submitted_at: string; completed_at: string | null; last_event: PaymentEvent | null };
+	type Detail = { ready: boolean; latest_version: number; versions: Version[]; payment: Payment | null };
 	type Pending = { id: string; expectedVersion: number; amounts: { itemId: string; amount: string }[] };
 	let { ticketId, intent, items, revision, graphql }: { ticketId: string; intent: 'customer_buys' | 'customer_sells' | null; items: Item[]; revision: number; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
 
-	const query = 'query($ticketId: ID!) { transactionDetail(ticketId: $ticketId) { ready latest_version versions { id version intent total_rupiah created_at author status items { item_id description amount_rupiah inspections { phase kind status weight_grams purity_percent } } } } }';
+	const query = 'query($ticketId: ID!) { transactionDetail(ticketId: $ticketId) { ready latest_version versions { id version intent total_rupiah created_at author status items { item_id description amount_rupiah inspections { phase kind status weight_grams purity_percent } } } payment { id invoice_number version status submitted_at completed_at last_event { action method reference note reason actor_name created_at } } } }';
+	const submitMutation = 'mutation($ticketId: ID!, $id: ID!, $versionId: ID!) { submitPayment(ticketId: $ticketId, id: $id, versionId: $versionId) { status invoice_number } }';
+	const when = (value: string) => new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }) + ' WIB';
+	const method = (value: string | null) => value === 'transfer' ? 'transfer' : 'tunai';
 	const mutation = 'mutation($ticketId: ID!, $id: ID!, $expectedVersion: Int!, $amounts: [TransactionAmountInput!]!) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: $expectedVersion, amounts: $amounts) { status version } }';
 	const statusLabel = { current: 'Terbaru', stale: 'Tidak sesuai data barang terbaru', superseded: 'Digantikan' };
 	const rupiah = (digits: string) => digits ? `Rp ${BigInt(digits).toLocaleString('id-ID')}` : '';
@@ -27,6 +34,44 @@
 	let unchanged = $derived(Boolean(detail?.versions[0]?.status === 'current' && detail.versions[0].items.length === items.length &&
 		detail.versions[0].items.every((line) => amounts[line.item_id] === line.amount_rupiah)));
 	let refreshVersion = 0;
+	// Finance's confirmation locks the amounts; a current version not yet with Finance can be submitted.
+	let paid = $derived(detail?.payment?.status === 'paid');
+	let current = $derived(detail?.versions[0]?.status === 'current' ? detail.versions[0] : null);
+	let submittedCurrent = $derived(Boolean(current && detail?.payment && detail.payment.version === current.version && detail.payment.status === 'pending'));
+	let submitId: string | null = null, submitting = $state(false), paymentMessage = $state(''), paymentError = $state('');
+	async function submit() {
+		if (!current || submitting || readonly()) return;
+		submitting = true; paymentMessage = ''; paymentError = '';
+		// The same id is reused for a retry; the server also returns the existing request for an already submitted version.
+		submitId ??= crypto.randomUUID();
+		try {
+			const result = (await graphql(submitMutation, { ticketId, id: submitId, versionId: current.id })).submitPayment as { status: string; invoice_number: string | null };
+			submitId = null;
+			await refresh();
+			paymentMessage = result.status === 'submitted' ? `Diajukan ke Finance dengan invoice ${result.invoice_number}.` : result.status === 'paid' ? 'Pembayaran sudah dikonfirmasi Finance.' : 'Rincian berubah sebelum diajukan. Simpan rincian terbaru, lalu ajukan lagi.';
+		} catch { paymentError = 'Pengajuan belum dapat dipastikan. Coba lagi; sistem tidak akan membuat pengajuan ganda.'; }
+		finally { submitting = false; }
+	}
+	// Once paid, the CS completes the service: the session becomes read-only and the desk is released.
+	let completing = $state(false);
+	async function completeService() {
+		if (!detail?.payment || completing || readonly()) return;
+		if (!(await confirmAction(`Selesaikan pelayanan ${detail.payment.invoice_number}? Sesi menjadi hanya-baca, meja dan tablet pelanggan dilepas, dan konfirmasi Finance tidak dapat dibatalkan lagi.`))) return;
+		completing = true; paymentMessage = ''; paymentError = '';
+		try {
+			const result = (await graphql('mutation($ticketId: ID!) { completeServiceSession(ticketId: $ticketId) { status completed_at } }', { ticketId })).completeServiceSession as { status: string; completed_at: string | null };
+			if (result.status === 'completed' && result.completed_at) { onCompleted(result.completed_at); paymentMessage = 'Pelayanan selesai.'; }
+			else paymentError = 'Pembayaran belum berstatus dibayar. Muat ulang untuk melihat status terbaru.';
+			await refresh();
+		} catch { paymentError = 'Penyelesaian belum dapat dipastikan. Coba lagi; menekan tombol yang sama tidak mencatatnya dua kali.'; }
+		finally { completing = false; }
+	}
+	// While Finance has the request, the status refreshes by itself.
+	$effect(() => {
+		if (detail?.payment?.status !== 'pending') return;
+		const timer = setInterval(() => { void refresh(); }, 15000);
+		return () => clearInterval(timer);
+	});
 
 	// Latest validation result first, otherwise the initial one: what the amount is based on.
 	function basis(inspections: Inspection[]) {
@@ -74,14 +119,15 @@
 		busy = true;
 		try {
 			const result = (await graphql(mutation, { ticketId, ...pending })).saveTransactionVersion as { status: string; version: number };
-			if (!['saved', 'conflict', 'items_changed', 'not_ready'].includes(result.status)) throw new Error('Invalid result');
+			if (!['saved', 'conflict', 'items_changed', 'not_ready', 'paid'].includes(result.status)) throw new Error('Invalid result');
 			sessionStorage.removeItem(key); pending = null;
 			await refresh();
 			message = {
 				saved: `Rincian versi ${result.version} tersimpan.`,
 				conflict: `Rincian sudah disimpan lebih dulu dari tab lain (versi ${result.version}). Periksa versi terbaru, lalu simpan lagi bila perlu.`,
 				items_changed: 'Daftar barang berubah. Periksa nominal setiap barang, lalu simpan lagi.',
-				not_ready: 'Rincian belum dapat disimpan: data barang atau pemeriksaan belum lengkap.'
+				not_ready: 'Rincian belum dapat disimpan: data barang atau pemeriksaan belum lengkap.',
+				paid: 'Pembayaran sudah dikonfirmasi Finance, jadi nominal tidak dapat diubah.'
 			}[result.status as 'saved'];
 		} catch { error = 'Hasil penyimpanan belum dapat dipastikan. Gunakan Coba lagi; sistem tidak akan membuat versi ganda.'; }
 		finally { busy = false; }
@@ -115,7 +161,7 @@
 				{#each items as item (item.id)}
 					<li>
 						<div><strong>{item.description}</strong>{#if intent !== 'customer_buys'}<span>{basis(item.inspections)}</span>{/if}</div>
-						<label><span class="visually-hidden">Nominal {item.description}</span><span class="currency" aria-hidden="true">Rp</span><input inputmode="numeric" autocomplete="off" placeholder="0" value={grouped(amounts[item.id] ?? '')} oninput={(event) => type(item.id, event)} disabled={busy || !!pending || readonly()} /></label>
+						<label><span class="visually-hidden">Nominal {item.description}</span><span class="currency" aria-hidden="true">Rp</span><input inputmode="numeric" autocomplete="off" placeholder="0" value={grouped(amounts[item.id] ?? '')} oninput={(event) => type(item.id, event)} disabled={busy || !!pending || paid || readonly()} /></label>
 					</li>
 				{/each}
 			</ul>
@@ -124,7 +170,31 @@
 		{#if !detail.ready && !readonly()}<p class="hint" role="status">{intent === 'customer_sells' ? 'Rincian dapat disimpan setelah jumlah barang mencapai "Barang dibawa", setiap barang memiliki hasil validasi ulang, dan tidak ada pemeriksaan tertunda.' : intent === 'customer_buys' ? 'Catat minimal satu barang untuk menyimpan rincian.' : 'Simpan keperluan pelanggan terlebih dahulu.'}</p>{/if}
 		{#if message}<p class="message" role="status">{message}</p>{/if}
 		{#if error}<p class="error" role="alert">{error}{#if pending && !busy} <button type="button" class="secondary" disabled={storageError || readonly()} onclick={save}>Coba lagi</button>{/if}</p>{/if}
-		{#if !readonly()}<button type="button" disabled={busy || !!pending || !detail.ready || !complete || unchanged} onclick={save}>{busy ? 'Menyimpan…' : `Simpan rincian (versi ${detail.latest_version + 1})`}</button>{#if unchanged && !busy}<span class="saved">Nominal sama dengan versi {detail.latest_version}.</span>{/if}{/if}
+		{#if !readonly() && !paid}<button type="button" disabled={busy || !!pending || !detail.ready || !complete || unchanged} onclick={save}>{busy ? 'Menyimpan…' : `Simpan rincian (versi ${detail.latest_version + 1})`}</button>{#if unchanged && !busy}<span class="saved">Nominal sama dengan versi {detail.latest_version}.</span>{/if}{/if}
+
+		{@const payment = detail.payment}
+		<div class="payment" aria-live="polite">
+			<h4>Pembayaran</h4>
+			{#if payment?.status === 'paid' && payment.last_event}
+				<p class="pay-status paid"><strong>Dibayar {method(payment.last_event.method)}</strong> · {payment.invoice_number} · dikonfirmasi {payment.last_event.actor_name}, {when(payment.last_event.created_at)}{#if payment.last_event.reference}{' · '}Ref. {payment.last_event.reference}{/if}</p>
+				{#if payment.completed_at}<p class="pay-status done"><strong>Pelayanan selesai</strong> · {when(payment.completed_at)}</p>
+				{:else}
+					<p>Nominal, barang, keperluan dan rekening terkunci. Bila perlu diubah, minta Finance membatalkan konfirmasinya terlebih dahulu.</p>
+					{#if !readonly()}<button type="button" class="submit" disabled={completing} onclick={completeService}>{completing ? 'Menyimpan…' : 'Selesaikan pelayanan'}</button>{/if}
+				{/if}
+			{:else if submittedCurrent && payment}
+				<p class="pay-status waiting"><strong>Menunggu Finance</strong> · {payment.invoice_number} · diajukan {when(payment.submitted_at)}</p>
+				{#if payment.last_event?.action === 'cancelled'}<p>Konfirmasi sebelumnya dibatalkan {payment.last_event.actor_name}: {payment.last_event.reason}</p>{/if}
+			{:else}
+				{#if payment && (payment.status === 'outdated' || payment.status === 'replaced')}<p>Pengajuan {payment.invoice_number} (versi {payment.version}) tidak berlaku lagi karena rincian berubah.</p>{/if}
+				{#if current}
+					{#if !readonly()}<button type="button" class="submit" disabled={submitting || busy || !!pending} onclick={submit}>{submitting ? 'Mengajukan…' : `Ajukan ke Finance (versi ${current.version})`}</button>{/if}
+					<p>Ajukan setelah pelanggan setuju. Finance mencatat pembayaran {intent === 'customer_sells' ? 'kepada pelanggan' : 'dari pelanggan'} sebesar {rupiah(current.total_rupiah)}.</p>
+				{:else}<p>Simpan rincian terbaru untuk mengajukannya ke Finance.</p>{/if}
+			{/if}
+			{#if paymentMessage}<p class="message" role="status">{paymentMessage}</p>{/if}
+			{#if paymentError}<p class="error" role="alert">{paymentError}</p>{/if}
+		</div>
 
 		{#if detail.versions.length}
 			<h4>Riwayat versi</h4>
@@ -181,6 +251,11 @@
 	details li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid #f0ebe0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 	details small { margin-left: 6px; color: #5d6470; }
 	details li > span:last-child { flex: none; white-space: nowrap; }
+	.payment { margin-top: 20px; }
+	.pay-status { padding: 10px 14px; border-radius: 8px; color: #182332; max-width: none; }
+	.pay-status.paid { background: #dcefe2; }
+	.pay-status.waiting { background: #f6ecd0; }
+	.pay-status.done { background: #e7ecf3; }
 	.saved { display: block; margin-top: 6px; color: #5d6470; font-size: .9rem; }
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 	@media (max-width: 600px) {

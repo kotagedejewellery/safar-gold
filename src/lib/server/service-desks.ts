@@ -29,7 +29,7 @@ export async function assignDesk(pool: Pool, ticketId: string, actorId: string, 
 		);
 		if (foreign.rowCount) throw new Error('Desk not selected');
 		const result = await client.query(
-			`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $2 AND owner_id = $4 AND cancelled_at IS NULL FOR SHARE)
+			`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $2 AND owner_id = $4 AND cancelled_at IS NULL AND completed_at IS NULL FOR SHARE)
 			 INSERT INTO service_desk_assignments (id, ticket_id, desk_label, assigned_by)
 			 SELECT $1, ticket_id, $3, $4 FROM owned
 			 ON CONFLICT (id) DO UPDATE SET id = service_desk_assignments.id
@@ -177,7 +177,7 @@ export async function placeSessionAtMyDesk(pool: Pool, ticketId: string, actorId
 	await pool.query(
 		`UPDATE service_desk_assignments SET released_at = now()
 		 WHERE released_at IS NULL AND (lower(btrim(desk_label)) = lower(btrim($1)) OR ticket_id = $2)
-		 AND EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = $2 AND owner_id = $3 AND cancelled_at IS NULL)`, [label, ticketId, actorId]
+		 AND EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = $2 AND owner_id = $3 AND cancelled_at IS NULL AND completed_at IS NULL)`, [label, ticketId, actorId]
 	);
 	const assignment = await assignDesk(pool, ticketId, actorId, id, label);
 	if (!assignment) return null;

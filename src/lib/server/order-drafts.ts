@@ -36,7 +36,7 @@ export async function listDraftItems(pool: Pool, ticketId: string, ownerId: stri
 
 export async function openDraftOrder(pool: Pool, ticketId: string, ownerId: string) {
 	if (!uuid.test(ticketId)) throw new Error('Invalid session');
-	const result = await pool.query(`WITH owned AS MATERIALIZED (SELECT ticket_id, transaction_intent FROM service_sessions WHERE ticket_id = $2 AND owner_id = $3 AND cancelled_at IS NULL FOR SHARE)
+	const result = await pool.query(`WITH owned AS MATERIALIZED (SELECT ticket_id, transaction_intent FROM service_sessions WHERE ticket_id = $2 AND owner_id = $3 AND cancelled_at IS NULL AND completed_at IS NULL FOR SHARE)
 		INSERT INTO order_drafts (id, ticket_id, created_by)
 		SELECT $1, s.ticket_id, $3 FROM owned s
 		WHERE s.transaction_intent IS NOT NULL OR EXISTS (SELECT 1 FROM order_drafts WHERE ticket_id = s.ticket_id)

@@ -5,7 +5,7 @@ import { auth, authPool } from './auth';
 import { yoga } from './graphql';
 import { listPendingInspections, pendingInspectionSummary } from './inspection';
 
-const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local', 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 describe.skipIf(!local)('pending inspections', () => {
 	afterAll(async () => { await authPool.end(); });
 	it('counts latest pending notes and distinct sessions across dates without exposing details', async () => {
@@ -13,7 +13,7 @@ describe.skipIf(!local)('pending inspections', () => {
 		try {
 			await client.query('BEGIN');
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text) ON COMMIT DROP');
-			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, cancelled_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, cancelled_at timestamptz, completed_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE service_items (id uuid, ticket_id uuid) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE inspection_notes (id uuid, item_id uuid, phase text, kind text, status text, created_at timestamptz) ON COMMIT DROP');
 			const tickets = [randomUUID(), randomUUID()], items = [randomUUID(), randomUUID(), randomUUID()];
@@ -36,7 +36,7 @@ describe.skipIf(!local)('pending inspections', () => {
 		try {
 			await client.query('BEGIN');
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text, number integer, service_date date) ON COMMIT DROP');
-			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, cancelled_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, cancelled_at timestamptz, completed_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE service_items (id uuid, ticket_id uuid, description text) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE inspection_notes (id uuid, item_id uuid, phase text, kind text, status text, created_at timestamptz) ON COMMIT DROP');
 			const firstTicket = randomUUID(), otherTicket = randomUUID();
