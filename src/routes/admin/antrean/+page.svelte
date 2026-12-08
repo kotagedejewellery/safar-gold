@@ -206,6 +206,7 @@
 				ticketId: selected.ticket_id, input: { discovery_source: source || null, gold_ownership: ownership || null, item_count: itemCount ?? null, intake_version: selected.intake_version }
 			});
 			selected = { ...selected, ...result.saveServiceIntake };
+			stageRevision++; itemRevision++; // "Barang dibawa" decides when Tinjau informasi and the transaction detail are ready.
 			intakeMessage = 'Data awal berhasil disimpan.';
 		} catch {
 			intakeError = 'Data belum dapat dipastikan tersimpan atau telah berubah di tab lain. Catat perubahan Anda, lalu muat ulang sesi dan periksa data sebelum menyimpan kembali.';
@@ -494,7 +495,7 @@
 					<div class="session-title"><h1>{number(selected)}</h1><p>{#if customerName}<strong class="customer">{customerName}</strong> · {/if}<span class="lane-dot lane-dot-{selected.lane}" aria-hidden="true"></span>{label(selected.lane)} · {longDate(selected.service_date)}{#if selected.cancelled_at} <span class="cancelled-tag">Dibatalkan</span>{/if}</p></div>
 					{#if !selected.cancelled_at && !cancelOpen}<button type="button" class="link" disabled={intakeBusy} onclick={() => { cancelOpen = true; cancelError = ''; }}>Batalkan pelayanan ini</button>{/if}
 				</div>
-				{#key selected.ticket_id}<DeskAssignment ticketId={selected.ticket_id} onPlaced={() => stageRevision++} /><ServiceStage ticketId={selected.ticket_id} {graphql} revision={stageRevision} />{/key}
+				{#key selected.ticket_id}<div class="strips"><DeskAssignment ticketId={selected.ticket_id} onPlaced={() => stageRevision++} /><ServiceStage ticketId={selected.ticket_id} {graphql} revision={stageRevision} /></div>{/key}
 				<div class="tabs" role="tablist" aria-label="Langkah pelayanan">
 					{#each sessionTabs as item (item.id)}<button type="button" class="secondary tab" role="tab" id="tab-{item.id}" aria-selected={tab === item.id} aria-controls="panel-{item.id}" tabindex={tab === item.id ? 0 : -1} onclick={() => tab = item.id} onkeydown={tabKey}>{item.label}{#if item.id === 'customer' && (identityDirty || payoutDirty)}<span class="unsaved" title="Ada perubahan belum disimpan"><span class="visually-hidden">, ada perubahan belum disimpan</span></span>{/if}</button>{/each}
 				</div>
@@ -645,4 +646,8 @@
 	@container admin-content (min-width: 860px) { .intake-pair { grid-template-columns: 1fr 1fr; } }
 	@media (max-width: 900px) { .session-head { top: 88px; } }
 	@media (max-width: 600px) { .session-head { position: static; padding: 12px 12px 0; } .admin-workspace.admin-workspace .session-title h1 { font-size: 1.6rem; } }
+	/* Desk and stage share one row on wide screens; each keeps its own controls. */
+	.strips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #ece4d3; }
+	.strips > :global(.desk), .strips > :global(.stage) { flex: 1 1 auto; margin-top: 0; padding-top: 0; border-top: 0; }
+	.strips > :global(.stage) { flex-grow: 0; }
 </style>

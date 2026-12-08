@@ -48,7 +48,7 @@ function graphql(query, variables = {}) {
 }
 // Sets a select bound with Svelte and lets the component react.
 const choose = (run, selector, text) => run('eval', `(() => { const s = document.querySelector(${JSON.stringify(selector)}); const o = [...s.options].find((x) => x.textContent.trim().startsWith(${JSON.stringify(text)})); if (!o) throw new Error('Option not found'); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-const tabletText = () => parse(runTablet('eval', 'JSON.stringify(document.querySelector("section").textContent)'));
+const tabletText = () => parse(runTablet('eval', 'JSON.stringify(document.querySelector("main").textContent)'));
 
 try {
 	// Administrator: one desk and one tablet account for it (kept between runs).
@@ -98,6 +98,18 @@ try {
 	runTablet('wait', '--text', label);
 	text = tabletText();
 	if (!text.includes(desk) || !text.includes('Tahap pelayanan')) throw new Error(`Tablet does not show the service: ${text}`);
+	// The service is the first thing the customer reads: the stage sentence for a fresh session.
+	if (!text.includes('CS sedang menyambut Anda')) throw new Error(`Tablet stage sentence missing: ${text}`);
+
+	// A short network drop keeps the service with a reconnecting mark; a long one hides it; it comes back by itself.
+	runTablet('set', 'offline', 'on');
+	runTablet('wait', '--text', 'Menyambung ulang');
+	if (!tabletText().includes(label)) throw new Error('Service hidden during a short drop');
+	runTablet('wait', '--text', 'Koneksi terputus');
+	if (tabletText().includes(label)) throw new Error('Service still shown after the reconnect grace');
+	runTablet('set', 'offline', 'off');
+	runTablet('wait', '--text', label);
+	if (tabletText().includes('Menyambung ulang')) throw new Error('Reconnecting mark stays after recovery');
 
 	// The session shows its desk and tablet; releasing the desk returns the tablet to its welcome screen.
 	runCs('open', new URL(`/admin/antrean?sesi=${id}`, origin).href);
@@ -141,7 +153,7 @@ try {
 	runTablet('wait', '--url', '**/login');
 	runTablet('open', new URL('/pelanggan', origin).href);
 	runTablet('wait', '--url', '**/login');
-	console.log('Desk tablet UI passed: admin registers a desk and its tablet account, tablet signs in once and waits at its desk, CS selects the desk, a started service appears on the tablet without a code, release and placement follow the desk, 390px layout, staff sign-out with the tablet password.');
+	console.log('Desk tablet UI passed: admin registers a desk and its tablet account, tablet signs in once and waits at its desk, CS selects the desk, a started service appears on the tablet without a code, short network drop keeps the service with a reconnecting mark and a long one hides it until it recovers, release and placement follow the desk, 390px layout, staff sign-out with the tablet password.');
 } finally {
 	try { graphql('mutation { selectMyDesk(deskId: null) { desk { id } } }'); } catch { /* the CS may not be signed in */ }
 	for (const session of Object.values(sessions)) browser(session, 'close');

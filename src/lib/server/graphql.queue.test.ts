@@ -567,6 +567,16 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		const updatedReview = (await graphql(inspectionsQuery, { ticketId: id }, owner)).data.draftOrderReview;
 		expect(updatedReview.items[1].inspections).toEqual([{ phase: 'validation', kind: 'xrf', status: 'recorded', weight_grams: null, purity_percent: '75.123456789', customer_result: null }]);
 		expect((await authPool.query('SELECT count(*)::int AS count FROM order_drafts WHERE ticket_id = $1', [id])).rows[0].count).toBe(1);
+		// Transaction detail: only the session's CS reads and saves versions; Finance has no access yet.
+		const detailQuery = 'query($ticketId: ID!) { transactionDetail(ticketId: $ticketId) { ready latest_version versions { version status total_rupiah amount_source items { item_id amount_rupiah } } } }';
+		const saveDetail = 'mutation($ticketId: ID!, $id: ID!, $expectedVersion: Int!, $amounts: [TransactionAmountInput!]!) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: $expectedVersion, amounts: $amounts) { status version } }';
+		const detailVars = { ticketId: id, id: randomUUID(), expectedVersion: 0, amounts: [{ itemId, amount: '2813000' }, { itemId: addedId, amount: '1407000' }] };
+		for (const cookie of ['', other, finance]) expect((await graphql(saveDetail, detailVars, cookie)).errors).toBeDefined();
+		expect((await graphql(saveDetail, detailVars, owner)).data.saveTransactionVersion).toEqual({ status: 'saved', version: 1 });
+		expect((await graphql(detailQuery, { ticketId: id }, owner)).data.transactionDetail).toEqual({ ready: true, latest_version: 1, versions: [{ version: 1, status: 'current', total_rupiah: '4220000', amount_source: 'manual',
+			items: [{ item_id: itemId, amount_rupiah: '2813000' }, { item_id: addedId, amount_rupiah: '1407000' }] }] });
+		expect((await graphql(detailQuery, { ticketId: id }, other)).data.transactionDetail).toBeNull();
+		for (const cookie of ['', finance]) expect((await graphql(detailQuery, { ticketId: id }, cookie)).errors).toBeDefined();
 	}, 30000);
 	it('isolates items by session and safely retries the same item', async () => {
 		const owner = await signIn('cs');

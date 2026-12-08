@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { advanceStage } from './service-stage';
+import { advanceStageNow } from './service-stage';
 import { connectDeskTablet, disconnectTablet } from './customer-pairing';
 import { placedToday } from './desk-day';
 
@@ -171,7 +171,7 @@ export async function placeSessionAtMyDesk(pool: Pool, ticketId: string, actorId
 		const client = await pool.connect();
 		try { await connectDeskTablet(client, current.id, label, actorId); } finally { client.release(); }
 		const placed = await activeDesk(pool, ticketId, actorId);
-		if (placed?.tablet_connected) await advanceStage(pool, ticketId, actorId, 'welcome');
+		if (placed?.tablet_connected) await advanceStageNow(pool, ticketId, actorId, 'welcome');
 		return placed;
 	}
 	await pool.query(
@@ -182,6 +182,6 @@ export async function placeSessionAtMyDesk(pool: Pool, ticketId: string, actorId
 	const assignment = await assignDesk(pool, ticketId, actorId, id, label);
 	if (!assignment) return null;
 	const placed = await activeDesk(pool, ticketId, actorId);
-	if (placed?.tablet_connected) await advanceStage(pool, ticketId, actorId, 'welcome');
+	if (placed?.tablet_connected) await advanceStageNow(pool, ticketId, actorId, 'welcome');
 	return placed;
 }

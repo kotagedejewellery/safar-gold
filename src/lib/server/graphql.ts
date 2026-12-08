@@ -9,6 +9,7 @@ import { activeDesk, myDesk, placeSessionAtMyDesk, releaseDesk, selectMyDesk } f
 import { getDraftOrder, listDraftItems, openDraftOrder, reviewDraftOrder } from './order-drafts';
 import { currentReferencePrices, publishReferencePrices, referencePriceHistory } from './reference-prices';
 import { getServiceStage, saveServiceStage } from './service-stage';
+import { listTransactionVersions, saveTransactionVersion, type TransactionAmount } from './transaction-versions';
 import { inspectionConsentContext, inspectionConsentHistory, createInspectionConsentRequest, resolveInspectionConsentRequest } from './inspection-consent-requests';
 import { findTransferSession, findTransferRecipient, transferHistory, transferSession, resolveTransfer } from './session-transfer';
 import { currentInspectionConsentPublication, listInspectionConsentDrafts, publishInspectionConsentDraft, saveInspectionConsentDraft } from './inspection-consent-drafts';
@@ -59,7 +60,7 @@ export const yoga = createYoga({
 			type QueueDeskLane { lane: QueueLane!, waiting: Int!, next_id: ID, next_number: Int }
 			type QueueDeskService { ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, session_started: Boolean!, desk_label: String, tablet_connected: Boolean!, service_stage: ServiceStage, identity_complete: Boolean! }
 			type QueueDesk { lanes: [QueueDeskLane!]!, active: [QueueDeskService!]! }
-			type ServiceStageState { stage: ServiceStage, version: Int!, auto: Boolean!, review_ready: Boolean! }
+			type ServiceStageState { stage: ServiceStage, version: Int!, auto: Boolean! }
 			type ServiceStageResult { status: String!, stage: ServiceStage, version: Int! }
 			type DeskAssignment { id: ID!, desk_label: String!, assigned_at: String!, released_at: String, tablet_connected: Boolean }
 			type ServiceDesk { id: ID!, label: String!, has_tablet: Boolean!, held_by: String, showing: String }
@@ -68,6 +69,11 @@ export const yoga = createYoga({
 			type DraftOrderReviewInspection { phase: InspectionPhase!, kind: InspectionKind!, status: InspectionStatus!, weight_grams: String, purity_percent: String, customer_result: String }
 			type DraftOrderReviewItem { id: ID!, description: String!, inspections: [DraftOrderReviewInspection!]! }
 			type DraftOrderReview { id: ID!, intent: TransactionIntent, items: [DraftOrderReviewItem!]! }
+			type TransactionVersionItem { item_id: ID!, description: String!, inspections: [DraftOrderReviewInspection!]!, amount_rupiah: String! }
+			type TransactionVersion { id: ID!, version: Int!, intent: TransactionIntent!, amount_source: String!, total_rupiah: String!, created_at: String!, author: String!, status: String!, items: [TransactionVersionItem!]! }
+			type TransactionDetail { ready: Boolean!, latest_version: Int!, versions: [TransactionVersion!]! }
+			input TransactionAmountInput { itemId: ID!, amount: String! }
+			type TransactionVersionResult { status: String!, version: Int! }
 			type ReferencePriceEntry { name: String!, unit: String!, amount: String! }
 			input ReferencePriceInput { name: String!, unit: String!, amount: String! }
 			type ReferencePrices { id: ID!, published_at: String!, entries: [ReferencePriceEntry!]! }
@@ -115,8 +121,8 @@ export const yoga = createYoga({
 			type StockCorrection { id: ID! }
 			type StockCorrectionPreview { current_balance: String!, resulting_balance: String!, original_quantity: String!, direction: String!, version: String!, allowed: Boolean! }
 			type StockAdjustmentPreview { current_balance: String!, resulting_balance: String!, version: String!, allowed: Boolean! }
-			extend type Query { draftOrderReview(ticketId: ID!): DraftOrderReview, adminStockItems(after: ID): StockItemPage!, adminStockItem(id: ID!): StockItem, adminStockHistory(itemId: ID!, after: ID): StockMovementPage!, adminStockCorrectionPreview(itemId: ID!, originalId: ID!, quantity: String!): StockCorrectionPreview, adminStockAdjustmentPreview(itemId: ID!, direction: String!, quantity: String!): StockAdjustmentPreview }
-			extend type Mutation { createStockItem(id: ID!, name: String!, unit: String!): StockItem!, adjustStock(id: ID!, itemId: ID!, direction: String!, quantity: String!, reason: String!, expectedVersion: String): StockAdjustment!, resolveStockMovement(id: ID!, itemId: ID!): String!, correctStockMovement(input: StockCorrectionInput!): StockCorrection!, resolveStockCorrection(id: ID!, itemId: ID!): String! }
+			extend type Query { draftOrderReview(ticketId: ID!): DraftOrderReview, transactionDetail(ticketId: ID!): TransactionDetail, adminStockItems(after: ID): StockItemPage!, adminStockItem(id: ID!): StockItem, adminStockHistory(itemId: ID!, after: ID): StockMovementPage!, adminStockCorrectionPreview(itemId: ID!, originalId: ID!, quantity: String!): StockCorrectionPreview, adminStockAdjustmentPreview(itemId: ID!, direction: String!, quantity: String!): StockAdjustmentPreview }
+			extend type Mutation { saveTransactionVersion(ticketId: ID!, id: ID!, expectedVersion: Int!, amounts: [TransactionAmountInput!]!): TransactionVersionResult!, createStockItem(id: ID!, name: String!, unit: String!): StockItem!, adjustStock(id: ID!, itemId: ID!, direction: String!, quantity: String!, reason: String!, expectedVersion: String): StockAdjustment!, resolveStockMovement(id: ID!, itemId: ID!): String!, correctStockMovement(input: StockCorrectionInput!): StockCorrection!, resolveStockCorrection(id: ID!, itemId: ID!): String! }
 			type AdminActiveService { ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, cs_name: String, session_started: Boolean!, desk_label: String, tablet_connected: Boolean!, service_stage: ServiceStage, since: String }
 			type AdminActiveServicePage { services: [AdminActiveService!]!, truncated: Boolean! }
 			type Query { myDesk: MyDesk!, adminActiveServices: AdminActiveServicePage!, inspectionConsentHistory(ticketId: ID!, after: ID): InspectionConsentHistoryPage!, inspectionConsentContext(ticketId: ID!): InspectionConsentContext, adminInspectionConsentPublication: InspectionConsentPublication, adminInspectionConsentDrafts: [InspectionConsentDraft!]!, adminPendingInspectionSummary: PendingInspectionSummary!, adminTransferSession(date: String!, lane: QueueLane!, number: Int!): TransferSession, adminTransferRecipient(email: String!): TransferRecipient, adminTransferHistory(ticketId: ID!): [TransferEvent!]!, service: String!, todayTickets: [QueueTicket!]!, todayTicketPage(after: ID): QueueTicketPage!, queueHistory(ticketId: ID!, after: ID): QueueHistoryPage!, myServiceSessions(after: ID): ServiceSessionPage!, myServiceSessionByTicket(date: String!, lane: QueueLane!, number: Int!): ServiceSessionEntry, myPendingInspections(after: ID): PendingInspectionPage!, myQueueDesk: QueueDesk!, serviceIntake(ticketId: ID!): ServiceIntake, serviceStage(ticketId: ID!): ServiceStageState, serviceItems(ticketId: ID!): [ServiceItem!]!, inspectionNotes(ticketId: ID!): [InspectionNote!]!, activeDesk(ticketId: ID!): DeskAssignment, draftOrder(ticketId: ID!): DraftOrder, draftOrderItems(ticketId: ID!): [ServiceItem!]!, adminReferencePrices: ReferencePrices, adminReferencePriceHistory(after: ID): ReferencePriceHistoryPage!, adminTodayQueueSummary: QueueSummary!, adminQueueSummary(serviceDate: String!): QueueSummary! }
@@ -125,6 +131,7 @@ export const yoga = createYoga({
 		resolvers: {
 			Query: {
 				draftOrderReview: async (_: unknown, args: { ticketId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return reviewDraftOrder(pool, args.ticketId, actorId); },
+				transactionDetail: async (_: unknown, args: { ticketId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return listTransactionVersions(pool, args.ticketId, actorId); },
 				adminStockItems: async (_: unknown, args: { after?: string | null }, { request }: { request: Request }) => listStockItems((await adminAccess(request)).pool, args.after ?? null),
 				adminStockItem: async (_: unknown, args: { id: string }, { request }: { request: Request }) => getStockItem((await adminAccess(request)).pool, args.id),
 				adminStockHistory: async (_: unknown, args: { itemId: string; after?: string | null }, { request }: { request: Request }) => stockHistory((await adminAccess(request)).pool, args.itemId, args.after ?? null),
@@ -201,6 +208,7 @@ export const yoga = createYoga({
 				saveInspectionConsentDraft: async (_: unknown, args: { id: string; body: string }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return saveInspectionConsentDraft(pool, actorId, args.id, args.body); },
 				resolveSessionTransfer: async (_: unknown, args: { id: string; ticketId: string; previousOwnerId: string; newOwnerId: string; expectedVersion: number }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return resolveTransfer(pool, actorId, args.id, args.ticketId, args.previousOwnerId, args.newOwnerId, args.expectedVersion); },
 				transferServiceSession: async (_: unknown, args: { id: string; ticketId: string; previousOwnerId: string; newOwnerId: string; expectedVersion: number }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return transferSession(pool, actorId, args.id, args.ticketId, args.previousOwnerId, args.newOwnerId, args.expectedVersion); },
+				saveTransactionVersion: async (_parent: unknown, { ticketId, id, expectedVersion, amounts }: { ticketId: string; id: string; expectedVersion: number; amounts: TransactionAmount[] }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return saveTransactionVersion(pool, ticketId, actorId, id, expectedVersion, amounts); },
 				saveServiceStage: async (_parent: unknown, { ticketId, id, stage, version }: { ticketId: string; id: string; stage: string; version: number }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return saveServiceStage(pool, ticketId, actorId, id, stage, version); },
 				publishReferencePrices: async (_parent: unknown, { id, expectedId, entries }: { id: string; expectedId?: string | null; entries: { name: string; unit: string; amount: string }[] }, { request }: { request: Request }) => {
 					const { pool, actorId } = await adminAccess(request);

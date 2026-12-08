@@ -34,25 +34,31 @@ try {
 	run('wait', `button[aria-label^="Buka sesi ${ticket} tanggal "]`);
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, `button "Buka sesi ${ticket} tanggal `));
-	// The stage strip sits in the session header: one tap saves, the active stage is pressed and
-	// there is no manual reload while the stage loads fine.
-	run('wait', '--fn', 'Boolean(document.querySelector(".stage .steps button:not(:disabled)"))');
+	// The stage strip is a read-only stepper that runs by itself; "Koreksi" opens the steps for a manual correction,
+	// one tap saves it and the correction closes again. There is no manual reload while the stage loads fine.
+	run('wait', '--fn', 'Boolean(document.querySelector(".stage .link:not(:disabled)"))');
 	snapshot = run('snapshot', '-i');
-	const active = () => { const value = JSON.parse(run('eval', 'JSON.stringify([...document.querySelector(".stage .steps button[aria-pressed=\\"true\\"]")?.childNodes ?? []].find((node) => node.nodeType === 3)?.textContent ?? "")').trim()); return value.startsWith('"') ? JSON.parse(value) : value; };
-	const label = active() === 'Sambutan' ? 'Pemeriksaan' : 'Sambutan';
-	if (snapshot.includes('button "Muat ulang tahap"')) throw new Error('Manual stage reload shown while the stage loaded');
-	run('click', ref(snapshot, `button "${label}"`));
-	run('wait', '--text', 'Tersimpan');
-	if (active() !== label) throw new Error('Tapped stage is not marked active');
-	run('reload');
-	run('wait', '--fn', 'Boolean(document.querySelector(".stage .steps button:not(:disabled)"))');
-	if (active() !== label) throw new Error('Saved stage did not survive a reload');
-	// Recording an item moves a Sambutan stage to Pemeriksaan, and the strip shows it at once (its own poll is 10 s).
-	if (label !== 'Sambutan') {
-		snapshot = run('snapshot', '-i');
-		run('click', ref(snapshot, 'button "Sambutan"'));
+	if (snapshot.includes('button "Sambutan"')) throw new Error('Stage buttons shown without opening the correction');
+	const text = (js) => { const value = JSON.parse(run('eval', `JSON.stringify(${js})`).trim()); return value.startsWith('"') ? JSON.parse(value) : value; };
+	const active = () => text('document.querySelector(".stage [aria-current=\\"step\\"] .name")?.textContent ?? ""');
+	const source = () => text('document.querySelector(".stage .source")?.textContent ?? ""');
+	const correct = (label) => {
+		let snap = run('snapshot', '-i');
+		run('click', ref(snap, 'button "Koreksi"'));
+		snap = run('snapshot', '-i');
+		run('click', ref(snap, `button "${label}"`));
 		run('wait', '--text', 'Tersimpan');
-	}
+	};
+	if (snapshot.includes('button "Muat ulang tahap"')) throw new Error('Manual stage reload shown while the stage loaded');
+	const label = active() === 'Sambutan' ? 'Pemeriksaan' : 'Sambutan';
+	correct(label);
+	if (active() !== label) throw new Error('Corrected stage is not marked current');
+	if (run('snapshot', '-i').includes(`button "${label === 'Sambutan' ? 'Pemeriksaan' : 'Sambutan'}"`)) throw new Error('Correction stays open after saving');
+	run('reload');
+	run('wait', '--fn', 'Boolean(document.querySelector(".stage .source"))');
+	if (active() !== label || source() !== 'manual') throw new Error('Corrected stage did not survive a reload as manual');
+	// Recording an item moves a Sambutan stage to Pemeriksaan, and the stepper shows it at once (its own poll is 10 s).
+	if (label !== 'Sambutan') correct('Sambutan');
 	run('click', '#tab-items');
 	snapshot = run('snapshot', '-i');
 	run('fill', ref(snapshot, 'textbox "Nama atau keterangan barang"'), `Barang uji tahap ${Date.now()}`);
@@ -60,9 +66,29 @@ try {
 	run('eval', '[...document.querySelectorAll("#panel-items button")].find((b) => b.textContent.trim() === "Tambah barang").click()');
 	run('wait', '--text', 'Barang berhasil ditambahkan.');
 	const started = Date.now();
-	while (active() !== 'Pemeriksaan') { if (Date.now() - started > 4000) throw new Error('Stage strip did not follow the recorded item at once'); run('wait', '300'); }
-	if (!run('eval', 'document.querySelector(".stage .steps button[aria-pressed=\\"true\\"] .auto")?.textContent ?? ""').includes('otomatis')) throw new Error('Automatic stage is not marked');
-	console.log(`CS stage UI passed: one tap saved ${label} and it stays active after a reload; a recorded item moved the stage to Pemeriksaan at once, marked otomatis.`);
+	while (active() !== 'Pemeriksaan') { if (Date.now() - started > 4000) throw new Error('Stepper did not follow the recorded item at once'); run('wait', '300'); }
+	if (source() !== 'otomatis') throw new Error('Automatic stage is not marked');
+	// Setup outside the form under test: every item gets a recorded validation check, so the review becomes ready
+	// (the stepper picks that up with its 10 s poll).
+	const setup = run('eval', `(async () => {
+		const call = async (query, variables) => { const r = await (await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) })).json(); if (r.errors) throw new Error(JSON.stringify(r.errors)); return r.data; };
+		const ticketId = document.querySelector('.stage [id^="stage-title-"]').id.slice('stage-title-'.length);
+		const { serviceItems } = await call('query($ticketId: ID!) { serviceItems(ticketId: $ticketId) { id } }', { ticketId });
+		for (const item of serviceItems) await call('mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id } }', { ticketId, input: { id: crypto.randomUUID(), itemId: item.id, phase: 'validation', kind: 'magnet', status: 'recorded', note: 'Uji tahap' } });
+		return serviceItems.length;
+	})()`).trim();
+	const itemTotal = Number(JSON.parse(setup));
+	if (!Number.isInteger(itemTotal) || itemTotal < 1) throw new Error(`Validation setup failed: ${setup}`);
+	const waitFor = (stage, ms, reason) => { const from = Date.now(); while (active() !== stage) { if (Date.now() - from > ms) throw new Error(reason); run('wait', '300'); } };
+	waitFor('Tinjau informasi', 14000, 'Stage did not reach Tinjau informasi after every item was validated');
+	if (source() !== 'otomatis') throw new Error('Automatic Tinjau informasi is not marked');
+	// Declaring one more item than recorded steps the automatic review back at once, without waiting for the poll.
+	run('click', '#tab-customer');
+	run('eval', `(() => { const input = [...document.querySelectorAll('#panel-customer form.intake label')].find((l) => l.textContent.includes('Jumlah barang yang dibawa')).querySelector('input'); input.value = '${itemTotal + 1}'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+	run('eval', '[...document.querySelectorAll("#panel-customer form.intake button")].find((b) => b.textContent.trim() === "Simpan data awal").click()');
+	run('wait', '--text', 'Data awal berhasil disimpan.');
+	waitFor('Validasi ulang', 4000, 'Stepper did not follow the changed "Barang dibawa" at once');
+	console.log(`CS stage UI passed: read-only stepper, correction to ${label} saved and kept as manual after a reload; a recorded item moved the stage to Pemeriksaan at once, marked otomatis; validated items reached Tinjau informasi and a higher "Barang dibawa" stepped it back to Validasi ulang at once.`);
 } finally {
 	browser('close');
 }

@@ -15,6 +15,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Catat izin dihubungi lewat WhatsApp | Tidak | CS pemilik sesi; jawaban terakhir dan riwayat perubahan dicatat dengan waktu dan CS | Tidak | Tidak | Pelanggan menjawab sendiri di tablet yang terpasang atas permintaan CS; tercatat dengan akun tablet dan permintaannya | Tidak |
 | Minta pelanggan memeriksa identitas dan menjawab izin WhatsApp di tablet; lihat hasilnya | Tidak | CS pemilik sesi, setelah identitas disimpan dan sesi tampil di tablet meja | Tidak | Tidak | Tablet yang terpasang: nama, nomor HP dan NIK tersamar selama permintaan terbuka dan masih sesuai data tersimpan | Tidak |
 | Rekening pelanggan untuk pembayaran (bank, nomor, nama pemilik) | Tidak | CS pemilik sesi | Belum; menyusul bersama fitur konfirmasi pembayaran | Tidak | Tidak | Tidak |
+| Rincian transaksi: nominal manual per barang disimpan sebagai versi, dengan riwayat versi | Sesi sendiri | Sesi sendiri | Belum; menyusul bersama fitur konfirmasi pembayaran | Tidak | Tidak | Tidak |
 | Batalkan pelayanan dengan alasan (sesi menjadi hanya-baca, meja dilepas) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
 | Hapus identitas pelanggan atas permintaan | Tidak | Sesi milik CS sendiri; dengan alasan, diaudit tanpa data pribadi | Tidak | Tidak | Tidak | Tidak |
 | Unggah dan lihat foto barang | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |

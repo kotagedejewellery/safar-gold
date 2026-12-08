@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TransactionDetail from './TransactionDetail.svelte';
 	import { sessionReadonly } from '../../../lib/session-readonly';
 	const readonly = sessionReadonly();
 	let { ticketId, intent, revision, graphql }: { ticketId: string; intent: string | null; revision: number; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
@@ -10,11 +11,13 @@
 	let busy = $state(false);
 	let error = $state('');
 	let refreshVersion = 0;
+	// Bumped on every draft reload (item, check, intent or "Muat ulang draf"), so the transaction detail reloads with it.
+	let reloads = $state(0);
 
 	async function refresh() {
 		const version = ++refreshVersion;
 		loading = true; error = '';
-		try { const result = await graphql('query($ticketId: ID!) { draftOrderReview(ticketId: $ticketId) { id intent items { id description inspections { phase kind status weight_grams purity_percent customer_result } } } }', { ticketId }); if (version === refreshVersion) draft = result.draftOrderReview; }
+		try { const result = await graphql('query($ticketId: ID!) { draftOrderReview(ticketId: $ticketId) { id intent items { id description inspections { phase kind status weight_grams purity_percent customer_result } } } }', { ticketId }); if (version === refreshVersion) { draft = result.draftOrderReview; reloads++; } }
 		catch { if (version === refreshVersion) error = 'Draf order tidak dapat dimuat. Periksa koneksi dan coba lagi.'; }
 		finally { if (version === refreshVersion) loading = false; }
 	}
@@ -30,7 +33,7 @@
 
 <div class="order">
 	<h2>Draf order</h2>
-	<p>Satu draf untuk sesi ini. Draf belum berisi harga, persetujuan, atau pembayaran.</p>
+	<p>Satu draf untuk sesi ini. Nominal disimpan pada rincian transaksi di bawah; persetujuan pelanggan dan pembayaran belum tersedia.</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if loading}<p>Memuat draf order…</p>
 	{:else if !error && draft}<p role="status">Draf order tersedia. Jenis transaksi dan daftar barang mengikuti data sesi yang tersimpan.</p>
@@ -42,6 +45,8 @@
 		<button disabled={busy || !intent || readonly()} onclick={open}>{busy ? 'Menyiapkan…' : 'Siapkan draf order'}</button>
 	{/if}
 	<button class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang draf</button>
+	<!-- Outside the loading branch so typed amounts survive the draft's refresh after each item or check. -->
+	{#if draft}<TransactionDetail {ticketId} intent={draft.intent} items={draft.items} revision={reloads} {graphql} />{/if}
 </div>
 
 <style>

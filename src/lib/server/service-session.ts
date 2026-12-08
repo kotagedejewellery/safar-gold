@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { advanceStage } from './service-stage';
 import { discoverySources, goldOwnerships, validChoice } from '../intake-options';
 
 export async function openServiceSession(pool: Pool, ticketId: string, ownerId: string) {
@@ -76,14 +77,22 @@ export async function saveServiceIntake(pool: Pool, ticketId: string, ownerId: s
 		!validChoice(discovery_source, discoverySources) || !validChoice(gold_ownership, goldOwnerships) ||
 		(item_count !== null && (!Number.isInteger(item_count) || item_count < 0 || item_count > 10000)) ||
 		!Number.isInteger(intake_version) || intake_version < 0) throw new Error('Invalid intake');
-	const result = await pool.query(
-		`UPDATE service_sessions SET discovery_source = $3, gold_ownership = $4, item_count = $5, intake_version = intake_version + 1
-		 WHERE ticket_id = $1 AND owner_id = $2 AND intake_version = $6 AND cancelled_at IS NULL
-		 RETURNING ticket_id, discovery_source, gold_ownership, item_count, intake_version`,
-		[ticketId, ownerId, discovery_source, gold_ownership, item_count, intake_version]
-	);
-	if (!result.rows.length) throw new Error('Session unavailable or changed');
-	return result.rows[0];
+	// The declared item count decides whether the review is ready: the intake and the stage it moves commit together.
+	const client = await pool.connect();
+	try {
+		await client.query('BEGIN');
+		const result = await client.query(
+			`UPDATE service_sessions SET discovery_source = $3, gold_ownership = $4, item_count = $5, intake_version = intake_version + 1
+			 WHERE ticket_id = $1 AND owner_id = $2 AND intake_version = $6 AND cancelled_at IS NULL
+			 RETURNING ticket_id, discovery_source, gold_ownership, item_count, intake_version`,
+			[ticketId, ownerId, discovery_source, gold_ownership, item_count, intake_version]
+		);
+		if (!result.rows.length) throw new Error('Session unavailable or changed');
+		await advanceStage(client, ticketId, ownerId, null);
+		await client.query('COMMIT');
+		return result.rows[0];
+	} catch (error) { await client.query('ROLLBACK'); throw error; }
+	finally { client.release(); }
 }
 
 // Closes a session the customer will not continue. The session stays readable but accepts no new service data;

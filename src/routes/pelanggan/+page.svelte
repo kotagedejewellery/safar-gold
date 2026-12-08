@@ -6,6 +6,7 @@
 	import { inspectionComparison, inspectionValue, type CustomerInspection } from '../../lib/customer-inspection';
 	import { serviceStages, type ServiceStage } from '../../lib/service-stage';
 	import { watchCustomerSession } from '../../lib/customer-session-refresh';
+	import { customerNow } from '../../lib/customer-now';
 	import type { ActionData, PageData } from './$types';
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 	type Item = { description: string; inspections: CustomerInspection[] };
@@ -14,6 +15,7 @@
 	let view = $state<View | null>(untrack(() => data.view));
 	let offline = $state(false);
 	let verifying = $state(false);
+	let reconnecting = $state(false);
 	function ticketNumber(lane: string, number: number) { return `${lane === 'lm' ? 'LM' : 'P'}-${String(number).padStart(3, '0')}`; }
 	const kind = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
 	const stageKeys = Object.keys(serviceStages) as ServiceStage[];
@@ -27,18 +29,15 @@
 	$effect(() => { const id = view?.customer_confirmation?.id ?? ''; if (id !== choiceFor) { choiceFor = id; identityChoice = ''; whatsappChoice = ''; } });
 	const stageIndex = $derived(view?.service_stage ? stageKeys.indexOf(view.service_stage) : -1);
 	const centered = $derived(verifying || offline || !view);
-	// One plain sentence per stage, in the customer's words; the CS dashboard keeps the staff wording.
-	const stageSentence: Record<ServiceStage, string> = {
-		welcome: 'CS sedang menyambut Anda dan mencatat keperluan Anda.',
-		inspection: 'CS sedang memeriksa barang Anda. Hasilnya tampil di bawah setelah dicatat.',
-		validation: 'CS sedang memeriksa ulang barang untuk memastikan hasilnya.',
-		review: 'Silakan tinjau informasi di layar ini bersama CS sebelum melanjutkan.'
-	};
 	// Only what still waits for the customer sits at the top; answers already given become one compact line further down.
 	const openConfirmation = $derived(view?.customer_confirmation?.status === 'open' ? view.customer_confirmation : null);
 	const openConsent = $derived(view?.inspection_consent_request && !view.inspection_consent_request.decision ? view.inspection_consent_request : null);
 	const answeredConfirmation = $derived(view?.customer_confirmation?.status === 'answered' ? view.customer_confirmation : null);
 	const decidedConsent = $derived(view?.inspection_consent_request?.decision ? view.inspection_consent_request : null);
+	// Questions carry personal data and need the server: they wait while the tablet reconnects.
+	const waiting = $derived(Boolean(openConfirmation || openConsent) && !reconnecting);
+	const now = $derived(view ? customerNow(view.service_stage, view.items.length, Boolean(openConfirmation || openConsent)) : '');
+	const showService = $derived(!verifying && !offline && Boolean(view));
 	function countNote(recorded: number, declared: number) { return recorded === 0 ? 'Belum ada yang dicatat CS' : recorded === declared ? 'Semua sudah dicatat CS' : `${recorded} sudah dicatat CS`; }
 	// A result reads as one line: the first check, then the re-check when there is one.
 	function phaseText(inspection: CustomerInspection | undefined) {
@@ -68,7 +67,7 @@
 	}
 	// The desk tablet always follows its desk: an idle screen picks up the next service by itself.
 	onMount(() => {
-		return watchCustomerSession<View>((state) => { view = state.view; offline = state.offline; verifying = state.verifying; });
+		return watchCustomerSession<View>((state) => { view = state.view; offline = state.offline; verifying = state.verifying; reconnecting = state.reconnecting; });
 	});
 </script>
 
@@ -76,7 +75,26 @@
 <main class:centered>
 	<img class="watermark" src={logo} alt="" aria-hidden="true" />
 	<img class="watermark watermark-top" src={logo} alt="" aria-hidden="true" />
-	<header><div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><div class="header-tools"><span>Pelayanan pelanggan</span><button type="button" class="staff-button" onclick={openStaff}><QueueIcon name="user" /> Petugas</button></div></header>
+	<!-- One bar holds the brand, the ticket and the stage, so the items stay in view on a landscape tablet. -->
+	<header class:in-service={showService}>
+		<div class="bar">
+			<div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div>
+			{#if showService && view}<p class="where"><strong class="number">{ticketNumber(view.lane, view.number)}</strong><span class="lane" class:lm={view.lane === 'lm'}>{view.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</span><span class="desk-name">{view.desk_label}</span><span class="date">{longDate(view.service_date)}</span></p>{/if}
+			<button type="button" class="staff-button" onclick={openStaff} aria-label="Petugas" title="Petugas"><QueueIcon name="user" /></button>
+		</div>
+		{#if showService && view}
+			<h2 class="visually-hidden">Tahap pelayanan</h2>
+			<ol class="stages">
+				{#each stageKeys as key, index (key)}
+					<li class:done={index < stageIndex} class:current={index === stageIndex} aria-current={index === stageIndex ? 'step' : undefined}>
+						<span class="marker" aria-hidden="true">{#if index < stageIndex}<svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 7" /></svg>{:else}{index + 1}{/if}</span>
+						<span class="stage-name">{serviceStages[key]}{#if index < stageIndex}<span class="visually-hidden"> (selesai)</span>{:else if index === stageIndex}<span class="visually-hidden"> (tahap saat ini)</span>{/if}</span>
+					</li>
+				{/each}
+			</ol>
+			<p class="now"><span class="visually-hidden">Saat ini: </span><span role="status">{now}</span>{#if reconnecting}<span class="reconnecting" role="status">Menyambung ulang…</span>{/if}</p>
+		{/if}
+	</header>
 	<section>
 		{#if verifying}
 			<div class="notice">
@@ -89,20 +107,8 @@
 				<p role="alert">Informasi pelayanan belum dapat diperbarui. Tablet akan mencoba lagi dengan sendirinya; bila berlanjut, beri tahu CS.</p>
 			</div>
 		{:else if view}
-			<div class="progress">
-				<p class="where"><strong class="number">{ticketNumber(view.lane, view.number)}</strong><span class="lane" class:lm={view.lane === 'lm'}>{view.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</span><span class="desk-name">{view.desk_label}</span><span class="date">{longDate(view.service_date)}</span></p>
-				<h2 class="visually-hidden">Tahap pelayanan</h2>
-				<ol class="stages">
-					{#each stageKeys as key, index (key)}
-						<li class:done={index < stageIndex} class:current={index === stageIndex} aria-current={index === stageIndex ? 'step' : undefined}>
-							<span class="marker" aria-hidden="true">{#if index < stageIndex}<svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 7" /></svg>{:else}{index + 1}{/if}</span>
-							<span class="stage-name">{serviceStages[key]}{#if index < stageIndex}<span class="visually-hidden"> (selesai)</span>{:else if index === stageIndex}<span class="visually-hidden"> (tahap saat ini)</span>{/if}</span>
-						</li>
-					{/each}
-				</ol>
-			</div>
 			<div class="service">
-				{#if openConfirmation || openConsent}
+				{#if waiting}
 					<div class="asks">
 						<h2>Perlu jawaban Anda</h2>
 					{#if openConfirmation}
@@ -146,24 +152,23 @@
 					{/if}
 					</div>
 				{/if}
-				<div class="now">
-					<h2>Saat ini</h2>
-					<p class="sentence" role="status">{view.service_stage ? stageSentence[view.service_stage] : 'CS akan memulai pelayanan sebentar lagi.'}</p>
-				</div>
-				<dl class="facts">
-					<div><dt>Keperluan</dt><dd>{view.transaction_intent === 'customer_buys' ? 'Anda membeli' : view.transaction_intent === 'customer_sells' ? 'Anda menjual' : 'Belum ditentukan'}</dd></div>
-					<div><dt>Barang dibawa</dt><dd>{view.item_count === null ? 'Belum dicatat' : `${view.item_count} barang`}</dd>{#if view.item_count !== null}<dd class="sub">{countNote(view.items.length, view.item_count)}</dd>{/if}</div>
-				</dl>
-				{#if view.draft_order}<p class="hint">Harga dan persetujuan pesanan dibahas bersama CS.</p>{/if}
-				{#if answeredConfirmation || decidedConsent}
-					<div class="answers" role="status">
-						<h2>Jawaban Anda</h2>
-						<ul>
-							{#if answeredConfirmation}<li><QueueIcon name="check" /><span>{answeredConfirmation.identity_correct ? `Data Anda sudah dikonfirmasi · WhatsApp: ${answeredConfirmation.whatsapp_consent ? 'Bersedia' : 'Tidak bersedia'}` : 'Data perlu diperbaiki · CS akan memperbaikinya bersama Anda'}</span></li>{/if}
-							{#if decidedConsent}<li><QueueIcon name="check" /><span>{decidedConsent.action_description} · {decidedConsent.item_description}: <strong>{decidedConsent.decision === 'agree' ? 'Setuju' : 'Tidak setuju'}</strong></span></li>{/if}
-						</ul>
-					</div>
-				{/if}
+				<aside class="summary">
+					<h2>Ringkasan</h2>
+					<dl class="facts">
+						<div><dt>Keperluan</dt><dd>{view.transaction_intent === 'customer_buys' ? 'Anda membeli' : view.transaction_intent === 'customer_sells' ? 'Anda menjual' : 'Belum ditentukan'}</dd></div>
+						<div><dt>Barang dibawa</dt><dd>{view.item_count === null ? 'Belum dicatat' : `${view.item_count} barang`}{#if view.item_count !== null}<span class="sub">{countNote(view.items.length, view.item_count)}</span>{/if}</dd></div>
+					</dl>
+					{#if view.draft_order}<p class="hint">Harga dan persetujuan pesanan dibahas bersama CS.</p>{/if}
+					{#if answeredConfirmation || decidedConsent}
+						<div class="answers" role="status">
+							<h3>Jawaban Anda</h3>
+							<ul>
+								{#if answeredConfirmation}<li><QueueIcon name="check" /><span>{answeredConfirmation.identity_correct ? `Data Anda sudah dikonfirmasi · WhatsApp: ${answeredConfirmation.whatsapp_consent ? 'Bersedia' : 'Tidak bersedia'}` : 'Data perlu diperbaiki · CS akan memperbaikinya bersama Anda'}</span></li>{/if}
+								{#if decidedConsent}<li><QueueIcon name="check" /><span>{decidedConsent.action_description} · {decidedConsent.item_description}: <strong>{decidedConsent.decision === 'agree' ? 'Setuju' : 'Tidak setuju'}</strong></span></li>{/if}
+							</ul>
+						</div>
+					{/if}
+				</aside>
 				<div class="items">
 					<h2>Barang dan hasil pemeriksaan</h2>
 					{#if view.items.length === 0}<p class="empty">Belum ada barang yang dicatat. Barang Anda tampil di sini setelah dicatat CS.</p>{:else}
@@ -221,11 +226,12 @@
 	main.centered section { display: flex; align-items: center; justify-content: center; flex: 1 0 auto; width: 100%; }
 	.watermark { position: fixed; z-index: -1; right: -70px; bottom: -85px; width: clamp(240px, 29vw, 400px); height: auto; opacity: .065; pointer-events: none; user-select: none; }
 	.watermark-top { right: auto; bottom: auto; left: -35px; top: 105px; width: clamp(150px, 17vw, 225px); opacity: .04; }
-	header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px clamp(20px, 4vw, 56px); border-bottom: 1px solid #a78a4d; background: #152534; color: #fff9ef; }
-	header span { color: #e5d7bf; font-size: .95rem; }
-	.header-tools { display: flex; align-items: center; gap: 16px; }
-	.staff-button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid #ad9b78; border-radius: 8px; background: transparent; color: #fff9ef; font-size: .9rem; font-weight: 600; }
-	.staff-button:hover { background: #2d3c48; } .staff-button :global(svg) { width: 18px; height: 18px; }
+	/* One navy bar: brand, ticket and staff button; during a service also the stepper and the current sentence. */
+	header { padding: 12px clamp(20px, 4vw, 56px); border-bottom: 1px solid #a78a4d; background: #152534; color: #fff9ef; }
+	header.in-service { position: sticky; top: 0; z-index: 3; padding-bottom: 14px; box-shadow: 0 6px 16px rgb(21 37 52 / .18); }
+	.bar { display: flex; align-items: center; gap: 12px 24px; max-width: 1180px; margin: 0 auto; }
+	.staff-button { display: inline-grid; place-items: center; flex: none; width: 44px; min-height: 44px; margin-left: auto; padding: 0; border: 1px solid #5a6a79; border-radius: 10px; background: transparent; color: #e5d7bf; }
+	.staff-button:hover { background: #2d3c48; color: #fff9ef; } .staff-button :global(svg) { width: 20px; height: 20px; }
 	dialog { width: min(440px, calc(100% - 32px)); padding: 28px; border: 1px solid #e0d5c1; border-radius: 16px; background: #fffcf6; color: #202b3a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	dialog::backdrop { background: rgb(15 23 35 / .6); }
 	dialog h2 { margin-bottom: 10px; } dialog p { font-size: 1rem; }
@@ -233,11 +239,9 @@
 	.dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
 	.dialog-actions button { min-height: 48px; padding: 10px 18px; border-radius: 8px; font-size: 1rem; }
 	.dialog-actions button:disabled { opacity: .55; cursor: not-allowed; }
-	.brand { display: flex; align-items: center; gap: 14px; min-width: 0; } .brand img { width: 48px; height: 48px; object-fit: contain; }
-	.brand strong { font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.3rem, 1.8vw, 1.65rem); font-weight: 700; white-space: nowrap; }
+	.brand { display: flex; align-items: center; gap: 14px; min-width: 0; } .brand img { width: 44px; height: 44px; object-fit: contain; }
+	.brand strong { font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.25rem, 1.7vw, 1.55rem); font-weight: 700; white-space: nowrap; }
 	section { max-width: 1320px; margin: 0 auto; padding: clamp(24px, 4vw, 48px) clamp(20px, 4vw, 56px) 48px; }
-	section:has(> .progress) { max-width: none; padding-top: 0; }
-	section > .progress { margin: 0 calc(-1 * clamp(20px, 4vw, 56px)) clamp(24px, 3vw, 36px); }
 	h1 { margin: 0; color: #202b3a; font: 700 clamp(2.2rem, 5vw, 4.25rem)/1.12 'Safar Playfair', Georgia, serif; letter-spacing: -.02em; text-wrap: balance; }
 	h2 { margin: 0 0 14px; color: #202b3a; font: 700 clamp(1.35rem, 2vw, 1.7rem)/1.2 'Safar Playfair', Georgia, serif; }
 	h3 { margin: 0; color: #202b3a; font-size: 1.2rem; overflow-wrap: anywhere; }
@@ -271,36 +275,39 @@
 	button:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; }
 	.error { margin-top: 12px; padding: 12px 16px; border: 1px solid #dca8a8; border-radius: 10px; color: #8e1e1e; background: #fff7f7; }
 
-	/* Ticket line and stepper continue the header band and stay in view while the customer scrolls. */
-	.progress { position: sticky; top: 0; z-index: 2; padding: 14px clamp(20px, 4vw, 56px) 18px; background: #152534; color: #fff9ef; box-shadow: 0 6px 16px rgb(21 37 52 / .18); }
-	.where { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; max-width: 880px; margin: 0 auto 14px; color: #e5d7bf; font-size: 1.05rem; }
-	.where .number { color: #fff9ef; font-size: clamp(1.9rem, 3.4vw, 2.5rem); line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+	.where { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; min-width: 0; margin: 0 0 0 clamp(0px, 2vw, 24px); padding-left: clamp(0px, 2vw, 24px); border-left: 1px solid #3d4f60; color: #e5d7bf; font-size: 1.05rem; }
+	.where .number { color: #fff9ef; font-size: clamp(1.7rem, 2.6vw, 2.2rem); line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 	.lane { display: inline-flex; align-items: center; gap: 8px; color: #c9d7f2; font-weight: 700; }
 	.lane::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: #8fb0ee; }
 	.lane.lm { color: #f0d79c; } .lane.lm::before { background: #e7c77f; }
 	.desk-name { color: #fff9ef; font-weight: 700; }
-	.date { margin-left: auto; }
-	.stages { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); max-width: 880px; margin: 0 auto; padding: 0; list-style: none; }
-	.stages li { position: relative; display: grid; justify-items: center; gap: 8px; color: #b9c2cc; font-size: clamp(.95rem, 1.6vw, 1.1rem); font-weight: 600; text-align: center; }
-	.stages li:not(:last-child)::after { content: ''; position: absolute; z-index: -1; top: 17px; left: calc(50% + 24px); right: calc(-50% + 24px); height: 2px; background: #3d4f60; }
+	/* Steps sit in one row: marker and name side by side, joined by a line that turns gold once passed. */
+	.stages { display: flex; align-items: center; max-width: 1180px; margin: 14px auto 0; padding: 0; list-style: none; isolation: isolate; }
+	.stages li { display: flex; align-items: center; gap: 10px; flex: 1 1 0; min-width: 0; color: #b9c2cc; font-size: clamp(.95rem, 1.5vw, 1.1rem); font-weight: 600; white-space: nowrap; }
+	.stages li:last-child { flex: none; }
+	.stages li:not(:last-child)::after { content: ''; flex: 1; min-width: 16px; height: 2px; margin-right: 10px; background: #3d4f60; }
 	.stages li.done:not(:last-child)::after { background: #c7a65d; }
-	.marker { display: grid; place-items: center; width: 36px; height: 36px; border: 2px solid #5a6a79; border-radius: 50%; background: #152534; font-size: 1rem; font-variant-numeric: tabular-nums; }
-	.marker svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+	.marker { display: grid; place-items: center; flex: none; width: 32px; height: 32px; border: 2px solid #5a6a79; border-radius: 50%; background: #152534; font-size: .95rem; font-variant-numeric: tabular-nums; }
+	.marker svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 	.stages li.done { color: #e5d7bf; } .stages li.done .marker { border-color: #c7a65d; background: #c7a65d; color: #152534; }
-	.stages li.current { color: #fff9ef; font-weight: 800; } .stages li.current .marker { border-color: #e7c77f; background: #e7c77f; color: #152534; box-shadow: 0 0 0 5px rgb(231 199 127 / .28); }
-	.stages { isolation: isolate; }
+	.stages li.current { color: #fff9ef; font-weight: 800; } .stages li.current .marker { border-color: #e7c77f; background: #e7c77f; color: #152534; box-shadow: 0 0 0 4px rgb(231 199 127 / .28); }
+	.now { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; max-width: 1180px; margin: 12px auto 0; color: #fff9ef; font-size: clamp(1.1rem, 1.8vw, 1.3rem); font-weight: 700; line-height: 1.35; }
+	.reconnecting { padding: 2px 10px; border-radius: 999px; background: #3d4f60; color: #f0d79c; font-size: .9rem; font-weight: 700; }
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-	.service { display: grid; gap: clamp(22px, 3vw, 32px); max-width: 880px; margin: 0 auto; }
+	/* Landscape tablets: summary on the left, items on the right; questions and the closing line span both. */
+	.service { display: grid; gap: clamp(20px, 3vw, 28px); max-width: 1180px; margin: 0 auto; }
+	.asks { grid-column: 1 / -1; }
 	.asks > h2 { margin-bottom: 12px; }
 	.asks .consent:last-child { margin-bottom: 0; }
-	.now { padding: clamp(20px, 3vw, 28px); border-radius: 16px; background: #fffcf6; box-shadow: 0 8px 24px rgb(32 43 58 / .08); }
-	.now h2 { margin-bottom: 8px; font-size: 1.15rem; font-family: inherit; color: #5b6472; }
-	.sentence { color: #202b3a; font-size: clamp(1.3rem, 2.4vw, 1.7rem); line-height: 1.4; font-weight: 700; text-wrap: pretty; }
-	.facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0; }
-	.facts div { padding: 16px 20px; border: 1px solid #e3dccd; border-radius: 14px; background: #fff; }
-	.facts dt { color: #5b6472; font-size: 1rem; } .facts dd.sub { margin-top: 2px; color: #475467; font-size: 1rem; font-weight: 600; } .facts dd { margin: 4px 0 0; color: #202b3a; font-size: clamp(1.2rem, 2vw, 1.45rem); font-weight: 800; }
-	.hint { margin-top: -12px; font-size: 1rem; }
+	.summary { align-self: start; padding: 20px 22px; border: 1px solid #e3dccd; border-radius: 14px; background: #fffcf6; }
+	.summary > h2, .items > h2 { margin-bottom: 12px; font-size: clamp(1.25rem, 1.8vw, 1.5rem); }
+	.facts { display: grid; margin: 0; }
+	.facts div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 4px 12px; padding: 12px 0; border-top: 1px solid #ebe5d8; }
+	.facts dt { color: #5b6472; font-size: 1rem; }
+	.facts dd { margin: 0; color: #202b3a; font-size: 1.2rem; font-weight: 800; }
+	.facts .sub { display: block; margin-top: 2px; color: #475467; font-size: 1rem; font-weight: 600; }
+	.hint { margin-top: 4px; font-size: 1rem; }
 	.items > h2 { margin-bottom: 12px; }
 	.item-list { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
 	.item-list > li { padding: 20px 24px; border: 1px solid #e3dccd; border-radius: 14px; background: #fff; }
@@ -313,24 +320,32 @@
 	.value { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 	.arrow { margin: 0 .4em; color: #9b7110; } .recheck { color: #202b3a; }
 	.result { display: block; margin-top: 4px; color: #475467; font-size: 1.05rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-	.answers { padding: 16px 20px; border: 1px solid #e3dccd; border-radius: 14px; background: #fff; }
-	.answers h2 { margin-bottom: 8px; font-family: inherit; font-size: 1rem; color: #5b6472; }
+	.answers { margin-top: 14px; padding-top: 14px; border-top: 1px solid #ebe5d8; }
+	.answers h3 { margin-bottom: 8px; color: #5b6472; font-size: 1rem; }
 	.answers ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-	.answers li { display: flex; align-items: flex-start; gap: 10px; color: #202b3a; font-size: 1.1rem; font-weight: 600; overflow-wrap: anywhere; }
+	.answers li { display: flex; align-items: flex-start; gap: 10px; color: #202b3a; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
 	.answers li :global(svg) { flex: none; width: 20px; height: 20px; margin-top: 3px; color: #9b7110; }
 	.empty { padding: 20px 24px; border: 1px dashed #c9bea8; border-radius: 14px; }
-	.follow { text-align: center; }
+	.follow { grid-column: 1 / -1; text-align: center; }
 
 	@keyframes arrive { from { transform: translateY(10px); box-shadow: 0 0 0 rgb(32 43 58 / 0); } }
 	@media (prefers-reduced-motion: reduce) { .consent { animation: none; } }
+	@media (min-width: 1000px) { .service { grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); } }
+	/* Narrow screens: the steps stack their names under the markers so all four fit. */
+	@media (max-width: 760px) {
+		.stages li { flex-direction: column; align-items: center; position: relative; gap: 6px; padding: 0 2px; font-size: .8rem; line-height: 1.25; white-space: normal; text-align: center; }
+		.stages li:last-child { flex: 1 1 0; }
+		.stages li:not(:last-child)::after { position: absolute; z-index: -1; top: 15px; left: calc(50% + 20px); right: calc(-50% + 20px); margin: 0; min-width: 0; }
+		.where { flex-basis: 100%; order: 3; margin: 6px 0 0; padding: 0; border: 0; font-size: .95rem; }
+		.bar { flex-wrap: wrap; }
+	}
 	@media (max-width: 600px) {
 		.choices { grid-template-columns: 1fr; }
 		.watermark { display: none; }
-		header { padding: 12px 16px; } header span { display: none; } .brand img { width: 40px; height: 40px; }
+		header { padding: 10px 14px; } .brand img { width: 36px; height: 36px; }
 		.decisions { grid-template-columns: 1fr; } button { min-height: 64px; }
 		.item-list > li { padding: 18px 16px; }
-		.facts { grid-template-columns: 1fr; } .where .date { margin-left: 0; flex-basis: 100%; }
+		.facts div { grid-template-columns: 1fr; }
 		.results div { grid-template-columns: 1fr; }
-		.progress { padding: 12px 12px 14px; } .stages li { padding: 0 2px; font-size: .8rem; line-height: 1.25; }
 	}
 </style>
