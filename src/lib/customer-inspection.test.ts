@@ -12,8 +12,8 @@ describe('customer inspection comparison', () => {
 		const rows = inspectionComparison(inspections);
 		expect(rows.map((row) => row.kind)).toEqual(['weight', 'xrf']);
 		expect(inspectionValue(rows[0].initial)).toBe('Belum dicatat');
-		expect(inspectionValue(rows[0].validation)).toBe('1.000000000000001 gram');
-		expect(inspectionValue(rows[1].initial)).toBe('75.1234567890123456789%');
+		expect(inspectionValue(rows[0].validation)).toBe('1,000000000000001 gram');
+		expect(inspectionValue(rows[1].initial)).toBe('75,1234567890123456789%');
 		expect(rows[1].initial?.customer_result).toBe('Hasil awal');
 		expect(inspectionValue(rows[1].validation)).toBe('Tertunda');
 		expect(inspectionComparison([])).toEqual([]);

@@ -49,7 +49,13 @@ try {
 	check(!parse(runTb('eval', 'JSON.stringify(document.querySelector("section").textContent)')).includes('Budi Pelanggan Uji'), 'identity leaves the tablet after the answer');
 	runCs('wait', '--text', 'Dikonfirmasi pelanggan');
 	check(parse(runCs('eval', 'JSON.stringify(document.querySelector("input[type=radio][value=yes]").checked)')) === true, 'CS form reloaded with the tablet WhatsApp answer');
-	console.log('Customer confirmation UI passed: request needs a saved identity, tablet shows it with a masked NIK, confirmation and WhatsApp answer, identity cleared from the tablet, CS form updated, 390px layout.');
+	check(!parse(runTb('eval', 'JSON.stringify(document.querySelector(".asks")?.textContent ?? "")')).includes('Terima kasih') && parse(runTb('eval', 'JSON.stringify(document.querySelector(".answers")?.textContent ?? "")')).includes('WhatsApp: Bersedia'), 'answer shown as a compact line, not a card at the top');
+	// The CS changes the phone number: the tablet stops claiming the old confirmation.
+	snap = runCs('snapshot', '-i'); runCs('fill', ref(snap, 'textbox "Nomor HP'), '0812 9999 0000');
+	runCs('click', ref(snap, 'button "Simpan identitas"')); runCs('wait', '--text', 'Data pelanggan tersimpan.');
+	runTb('wait', '--fn', '!document.querySelector(".answers")', '--timeout', '15000');
+	check(!parse(runTb('eval', 'JSON.stringify(document.querySelector("section").textContent)')).includes('sudah dikonfirmasi'), 'tablet drops the confirmation after the CS changes the data');
+	console.log('Customer confirmation UI passed: request needs a saved identity, tablet shows it with a masked NIK, confirmation and WhatsApp answer, identity cleared from the tablet, CS form updated, answer dropped from the tablet after the CS changes the data, 390px layout.');
 } finally {
 	try { if (id) gql('mutation($t: ID!, $r: String!) { cancelServiceSession(ticketId: $t, reason: $r) { cancelled_at } }', { t: id, r: 'Uji konfirmasi tablet' }); } catch (e) { console.log('cancel', e.message.slice(0, 200)); }
 	try { gql('mutation($d: ID) { selectMyDesk(deskId: $d) { desk { label } } }', { d: original }); } catch (e) { console.log('restore', e.message.slice(0, 200)); }

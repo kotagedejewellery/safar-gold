@@ -7,7 +7,7 @@
 	import { intentLabels, ticketNumber } from '../../../lib/customer-format';
 	import { whatsappConsentWording } from '../../../lib/whatsapp-consent';
 	type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; transaction_intent: string | null; cancelled: boolean };
-	let { ticketId, onDirtyChange, onNameChange, open }: { ticketId: string; onDirtyChange: (dirty: boolean) => void; onNameChange?: (name: string) => void; open: (ticketId: string) => void } = $props();
+	let { ticketId, onDirtyChange, onNameChange, open, onConfirmationRequested }: { ticketId: string; onDirtyChange: (dirty: boolean) => void; onNameChange?: (name: string) => void; open: (ticketId: string) => void; onConfirmationRequested?: () => void } = $props();
 	let visits = $state<Visit[] | null>(null), moreVisits = $state(false);
 	let previousWhatsapp = $state<{ consent: boolean; recorded_at: string; service_date: string } | null>(null);
 	// consent: 'yes' | 'no' | '' (not asked yet). Name and phone are mandatory when saving.
@@ -63,7 +63,6 @@
 	}
 	// Confirmation on the customer tablet: the customer checks the saved identity and answers the WhatsApp question.
 	type Confirmation = { state: 'pending' | 'confirmed' | 'needs_fix' | 'stale' | 'changed'; whatsapp_consent: boolean | null; answered_at: string | null; requested_at: string } | null;
-	const sentMessage = 'Permintaan tampil di tablet pelanggan.';
 	let confirmation = $state<Confirmation>(null), confirmBusy = $state(false), confirmMessage = $state('');
 	let confirmUrl = $derived(`/api/customer-identity/confirmation?ticketId=${encodeURIComponent(ticketId)}`);
 	async function loadConfirmation() {
@@ -72,7 +71,6 @@
 			if (!response.ok) return;
 			const status = await response.json();
 			confirmation = status.confirmation;
-			if (confirmation?.state !== 'pending' && confirmMessage === sentMessage) confirmMessage = '';
 			// A tablet answer moves the identity version on; refresh the form unless the CS is editing it.
 			if (version !== null && status.version !== version) {
 				if (changed()) confirmMessage = 'Pelanggan menjawab di tablet dan data berubah. Muat ulang sebelum menyimpan.';
@@ -88,7 +86,7 @@
 			const response = await fetch(confirmUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: crypto.randomUUID(), version }) });
 			const body = await response.json().catch(() => null);
 			if (!response.ok) { confirmMessage = body?.message ?? 'Permintaan belum dapat dikirim. Coba lagi.'; return; }
-			confirmation = body.confirmation; confirmMessage = sentMessage;
+			confirmation = body.confirmation; onConfirmationRequested?.();
 		} catch { confirmMessage = 'Hasil belum dapat dipastikan. Periksa status di bawah sebelum mengirim ulang.'; await loadConfirmation(); }
 		finally { confirmBusy = false; }
 	}

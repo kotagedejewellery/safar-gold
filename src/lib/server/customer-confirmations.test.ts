@@ -39,8 +39,10 @@ describe.skipIf(!local)('customer confirmation on the desk tablet', () => {
 			await expect(requestCustomerConfirmation(authPool, owner, { id: randomUUID(), ticketId: tickets[1], version: 0 })).rejects.toThrow('Identity incomplete');
 			await expect(requestCustomerConfirmation(authPool, owner, { id: randomUUID(), ticketId: tickets[2], version: 0 })).rejects.toThrow('Device unavailable');
 			expect(await customerConfirmationStatus(authPool, owner, tickets[0])).toEqual({ version: 3, confirmation: null });
-			await requestCustomerConfirmation(authPool, owner, input);
-			await requestCustomerConfirmation(authPool, owner, input);
+			// A double tap sends the same request twice at once: one is stored, the other returns it, neither deadlocks.
+			await Promise.all([requestCustomerConfirmation(authPool, owner, input), requestCustomerConfirmation(authPool, owner, input)]);
+			// Asking the customer to check the data on the tablet starts the welcome step, once.
+			expect((await authPool.query('SELECT service_stage, stage_version FROM service_sessions WHERE ticket_id = $1', [tickets[0]])).rows[0]).toEqual({ service_stage: 'welcome', stage_version: 1 });
 			expect((await customerConfirmationStatus(authPool, owner, tickets[0]))?.confirmation?.state).toBe('pending');
 			expect(await customerConfirmationStatus(authPool, other, tickets[0])).toBeNull();
 
@@ -75,6 +77,7 @@ describe.skipIf(!local)('customer confirmation on the desk tablet', () => {
 			// Changing the identity afterwards voids the confirmation.
 			await authPool.query("UPDATE service_sessions SET customer_phone = '081299999999', identity_version = identity_version + 1 WHERE ticket_id = $1", [tickets[0]]);
 			expect((await customerConfirmationStatus(authPool, owner, tickets[0]))?.confirmation?.state).toBe('changed');
+			expect((await customerView(authPool, token)).customer_confirmation).toBeNull();
 
 			// A request whose identity changes before the answer is stale and cannot be answered.
 			await requestCustomerConfirmation(authPool, owner, { id: requests[1], ticketId: tickets[0], version: 5 });
@@ -88,16 +91,21 @@ describe.skipIf(!local)('customer confirmation on the desk tablet', () => {
 			await answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '');
 			expect((await customerConfirmationStatus(authPool, owner, tickets[0]))).toMatchObject({ version: 6, confirmation: { state: 'needs_fix', whatsapp_consent: null } });
 			expect((await authPool.query('SELECT count(*)::int AS n FROM whatsapp_consent_events WHERE ticket_id = $1', [tickets[0]])).rows[0].n).toBe(1);
+			expect((await customerView(authPool, token)).customer_confirmation).toEqual({ id: requests[2], status: 'answered', identity_correct: false, whatsapp_consent: null });
+			// Once the CS saves the corrected data, the "perlu diperbaiki" answer leaves the tablet too.
+			await authPool.query("UPDATE service_sessions SET customer_name = 'Pelanggan Uji Benar', identity_version = identity_version + 1 WHERE ticket_id = $1", [tickets[0]]);
+			expect((await customerView(authPool, token)).customer_confirmation).toBeNull();
 
 			// A cancelled session takes no new request.
 			await authPool.query("UPDATE service_sessions SET cancelled_at = now(), cancel_reason = 'Uji', cancelled_by = $2 WHERE ticket_id = $1", [tickets[0], owner]);
-			await expect(requestCustomerConfirmation(authPool, owner, { id: requests[3], ticketId: tickets[0], version: 6 })).rejects.toThrow('Session unavailable');
+			await expect(requestCustomerConfirmation(authPool, owner, { id: requests[3], ticketId: tickets[0], version: 7 })).rejects.toThrow('Session unavailable');
 		} finally {
 			await authPool.query('DELETE FROM whatsapp_consent_events WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM customer_confirmation_answers WHERE request_id = ANY($1::uuid[])', [requests]);
 			await authPool.query('DELETE FROM customer_confirmation_requests WHERE id = ANY($1::uuid[])', [requests]);
 			await authPool.query('DELETE FROM customer_pairings WHERE desk_assignment_id = ANY($1::uuid[])', [desks]);
 			await authPool.query('DELETE FROM service_desk_assignments WHERE id = ANY($1::uuid[])', [desks]);
+			await authPool.query('DELETE FROM service_stage_events WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM service_sessions WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM queue_tickets WHERE id = ANY($1::uuid[])', [tickets]);
 			for (const account of accounts) await authPool.query('DELETE FROM "user" WHERE id = $1', [account]);

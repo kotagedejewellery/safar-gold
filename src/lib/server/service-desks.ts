@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { advanceStage } from './service-stage';
 import { connectDeskTablet, disconnectTablet } from './customer-pairing';
 import { placedToday } from './desk-day';
 
@@ -169,7 +170,9 @@ export async function placeSessionAtMyDesk(pool: Pool, ticketId: string, actorId
 		if (current.tablet_connected) return current;
 		const client = await pool.connect();
 		try { await connectDeskTablet(client, current.id, label, actorId); } finally { client.release(); }
-		return activeDesk(pool, ticketId, actorId);
+		const placed = await activeDesk(pool, ticketId, actorId);
+		if (placed?.tablet_connected) await advanceStage(pool, ticketId, actorId, 'welcome');
+		return placed;
 	}
 	await pool.query(
 		`UPDATE service_desk_assignments SET released_at = now()
@@ -177,5 +180,8 @@ export async function placeSessionAtMyDesk(pool: Pool, ticketId: string, actorId
 		 AND EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = $2 AND owner_id = $3 AND cancelled_at IS NULL)`, [label, ticketId, actorId]
 	);
 	const assignment = await assignDesk(pool, ticketId, actorId, id, label);
-	return assignment ? activeDesk(pool, ticketId, actorId) : null;
+	if (!assignment) return null;
+	const placed = await activeDesk(pool, ticketId, actorId);
+	if (placed?.tablet_connected) await advanceStage(pool, ticketId, actorId, 'welcome');
+	return placed;
 }

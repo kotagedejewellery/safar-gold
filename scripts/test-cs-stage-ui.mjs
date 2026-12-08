@@ -38,7 +38,7 @@ try {
 	// there is no manual reload while the stage loads fine.
 	run('wait', '--fn', 'Boolean(document.querySelector(".stage .steps button:not(:disabled)"))');
 	snapshot = run('snapshot', '-i');
-	const active = () => { const value = JSON.parse(run('eval', 'JSON.stringify(document.querySelector(".stage .steps button[aria-pressed=\\"true\\"]")?.lastChild?.textContent ?? "")').trim()); return value.startsWith('"') ? JSON.parse(value) : value; };
+	const active = () => { const value = JSON.parse(run('eval', 'JSON.stringify([...document.querySelector(".stage .steps button[aria-pressed=\\"true\\"]")?.childNodes ?? []].find((node) => node.nodeType === 3)?.textContent ?? "")').trim()); return value.startsWith('"') ? JSON.parse(value) : value; };
 	const label = active() === 'Sambutan' ? 'Pemeriksaan' : 'Sambutan';
 	if (snapshot.includes('button "Muat ulang tahap"')) throw new Error('Manual stage reload shown while the stage loaded');
 	run('click', ref(snapshot, `button "${label}"`));
@@ -47,7 +47,22 @@ try {
 	run('reload');
 	run('wait', '--fn', 'Boolean(document.querySelector(".stage .steps button:not(:disabled)"))');
 	if (active() !== label) throw new Error('Saved stage did not survive a reload');
-	console.log(`CS stage UI passed: one tap saved ${label} and it stays active after a reload.`);
+	// Recording an item moves a Sambutan stage to Pemeriksaan, and the strip shows it at once (its own poll is 10 s).
+	if (label !== 'Sambutan') {
+		snapshot = run('snapshot', '-i');
+		run('click', ref(snapshot, 'button "Sambutan"'));
+		run('wait', '--text', 'Tersimpan');
+	}
+	run('click', '#tab-items');
+	snapshot = run('snapshot', '-i');
+	run('fill', ref(snapshot, 'textbox "Nama atau keterangan barang"'), `Barang uji tahap ${Date.now()}`);
+	// The sticky session header may cover the form button at this viewport, so it is pressed from the DOM.
+	run('eval', '[...document.querySelectorAll("#panel-items button")].find((b) => b.textContent.trim() === "Tambah barang").click()');
+	run('wait', '--text', 'Barang berhasil ditambahkan.');
+	const started = Date.now();
+	while (active() !== 'Pemeriksaan') { if (Date.now() - started > 4000) throw new Error('Stage strip did not follow the recorded item at once'); run('wait', '300'); }
+	if (!run('eval', 'document.querySelector(".stage .steps button[aria-pressed=\\"true\\"] .auto")?.textContent ?? ""').includes('otomatis')) throw new Error('Automatic stage is not marked');
+	console.log(`CS stage UI passed: one tap saved ${label} and it stays active after a reload; a recorded item moved the stage to Pemeriksaan at once, marked otomatis.`);
 } finally {
 	browser('close');
 }

@@ -13,10 +13,12 @@ export function inspectionComparison(inspections: CustomerInspection[]) {
 		.filter((row) => row.initial || row.validation);
 }
 
+// Shown on the customer tablet, so decimals use the Indonesian comma.
+const decimal = (value: string) => value.replace('.', ',');
 export function inspectionValue(inspection: CustomerInspection | undefined) {
 	if (!inspection) return 'Belum dicatat';
 	if (inspection.status === 'pending') return 'Tertunda';
-	if (inspection.weight_grams !== null) return `${inspection.weight_grams} gram`;
-	if (inspection.purity_percent !== null) return `${inspection.purity_percent}%`;
+	if (inspection.weight_grams !== null) return `${decimal(inspection.weight_grams)} gram`;
+	if (inspection.purity_percent !== null) return `${decimal(inspection.purity_percent)}%`;
 	return 'Dicatat';
 }

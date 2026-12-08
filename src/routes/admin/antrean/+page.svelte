@@ -51,6 +51,8 @@
 	let selected = $state<Intake | null>(null);
 	let identityDirty = $state(false);
 	let itemRevision = $state(0);
+	// Actions that may move the service stage forward ask the stage strip to read it again at once.
+	let stageRevision = $state(0);
 	// Intake uses fixed options with an optional "Lainnya" detail; the stored value is the joined text.
 	let sourceChoice = $state(''), sourceDetail = $state(''), ownershipChoice = $state(''), ownershipDetail = $state('');
 	let source = $derived(joinChoice(sourceChoice, sourceDetail) ?? '');
@@ -433,6 +435,8 @@
 		return () => window.removeEventListener('popstate', onHistory);
 	});
 
+	const dateFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+	function longDate(value: string) { const date = new Date(`${value}T00:00:00Z`); return Number.isNaN(date.getTime()) ? value : dateFormat.format(date); }
 	function label(lane: Lane) { return lane === 'lm' ? 'Logam mulia' : 'Perhiasan'; }
 	function number(ticket: { lane: Lane; number: number }) { return `${ticket.lane === 'lm' ? 'LM' : 'P'}-${String(ticket.number).padStart(3, '0')}`; }
 </script>
@@ -487,12 +491,12 @@
 			<header class="session-head">
 				<div class="session-bar">
 					<button type="button" class="secondary back" disabled={intakeBusy} onclick={closeSession}><span aria-hidden="true">←</span>Daftar antrean</button>
-					<div class="session-title"><h1>{number(selected)}</h1><p>{#if customerName}<strong class="customer">{customerName}</strong> · {/if}<span class="lane-dot lane-dot-{selected.lane}" aria-hidden="true"></span>{label(selected.lane)} · {selected.service_date}{#if selected.cancelled_at} <span class="cancelled-tag">Dibatalkan</span>{/if}</p></div>
+					<div class="session-title"><h1>{number(selected)}</h1><p>{#if customerName}<strong class="customer">{customerName}</strong> · {/if}<span class="lane-dot lane-dot-{selected.lane}" aria-hidden="true"></span>{label(selected.lane)} · {longDate(selected.service_date)}{#if selected.cancelled_at} <span class="cancelled-tag">Dibatalkan</span>{/if}</p></div>
 					{#if !selected.cancelled_at && !cancelOpen}<button type="button" class="link" disabled={intakeBusy} onclick={() => { cancelOpen = true; cancelError = ''; }}>Batalkan pelayanan ini</button>{/if}
 				</div>
-				{#key selected.ticket_id}<DeskAssignment ticketId={selected.ticket_id} /><ServiceStage ticketId={selected.ticket_id} {graphql} />{/key}
+				{#key selected.ticket_id}<DeskAssignment ticketId={selected.ticket_id} onPlaced={() => stageRevision++} /><ServiceStage ticketId={selected.ticket_id} {graphql} revision={stageRevision} />{/key}
 				<div class="tabs" role="tablist" aria-label="Langkah pelayanan">
-					{#each sessionTabs as item, index (item.id)}<button type="button" class="secondary tab" role="tab" id="tab-{item.id}" aria-selected={tab === item.id} aria-controls="panel-{item.id}" tabindex={tab === item.id ? 0 : -1} onclick={() => tab = item.id} onkeydown={tabKey}><span class="step" aria-hidden="true">{index + 1}</span>{item.label}{#if item.id === 'customer' && (identityDirty || payoutDirty)}<span class="unsaved" title="Ada perubahan belum disimpan"><span class="visually-hidden">, ada perubahan belum disimpan</span></span>{/if}</button>{/each}
+					{#each sessionTabs as item (item.id)}<button type="button" class="secondary tab" role="tab" id="tab-{item.id}" aria-selected={tab === item.id} aria-controls="panel-{item.id}" tabindex={tab === item.id ? 0 : -1} onclick={() => tab = item.id} onkeydown={tabKey}>{item.label}{#if item.id === 'customer' && (identityDirty || payoutDirty)}<span class="unsaved" title="Ada perubahan belum disimpan"><span class="visually-hidden">, ada perubahan belum disimpan</span></span>{/if}</button>{/each}
 				</div>
 			</header>
 			{#if selected.cancelled_at}<div class="cancelled-banner" role="status"><strong>Pelayanan dibatalkan</strong> · {cancelledAt(selected.cancelled_at)}<br />Alasan: {selected.cancel_reason}. Data sesi tetap dapat dilihat, tetapi tidak dapat diubah.</div>{/if}
@@ -506,7 +510,7 @@
 			<div class="session-layout">
 			<div class="session-main">
 			<div class="tab-panel" class:active={tab === 'customer'} role="tabpanel" id="panel-customer" aria-labelledby="tab-customer">
-			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerIdentity ticketId={selected.ticket_id} onDirtyChange={(dirty) => identityDirty = dirty} onNameChange={(name) => customerName = name} open={selectSession} />{/key}{/if}
+			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerIdentity ticketId={selected.ticket_id} onDirtyChange={(dirty) => identityDirty = dirty} onNameChange={(name) => customerName = name} open={selectSession} onConfirmationRequested={() => stageRevision++} />{/key}{/if}
 			<div class="intake-pair">
 			<form class="intake" onsubmit={(event) => { event.preventDefault(); void saveIntake(); }}>
 				<h2>Data awal · {number(selected)}</h2>
@@ -534,7 +538,7 @@
 			</div>
 			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerPayout ticketId={selected.ticket_id} sells={selected.transaction_intent === 'customer_sells'} onDirtyChange={(dirty) => payoutDirty = dirty} />{/key}{/if}
 			</div>
-			{#key selected.ticket_id}<div class="tab-panel" class:active={tab === 'items'} role="tabpanel" id="panel-items" aria-labelledby="tab-items"><ServiceItems ticketId={selected.ticket_id} {graphql} onItemsChanged={() => itemRevision++} onInspectionChanged={() => { itemRevision++; void loadPendingInspections([null]); }} /></div>
+			{#key selected.ticket_id}<div class="tab-panel" class:active={tab === 'items'} role="tabpanel" id="panel-items" aria-labelledby="tab-items"><ServiceItems ticketId={selected.ticket_id} {graphql} onItemsChanged={() => { itemRevision++; stageRevision++; }} onInspectionChanged={() => { itemRevision++; stageRevision++; void loadPendingInspections([null]); }} /></div>
 			<div class="tab-panel" class:active={tab === 'draft'} role="tabpanel" id="panel-draft" aria-labelledby="tab-draft"><OrderDraft ticketId={selected.ticket_id} intent={selected.transaction_intent} revision={itemRevision} {graphql} /></div>{/key}
 			</div>
 			<aside class="session-side" aria-label="Ringkasan pelayanan">
@@ -625,8 +629,6 @@
 	.admin-workspace .tabs button.tab { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 16px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: #526070; white-space: nowrap; }
 	.admin-workspace .tabs button.tab:hover:not(:disabled) { background: #f5efe2; color: #182332; }
 	.admin-workspace .tabs button.tab[aria-selected='true'] { border-bottom-color: #c89116; color: #182332; }
-	.step { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: #ece6d8; color: #3f4b5a; font-size: .8rem; font-weight: 700; }
-	.tab[aria-selected='true'] .step { background: #182332; color: #e7c77f; }
 	.unsaved { width: 8px; height: 8px; border-radius: 50%; background: #c26a12; }
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	.session-layout { display: grid; gap: 24px; align-items: start; }
@@ -642,5 +644,5 @@
 	}
 	@container admin-content (min-width: 860px) { .intake-pair { grid-template-columns: 1fr 1fr; } }
 	@media (max-width: 900px) { .session-head { top: 88px; } }
-	@media (max-width: 600px) { .session-head { position: static; padding: 12px 12px 0; } .admin-workspace.admin-workspace .session-title h1 { font-size: 1.6rem; } .tabs button .step { display: none; } }
+	@media (max-width: 600px) { .session-head { position: static; padding: 12px 12px 0; } .admin-workspace.admin-workspace .session-title h1 { font-size: 1.6rem; } }
 </style>

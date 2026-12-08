@@ -59,7 +59,7 @@ export const yoga = createYoga({
 			type QueueDeskLane { lane: QueueLane!, waiting: Int!, next_id: ID, next_number: Int }
 			type QueueDeskService { ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, session_started: Boolean!, desk_label: String, tablet_connected: Boolean!, service_stage: ServiceStage, identity_complete: Boolean! }
 			type QueueDesk { lanes: [QueueDeskLane!]!, active: [QueueDeskService!]! }
-			type ServiceStageState { stage: ServiceStage, version: Int! }
+			type ServiceStageState { stage: ServiceStage, version: Int!, auto: Boolean!, review_ready: Boolean! }
 			type ServiceStageResult { status: String!, stage: ServiceStage, version: Int! }
 			type DeskAssignment { id: ID!, desk_label: String!, assigned_at: String!, released_at: String, tablet_connected: Boolean }
 			type ServiceDesk { id: ID!, label: String!, has_tablet: Boolean!, held_by: String, showing: String }

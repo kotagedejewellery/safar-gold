@@ -1,9 +1,10 @@
 ﻿<script lang="ts">
-	let { name }: { name: 'user' | 'arrow' | 'printer' | 'eye' | 'eye-off' | 'retry' | 'wifi-off' | 'alert' | 'volume' | 'volume-off' | 'clock' } = $props();
+	let { name }: { name: 'user' | 'arrow' | 'printer' | 'eye' | 'eye-off' | 'retry' | 'wifi-off' | 'alert' | 'volume' | 'volume-off' | 'clock' | 'check' } = $props();
 </script>
 
 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
 	{#if name === 'user'}<circle cx="12" cy="8" r="4" /><path d="M5 21v-1a7 7 0 0 1 14 0v1" />
+	{:else if name === 'check'}<path d="M5 12.5l4.5 4.5L19 7" />
 	{:else if name === 'arrow'}<path d="M4 12h15m-5-5 5 5-5 5" />
 	{:else if name === 'printer'}<path d="M7 8V3h10v5M7 17H4v-7a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v7h-3M7 14h10v7H7zM17 11h.01" />
 	{:else if name === 'eye' || name === 'eye-off'}<path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12Z" /><circle cx="12" cy="12" r="2.5" />{#if name === 'eye-off'}<path d="M3 3l18 18" />{/if}

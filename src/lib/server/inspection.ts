@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { advanceStage } from './service-stage';
 import { validPurity } from '../purity';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -63,8 +64,12 @@ export async function addInspectionNote(pool: Pool, ticketId: string, actorId: s
 	if (purity !== null && (typeof purity !== 'string' || !validPurity(purity) || kind !== 'xrf' || status !== 'recorded')) throw new Error('Invalid purity');
 	const grams = weight?.replace(',', '.') ?? null;
 	const percentage = purity?.replace(',', '.') ?? null;
-	const result = await pool.query(
-		`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $3 AND owner_id = $4 AND cancelled_at IS NULL FOR SHARE)
+	// The note and the stage it starts commit together; a replayed request (same id) leaves the stage alone.
+	const client = await pool.connect();
+	try {
+	await client.query('BEGIN');
+	const result = await client.query(
+		`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $3 AND owner_id = $4 AND cancelled_at IS NULL FOR NO KEY UPDATE)
 		 INSERT INTO inspection_notes (id, item_id, actor_id, phase, kind, status, note, weight_grams, customer_result, purity_percent)
 		 SELECT $1, i.id, $4, $5, $6, $7, $8, $9::numeric, $10, $11::numeric FROM service_items i
 		 JOIN owned s ON s.ticket_id = i.ticket_id
@@ -75,9 +80,14 @@ export async function addInspectionNote(pool: Pool, ticketId: string, actorId: s
 		 AND inspection_notes.weight_grams IS NOT DISTINCT FROM $9::numeric
 		 AND inspection_notes.customer_result IS NOT DISTINCT FROM $10
 		 AND inspection_notes.purity_percent IS NOT DISTINCT FROM $11::numeric
-		 RETURNING id, item_id, phase, kind, status, note, customer_result, weight_grams::text AS weight_grams, purity_percent::text AS purity_percent, created_at::text AS created_at`,
+		 RETURNING id, item_id, phase, kind, status, note, customer_result, weight_grams::text AS weight_grams, purity_percent::text AS purity_percent, created_at::text AS created_at, (xmax = 0) AS created`,
 		[id, itemId, ticketId, actorId, phase, kind, status, note, grams, customerResult, percentage]
 	);
 	if (!result.rows.length) throw new Error('Inspection unavailable');
-	return result.rows[0];
+	const { created, ...saved } = result.rows[0];
+	if (created) await advanceStage(client, ticketId, actorId, phase === 'validation' ? 'validation' : 'inspection');
+	await client.query('COMMIT');
+	return saved;
+	} catch (error) { await client.query('ROLLBACK'); throw error; }
+	finally { client.release(); }
 }

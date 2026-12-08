@@ -20,7 +20,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Unggah dan lihat foto barang | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
 | Pilih meja kerja (satu CS per meja; pindah meja mengosongkan tablet meja lama) | Ya | Ya | Tidak | Tidak | Tidak | Tidak |
 | Ubah nama meja, lepas atau pasang akun tablet pada meja | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
-| Tampilkan sesi pada tablet pelanggan di meja | Sesi sendiri di meja yang dipilih | Sesi sendiri di meja yang dipilih | Tidak | Tidak | Akun tablet yang terikat ke meja; tanpa kode | Tidak |
+| Tampilkan sesi pada tablet pelanggan di meja | Sesi sendiri di meja yang dipilih | Sesi sendiri di meja yang dipilih | Tidak | Tidak | Akun tablet yang terikat ke meja; tanpa kode. Tablet melihat nomor, meja, tahap, keperluan, jumlah barang dibawa, barang dan hasil pemeriksaan | Tidak |
 | Cari dan alihkan penanggung jawab sesi | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Terbitkan dan lihat riwayat harga acuan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Lihat harga acuan terbaru | Ya | Ya | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya |

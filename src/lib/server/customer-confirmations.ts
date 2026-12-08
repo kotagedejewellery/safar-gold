@@ -3,6 +3,7 @@ import type { Pool } from 'pg';
 import { placedToday } from './desk-day';
 import { maskNik } from '../customer-format';
 import { whatsappConsentWording } from '../whatsapp-consent';
+import { advanceStage } from './service-stage';
 
 // The CS asks the customer, on the desk tablet showing the session, to check the identity recorded for
 // this visit and to answer the WhatsApp question themselves. A request is tied to the identity version
@@ -20,7 +21,7 @@ export async function requestCustomerConfirmation(pool: Pool, actor: string, inp
 	try {
 		await client.query('BEGIN');
 		const session = await client.query(`SELECT owner_id, identity_version, customer_name, customer_phone FROM service_sessions
-			WHERE ticket_id = $1 AND cancelled_at IS NULL FOR SHARE`, [ticketId]);
+			WHERE ticket_id = $1 AND cancelled_at IS NULL FOR NO KEY UPDATE`, [ticketId]);
 		if (!session.rowCount || session.rows[0].owner_id !== actor) throw new Error('Session unavailable');
 		const saved = await client.query('SELECT ticket_id, identity_version, created_by FROM customer_confirmation_requests WHERE id = $1', [id]);
 		if (saved.rowCount) {
@@ -35,6 +36,7 @@ export async function requestCustomerConfirmation(pool: Pool, actor: string, inp
 		if (!device.rowCount) throw new Error('Device unavailable');
 		await client.query(`INSERT INTO customer_confirmation_requests (id, ticket_id, identity_version, wording_version, assignment_id, device_hash, created_by)
 			VALUES ($1, $2, $3, $4, $5, $6, $7)`, [id, ticketId, version, whatsappConsentWording.version, device.rows[0].id, device.rows[0].device_hash, actor]);
+		await advanceStage(client, ticketId, actor, 'welcome');
 		await client.query('COMMIT'); return { id };
 	} catch (error) { await client.query('ROLLBACK'); throw error; }
 	finally { client.release(); }
@@ -67,20 +69,22 @@ export async function customerConfirmationStatus(pool: Pool, actor: string, tick
 export const confirmationViewSql = (deskAlias: string, pairingAlias: string, sessionAlias: string) => `(SELECT jsonb_build_object('id', r.id,
 	'answered', a.request_id IS NOT NULL, 'identity_correct', a.identity_correct, 'whatsapp_consent', a.whatsapp_consent, 'wording_version', r.wording_version,
 	'current', r.identity_version = ${sessionAlias}.identity_version,
+	'answer_current', COALESCE(a.confirmed_identity_version, r.identity_version) = ${sessionAlias}.identity_version,
 	'name', ${sessionAlias}.customer_name, 'phone', ${sessionAlias}.customer_phone, 'nik', ${sessionAlias}.customer_nik)
 	FROM (SELECT * FROM customer_confirmation_requests WHERE ticket_id = ${deskAlias}.ticket_id ORDER BY sequence DESC LIMIT 1) r
 	LEFT JOIN customer_confirmation_answers a ON a.request_id = r.id
 	WHERE r.assignment_id = ${deskAlias}.id AND r.device_hash = ${pairingAlias}.device_hash AND r.created_by = ${sessionAlias}.owner_id)`;
 
-type RawConfirmation = { id: string; answered: boolean; identity_correct: boolean | null; whatsapp_consent: boolean | null; wording_version: string; current: boolean; name: string | null; phone: string | null; nik: string | null } | null;
+type RawConfirmation = { id: string; answered: boolean; identity_correct: boolean | null; whatsapp_consent: boolean | null; wording_version: string; current: boolean; answer_current: boolean; name: string | null; phone: string | null; nik: string | null } | null;
 export type TabletConfirmation = { id: string; status: 'open'; name: string; phone: string; nik_masked: string | null; wording: string }
 	| { id: string; status: 'answered'; identity_correct: boolean; whatsapp_consent: boolean | null } | null;
 
 // What the tablet may show: identity only while the request is open and current (NIK masked), and
-// afterwards just the answer, so personal data does not stay on the desk screen.
+// afterwards just the answer, so personal data does not stay on the desk screen. The answer goes as soon as the CS
+// saves a different identity or WhatsApp answer, so the tablet never claims a confirmation the data no longer has.
 export function tabletConfirmation(raw: RawConfirmation): TabletConfirmation {
 	if (!raw) return null;
-	if (raw.answered) return { id: raw.id, status: 'answered', identity_correct: raw.identity_correct === true, whatsapp_consent: raw.whatsapp_consent };
+	if (raw.answered) return !raw.answer_current ? null : { id: raw.id, status: 'answered', identity_correct: raw.identity_correct === true, whatsapp_consent: raw.whatsapp_consent };
 	if (!raw.current || raw.wording_version !== whatsappConsentWording.version || !raw.name || !raw.phone) return null;
 	return { id: raw.id, status: 'open', name: raw.name, phone: raw.phone, nik_masked: raw.nik ? maskNik(raw.nik) : null, wording: whatsappConsentWording.text };
 }

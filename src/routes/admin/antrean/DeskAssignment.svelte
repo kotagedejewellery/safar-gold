@@ -3,7 +3,7 @@
 	import { sessionReadonly } from '../../../lib/session-readonly';
 	const readonly = sessionReadonly();
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
-	let { ticketId }: { ticketId: string } = $props();
+	let { ticketId, onPlaced }: { ticketId: string; onPlaced?: () => void } = $props();
 	type Assignment = { id: string; desk_label: string; released_at: string | null; tablet_connected: boolean | null };
 	type MyDesk = { label: string; has_tablet: boolean } | null;
 	let assignment = $state<Assignment | null>(null);
@@ -37,7 +37,7 @@
 		try {
 			const result = await request('mutation($ticketId: ID!, $id: ID!) { placeSessionAtMyDesk(ticketId: $ticketId, id: $id) { id } }', { ticketId, id: crypto.randomUUID() });
 			if (!result.placeSessionAtMyDesk) throw new Error('Desk busy');
-			success = `Pelayanan tampil di ${mine.label}.`;
+			success = `Pelayanan tampil di ${mine.label}.`; onPlaced?.();
 		} catch { message = 'Pelayanan belum dapat ditempatkan. Muat ulang, lalu coba lagi.'; }
 		finally { busy = false; await refresh(); }
 	}

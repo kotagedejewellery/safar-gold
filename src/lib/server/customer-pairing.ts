@@ -40,7 +40,7 @@ export async function connectDeskTablet(client: PoolClient, assignmentId: string
 export async function customerView(pool: Pool, token: string) {
 	if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
 	const result = await pool.query(
-		`SELECT d.desk_label, t.lane, t.number, t.service_date::text AS service_date, s.service_stage,
+		`SELECT d.desk_label, t.lane, t.number, t.service_date::text AS service_date, s.service_stage, s.transaction_intent, s.item_count,
 		 (SELECT jsonb_build_object('id', r.id, 'item_description', r.item_description, 'action_description', r.action_description, 'body', pub.body, 'decision', decision.decision)
 		  FROM (SELECT * FROM inspection_consent_requests WHERE ticket_id = d.ticket_id ORDER BY sequence DESC LIMIT 1) r
 		  JOIN inspection_consent_publications pub ON pub.id = r.publication_id

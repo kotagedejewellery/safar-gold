@@ -715,8 +715,9 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		}
 		const first = await customerView(authPool, tokens[0]);
 		const second = await customerView(authPool, tokens[1]);
-		expect(first.service_stage).toBeNull();
-		expect(second.service_stage).toBeNull();
+		// Recording the first item moved each session to inspection by itself.
+		expect(first.service_stage).toBe('inspection');
+		expect(second.service_stage).toBe('inspection');
 		const stageQuery = 'query($ticketId: ID!) { serviceStage(ticketId: $ticketId) { stage version } }';
 		const stageMutation = 'mutation($ticketId: ID!, $id: ID!, $stage: ServiceStage!, $version: Int!) { saveServiceStage(ticketId: $ticketId, id: $id, stage: $stage, version: $version) { status stage version } }';
 		const finance = await signIn('finance');
@@ -726,15 +727,15 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		}
 		expect((await graphql(stageQuery, { ticketId: tickets[0] }, staff[1])).data.serviceStage).toBeNull();
 		expect((await graphql(stageMutation, { ticketId: tickets[0], id: randomUUID(), stage: 'inspection', version: 0 }, staff[1])).errors).toBeDefined();
-		const attempts = ['inspection', 'validation'].map((stage) => ({ ticketId: tickets[0], id: randomUUID(), stage, version: 0 }));
+		const attempts = ['validation', 'review'].map((stage) => ({ ticketId: tickets[0], id: randomUUID(), stage, version: 1 }));
 		const results = await Promise.all(attempts.map((input) => graphql(stageMutation, input, staff[0])));
 		expect(results.map((result) => result.data.saveServiceStage.status).sort()).toEqual(['conflict', 'saved']);
 		const winner = results.findIndex((result) => result.data.saveServiceStage.status === 'saved');
 		expect((await graphql(stageMutation, attempts[winner], staff[0])).data.saveServiceStage).toEqual(results[winner].data.saveServiceStage);
-		expect((await graphql(stageMutation, { ...attempts[winner], stage: 'review' }, staff[0])).errors).toBeDefined();
-		expect((await authPool.query('SELECT count(*)::int AS count FROM service_stage_events WHERE ticket_id = $1', [tickets[0]])).rows[0].count).toBe(1);
+		expect((await graphql(stageMutation, { ...attempts[winner], stage: 'welcome' }, staff[0])).errors).toBeDefined();
+		expect((await authPool.query('SELECT count(*)::int AS count FROM service_stage_events WHERE ticket_id = $1', [tickets[0]])).rows[0].count).toBe(2);
 		expect((await customerView(authPool, tokens[0])).service_stage).toBe(attempts[winner].stage);
-		expect((await customerView(authPool, tokens[1])).service_stage).toBeNull();
+		expect((await customerView(authPool, tokens[1])).service_stage).toBe('inspection');
 		expect(first.draft_order).toEqual({ intent: 'customer_buys' });
 		expect(second.draft_order).toEqual({ intent: 'customer_sells' });
 		expect(first.items.map((item: { description: string }) => item.description)).toEqual(['Barang sesi pertama']);
