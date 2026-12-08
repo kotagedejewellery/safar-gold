@@ -490,7 +490,7 @@
 					<div class="session-title"><h1>{number(selected)}</h1><p>{#if customerName}<strong class="customer">{customerName}</strong> · {/if}<span class="lane-dot lane-dot-{selected.lane}" aria-hidden="true"></span>{label(selected.lane)} · {selected.service_date}{#if selected.cancelled_at} <span class="cancelled-tag">Dibatalkan</span>{/if}</p></div>
 					{#if !selected.cancelled_at && !cancelOpen}<button type="button" class="link" disabled={intakeBusy} onclick={() => { cancelOpen = true; cancelError = ''; }}>Batalkan pelayanan ini</button>{/if}
 				</div>
-				{#key selected.ticket_id}<DeskAssignment ticketId={selected.ticket_id} />{/key}
+				{#key selected.ticket_id}<DeskAssignment ticketId={selected.ticket_id} /><ServiceStage ticketId={selected.ticket_id} {graphql} />{/key}
 				<div class="tabs" role="tablist" aria-label="Langkah pelayanan">
 					{#each sessionTabs as item, index (item.id)}<button type="button" class="secondary tab" role="tab" id="tab-{item.id}" aria-selected={tab === item.id} aria-controls="panel-{item.id}" tabindex={tab === item.id ? 0 : -1} onclick={() => tab = item.id} onkeydown={tabKey}><span class="step" aria-hidden="true">{index + 1}</span>{item.label}{#if item.id === 'customer' && (identityDirty || payoutDirty)}<span class="unsaved" title="Ada perubahan belum disimpan"><span class="visually-hidden">, ada perubahan belum disimpan</span></span>{/if}</button>{/each}
 				</div>
@@ -539,7 +539,6 @@
 			</div>
 			<aside class="session-side" aria-label="Ringkasan pelayanan">
 				<dl class="summary"><div><dt>Keperluan</dt><dd>{selected.transaction_intent === 'customer_buys' ? 'Pelanggan membeli' : selected.transaction_intent === 'customer_sells' ? 'Pelanggan menjual' : 'Belum ditentukan'}</dd></div><div><dt>Barang dibawa</dt><dd>{selected.item_count ?? 'Belum dicatat'}</dd></div></dl>
-				{#key selected.ticket_id}<ServiceStage ticketId={selected.ticket_id} {graphql} />{/key}
 				<ReferencePrices />
 			</aside>
 			</div>

@@ -73,10 +73,12 @@
 	{#if message}<p role="status">{message}</p>{/if}
 	{#if version !== null}
 	<form onsubmit={(event) => { event.preventDefault(); void save(); }}>
-		<label><span>Nama <span class="req">(wajib)</span></span><input bind:value={name} required maxlength="200" autocomplete="off" disabled={busy || readonly()} /></label>
-		<label><span>Nomor HP <span class="req">(wajib)</span></span><input bind:value={phone} required type="tel" maxlength="32" autocomplete="off" disabled={busy || readonly()} /></label>
-		<label>NIK<input bind:value={nik} inputmode="numeric" pattern={'[0-9]{16}'} maxlength="16" autocomplete="off" disabled={busy || readonly()} aria-describedby="nik-help" /></label>
-		<p id="nik-help">Jika diisi, masukkan 16 digit NIK.</p>
+		<div class="fields">
+			<label><span>Nama <span class="req">(wajib)</span></span><input bind:value={name} required maxlength="200" autocomplete="off" disabled={busy || readonly()} /></label>
+			<label><span>Nomor HP <span class="req">(wajib)</span></span><input bind:value={phone} required type="tel" maxlength="32" autocomplete="off" disabled={busy || readonly()} /></label>
+			<div><label>NIK<input bind:value={nik} inputmode="numeric" pattern={'[0-9]{16}'} maxlength="16" autocomplete="off" disabled={busy || readonly()} aria-describedby="nik-help" /></label>
+			<p id="nik-help">Jika diisi, masukkan 16 digit NIK.</p></div>
+		</div>
 		<fieldset class="consent" disabled={busy || readonly()}>
 			<legend>Bersedia dihubungi lewat WhatsApp?</legend>
 			<p>Bacakan pertanyaan ini kepada pelanggan, lalu catat jawabannya. Jawaban dicatat beserta waktu, nama CS dan versi kalimat.</p>
@@ -91,7 +93,10 @@
 </section>
 
 <style>
-	.identity { margin-top: 24px; padding-top: 20px; border-top: 1px solid #e8e4d8; }
+	.identity { container-type: inline-size; margin-top: 24px; padding-top: 20px; border-top: 1px solid #e8e4d8; }
+	/* Nama, nomor HP and NIK share one row on wide screens. */
+	.fields { display: grid; gap: 12px 16px; align-items: start; } .fields > div { display: grid; gap: 6px; } .fields #nik-help { margin: 0; font-size: .85rem; }
+	@container (min-width: 720px) { .fields { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); } }
 	h3 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.25rem; }
 	.profile-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 	.badge.warn { background: #f8e2c2; color: #7a4b06; } .req { color: #7a4b06; font-size: .8rem; font-weight: 600; }

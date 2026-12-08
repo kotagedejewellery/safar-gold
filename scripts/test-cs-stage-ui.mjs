@@ -34,25 +34,20 @@ try {
 	run('wait', `button[aria-label^="Buka sesi ${ticket} tanggal "]`);
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, `button "Buka sesi ${ticket} tanggal `));
-	run('wait', '--text', 'Tahap saat ini:');
+	// The stage strip sits in the session header: one tap saves, the active stage is pressed and
+	// there is no manual reload while the stage loads fine.
+	run('wait', '--fn', 'Boolean(document.querySelector(".stage .steps button:not(:disabled)"))');
 	snapshot = run('snapshot', '-i');
-	const selected = snapshot.split('\n').find((line) => line.includes('combobox "Tahap yang ditampilkan"')) ?? '';
-	const choice = selected.includes('Sambutan') ? 'inspection' : 'welcome';
-	const label = choice === 'welcome' ? 'Sambutan' : 'Pemeriksaan';
-	run('select', ref(snapshot, 'combobox "Tahap yang ditampilkan"'), choice);
-	snapshot = run('snapshot', '-i');
-	run('click', ref(snapshot, 'button "Muat ulang tahap"'));
-	snapshot = run('snapshot', '-i');
-	if (!snapshot.includes('button "Batal"')) throw new Error('Reload did not ask before discarding the selected stage');
-	run('click', ref(snapshot, 'button "Batal"'));
-	snapshot = run('snapshot', '-i');
-	if (!snapshot.split('\n').some((line) => line.includes('combobox "Tahap yang ditampilkan"') && line.includes(label))) throw new Error('Cancelling reload lost the selected stage');
-	run('click', ref(snapshot, 'link "Dashboard"'));
-	if (!browser('snapshot', '-i').output.includes('Ada isian yang belum disimpan')) throw new Error('Navigation did not warn about the selected stage');
-	run('dialog', 'dismiss');
-	snapshot = run('snapshot', '-i');
-	if (!snapshot.split('\n').some((line) => line.includes('combobox "Tahap yang ditampilkan"') && line.includes(label))) throw new Error('Cancelling navigation lost the selected stage');
-	console.log('CS stage UI passed: cancelled reload and navigation preserve the unsaved selection.');
+	const active = () => { const value = JSON.parse(run('eval', 'JSON.stringify(document.querySelector(".stage .steps button[aria-pressed=\\"true\\"]")?.lastChild?.textContent ?? "")').trim()); return value.startsWith('"') ? JSON.parse(value) : value; };
+	const label = active() === 'Sambutan' ? 'Pemeriksaan' : 'Sambutan';
+	if (snapshot.includes('button "Muat ulang tahap"')) throw new Error('Manual stage reload shown while the stage loaded');
+	run('click', ref(snapshot, `button "${label}"`));
+	run('wait', '--text', 'Tersimpan');
+	if (active() !== label) throw new Error('Tapped stage is not marked active');
+	run('reload');
+	run('wait', '--fn', 'Boolean(document.querySelector(".stage .steps button:not(:disabled)"))');
+	if (active() !== label) throw new Error('Saved stage did not survive a reload');
+	console.log(`CS stage UI passed: one tap saved ${label} and it stays active after a reload.`);
 } finally {
 	browser('close');
 }
