@@ -1,0 +1,32 @@
+[
+ {
+  "mode": "redesign",
+  "depth": "full",
+  "scope": "page",
+  "shape": "storefront ledger",
+  "theme": "brand",
+  "axes": "light/roman-serif/warm",
+  "hero": "split, copy left, store photo right",
+  "nav": "info bar with hours and address over a wordmark, three anchors and a WhatsApp action",
+  "footer": "navy band, wordmark, affiliation",
+  "imagery": "own store photos and one XRF tool cutout",
+  "photos": [],
+  "entry": "/",
+  "fingerprint": "info-bar/split-hero/price-band/ruled-measures/photo-plus-ruled-list/location-facts/band-footer",
+  "sections": [
+   "info bar",
+   "hero",
+   "price board",
+   "inspection",
+   "services",
+   "location",
+   "footer"
+  ],
+  "signature": "the navy price board",
+  "waived": [
+   "42"
+  ],
+  "prompt": "gold and jewellery buy-sell shop in Bantul: prices, transparent inspection, visit information",
+  "date": "2026-12-08"
+ }
+]

@@ -1,3 +1,8 @@
-# allow crawling everything by default
+# The public landing page is indexable; staff, device and API paths are not.
 User-agent: *
-Disallow:
+Disallow: /admin
+Disallow: /login
+Disallow: /kios
+Disallow: /pelanggan
+Disallow: /tv
+Disallow: /api

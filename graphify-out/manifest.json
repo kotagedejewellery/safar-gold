@@ -1,14 +1,14 @@
 {
   "README.md": {
-    "mtime": 1796264150.7911968,
-    "seen": 1796264188.2350717,
-    "ast_hash": "8cf35c1916af9e618498ab5ae8006d09",
+    "mtime": 1796719259.45319,
+    "seen": 1796719371.5243716,
+    "ast_hash": "d97f226c45d217aefac536cac250312e",
     "semantic_hash": ""
   },
   "DESIGN.md": {
-    "mtime": 1796715634.1522508,
-    "seen": 1796715650.0598552,
-    "ast_hash": "cbb4c758e6746b58d159d99ff3f77481",
+    "mtime": 1796722958.5639732,
+    "seen": 1796722975.3659463,
+    "ast_hash": "8ad4f844f8e36176c5aff2f94202b29f",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260903_045738_analisa_codegraph_dan_graphify_untuk_project_ini_d.md": {
@@ -143,48 +143,6 @@
     "ast_hash": "ba9a06e1aad282c9770a7795ee6fd8bb",
     "semantic_hash": ""
   },
-  "assets/brand/favicon.png": {
-    "mtime": 1785229881.827487,
-    "seen": 1796003720.8353262,
-    "ast_hash": "d16552a943cc1664a45bfb250367d37a",
-    "semantic_hash": ""
-  },
-  "assets/brand/hero-tentangkami.webp": {
-    "mtime": 1785482741.5197084,
-    "seen": 1796003720.8353286,
-    "ast_hash": "9149cac98de3f228d7e2d964549398a9",
-    "semantic_hash": ""
-  },
-  "assets/brand/logo-1.webp": {
-    "mtime": 1785229881.839265,
-    "seen": 1796003720.8353307,
-    "ast_hash": "9470ccf2cca71cbcbd09dc9375d8f783",
-    "semantic_hash": ""
-  },
-  "assets/brand/mesin-1.webp": {
-    "mtime": 1787860414.0,
-    "seen": 1796003720.8353326,
-    "ast_hash": "5648aa9d947d468ff45bce97747c0a7b",
-    "semantic_hash": ""
-  },
-  "assets/brand/mesin-2.webp": {
-    "mtime": 1787860422.0,
-    "seen": 1796003720.8353345,
-    "ast_hash": "4568708c13128e8db8579f5aaf5aac61",
-    "semantic_hash": ""
-  },
-  "assets/brand/mesin-3.webp": {
-    "mtime": 1787860422.0,
-    "seen": 1796003720.8353367,
-    "ast_hash": "e2618d9b4c42528adaa72ba9d8b94403",
-    "semantic_hash": ""
-  },
-  "assets/brand/safar-hero.webp": {
-    "mtime": 1785229881.849929,
-    "seen": 1796003720.835339,
-    "ast_hash": "2a4f3fed7a0be7af5de78c89a395937b",
-    "semantic_hash": ""
-  },
   ".vscode/extensions.json": {
     "mtime": 1796001625.795272,
     "seen": 1796004523.4516597,
@@ -252,9 +210,9 @@
     "semantic_hash": ""
   },
   "src/lib/server/graphql.ts": {
-    "mtime": 1796714185.5088913,
-    "seen": 1796715650.0595617,
-    "ast_hash": "da4a392267a892bb11c3839c6ee27c3d",
+    "mtime": 1796716167.8032622,
+    "seen": 1796716840.291965,
+    "ast_hash": "85b50bf7a57c2eb786bd38e9de6e0505",
     "semantic_hash": ""
   },
   "src/lib/server/queue.test.ts": {
@@ -276,9 +234,9 @@
     "semantic_hash": ""
   },
   "src/routes/+page.svelte": {
-    "mtime": 1796001625.8296683,
-    "seen": 1796004523.4517412,
-    "ast_hash": "d7a71c6ef9d5f27bb987d2f5adb59cbd",
+    "mtime": 1796722845.5321844,
+    "seen": 1796722975.3657331,
+    "ast_hash": "0eeb75c71afff1080c4ecf7495651df3",
     "semantic_hash": ""
   },
   "src/routes/api/graphql/+server.ts": {
@@ -294,9 +252,9 @@
     "semantic_hash": ""
   },
   "SAFAR-STATUS.md": {
-    "mtime": 1796715634.1522508,
-    "seen": 1796715650.0598607,
-    "ast_hash": "90cfd1bfadfa3b4f3fc3561c96688cce",
+    "mtime": 1796722958.565537,
+    "seen": 1796722975.3659525,
+    "ast_hash": "001ebaf4b35900b9c31ff8ef1c2f3c7b",
     "semantic_hash": ""
   },
   "compose.local.yml": {
@@ -318,9 +276,9 @@
     "semantic_hash": ""
   },
   "static/robots.txt": {
-    "mtime": 1796001609.615893,
-    "seen": 1796004523.4518266,
-    "ast_hash": "d2ab914a1820906bd49451cb0a108119",
+    "mtime": 1796720388.342893,
+    "seen": 1796720603.5521083,
+    "ast_hash": "2ea55ee1bccb1da19df78ebd3a993e6f",
     "semantic_hash": ""
   },
   "src/lib/assets/favicon.svg": {
@@ -354,9 +312,9 @@
     "semantic_hash": ""
   },
   "src/routes/admin/+page.svelte": {
-    "mtime": 1796712164.9335754,
-    "seen": 1796712968.7664735,
-    "ast_hash": "903142f2a256cb5b2b56a04d7af19387",
+    "mtime": 1796716295.8312812,
+    "seen": 1796716840.2921386,
+    "ast_hash": "3b0daa6d85a6c8e88d3361227245b530",
     "semantic_hash": ""
   },
   "src/routes/admin/access.test.ts": {
@@ -372,9 +330,9 @@
     "semantic_hash": ""
   },
   "PRODUCT.md": {
-    "mtime": 1796007046.4829113,
-    "seen": 1796007521.4229875,
-    "ast_hash": "6aa7821088417bd8c38cf61ed318d6a1",
+    "mtime": 1796719735.6077068,
+    "seen": 1796719753.6302142,
+    "ast_hash": "bde9fca4fa37c1e8c7df568cdec59c00",
     "semantic_hash": ""
   },
   "src/lib/assets/safar-logo.webp": {
@@ -1806,9 +1764,9 @@
     "semantic_hash": ""
   },
   "scripts/test-finance-payment-ui.mjs": {
-    "mtime": 1796714800.3163877,
-    "seen": 1796715650.0594726,
-    "ast_hash": "b11c5f9b446d980099d4ad1d57752378",
+    "mtime": 1796716587.6787848,
+    "seen": 1796716840.2918313,
+    "ast_hash": "9e2a333976510cb08b139c11aefbf1fa",
     "semantic_hash": ""
   },
   "src/lib/server/payment-lock.ts": {
@@ -1818,21 +1776,21 @@
     "semantic_hash": ""
   },
   "src/lib/server/payments.test.ts": {
-    "mtime": 1796714855.8739493,
-    "seen": 1796715650.0595846,
-    "ast_hash": "b6de9c9f16273d9f1b066384a554c625",
+    "mtime": 1796716193.5480113,
+    "seen": 1796716840.2920058,
+    "ast_hash": "7ee47a727d965bcd2dce28d70a109327",
     "semantic_hash": ""
   },
   "src/lib/server/payments.ts": {
-    "mtime": 1796714855.8720548,
-    "seen": 1796715650.059586,
-    "ast_hash": "dc53a1e7eb91931fac35b09a900adcc8",
+    "mtime": 1796716167.8012395,
+    "seen": 1796716840.2920098,
+    "ast_hash": "19256f4acb80d1dfdd2c2c1c2d466157",
     "semantic_hash": ""
   },
   "src/routes/admin/FinanceSummary.svelte": {
-    "mtime": 1796712462.522677,
-    "seen": 1796712968.7664874,
-    "ast_hash": "926905596a60a675ce33e1da4360315b",
+    "mtime": 1796716560.4134881,
+    "seen": 1796716840.2921526,
+    "ast_hash": "83a8a60e1c9746d2e0607cbb43030df8",
     "semantic_hash": ""
   },
   "src/routes/admin/pembayaran/+page.server.ts": {
@@ -1842,9 +1800,9 @@
     "semantic_hash": ""
   },
   "src/routes/admin/pembayaran/+page.svelte": {
-    "mtime": 1796714606.3609173,
-    "seen": 1796715650.0597494,
-    "ast_hash": "114562479a5c577dc337cdd4238229c1",
+    "mtime": 1796716337.6208436,
+    "seen": 1796716840.2923384,
+    "ast_hash": "bf46e1f241790ff3ac76e5ecf719f8ea",
     "semantic_hash": ""
   },
   "src/routes/admin/pembayaran/[id]/invoice/+page.server.ts": {
@@ -1872,9 +1830,69 @@
     "semantic_hash": ""
   },
   "src/routes/admin/tutup-kas/+page.svelte": {
-    "mtime": 1796714695.0141463,
-    "seen": 1796715650.0597653,
-    "ast_hash": "c26769b84b949af68a7be01afa5e35f8",
+    "mtime": 1796716295.8312812,
+    "seen": 1796716840.292415,
+    "ast_hash": "a67b5b79b0f95b1cd8024212894c5a20",
+    "semantic_hash": ""
+  },
+  "src/lib/landing-contact.ts": {
+    "mtime": 1796721679.5056376,
+    "seen": 1796722324.426177,
+    "ast_hash": "226f3aadf75e3244f977563a9425d3f8",
+    "semantic_hash": ""
+  },
+  "src/routes/+page.server.ts": {
+    "mtime": 1796718864.0636275,
+    "seen": 1796719371.523944,
+    "ast_hash": "5829ff44cfdb6d40c0130bb91a6dba9d",
+    "semantic_hash": ""
+  },
+  "src/lib/assets/landing/alat-xrf.webp": {
+    "mtime": 1787860414.0,
+    "seen": 1796719371.5247302,
+    "ast_hash": "5648aa9d947d468ff45bce97747c0a7b",
+    "semantic_hash": ""
+  },
+  "src/lib/assets/landing/toko-etalase.webp": {
+    "mtime": 1785482741.5197084,
+    "seen": 1796719371.5247443,
+    "ast_hash": "9149cac98de3f228d7e2d964549398a9",
+    "semantic_hash": ""
+  },
+  "src/lib/assets/landing/toko-interior.webp": {
+    "mtime": 1785229881.849929,
+    "seen": 1796719371.5247474,
+    "ast_hash": "2a4f3fed7a0be7af5de78c89a395937b",
+    "semantic_hash": ""
+  },
+  "scripts/test-landing-ui.mjs": {
+    "mtime": 1796722817.462145,
+    "seen": 1796722975.3655431,
+    "ast_hash": "671b0fff0db6c1df5450a1ea3a1fdde2",
+    "semantic_hash": ""
+  },
+  "src/routes/+error.svelte": {
+    "mtime": 1796721940.0928233,
+    "seen": 1796722324.4263,
+    "ast_hash": "e2961269d4b3fd9a610465b897dce2e2",
+    "semantic_hash": ""
+  },
+  ".hallmark/log.json": {
+    "mtime": 1796721239.7870557,
+    "seen": 1796721256.683935,
+    "ast_hash": "76f1371d4e4e59e7388a8a73c700985e",
+    "semantic_hash": ""
+  },
+  "src/lib/assets/landing/emas-batangan.webp": {
+    "mtime": 1796721612.2483966,
+    "seen": 1796722324.4266663,
+    "ast_hash": "7b34773ab665024eecc7e4c62507c743",
+    "semantic_hash": ""
+  },
+  "src/lib/assets/landing/perhiasan.webp": {
+    "mtime": 1796721612.2527742,
+    "seen": 1796722324.4266684,
+    "ast_hash": "31b7db0586fba32ca182f6c003811b8d",
     "semantic_hash": ""
   }
 }

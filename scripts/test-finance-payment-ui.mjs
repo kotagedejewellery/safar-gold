@@ -85,6 +85,21 @@ try {
 	// Finance: the pending request is in the list; a transfer needs a reference.
 	login(finance, accounts.finance);
 	if (!read(finance, 'document.body.innerText').includes('Pembayaran hari ini')) throw new Error('Finance dashboard summary missing');
+	// Dashboard: the request waits in the list with its age; today's cash is shown; Konfirmasi opens its sheet directly.
+	finance('wait', `a[aria-label="Konfirmasi ${invoice}"]`);
+	const board = read(finance, 'document.querySelector(".finance").innerText');
+	if (!/baru saja|menunggu \d+ (j \d+ )?mnt/.test(board) || !board.includes('Kas hari ini') || !board.includes('Selisih tunai')) throw new Error(`Dashboard incomplete: ${board}`);
+	if (shots) finance('screenshot', '--full', join(shots, 'finance-dashboard-1440.png'));
+	finance('set', 'viewport', '390', '844');
+	finance('wait', '400');
+	const narrow = Number(finance('eval', 'document.documentElement.scrollWidth').trim());
+	if (narrow > 390) throw new Error(`Horizontal overflow on the dashboard at 390px: ${narrow}`);
+	if (shots) finance('screenshot', '--full', join(shots, 'finance-dashboard-390.png'));
+	finance('set', 'viewport', '1280', '800');
+	finance('click', `a[aria-label="Konfirmasi ${invoice}"]`);
+	finance('wait', '--text', 'Konfirmasi Rp 4.250.000');
+	if (read(finance, 'location.search').includes('buka=')) throw new Error('The direct link stays in the address');
+	finance('press', 'Escape');
 	finance('wait', 'a.rail-control .nav-badge');
 	if (!read(finance, 'document.querySelector("a.rail-control[href=\\"/admin/pembayaran\\"]").getAttribute("aria-label")').includes('menunggu konfirmasi')) throw new Error('Pending count not announced in the menu');
 	finance('open', new URL('/admin/pembayaran', base).href);
@@ -128,6 +143,12 @@ try {
 	const history = read(finance, '[...document.querySelectorAll("dialog.sheet .events li strong")].map((s) => s.textContent)');
 	if (history.length !== 3 || !history.includes('Konfirmasi dibatalkan')) throw new Error(`Unexpected history: ${JSON.stringify(history)}`);
 	finance('press', 'Escape');
+	finance('open', new URL('/admin', base).href);
+	finance('wait', '--text', 'Aktivitas hari ini');
+	finance('wait', '--text', 'Dikonfirmasi tunai');
+	if (!read(finance, 'document.querySelector(".finance").innerText').includes('Konfirmasi dibatalkan')) throw new Error("Cancellation missing from today's activity");
+	finance('open', new URL('/admin/pembayaran', base).href);
+	finance('wait', '--text', 'Muat ulang');
 
 	// CS completes the paid service: read-only, no cancellation; Finance can no longer cancel the confirmation.
 	openDraft();
@@ -189,7 +210,7 @@ try {
 			if (shots) finance('screenshot', '--full', join(shots, `${page}-${width}.png`));
 		}
 	}
-	console.log(`Finance payment UI passed: CS submitted ${invoice}; Finance saw the waiting count and found it by search, was asked for a transfer reference, confirmed by transfer, cancelled with a reason and confirmed in cash with all three events in the history; CS saw the amounts locked and the cancellation, then completed the service and Finance could no longer cancel; Tutup kas listed the day${closeDate ? ` and closed ${closeDate} once` : ''}; admin saw payments and closings read-only without customer data or Finance actions; no overflow at 1440/1180/820/390.`);
+	console.log(`Finance payment UI passed: CS submitted ${invoice}; Finance saw the waiting count, the dashboard list with its age and today's cash, opened it straight from the dashboard, found it by search, was asked for a transfer reference, confirmed by transfer, cancelled with a reason and confirmed in cash with all three events in the history and today's activity; CS saw the amounts locked and the cancellation, then completed the service and Finance could no longer cancel; Tutup kas listed the day${closeDate ? ` and closed ${closeDate} once` : ''}; admin saw payments and closings read-only without customer data or Finance actions; no overflow at 1440/1180/820/390.`);
 } catch (error) {
 	console.error(browser('cs', 'eval', 'document.querySelector(".detail")?.innerText ?? "(no transaction detail)"').output);
 	console.error(browser('finance', 'eval', 'document.querySelector("dialog.sheet")?.innerText ?? document.body.innerText').output);

@@ -20,11 +20,11 @@ The system runs on desktop, tablets, a touchscreen kiosk and TV. Physical printe
 
 ## Capabilities and Constraints
 
-The agreed stack is SvelteKit, Node.js, GraphQL, PostgreSQL and Docker. Public registration is disabled. Finance confirms payments manually; V1 has no payment gateway. The public landing page will be built after the operational system is implemented and validated. Pricing rules, document text and mandatory inspection steps remain open decisions in the V1 specification.
+The agreed stack is SvelteKit, Node.js, GraphQL, PostgreSQL and Docker. Public registration is disabled. Finance confirms payments manually; V1 has no payment gateway. The public landing page is at `/`; store contact details live in `src/lib/landing-contact.ts`. Pricing rules, document text and mandatory inspection steps remain open decisions in the V1 specification.
 
 ## Brand Commitments
 
-The product is Safar Gold. Existing brand assets are stored in `assets/brand/`; the supplied Bumi Emas video is a reference for transparent service flow, not a design to copy.
+The product is Safar Gold. Brand assets are stored in `src/lib/assets/` (landing photos in `src/lib/assets/landing/`); the supplied Bumi Emas video is a reference for transparent service flow, not a design to copy.
 
 ## Evidence on Hand
 

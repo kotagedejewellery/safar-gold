@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '#lib/admin-workspace.css';
 	import { getContext, onMount } from 'svelte';
+	import { page } from '$app/state';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	let { data } = $props();
 	type Line = { invoice_number: string; direction: 'receive' | 'pay'; method: 'cash' | 'transfer'; total_rupiah: string; lane: 'lm' | 'perhiasan'; number: number; reference: string | null; actor_name: string; confirmed_at: string };
@@ -21,7 +22,9 @@
 	const ticket = (line: Line) => `${line.lane === 'lm' ? 'LM' : 'P'}-${String(line.number).padStart(3, '0')}`;
 	const methodName = (method: string) => method === 'transfer' ? 'Transfer' : 'Tunai';
 
-	let date = $state(today);
+	// The dashboard links an unclosed earlier day here (?tanggal=YYYY-MM-DD).
+	const requested = page.url.searchParams.get('tanggal');
+	let date = $state(requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && requested <= today ? requested : today);
 	let day = $state<Day | null>(null), history = $state<Day[]>([]);
 	let loading = $state(true), loadError = $state('');
 	let note = $state(''), busy = $state(false), message = $state(''), actionError = $state('');

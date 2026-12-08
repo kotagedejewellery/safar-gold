@@ -275,3 +275,26 @@ export async function closeCashDay(pool: Pool, actorId: string, id: string, day:
 	} catch (error) { await client.query('ROLLBACK'); throw error; }
 	finally { client.release(); }
 }
+
+// Finance's dashboard: the oldest waiting requests first, today's cash, earlier days (last 14) with confirmations
+// whose cash is not closed yet, and today's latest confirmations and cancellations. No customer data beyond the list's.
+export async function financeDashboard(pool: Pool, viewer: PaymentViewer) {
+	const [waiting, unclosed, activity, today] = await Promise.all([
+		pool.query(`SELECT *, (p.submitted_at AT TIME ZONE 'Asia/Jakarta')::date < ${jakartaDate} AS earlier, floor(extract(epoch FROM now() - p.submitted_at) / 60)::int AS waiting_minutes
+			FROM (${requestSql}) p WHERE p.status = 'pending' ORDER BY p.submitted_at, p.id LIMIT 5`),
+		pool.query(`SELECT DISTINCT (p.last_event_at AT TIME ZONE 'Asia/Jakarta')::date::text AS day FROM (${requestSql}) p
+			WHERE p.status = 'paid' AND (p.last_event_at AT TIME ZONE 'Asia/Jakarta')::date BETWEEN ${jakartaDate} - 14 AND ${jakartaDate} - 1
+			AND NOT EXISTS (SELECT 1 FROM cash_closings c WHERE c.closing_date = (p.last_event_at AT TIME ZONE 'Asia/Jakarta')::date) ORDER BY day`),
+		pool.query(`SELECT e.id, e.action, e.method, e.created_at::text AS created_at, u.name AS actor_name, r.invoice_number, r.direction, r.total_rupiah::text AS total_rupiah
+			FROM payment_events e JOIN payment_requests r ON r.id = e.request_id JOIN "user" u ON u.id = e.actor_id
+			WHERE (e.created_at AT TIME ZONE 'Asia/Jakarta')::date = ${jakartaDate} ORDER BY e.created_at DESC, e.id DESC LIMIT 5`),
+		cashDay(pool)
+	]);
+	const { lines, ...cash } = today;
+	return {
+		waiting: waiting.rows.map((row) => ({ ...present(row, viewer), earlier: row.earlier, waiting_minutes: row.waiting_minutes })),
+		unclosed_days: unclosed.rows.map((row) => row.day),
+		activity: activity.rows,
+		today: { ...cash, lines: null }
+	};
+}

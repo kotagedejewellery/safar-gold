@@ -7,7 +7,7 @@ import { addInspectionNote } from './inspection';
 import { openDraftOrder } from './order-drafts';
 import { cancelServiceSession, completeServiceSession, saveServiceIntake, saveTransactionIntent } from './service-session';
 import { listTransactionVersions, saveTransactionVersion } from './transaction-versions';
-import { cancelPaymentConfirmation, cashDay, closeCashDay, confirmPayment, getPayment, listCashClosings, listPayments, paymentSummary, sessionPayment, submitPayment } from './payments';
+import { cancelPaymentConfirmation, cashDay, closeCashDay, confirmPayment, financeDashboard, getPayment, listCashClosings, listPayments, paymentSummary, sessionPayment, submitPayment } from './payments';
 
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
@@ -166,6 +166,22 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			const closings = await graphql('{ financeCashClosings { id date closed closable lines { invoice_number } } }', {}, finance.cookie);
 			expect(closings.errors).toBeUndefined();
 			expect(closings.data.financeCashClosings.find((closing: { id: string }) => closing.id === closingId)).toMatchObject({ date: pastDay, closed: true, closable: false });
+
+			// Finance dashboard: oldest waiting first with its age, today's cash, earlier unclosed days, today's activity.
+			let board = await financeDashboard(authPool, 'finance');
+			expect(board.waiting.find((request) => request.id === lateRequest.request_id)).toMatchObject({ status: 'pending', earlier: false });
+			expect(board.waiting.every((request) => request.waiting_minutes >= 0)).toBe(true);
+			expect(board.waiting.map((request) => request.submitted_at)).toEqual([...board.waiting.map((request) => request.submitted_at)].sort());
+			expect(board.today).toMatchObject({ date: today, closed: true, lines: null });
+			expect(board.activity.some((event: { invoice_number: string; action: string }) => event.invoice_number === second.invoice_number && event.action === 'confirmed')).toBe(true);
+			expect(JSON.stringify(board.activity)).not.toContain('Pelanggan Uji');
+			await authPool.query(`UPDATE payment_events SET created_at = created_at - interval '1 day' WHERE request_id = $1`, [second.request_id]);
+			const yesterday = (await authPool.query(`SELECT ((now() AT TIME ZONE 'Asia/Jakarta')::date - 1)::text AS day`)).rows[0].day;
+			board = await financeDashboard(authPool, 'finance');
+			expect(board.unclosed_days).toContain(yesterday);
+			const adminBoard = await graphql('{ financeDashboard { waiting { id customer_name } unclosed_days today { closed } activity { invoice_number } } }', {}, admin.cookie);
+			expect(adminBoard.data.financeDashboard.waiting.every((request: { customer_name: string | null }) => request.customer_name === null)).toBe(true);
+			expect((await graphql('{ financeDashboard { unclosed_days } }', {}, owner.cookie)).errors).toBeDefined();
 
 			// GraphQL access: Finance reads and confirms; admins only read; CS and anonymous users are refused.
 			const list = '{ financePayments(status: "all") { requests { id customer_name } } }';

@@ -10,7 +10,7 @@ import { getDraftOrder, listDraftItems, openDraftOrder, reviewDraftOrder } from 
 import { currentReferencePrices, publishReferencePrices, referencePriceHistory } from './reference-prices';
 import { getServiceStage, saveServiceStage } from './service-stage';
 import { listTransactionVersions, saveTransactionVersion, type TransactionAmount } from './transaction-versions';
-import { cancelPaymentConfirmation, cashDay, closeCashDay, confirmPayment, getPayment, listCashClosings, listPayments, paymentSummary, sessionPayment, submitPayment, type PaymentFilter } from './payments';
+import { cancelPaymentConfirmation, cashDay, closeCashDay, confirmPayment, financeDashboard, getPayment, listCashClosings, listPayments, paymentSummary, sessionPayment, submitPayment, type PaymentFilter } from './payments';
 import { inspectionConsentContext, inspectionConsentHistory, createInspectionConsentRequest, resolveInspectionConsentRequest } from './inspection-consent-requests';
 import { findTransferSession, findTransferRecipient, transferHistory, transferSession, resolveTransfer } from './session-transfer';
 import { currentInspectionConsentPublication, listInspectionConsentDrafts, publishInspectionConsentDraft, saveInspectionConsentDraft } from './inspection-consent-drafts';
@@ -88,16 +88,18 @@ export const yoga = createYoga({
 			type TransactionVersion { id: ID!, version: Int!, intent: TransactionIntent!, amount_source: String!, total_rupiah: String!, created_at: String!, author: String!, status: String!, items: [TransactionVersionItem!]! }
 			type TransactionDetail { ready: Boolean!, latest_version: Int!, versions: [TransactionVersion!]!, payment: PaymentRequest }
 			type PaymentEvent { id: ID, action: String!, method: String, reference: String, note: String, reason: String, actor_name: String!, created_at: String! }
-			type PaymentRequest { id: ID!, ticket_id: ID!, invoice_number: String!, direction: String!, total_rupiah: String!, submitted_at: String!, lane: QueueLane!, number: Int!, service_date: String!, version: Int!, submitter_name: String!, owner_name: String!, status: String!, completed_at: String, customer_name: String, payout_bank: String, payout_account_number: String, payout_account_name: String, payout_version: Int, last_event: PaymentEvent, items: [TransactionVersionItem!], events: [PaymentEvent!] }
+			type PaymentRequest { id: ID!, ticket_id: ID!, invoice_number: String!, direction: String!, total_rupiah: String!, submitted_at: String!, lane: QueueLane!, number: Int!, service_date: String!, version: Int!, submitter_name: String!, owner_name: String!, status: String!, completed_at: String, customer_name: String, payout_bank: String, payout_account_number: String, payout_account_name: String, payout_version: Int, last_event: PaymentEvent, earlier: Boolean, waiting_minutes: Int, items: [TransactionVersionItem!], events: [PaymentEvent!] }
 			type PaymentPage { requests: [PaymentRequest!]!, nextCursor: ID }
 			type PaymentSummary { date: String!, pending: Int!, paid: Int!, receive_cash: String!, receive_transfer: String!, pay_cash: String!, pay_transfer: String! }
 			type PaymentSubmitResult { status: String!, request_id: ID, invoice_number: String }
 			type PaymentActionResult { status: String! }
 			type CashClosingLine { invoice_number: String!, direction: String!, method: String!, total_rupiah: String!, lane: QueueLane!, number: Int!, reference: String, actor_name: String!, confirmed_at: String! }
 			type CashDay { id: ID, date: String!, closed: Boolean!, closable: Boolean!, receive_count: Int!, pay_count: Int!, receive_cash: String!, receive_transfer: String!, pay_cash: String!, pay_transfer: String!, pending_count: Int!, lines: [CashClosingLine!], note: String, closed_at: String, closed_by_name: String }
+			type FinanceActivity { id: ID!, action: String!, method: String, created_at: String!, actor_name: String!, invoice_number: String!, direction: String!, total_rupiah: String! }
+			type FinanceDashboard { waiting: [PaymentRequest!]!, unclosed_days: [String!]!, activity: [FinanceActivity!]!, today: CashDay! }
 			type CashClosingResult { status: String!, date: String! }
 			type ServiceCompletionResult { status: String!, completed_at: String }
-			extend type Query { financePayments(status: String, date: String, after: ID, q: String): PaymentPage!, financePayment(id: ID!): PaymentRequest, financeSummary(date: String): PaymentSummary!, financeCashDay(date: String): CashDay!, financeCashClosings: [CashDay!]! }
+			extend type Query { financePayments(status: String, date: String, after: ID, q: String): PaymentPage!, financePayment(id: ID!): PaymentRequest, financeSummary(date: String): PaymentSummary!, financeCashDay(date: String): CashDay!, financeCashClosings: [CashDay!]!, financeDashboard: FinanceDashboard! }
 			extend type Mutation { submitPayment(ticketId: ID!, id: ID!, versionId: ID!): PaymentSubmitResult!, confirmPayment(requestId: ID!, id: ID!, method: String!, reference: String, note: String, expectedPayoutVersion: Int): PaymentActionResult!, cancelPaymentConfirmation(requestId: ID!, id: ID!, reason: String!): PaymentActionResult!, closeCashDay(id: ID!, date: String!, note: String): CashClosingResult!, completeServiceSession(ticketId: ID!): ServiceCompletionResult! }
 			input TransactionAmountInput { itemId: ID!, amount: String! }
 			type TransactionVersionResult { status: String!, version: Int! }
@@ -167,6 +169,7 @@ export const yoga = createYoga({
 				financePayment: async (_: unknown, args: { id: string }, { request }: { request: Request }) => { const { pool, viewer } = await financeAccess(request); return getPayment(pool, args.id, viewer); },
 				financeSummary: async (_: unknown, args: { date?: string | null }, { request }: { request: Request }) => paymentSummary((await financeAccess(request)).pool, args.date),
 				financeCashDay: async (_: unknown, args: { date?: string | null }, { request }: { request: Request }) => cashDay((await financeAccess(request)).pool, args.date),
+				financeDashboard: async (_: unknown, _args: unknown, { request }: { request: Request }) => { const { pool, viewer } = await financeAccess(request); return financeDashboard(pool, viewer); },
 				financeCashClosings: async (_: unknown, _args: unknown, { request }: { request: Request }) => listCashClosings((await financeAccess(request)).pool),
 				adminStockItems: async (_: unknown, args: { after?: string | null }, { request }: { request: Request }) => listStockItems((await adminAccess(request)).pool, args.after ?? null),
 				adminStockItem: async (_: unknown, args: { id: string }, { request }: { request: Request }) => getStockItem((await adminAccess(request)).pool, args.id),

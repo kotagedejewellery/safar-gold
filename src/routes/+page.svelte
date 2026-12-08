@@ -1,2 +1,324 @@
-<h1>Welcome to SvelteKit</h1>
-<p>Visit <a href="https://svelte.dev/docs/kit">svelte.dev/docs/kit</a> to read the documentation</p>
+<script lang="ts">
+	import './landing.css';
+	import { page } from '$app/state';
+	import { landingContact as contact } from '../lib/landing-contact';
+	import logo from '#lib/assets/safar-logo.webp';
+	import playfairFont from '#lib/assets/fonts/playfair-display-latin.woff2';
+	import manropeFont from '#lib/assets/fonts/manrope-latin.woff2';
+	import emasBatangan from '#lib/assets/landing/emas-batangan.webp';
+	import perhiasan from '#lib/assets/landing/perhiasan.webp';
+	import interior from '#lib/assets/landing/toko-interior.webp';
+	import etalase from '#lib/assets/landing/toko-etalase.webp';
+	import xrf from '#lib/assets/landing/alat-xrf.webp';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	const CARD_LIMIT = 4;
+	const description = 'Safar Gold melayani jual beli logam mulia dan perhiasan. Barang diperiksa di depan Anda dan hasil pemeriksaannya tampil di tablet meja Anda.';
+	const hasVisit = contact.address.length > 0;
+	const whatsappUrl = contact.whatsapp ? `https://wa.me/${contact.whatsapp}` : null;
+	const openHours = contact.hours.find((row) => row.time !== 'Tutup');
+	const year = new Date().getFullYear();
+	const origin = page.url.origin;
+	const ogImage = new URL(interior, origin).href;
+	const structuredData = JSON.stringify({
+		'@context': 'https://schema.org',
+		'@type': 'JewelryStore',
+		name: 'Safar Gold',
+		url: `${origin}/`,
+		image: ogImage,
+		description,
+		...(contact.schemaTelephone ? { telephone: contact.schemaTelephone } : {}),
+		...(contact.schemaAddress ? { address: { '@type': 'PostalAddress', ...contact.schemaAddress, addressCountry: 'ID' } } : {}),
+		...(contact.schemaHours.length ? { openingHours: contact.schemaHours } : {}),
+		...(contact.mapsUrl ? { hasMap: contact.mapsUrl } : {}),
+		...(contact.instagram ? { sameAs: [`https://www.instagram.com/${contact.instagram}/`] } : {})
+	}).replace(/</g, '\\u003c');
+	const wibDay = (value: string | Date) => new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+	let priceTitle = $derived(data.prices && wibDay(data.prices.published_at) === wibDay(new Date()) ? 'Harga acuan hari ini' : 'Harga acuan terbaru');
+	let entries = $derived(data.prices?.entries ?? []);
+
+	function rupiah(amount: string) {
+		const [whole, fraction] = amount.split('.');
+		return `Rp ${BigInt(whole).toLocaleString('id-ID')}${fraction ? `,${fraction}` : ''}`;
+	}
+	function published(value: string) {
+		const date = new Date(value);
+		const day = date.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+		const time = date.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
+		return `${day}, pukul ${time} WIB`;
+	}
+
+	const measures = [
+		{ icon: 'magnet', name: 'Cek magnet', body: 'Logam yang tertarik magnet bukan emas.' },
+		{ icon: 'scale', name: 'Berat', body: 'Ditimbang dalam gram dan dicatat apa adanya, tanpa pembulatan.' },
+		{ icon: 'water', name: 'Timbangan air', body: 'Berat di udara dan di dalam air untuk memperkirakan kadar.' },
+		{ icon: 'xrf', name: 'XRF', body: 'Membaca kandungan logam pada permukaan tanpa merusak barang.' }
+	] as const;
+	const navSections = [
+		{ id: 'harga', label: 'Harga', extra: false },
+		{ id: 'layanan', label: 'Layanan', extra: true },
+		{ id: 'pemeriksaan', label: 'Pemeriksaan', extra: true },
+		...(hasVisit ? [{ id: 'lokasi', label: 'Lokasi', extra: false }] : [])
+	];
+
+	// Progressive enhancement: without JavaScript the header scrolls with the page, every section is visible
+	// and the phone action bar stays hidden.
+	let enhanced = $state(false);
+	let scrolled = $state(false);
+	let pastHero = $state(false);
+	let reachedLocation = $state(false);
+	let active = $state('');
+	let heroActions: HTMLElement | undefined = $state();
+	let showBar = $derived(pastHero && !reachedLocation);
+
+	$effect(() => {
+		const onScroll = () => { scrolled = window.scrollY > 8; };
+		onScroll();
+		window.addEventListener('scroll', onScroll, { passive: true });
+
+		const heroWatch = new IntersectionObserver(([entry]) => { pastHero = !entry.isIntersecting && entry.boundingClientRect.top < 0; });
+		if (heroActions) heroWatch.observe(heroActions);
+		const location = document.getElementById('lokasi');
+		const locationWatch = new IntersectionObserver(([entry]) => { reachedLocation = entry.isIntersecting || entry.boundingClientRect.top < 0; });
+		if (location) locationWatch.observe(location);
+
+		// The section crossing a band just below the header is the one being read.
+		const visible = new Set<string>();
+		const spy = new IntersectionObserver((entries) => {
+			for (const entry of entries) entry.isIntersecting ? visible.add(entry.target.id) : visible.delete(entry.target.id);
+			active = navSections.find((section) => visible.has(section.id))?.id ?? '';
+		}, { rootMargin: '-30% 0px -60% 0px' });
+		for (const { id } of navSections) { const section = document.getElementById(id); if (section) spy.observe(section); }
+
+		// Sections already on screen stay put; the rest rise once when they first come into view.
+		const reveal = new IntersectionObserver((entries) => {
+			for (const entry of entries) if (entry.isIntersecting) { entry.target.classList.add('is-visible'); reveal.unobserve(entry.target); }
+		}, { rootMargin: '0px 0px -8% 0px' });
+		for (const element of document.querySelectorAll('.landing .reveal')) {
+			if (element.getBoundingClientRect().top < window.innerHeight) element.classList.add('is-visible');
+			else reveal.observe(element);
+		}
+		enhanced = true;
+
+		return () => {
+			window.removeEventListener('scroll', onScroll);
+			for (const observer of [heroWatch, locationWatch, spy, reveal]) observer.disconnect();
+		};
+	});
+</script>
+
+<svelte:head>
+	<title>Safar Gold · Jual beli logam mulia dan perhiasan</title>
+	<meta name="description" content={description} />
+	<meta property="og:type" content="website" />
+	<meta property="og:title" content="Safar Gold" />
+	<meta property="og:description" content={description} />
+	<meta property="og:url" content={`${origin}/`} />
+	<meta property="og:image" content={ogImage} />
+	<meta property="og:locale" content="id_ID" />
+	<link rel="canonical" href={`${origin}/`} />
+	<link rel="preload" as="font" type="font/woff2" href={playfairFont} crossorigin="anonymous" />
+	<link rel="preload" as="font" type="font/woff2" href={manropeFont} crossorigin="anonymous" />
+	<link rel="preload" as="image" href={emasBatangan} fetchpriority="high" />
+	{@html `<script type="application/ld+json">${structuredData}</` + `script>`}
+	<meta name="theme-color" content="#182332" />
+</svelte:head>
+
+{#snippet icon(name: string)}
+	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+		{#if name === 'magnet'}<path d="M6 3h4v8a2 2 0 0 0 4 0V3h4v8a6 6 0 0 1-12 0V3Z" /><path d="M6 7h4M14 7h4" />
+		{:else if name === 'scale'}<path d="M12 4v16M7 20h10M5 8h14" /><path d="m5 8-3 6a3 3 0 0 0 6 0L5 8ZM19 8l-3 6a3 3 0 0 0 6 0l-3-6Z" />
+		{:else if name === 'water'}<path d="M12 3.5s6 6.4 6 10.5a6 6 0 0 1-12 0c0-4.1 6-10.5 6-10.5Z" /><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5" />
+		{:else if name === 'xrf'}<path d="M4 13h16v7H4zM8 13V9h8v4M8 16.5h3" /><path d="M12 3v3M7 4.5l1.5 2.2M17 4.5l-1.5 2.2" />
+		{:else if name === 'whatsapp'}<path d="M4 20l1.3-3.9A8 8 0 1 1 8 19z" /><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 1a4 4 0 0 1-2-2l1-1-1-2z" />
+		{:else if name === 'pin'}<path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21Z" /><circle cx="12" cy="9.5" r="2.5" />{/if}
+	</svg>
+{/snippet}
+
+<div class="landing" data-js={enhanced || undefined}>
+	{#if hasVisit}
+		<div class="info-bar">
+			<div class="container">
+				{#if openHours}<span class="info-hours">Buka {openHours.days}, {openHours.time}</span>{/if}
+				<span class="info-address">{contact.address[0]}, {contact.address[1]}</span>
+				{#if whatsappUrl}<a href={whatsappUrl} target="_blank" rel="noopener">WhatsApp<span class="info-number">&nbsp;{contact.phone}</span></a>{/if}
+			</div>
+		</div>
+	{/if}
+	<header class="site-header" data-scrolled={scrolled || undefined}>
+		<div class="header-bar">
+			<div class="container">
+				<a class="brand" href="/" aria-label="Safar Gold, beranda"><img src={logo} alt="" width="38" height="42" /><span>Safar Gold</span></a>
+				<div class="header-end">
+					<nav aria-label="Bagian halaman">
+						{#each navSections as section (section.id)}
+							<a class:nav-extra={section.extra} href={`#${section.id}`} aria-current={scrolled && active === section.id ? 'location' : undefined}>{section.label}</a>
+						{/each}
+					</nav>
+					{#if whatsappUrl}<a class="button ghost header-cta" class:shown={pastHero} href={whatsappUrl} target="_blank" rel="noopener" inert={!pastHero}>{@render icon('whatsapp')}Chat WhatsApp</a>{/if}
+				</div>
+			</div>
+		</div>
+	</header>
+
+	<section class="hero" aria-labelledby="hero-title">
+		<img class="hero-media" src={emasBatangan} alt="" width="1600" height="800" fetchpriority="high" />
+		<div class="container hero-grid">
+			<div class="hero-copy">
+				<h1 id="hero-title">Jual beli emas, <br class="hero-break" />diperiksa <span class="nowrap">di depan Anda.</span></h1>
+				<span class="rule" aria-hidden="true"></span>
+				<p class="lead">Logam mulia dan perhiasan di Banguntapan, Bantul. Hasil timbangan dan uji kadarnya tampil di tablet meja Anda, sebelum Anda memutuskan.</p>
+				<div class="actions" bind:this={heroActions}>
+					{#if contact.mapsUrl}<a class="button primary" href={contact.mapsUrl} target="_blank" rel="noopener">{@render icon('pin')}Petunjuk arah</a>{/if}
+					{#if whatsappUrl}<a class="button ghost" href={whatsappUrl} target="_blank" rel="noopener">{@render icon('whatsapp')}Chat WhatsApp</a>{/if}
+				</div>
+			</div>
+
+			<aside id="harga" class="price-card" aria-labelledby="harga-title">
+				<h2 id="harga-title">{priceTitle}</h2>
+				{#if entries.length}
+					<ul class="price-list">
+						{#each entries.slice(0, CARD_LIMIT) as entry, index (index)}
+							<li><span class="price-name">{entry.name}</span><span class="price-value"><strong class="num">{rupiah(entry.amount)}</strong> per {entry.unit}</span></li>
+						{/each}
+					</ul>
+					{#if data.prices}<p class="stamp">Diterbitkan {published(data.prices.published_at)}</p>{/if}
+					{#if entries.length > CARD_LIMIT}<a class="more" href="#daftar-harga">Lihat semua {entries.length} harga</a>{/if}
+				{:else}
+					<p class="price-empty">{data.pricesAvailable ? 'Harga hari ini belum diterbitkan. Silakan tanyakan langsung kepada petugas kami.' : 'Harga tidak dapat dimuat saat ini. Silakan muat ulang halaman beberapa saat lagi.'}</p>
+				{/if}
+				<p class="note">Harga acuan per satuan. Nilai transaksi ditetapkan setelah barang diperiksa dan Anda setujui.</p>
+			</aside>
+		</div>
+	</section>
+
+	<main>
+		{#if entries.length > CARD_LIMIT}
+			<section id="daftar-harga" class="board" aria-labelledby="daftar-harga-title">
+				<div class="container reveal">
+					<div class="section-head"><h2 id="daftar-harga-title">Semua harga acuan</h2><span class="rule" aria-hidden="true"></span></div>
+					<ul class="board-list">
+						{#each entries as entry, index (index)}
+							<li><span class="price-name">{entry.name}</span><span class="price-value"><strong class="num">{rupiah(entry.amount)}</strong> per {entry.unit}</span></li>
+						{/each}
+					</ul>
+				</div>
+			</section>
+		{/if}
+
+		<section id="layanan" class="services" aria-labelledby="layanan-title">
+			<div class="container reveal">
+				<div class="section-head">
+					<h2 id="layanan-title">Logam mulia dan perhiasan</h2>
+					<span class="rule" aria-hidden="true"></span>
+					<p class="section-lead">Dua jalur antrean di kios, dengan pemeriksaan yang sama terbukanya.</p>
+				</div>
+				<div class="service-grid">
+					<article class="service lm">
+						<div class="service-media"><img src={emasBatangan} alt="Emas batangan logam mulia" width="1600" height="800" loading="lazy" /></div>
+						<div class="service-text"><h3>Logam mulia</h3><p>Jual beli emas batangan.</p></div>
+					</article>
+					<article class="service perhiasan">
+						<div class="service-media"><img src={perhiasan} alt="Cincin, anting dan kalung perhiasan" width="1200" height="600" loading="lazy" /></div>
+						<div class="service-text"><h3>Perhiasan</h3><p>Jual beli dan buyback perhiasan semua kondisi.</p></div>
+					</article>
+				</div>
+			</div>
+		</section>
+
+		<section id="pemeriksaan" class="inspection" aria-labelledby="pemeriksaan-title">
+			<div class="container reveal">
+				<div class="section-head">
+					<h2 id="pemeriksaan-title">Empat pengukuran untuk setiap barang</h2>
+					<span class="rule" aria-hidden="true"></span>
+					<p class="section-lead">Setiap barang diperiksa di meja, di depan Anda, sebelum nilai transaksi dijelaskan.</p>
+				</div>
+				<div class="inspection-grid">
+					<figure class="tool"><img src={xrf} alt="Alat XRF untuk membaca kandungan logam" width="559" height="446" loading="lazy" /></figure>
+					<ul class="measure-grid">
+						{#each measures as measure (measure.name)}
+							<li><span class="measure-icon">{@render icon(measure.icon)}</span><h3>{measure.name}</h3><p>{measure.body}</p></li>
+						{/each}
+					</ul>
+				</div>
+				<p class="closing">Hasil setiap pengukuran tampil di tablet meja Anda.</p>
+			</div>
+		</section>
+
+		<section class="store" aria-labelledby="toko-title">
+			<div class="container store-grid reveal">
+				<figure class="store-photo"><img src={interior} alt="Ruang layanan Safar Gold dengan etalase dan meja layanan" width="382" height="510" loading="lazy" /></figure>
+				<figure class="store-photo"><img src={etalase} alt="Etalase Safar Gold" width="382" height="510" loading="lazy" /></figure>
+				<div class="store-text">
+					<h2 id="toko-title">Ruang layanan Safar Gold</h2>
+					<span class="rule" aria-hidden="true"></span>
+					<p>Ambil nomor antrean di kios, lalu Anda dilayani CS di meja. Tablet di meja menampilkan data Anda dan hasil pemeriksaan setiap barang.</p>
+					<p>Pembayaran tunai atau transfer dikonfirmasi oleh petugas Finance.</p>
+				</div>
+			</div>
+		</section>
+
+		{#if hasVisit}
+			<section id="lokasi" class="location" aria-labelledby="lokasi-title">
+				<div class="container location-grid reveal">
+					<div>
+						<div class="section-head"><h2 id="lokasi-title">Kunjungi Safar Gold</h2><span class="rule" aria-hidden="true"></span></div>
+						<address>{#each contact.address as line (line)}<span>{line}</span>{/each}</address>
+						<div class="actions">
+							{#if contact.mapsUrl}<a class="button primary" href={contact.mapsUrl} target="_blank" rel="noopener">{@render icon('pin')}Petunjuk arah</a>{/if}
+							{#if whatsappUrl}<a class="button outline" href={whatsappUrl} target="_blank" rel="noopener">{@render icon('whatsapp')}Chat WhatsApp</a>{/if}
+						</div>
+						<dl class="facts">
+							{#each contact.hours as row (row.days)}<div><dt>{row.days}</dt><dd class="num">{row.time}</dd></div>{/each}
+							{#if contact.phone}<div><dt>Telepon</dt><dd class="num"><a href={`tel:${contact.phone.replace(/\D/g, '')}`}>{contact.phone}</a></dd></div>{/if}
+							{#if contact.instagram}<div><dt>Instagram</dt><dd><a href={`https://instagram.com/${contact.instagram}`} target="_blank" rel="noopener">@{contact.instagram}</a></dd></div>{/if}
+							{#if contact.mapsUrl}<div><dt>Ulasan</dt><dd><a href={contact.mapsUrl} target="_blank" rel="noopener">Baca di Google Maps</a></dd></div>{/if}
+						</dl>
+					</div>
+					{#if contact.mapsEmbedUrl}
+						<div class="map">
+							<div class="map-placeholder" aria-hidden="true">{@render icon('pin')}<span>Memuat peta</span></div>
+							<iframe src={contact.mapsEmbedUrl} title="Peta lokasi Safar Gold" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
+						</div>
+					{/if}
+				</div>
+			</section>
+		{/if}
+	</main>
+
+	<footer class="site-footer">
+		<div class="container footer-grid">
+			<div>
+				<span class="brand"><img src={logo} alt="" width="32" height="35" /><span>Safar Gold</span></span>
+				<p>Bagian dari Kotagede Jewellery</p>
+			</div>
+			{#if hasVisit}
+				<div>
+					<h2>Alamat</h2>
+					<p>{#each contact.address as line (line)}<span>{line}</span>{/each}</p>
+				</div>
+				<div>
+					<h2>Jam buka</h2>
+					<p>{#each contact.hours as row (row.days)}<span>{row.days}: {row.time}</span>{/each}</p>
+				</div>
+				<div>
+					<h2>Hubungi</h2>
+					<p>
+						{#if whatsappUrl}<a href={whatsappUrl} target="_blank" rel="noopener">WhatsApp {contact.phone}</a>{/if}
+						{#if contact.instagram}<a href={`https://instagram.com/${contact.instagram}`} target="_blank" rel="noopener">Instagram @{contact.instagram}</a>{/if}
+					</p>
+				</div>
+			{/if}
+		</div>
+		<div class="container footer-base"><span>© {year} Safar Gold</span></div>
+	</footer>
+
+	{#if hasVisit && (contact.mapsUrl || whatsappUrl)}
+		<div class="action-bar" class:shown={showBar} inert={!showBar}>
+			{#if contact.mapsUrl}<a class="button primary" href={contact.mapsUrl} target="_blank" rel="noopener">{@render icon('pin')}Petunjuk arah</a>{/if}
+			{#if whatsappUrl}<a class="button ghost" href={whatsappUrl} target="_blank" rel="noopener">{@render icon('whatsapp')}WhatsApp</a>{/if}
+		</div>
+	{/if}
+</div>

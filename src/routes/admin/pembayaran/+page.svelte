@@ -1,6 +1,8 @@
 <script lang="ts">
 	import '#lib/admin-workspace.css';
 	import { getContext, onMount, tick } from 'svelte';
+	import { replaceState } from '$app/navigation';
+	import { page } from '$app/state';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	let { data } = $props();
 	type Lane = 'lm' | 'perhiasan';
@@ -56,7 +58,7 @@
 	}
 	function filter(next: typeof status) { status = next; payments = []; void load([null]); }
 
-	async function open(payment: Payment) {
+	async function open(payment: { id: string }) {
 		detail = null; detailError = ''; message = ''; actionError = ''; cancelling = false; actionId = null;
 		method = 'cash'; reference = ''; note = ''; reason = '';
 		sheet.showModal();
@@ -115,6 +117,16 @@
 
 	onMount(() => {
 		void load([null]);
+		// The Finance dashboard links straight to one request (?buka=<id>); the address is then cleaned so a reload
+		// shows the list again.
+		const requested = page.url.searchParams.get('buka');
+		if (requested && /^[0-9a-f-]{36}$/i.test(requested)) {
+			void tick().then(() => {
+				const url = new URL(page.url.href); url.searchParams.delete('buka');
+				replaceState(url, {});
+				return open({ id: requested });
+			});
+		}
 		// New submissions from CS appear by themselves while the sheet is closed.
 		const timer = setInterval(() => { if (!sheet?.open) void load(); }, 20000);
 		return () => clearInterval(timer);
