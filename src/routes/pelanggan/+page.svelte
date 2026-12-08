@@ -1,13 +1,16 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
 	import logo from '#lib/assets/safar-logo.webp';
+	import QueueIcon from '#lib/QueueIcon.svelte';
+	import PasswordInput from '#lib/PasswordInput.svelte';
 	import { inspectionComparison, inspectionValue, type CustomerInspection } from '../../lib/customer-inspection';
 	import { serviceStages, type ServiceStage } from '../../lib/service-stage';
 	import { watchCustomerSession } from '../../lib/customer-session-refresh';
 	import type { ActionData, PageData } from './$types';
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 	type Item = { description: string; inspections: CustomerInspection[] };
-	type View = { desk_label: string; lane: string; number: number; service_date: string; service_stage: ServiceStage | null; items: Item[]; draft_order: { intent: 'customer_buys' | 'customer_sells' | null } | null; inspection_consent_request: { id: string; item_description: string; action_description: string; body: string; decision: 'agree' | 'decline' | null } | null };
+	type View = { desk_label: string; lane: string; number: number; service_date: string; service_stage: ServiceStage | null; items: Item[]; draft_order: { intent: 'customer_buys' | 'customer_sells' | null } | null; inspection_consent_request: { id: string; item_description: string; action_description: string; body: string; decision: 'agree' | 'decline' | null } | null; customer_confirmation: Confirmation };
+	type Confirmation = { id: string; status: 'open'; name: string; phone: string; nik_masked: string | null; wording: string } | { id: string; status: 'answered'; identity_correct: boolean; whatsapp_consent: boolean | null } | null;
 	let view = $state<View | null>(untrack(() => data.view));
 	let offline = $state(false);
 	let verifying = $state(false);
@@ -19,8 +22,29 @@
 		const date = new Date(`${String(value).slice(0, 10)}T00:00:00Z`);
 		return Number.isNaN(date.getTime()) ? value : dateFormat.format(date);
 	}
+	// The customer's choices on the identity card; they reset when the CS sends a new request.
+	let identityChoice = $state(''), whatsappChoice = $state(''), choiceFor = $state('');
+	$effect(() => { const id = view?.customer_confirmation?.id ?? ''; if (id !== choiceFor) { choiceFor = id; identityChoice = ''; whatsappChoice = ''; } });
 	const stageIndex = $derived(view?.service_stage ? stageKeys.indexOf(view.service_stage) : -1);
 	const centered = $derived(verifying || offline || !view);
+	// Staff sign the tablet out on the device with the tablet account password; customers cannot by a tap.
+	let staffDialog: HTMLDialogElement;
+	let staffPassword = $state(''), staffError = $state(''), signingOut = $state(false);
+	function openStaff() { staffError = ''; staffPassword = ''; staffDialog.showModal(); }
+	function closeStaff() { if (signingOut) return; staffPassword = ''; staffError = ''; staffDialog.close(); }
+	async function signOut() {
+		if (signingOut || !staffPassword) return;
+		signingOut = true; staffError = '';
+		try {
+			const response = await fetch('/api/auth/kiosk-sign-out', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: staffPassword }), signal: AbortSignal.timeout(8000) });
+			staffPassword = '';
+			if (response.status === 429) { staffError = 'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.'; return; }
+			if (response.status === 400 || response.status === 401 || response.status === 403) { staffError = 'Kata sandi tidak sesuai atau sesi tablet sudah berakhir. Periksa kembali kata sandi akun tablet.'; return; }
+			if (!response.ok) throw new Error('Unavailable');
+			window.location.assign('/login');
+		} catch { staffPassword = ''; staffError = 'Koneksi belum dapat dipastikan. Periksa koneksi tablet, lalu coba lagi.'; }
+		finally { signingOut = false; }
+	}
 	// The desk tablet always follows its desk: an idle screen picks up the next service by itself.
 	onMount(() => {
 		return watchCustomerSession<View>((state) => { view = state.view; offline = state.offline; verifying = state.verifying; });
@@ -31,7 +55,7 @@
 <main class:centered>
 	<img class="watermark" src={logo} alt="" aria-hidden="true" />
 	<img class="watermark watermark-top" src={logo} alt="" aria-hidden="true" />
-	<header><div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><span>Pelayanan pelanggan</span></header>
+	<header><div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><div class="header-tools"><span>Pelayanan pelanggan</span><button type="button" class="staff-button" onclick={openStaff}><QueueIcon name="user" /> Petugas</button></div></header>
 	<section>
 		{#if verifying}
 			<div class="notice">
@@ -44,6 +68,35 @@
 				<p role="alert">Informasi pelayanan belum dapat diperbarui. Tablet akan mencoba lagi dengan sendirinya; bila berlanjut, beri tahu CS.</p>
 			</div>
 		{:else if view}
+			{#if view.customer_confirmation}
+				{@const confirmation = view.customer_confirmation}
+				{#if confirmation.status === 'open'}
+					<article class="consent confirm">
+						<h2>Periksa data Anda</h2>
+						<p>Data ini dicatat CS untuk kunjungan hari ini. Mohon periksa sebelum melanjutkan.</p>
+						<dl class="identity">
+							<div><dt>Nama</dt><dd>{confirmation.name}</dd></div>
+							<div><dt>Nomor HP</dt><dd class="numeric">{confirmation.phone}</dd></div>
+							<div><dt>NIK</dt><dd class="numeric">{confirmation.nik_masked ?? 'Tidak dicatat'}</dd></div>
+						</dl>
+						{#if form?.confirmMessage}<p class="error" role="alert">{form.confirmMessage}</p>{/if}
+						<form method="POST" action="?/confirm"><input type="hidden" name="requestId" value={confirmation.id} />
+							<fieldset><legend>Apakah data di atas sudah benar?</legend>
+								<div class="choices"><label class:chosen={identityChoice === 'correct'}><input type="radio" name="identity" value="correct" bind:group={identityChoice} required />Data saya sudah benar</label><label class:chosen={identityChoice === 'fix'}><input type="radio" name="identity" value="fix" bind:group={identityChoice} />Perlu diperbaiki</label></div>
+							</fieldset>
+							{#if identityChoice === 'correct'}
+								<fieldset><legend>Izin dihubungi lewat WhatsApp</legend>
+									<p class="consent-text">{confirmation.wording}</p>
+									<div class="choices"><label class:chosen={whatsappChoice === 'yes'}><input type="radio" name="whatsapp" value="yes" bind:group={whatsappChoice} required />Bersedia</label><label class:chosen={whatsappChoice === 'no'}><input type="radio" name="whatsapp" value="no" bind:group={whatsappChoice} />Tidak bersedia</label></div>
+								</fieldset>
+							{:else if identityChoice === 'fix'}<p class="decision">Sampaikan bagian yang perlu diperbaiki kepada CS. Setelah diperbaiki, CS akan meminta Anda memeriksa kembali.</p>{/if}
+							<button class="send" disabled={!identityChoice || (identityChoice === 'correct' && !whatsappChoice)}>Kirim jawaban</button>
+						</form>
+					</article>
+				{:else}
+					<article class="consent decided"><h2>Terima kasih</h2><p class="decision" role="status">{confirmation.identity_correct ? `Data Anda sudah dikonfirmasi. Izin WhatsApp: ${confirmation.whatsapp_consent ? 'Bersedia' : 'Tidak bersedia'}.` : 'Jawaban tercatat. CS akan memperbaiki data Anda bersama Anda.'}</p></article>
+				{/if}
+			{/if}
 			{#if view.inspection_consent_request}
 				{@const request = view.inspection_consent_request}
 				<article class="consent" class:decided={request.decision}>
@@ -121,6 +174,16 @@
 	</section>
 </main>
 
+<dialog bind:this={staffDialog} oncancel={(event) => { event.preventDefault(); closeStaff(); }} aria-labelledby="staff-title">
+	<form onsubmit={(event) => { event.preventDefault(); void signOut(); }}>
+		<h2 id="staff-title">Keluar dari tablet</h2>
+		<p>Khusus petugas. Masukkan kata sandi akun tablet ini untuk mengakhiri sesi perangkat. Setelah keluar, tablet perlu masuk kembali agar dapat menampilkan pelayanan.</p>
+		<div class="dialog-field"><PasswordInput label="Kata sandi tablet" bind:value={staffPassword} required disabled={signingOut} /></div>
+		{#if staffError}<p class="error" role="alert">{staffError}</p>{/if}
+		<div class="dialog-actions"><button type="button" class="secondary" disabled={signingOut} onclick={closeStaff}>Batal</button><button type="submit" disabled={signingOut || !staffPassword}>{signingOut ? 'Memproses…' : 'Keluar dari tablet'}</button></div>
+	</form>
+</dialog>
+
 <style>
 	@font-face { font-family: 'Safar Playfair'; src: url('../../lib/assets/fonts/playfair-display-latin.woff2') format('woff2'); font-style: normal; font-weight: 600 700; font-display: swap; }
 	@font-face { font-family: 'Safar Manrope'; src: url('../../lib/assets/fonts/manrope-latin.woff2') format('woff2'); font-style: normal; font-weight: 400 700; font-display: swap; }
@@ -134,6 +197,16 @@
 	.watermark-top { right: auto; bottom: auto; left: -35px; top: 105px; width: clamp(150px, 17vw, 225px); opacity: .04; }
 	header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px clamp(20px, 4vw, 56px); border-bottom: 1px solid #a78a4d; background: #152534; color: #fff9ef; }
 	header span { color: #e5d7bf; font-size: .95rem; }
+	.header-tools { display: flex; align-items: center; gap: 16px; }
+	.staff-button { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 14px; border: 1px solid #ad9b78; border-radius: 8px; background: transparent; color: #fff9ef; font-size: .9rem; font-weight: 600; }
+	.staff-button:hover { background: #2d3c48; } .staff-button :global(svg) { width: 18px; height: 18px; }
+	dialog { width: min(440px, calc(100% - 32px)); padding: 28px; border: 1px solid #e0d5c1; border-radius: 16px; background: #fffcf6; color: #202b3a; font-family: 'Safar Manrope', system-ui, sans-serif; }
+	dialog::backdrop { background: rgb(15 23 35 / .6); }
+	dialog h2 { margin-bottom: 10px; } dialog p { font-size: 1rem; }
+	.dialog-field { margin-top: 18px; }
+	.dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
+	.dialog-actions button { min-height: 48px; padding: 10px 18px; border-radius: 8px; font-size: 1rem; }
+	.dialog-actions button:disabled { opacity: .55; cursor: not-allowed; }
 	.brand { display: flex; align-items: center; gap: 14px; min-width: 0; } .brand img { width: 48px; height: 48px; object-fit: contain; }
 	.brand strong { font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.3rem, 1.8vw, 1.65rem); font-weight: 700; white-space: nowrap; }
 	section { max-width: 1320px; margin: 0 auto; padding: clamp(24px, 4vw, 48px) clamp(20px, 4vw, 56px) 48px; }
@@ -151,6 +224,17 @@
 	.consent dl { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 0 0 16px; }
 	.consent dt { color: #5b6472; font-size: .95rem; } .consent dd { margin: 2px 0 0; color: #202b3a; font-size: 1.2rem; font-weight: 700; overflow-wrap: anywhere; }
 	.consent-text { margin-bottom: 16px; max-width: 70ch; color: #1a1a1a; white-space: pre-wrap; overflow-wrap: anywhere; }
+	.consent dl.identity { margin: 18px 0 6px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px 32px; }
+	.numeric { font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+	fieldset { margin: 18px 0 0; padding: 0; border: 0; } legend { margin-bottom: 10px; color: #202b3a; font-size: 1.2rem; font-weight: 700; }
+	fieldset .consent-text { margin-bottom: 12px; }
+	.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+	.choices label { display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 12px 18px; border: 1px solid #b9ad94; border-radius: 12px; background: #fff; color: #202b3a; font-size: clamp(1.1rem, 1.7vw, 1.3rem); font-weight: 700; cursor: pointer; }
+	.choices label.chosen { border-color: #182332; background: #182332; color: #fff9ef; }
+	.choices input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: #c89116; }
+	.choices label:has(input:focus-visible) { outline: 3px solid #9b7110; outline-offset: 3px; }
+	.send { width: 100%; margin-top: 20px; }
+	.send:disabled { opacity: .5; cursor: not-allowed; }
 	.decision { margin-top: 4px; padding: 12px 16px; border-radius: 10px; background: #f3eee3; color: #202b3a; }
 	form { margin-top: 18px; }
 	.decisions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -204,8 +288,9 @@
 		.summary { position: sticky; top: 24px; }
 	}
 	@media (max-width: 600px) {
+		.choices { grid-template-columns: 1fr; }
 		.watermark { display: none; }
-		header { padding: 12px 16px; } header span { font-size: .85rem; } .brand img { width: 40px; height: 40px; }
+		header { padding: 12px 16px; } header span { display: none; } .brand img { width: 40px; height: 40px; }
 		.decisions { grid-template-columns: 1fr; } button { min-height: 64px; }
 		.details article { padding: 18px 16px; }
 	}

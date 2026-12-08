@@ -1,6 +1,6 @@
 // Browser check of the desk tablet flow without a pairing code: an administrator registers a desk and its
 // customer tablet account, the CS selects that desk on the dashboard, a started service appears on the tablet
-// by itself and releasing the desk returns the tablet to its welcome screen.
+// by itself, releasing the desk returns the tablet to its welcome screen, and staff sign it out with its password.
 // It reuses one fixed synthetic desk and tablet account and issues one queue number of its own; run it on a
 // local or disposable database.
 import { spawnSync } from 'node:child_process';
@@ -127,7 +127,21 @@ try {
 	runTablet('set', 'viewport', '390', '844');
 	runTablet('wait', '300');
 	if (Number(runTablet('eval', 'document.documentElement.scrollWidth').trim()) > 390) throw new Error('Tablet idle screen overflows at 390px');
-	console.log('Desk tablet UI passed: admin registers a desk and its tablet account, tablet signs in once and waits at its desk, CS selects the desk, a started service appears on the tablet without a code, release and placement follow the desk, 390px layout.');
+	// Staff sign the tablet out on the device; a wrong password keeps it signed in.
+	snapshot = runTablet('snapshot', '-i');
+	runTablet('click', ref(snapshot, 'button "Petugas"'));
+	runTablet('wait', '--text', 'Keluar dari tablet');
+	snapshot = runTablet('snapshot', '-i');
+	runTablet('fill', ref(snapshot, 'textbox "Kata sandi tablet"'), 'bukan-kata-sandi-tablet');
+	runTablet('click', ref(snapshot, 'button "Keluar dari tablet"'));
+	runTablet('wait', '--text', 'Kata sandi tidak sesuai');
+	snapshot = runTablet('snapshot', '-i');
+	runTablet('fill', ref(snapshot, 'textbox "Kata sandi tablet"'), tablet.password);
+	runTablet('click', ref(snapshot, 'button "Keluar dari tablet"'));
+	runTablet('wait', '--url', '**/login');
+	runTablet('open', new URL('/pelanggan', origin).href);
+	runTablet('wait', '--url', '**/login');
+	console.log('Desk tablet UI passed: admin registers a desk and its tablet account, tablet signs in once and waits at its desk, CS selects the desk, a started service appears on the tablet without a code, release and placement follow the desk, 390px layout, staff sign-out with the tablet password.');
 } finally {
 	try { graphql('mutation { selectMyDesk(deskId: null) { desk { id } } }'); } catch { /* the CS may not be signed in */ }
 	for (const session of Object.values(sessions)) browser(session, 'close');

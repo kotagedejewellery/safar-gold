@@ -3,7 +3,7 @@
 	const readonly = sessionReadonly();
 	import { getContext } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { intentLabels, ticketNumber } from '../../../lib/customer-format';
 	import { whatsappConsentWording } from '../../../lib/whatsapp-consent';
 	type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; transaction_intent: string | null; cancelled: boolean };
@@ -61,7 +61,51 @@
 			visits = result.visits; moreVisits = result.more; previousWhatsapp = result.previous_whatsapp;
 		} catch { visits = null; previousWhatsapp = null; }
 	}
-	onMount(() => { void load(); });
+	// Confirmation on the customer tablet: the customer checks the saved identity and answers the WhatsApp question.
+	type Confirmation = { state: 'pending' | 'confirmed' | 'needs_fix' | 'stale' | 'changed'; whatsapp_consent: boolean | null; answered_at: string | null; requested_at: string } | null;
+	const sentMessage = 'Permintaan tampil di tablet pelanggan.';
+	let confirmation = $state<Confirmation>(null), confirmBusy = $state(false), confirmMessage = $state('');
+	let confirmUrl = $derived(`/api/customer-identity/confirmation?ticketId=${encodeURIComponent(ticketId)}`);
+	async function loadConfirmation() {
+		try {
+			const response = await fetch(confirmUrl, { cache: 'no-store' });
+			if (!response.ok) return;
+			const status = await response.json();
+			confirmation = status.confirmation;
+			if (confirmation?.state !== 'pending' && confirmMessage === sentMessage) confirmMessage = '';
+			// A tablet answer moves the identity version on; refresh the form unless the CS is editing it.
+			if (version !== null && status.version !== version) {
+				if (changed()) confirmMessage = 'Pelanggan menjawab di tablet dan data berubah. Muat ulang sebelum menyimpan.';
+				else await load();
+			}
+		} catch { /* the next poll tries again */ }
+	}
+	async function requestConfirmation() {
+		if (confirmBusy || version === null) return;
+		if (changed()) { confirmMessage = 'Simpan perubahan identitas terlebih dahulu, lalu minta konfirmasi.'; return; }
+		confirmBusy = true; confirmMessage = '';
+		try {
+			const response = await fetch(confirmUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: crypto.randomUUID(), version }) });
+			const body = await response.json().catch(() => null);
+			if (!response.ok) { confirmMessage = body?.message ?? 'Permintaan belum dapat dikirim. Coba lagi.'; return; }
+			confirmation = body.confirmation; confirmMessage = sentMessage;
+		} catch { confirmMessage = 'Hasil belum dapat dipastikan. Periksa status di bawah sebelum mengirim ulang.'; await loadConfirmation(); }
+		finally { confirmBusy = false; }
+	}
+	onMount(() => {
+		void load();
+		const timer = setInterval(() => { if (confirmation?.state === 'pending' && document.visibilityState === 'visible') void loadConfirmation(); }, 5000);
+		return () => clearInterval(timer);
+	});
+	// After every identity save the status is read again, because the saved data may no longer match the confirmation.
+	$effect(() => { if (version !== null) void untrack(() => loadConfirmation()); });
+	const confirmationText = (value: NonNullable<Confirmation>) => ({
+		pending: 'Menunggu jawaban pelanggan di tablet.',
+		confirmed: `Dikonfirmasi pelanggan${value.answered_at ? ` ${recordedAt(value.answered_at)}` : ''}. Izin WhatsApp: ${value.whatsapp_consent ? 'Bersedia' : 'Tidak bersedia'}.`,
+		needs_fix: 'Pelanggan meminta perbaikan data. Perbaiki bersama pelanggan, simpan, lalu minta konfirmasi ulang.',
+		stale: 'Permintaan sebelumnya tidak berlaku lagi karena data atau tablet berubah. Minta konfirmasi ulang.',
+		changed: 'Data berubah setelah dikonfirmasi pelanggan. Minta konfirmasi ulang.'
+	})[value.state];
 </script>
 
 <section class="identity">
@@ -89,10 +133,19 @@
 		</fieldset>
 		<div class="actions"><button disabled={busy || readonly()}>Simpan identitas</button><button type="button" class="secondary" disabled={busy} onclick={() => load(true)}>Muat ulang</button></div>
 	</form>
+		<div class="tablet-confirm" aria-live="polite">
+			<div><strong>Konfirmasi pelanggan di tablet</strong>
+				<p class:ok={confirmation?.state === 'confirmed'} class:warn={confirmation && confirmation.state !== 'confirmed' && confirmation.state !== 'pending'}>{confirmation ? confirmationText(confirmation) : 'Pelanggan belum memeriksa data ini di tablet. Pelanggan juga menjawab izin WhatsApp sendiri di tablet.'}</p>
+				{#if confirmMessage}<p class="note">{confirmMessage}</p>{/if}
+			</div>
+			<button type="button" class="secondary" disabled={confirmBusy || busy || readonly() || !saved.name || !saved.phone} onclick={requestConfirmation}>{confirmBusy ? 'Mengirim…' : confirmation?.state === 'pending' ? 'Kirim ulang ke tablet' : 'Minta konfirmasi di tablet'}</button>
+		</div>
 	{:else}<button type="button" class="secondary" disabled={busy} onclick={() => load()}>{busy ? 'Memuat…' : 'Coba muat ulang'}</button>{/if}
 </section>
 
 <style>
+	.tablet-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-top: 16px; padding: 14px 16px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; }
+	.tablet-confirm > div { flex: 1 1 280px; } .tablet-confirm p { margin: 4px 0 0; font-size: .9rem; } .tablet-confirm p.ok { color: #22543a; } .tablet-confirm p.warn { color: #7a4b06; } .tablet-confirm .note { color: #3f4b5a; }
 	.identity { container-type: inline-size; margin-top: 24px; padding-top: 20px; border-top: 1px solid #e8e4d8; }
 	/* Nama, nomor HP and NIK share one row on wide screens. */
 	.fields { display: grid; gap: 12px 16px; align-items: start; } .fields > div { display: grid; gap: 6px; } .fields #nik-help { margin: 0; font-size: .85rem; }

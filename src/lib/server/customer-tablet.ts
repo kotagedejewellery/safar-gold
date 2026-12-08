@@ -8,5 +8,5 @@ export async function tabletState(headers: Headers) {
 	if (session.user.role !== 'customer_tablet') return { status: 'forbidden' as const };
 	const desk = await authPool.query('SELECT k.label FROM customer_tablets t JOIN service_desks k ON k.id = t.desk_id WHERE t.user_id = $1', [session.user.id]);
 	const token = tabletToken(session.user.id);
-	return { status: 'ready' as const, token, desk: (desk.rows[0]?.label as string | undefined) ?? null, view: await customerView(authPool, token) };
+	return { status: 'ready' as const, userId: session.user.id, token, desk: (desk.rows[0]?.label as string | undefined) ?? null, view: await customerView(authPool, token) };
 }

@@ -19,5 +19,16 @@ export const actions: Actions = {
 		try { await decideInspectionConsent(authPool, state.token, String(form.get('requestId') ?? ''), String(form.get('decision') ?? '')); }
 		catch { return fail(400, { message: 'Keputusan belum dapat dipastikan. Periksa kembali informasi bersama CS dan coba lagi.' }); }
 		redirect(303, '/pelanggan');
+	},
+	confirm: async ({ request }) => {
+		const form = await request.formData();
+		const [{ tabletState }, { answerCustomerConfirmation }, { authPool }] = await Promise.all([import('../../lib/server/customer-tablet'), import('../../lib/server/customer-confirmations'), import('../../lib/server/auth')]);
+		const state = await tabletState(request.headers);
+		if (state.status !== 'ready') return fail(400, { confirmMessage: 'Tablet belum terhubung. Minta bantuan CS.' });
+		const identity = String(form.get('identity') ?? ''), whatsapp = identity === 'correct' ? String(form.get('whatsapp') ?? '') : '';
+		if (identity === 'correct' && !whatsapp) return fail(400, { confirmMessage: 'Pilih jawaban untuk pertanyaan WhatsApp.' });
+		try { await answerCustomerConfirmation(authPool, state.token, state.userId, String(form.get('requestId') ?? ''), identity, whatsapp); }
+		catch { return fail(400, { confirmMessage: 'Jawaban belum dapat dipastikan. Data mungkin sudah berubah; minta CS mengirim ulang permintaan.' }); }
+		redirect(303, '/pelanggan');
 	}
 };

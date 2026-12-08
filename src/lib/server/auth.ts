@@ -16,7 +16,8 @@ export const auth = betterAuth({
 		endpoints: {
 			kioskSignOut: createAuthEndpoint('/kiosk-sign-out', { method: 'POST', requireHeaders: true }, async (ctx) => {
 				const session = await getSessionFromCtx(ctx, { disableCookieCache: true });
-				if (!session || session.user.role !== 'kiosk') throw new APIError('UNAUTHORIZED');
+				// Kiosks and desk tablets sign out on the device with their own account password.
+				if (!session || (session.user.role !== 'kiosk' && session.user.role !== 'customer_tablet')) throw new APIError('UNAUTHORIZED');
 				const attempt = await authPool.query(`INSERT INTO kiosk_logout_attempts (user_id, attempts, window_started_at)
 					VALUES ($1, 1, now()) ON CONFLICT (user_id) DO UPDATE SET
 					attempts = CASE WHEN kiosk_logout_attempts.window_started_at <= now() - interval '1 minute' THEN 1 ELSE kiosk_logout_attempts.attempts + 1 END,
@@ -32,7 +33,7 @@ export const auth = betterAuth({
 				try {
 					await client.query('BEGIN');
 					await client.query("SELECT pg_advisory_xact_lock(hashtextextended('kiosk:' || $1, 0))", [session.user.id]);
-					if ((await client.query('SELECT 1 FROM kiosk_pending_tickets WHERE user_id = $1', [session.user.id])).rowCount) throw new APIError('CONFLICT', { message: 'Kiosk ticket awaiting completion' });
+					if (session.user.role === 'kiosk' && (await client.query('SELECT 1 FROM kiosk_pending_tickets WHERE user_id = $1', [session.user.id])).rowCount) throw new APIError('CONFLICT', { message: 'Kiosk ticket awaiting completion' });
 					const removed = await client.query('DELETE FROM "session" WHERE id = $1 AND "userId" = $2 AND "expiresAt" > now()', [session.session.id, session.user.id]);
 					if (!removed.rowCount) throw new APIError('UNAUTHORIZED');
 					await client.query('COMMIT');
@@ -47,8 +48,8 @@ export const auth = betterAuth({
 			handler: createAuthMiddleware(async (ctx) => {
 				const session = await getSessionFromCtx(ctx, { disableCookieCache: true });
 				if (session?.user.role === 'kiosk') throw new APIError('FORBIDDEN', { message: 'Use kiosk logout' });
-				// A desk tablet stays signed in for customers; an administrator disables the account to sign it out.
-				if (session?.user.role === 'customer_tablet') throw new APIError('FORBIDDEN', { message: 'Desk tablet sign-out is managed by an administrator' });
+				// A desk tablet cannot be signed out by a customer tap: staff use the password-checked device logout.
+				if (session?.user.role === 'customer_tablet') throw new APIError('FORBIDDEN', { message: 'Use device logout' });
 			})
 		}] }
 	}]

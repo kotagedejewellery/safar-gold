@@ -58,6 +58,35 @@ describe.skipIf(!local)('staff account management', () => {
 		expect(duplicate).toMatchObject({ status: 400 });
 		expect(JSON.stringify(duplicate)).not.toContain(values.password);
 	});
+	it('lets only admins edit name and email of created accounts, refusing duplicates and admin accounts', async () => {
+		const admin = await signIn('admin'), cs = await signIn('cs');
+		const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
+		const target = (await auth.api.createUser({ body: { email, password, name: 'Edit Target Test', role: 'finance' } })).user;
+		const taken = `${randomUUID()}@example.test`;
+		await auth.api.createUser({ body: { email: taken, password, name: 'Taken Email Test', role: 'cs' } });
+		const otherAdmin = (await auth.api.createUser({ body: { email: `${randomUUID()}@example.test`, password, name: 'Other Admin Test', role: 'admin' } })).user;
+		await expect(actions.default!(event(cs, { operation: 'update-account', userId: target.id, name: 'X', email }))).rejects.toMatchObject({ status: 403 });
+		expect(await actions.default!(event(admin, { operation: 'update-account', userId: target.id, name: 'Renamed', email: taken.toUpperCase() }))).toMatchObject({ status: 400, data: { editError: 'Email sudah dipakai akun lain.' } });
+		expect(await actions.default!(event(admin, { operation: 'update-account', userId: otherAdmin.id, name: 'Renamed', email: `${randomUUID()}@example.test` }))).toMatchObject({ status: 400, data: { editError: 'Akun ini tidak dapat diubah dari halaman ini.' } });
+		const next = `${randomUUID()}@EXAMPLE.test`;
+		expect(await actions.default!(event(admin, { operation: 'update-account', userId: target.id, name: '  Renamed Finance  ', email: next }))).toMatchObject({ editUserId: target.id });
+		const saved = await authPool.query('SELECT name, email, role FROM "user" WHERE id = $1', [target.id]);
+		expect(saved.rows[0]).toEqual({ name: 'Renamed Finance', email: next.toLowerCase(), role: 'finance' });
+	});
+	it('lets admins reset a password, which revokes the old sessions', async () => {
+		const admin = await signIn('admin');
+		const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
+		const target = (await auth.api.createUser({ body: { email, password, name: 'Reset Target Test', role: 'cs' } })).user;
+		const cookie = (await auth.api.signInEmail({ body: { email, password }, asResponse: true })).headers.getSetCookie().map((value) => value.split(';')[0]).join('; ');
+		const fresh = `${randomUUID()}-${randomUUID()}`;
+		expect(await actions.default!(event(admin, { operation: 'reset-password', userId: target.id, password: 'too-short', confirm: 'too-short' }))).toMatchObject({ status: 400 });
+		expect(await actions.default!(event(admin, { operation: 'reset-password', userId: target.id, password: fresh, confirm: `${fresh}x` }))).toMatchObject({ status: 400, data: { editError: 'Konfirmasi kata sandi baru tidak cocok.' } });
+		expect(await auth.api.getSession({ headers: new Headers({ cookie }) })).toBeTruthy();
+		expect(await actions.default!(event(admin, { operation: 'reset-password', userId: target.id, password: fresh, confirm: fresh }))).toMatchObject({ editUserId: target.id });
+		expect(await auth.api.getSession({ headers: new Headers({ cookie }) })).toBeNull();
+		await expect(auth.api.signInEmail({ body: { email, password } })).rejects.toBeTruthy();
+		expect((await auth.api.signInEmail({ body: { email, password: fresh } })).user.id).toBe(target.id);
+	});
 	it('denies staff access to the user list', async () => {
 		const cookie = await signIn('cs');
 		const request = new Request('http://localhost:5173/admin/users', { headers: { cookie } });

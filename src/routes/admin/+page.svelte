@@ -1,4 +1,5 @@
 <script lang="ts">
+	import PasswordInput from '#lib/PasswordInput.svelte';
 	import QueueSummary from './QueueSummary.svelte';
 	import '#lib/dashboard-controls.css';
 	import { page } from '$app/state';
@@ -59,9 +60,9 @@
 				<summary><span class="tool-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 11h12v9H6zM9 11V8a3 3 0 0 1 6 0v3"/></svg></span><span class="tool-title"><strong>Ubah kata sandi</strong><small>Perbarui kata sandi akun Anda</small></span><span class="tool-toggle" aria-hidden="true"></span></summary>
 				<div class="tool-body">
 				<form onsubmit={changePassword}>
-					<label>Kata sandi saat ini<input type="password" autocomplete="current-password" required bind:value={currentPassword} /></label>
-					<label>Kata sandi baru<input type="password" autocomplete="new-password" minlength="12" maxlength="128" required bind:value={newPassword} /></label>
-					<label>Konfirmasi kata sandi baru<input type="password" autocomplete="new-password" minlength="12" maxlength="128" required bind:value={confirmPassword} /></label>
+					<PasswordInput label="Kata sandi saat ini" autocomplete="current-password" required bind:value={currentPassword} />
+					<PasswordInput label="Kata sandi baru" autocomplete="new-password" minlength={12} required bind:value={newPassword} />
+					<PasswordInput label="Konfirmasi kata sandi baru" autocomplete="new-password" minlength={12} required bind:value={confirmPassword} />
 					<p>Minimal 12 karakter. Perangkat lain akan keluar setelah kata sandi diubah.</p>
 					{#if passwordError}<p class="password-error" role="alert">{passwordError}</p>{/if}
 					{#if passwordMessage}<p role="status">{passwordMessage}</p>{/if}
@@ -81,9 +82,9 @@
 	.tools { margin-top: 32px; } .tools h2 { margin: 0 0 14px; color: #182332; font: 700 1.3rem 'Safar Playfair', Georgia, serif; }
 	.tools-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 	#keamanan { scroll-margin-top: 100px; } #keamanan form { max-width: 480px; }
-	form { display: grid; gap: 14px; margin-top: 12px; } label { display: grid; gap: 6px; font-weight: 600; } input { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; } form p { margin: 0; color: #625c53; } form button { justify-self: start; min-height: 48px; padding: 10px 16px; background: #c89116; border: 0; border-radius: 8px; font: inherit; font-weight: 650; cursor: pointer; } .password-error { color: #8e1e1e; }
+	form { display: grid; gap: 14px; margin-top: 12px; } form p { margin: 0; color: #625c53; } form button { justify-self: start; min-height: 48px; padding: 10px 16px; background: #c89116; border: 0; border-radius: 8px; font: inherit; font-weight: 650; cursor: pointer; } .password-error { color: #8e1e1e; }
 	.role-panel { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, .7fr); gap: 30px; padding: 28px; border: 1px solid #e8e4d8; border-radius: 12px; background: white; } .role-panel h2 { margin: 0; font: 600 1.35rem 'Safar Playfair', Georgia, serif; }
-	input:focus-visible, button:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	button:focus-visible, summary:focus-visible, a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.tools-grid.single { grid-template-columns: minmax(0, 1fr); }
 	@container dashboard (max-width: 899px) { .tools-grid { grid-template-columns: 1fr; } }
 	@media (max-width: 540px) { .dashboard { padding: 24px 16px 48px; } .intro { flex-direction: column; } h1 { font-size: 1.55rem; } .role-panel { grid-template-columns: 1fr; } }

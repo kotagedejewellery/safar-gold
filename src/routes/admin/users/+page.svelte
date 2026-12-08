@@ -1,6 +1,7 @@
 <script lang="ts">
+	import PasswordInput from '#lib/PasswordInput.svelte';
 	import '#lib/admin-workspace.css';
-	import { getContext } from 'svelte';
+	import { getContext, tick } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import type { ActionData, PageData } from './$types';
 	let { data, form }: { data: PageData; form: ActionData } = $props();
@@ -10,10 +11,28 @@
 	let freeDesks = $derived(data.desks.filter((desk) => !desk.tablet));
 	const roleName: Record<string, string> = { cs: 'CS', finance: 'Finance', kiosk: 'Kios', customer_tablet: 'Tablet pelanggan', admin: 'Admin' };
 	$effect(() => { createDirty = Boolean(form?.name || form?.email); });
+	// One account at a time opens its edit row; after a save the page reloads with that row open again.
+	let editing = $state<string | null>(null), editDirty = $state(false);
+	let resetPassword = $state(''), resetConfirm = $state(''), resetError = $state('');
+	$effect(() => { if (form?.editUserId) editing = form.editUserId; });
+	const editable = (role: string | null | undefined) => role === 'cs' || role === 'finance' || role === 'kiosk' || role === 'customer_tablet';
+	async function toggleEdit(id: string) {
+		if (editing && editing !== id && editDirty && !(await confirmAction('Perubahan akun belum disimpan. Tutup dan buang perubahan?'))) return;
+		if (editing === id && editDirty && !(await confirmAction('Perubahan akun belum disimpan. Tutup dan buang perubahan?'))) return;
+		editing = editing === id ? null : id; editDirty = false; resetPassword = ''; resetConfirm = ''; resetError = '';
+	}
+	async function submitReset(event: SubmitEvent, name: string) {
+		event.preventDefault();
+		const target = event.currentTarget as HTMLFormElement;
+		resetError = '';
+		if (resetPassword !== resetConfirm) { resetError = 'Konfirmasi kata sandi baru tidak cocok.'; return; }
+		if (!(await confirmAction(`Atur ulang kata sandi ${name}? Semua sesi masuk akun ini dicabut dan perlu masuk kembali dengan kata sandi baru.`))) return;
+		editDirty = false; await tick(); target.submit();
+	}
 </script>
 
 <svelte:head><title>Pengguna — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main data-unsaved={createDirty}>
+<main data-unsaved={createDirty || editDirty}>
 
 	<section class="admin-workspace">
 		<h1>Pengguna</h1>
@@ -29,7 +48,7 @@
 				<label>Meja<select name="deskId" required><option value="">Pilih meja</option>{#each freeDesks as desk (desk.id)}<option value={desk.id}>{desk.label}</option>{/each}</select></label>
 				<p>{freeDesks.length ? 'Tablet menampilkan pelayanan yang ditempatkan di meja ini. Masuk dengan akun ini satu kali di tablet saat pemasangan.' : 'Semua meja sudah memiliki tablet. Tambahkan meja terlebih dahulu.'}</p>
 			{/if}
-			<label>Kata sandi awal<input name="password" type="password" minlength="12" maxlength="128" required autocomplete="new-password" aria-describedby="password-help" /></label>
+			<PasswordInput label="Kata sandi awal" name="password" minlength={12} required autocomplete="new-password" describedby="password-help" />
 			<p id="password-help">Minimal 12 karakter. Sampaikan kata sandi awal kepada petugas melalui cara yang aman.</p>
 			<button type="submit">Buat akun</button>
 		</form>
@@ -39,7 +58,29 @@
 		{#if form?.staffError}<p class="error" role="alert">{form.staffError}</p>{/if}
 		{#if form?.staffMessage}<p class="success" role="status">{form.staffMessage}</p>{/if}
 		{#if data.users.length === 0}<p class="empty">Belum ada pengguna pada halaman ini.</p>{:else}
-		<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>{#each data.users as user (user.id)}<tr><td>{user.name}</td><td>{user.email}</td><td>{roleName[user.role ?? ''] ?? user.role ?? 'Tidak ditetapkan'}</td><td>{user.banned ? 'Nonaktif' : 'Aktif'}</td><td>{#if user.role === 'kiosk' || user.role === 'customer_tablet' || user.role === 'cs' || user.role === 'finance'}<form method="POST" onsubmit={async (event) => { event.preventDefault(); const target = event.currentTarget; if (await confirmAction(user.banned ? `Aktifkan kembali akun ${user.name}?` : `Nonaktifkan akun ${user.name} dan cabut semua sesi masuknya?${user.role === 'cs' ? ' Sesi pelayanan tetap pada CS ini hingga dialihkan admin. Tablet tetap terhubung sampai sesi dialihkan atau sambungan diputus.' : ''}`)) target.submit(); }}><input type="hidden" name="userId" value={user.id} /><input type="hidden" name="operation" value={user.role === 'kiosk' || user.role === 'customer_tablet' ? (user.banned ? 'enable-kiosk' : 'disable-kiosk') : (user.banned ? 'enable-staff' : 'disable-staff')} /><button type="submit" class="secondary" aria-label={`${user.banned ? 'Aktifkan' : 'Nonaktifkan'} akun ${user.name}`}>{user.banned ? 'Aktifkan' : 'Nonaktifkan'}</button></form>{:else}—{/if}</td></tr>{/each}</tbody></table></div>{/if}
+		<div class="table-wrap"><table><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th>Tindakan</th></tr></thead><tbody>{#each data.users as user (user.id)}<tr><td>{user.name}</td><td>{user.email}</td><td>{roleName[user.role ?? ''] ?? user.role ?? 'Tidak ditetapkan'}</td><td>{user.banned ? 'Nonaktif' : 'Aktif'}</td><td>{#if editable(user.role)}<div class="row-actions"><button type="button" class="secondary" aria-expanded={editing === user.id} aria-controls="edit-{user.id}" aria-label={`Ubah akun ${user.name}`} onclick={() => toggleEdit(user.id)}>{editing === user.id ? 'Tutup' : 'Ubah'}</button><form method="POST" class="inline" onsubmit={async (event) => { event.preventDefault(); const target = event.currentTarget; if (await confirmAction(user.banned ? `Aktifkan kembali akun ${user.name}?` : `Nonaktifkan akun ${user.name} dan cabut semua sesi masuknya?${user.role === 'cs' ? ' Sesi pelayanan tetap pada CS ini hingga dialihkan admin. Tablet tetap terhubung sampai sesi dialihkan atau sambungan diputus.' : ''}`)) target.submit(); }}><input type="hidden" name="userId" value={user.id} /><input type="hidden" name="operation" value={user.role === 'kiosk' || user.role === 'customer_tablet' ? (user.banned ? 'enable-kiosk' : 'disable-kiosk') : (user.banned ? 'enable-staff' : 'disable-staff')} /><button type="submit" class="secondary" aria-label={`${user.banned ? 'Aktifkan' : 'Nonaktifkan'} akun ${user.name}`}>{user.banned ? 'Aktifkan' : 'Nonaktifkan'}</button></form></div>{:else}—{/if}</td></tr>
+			{#if editing === user.id}<tr class="edit-row" id="edit-{user.id}"><td colspan="5"><div class="edit">
+				<h3>Ubah akun {user.name} · {roleName[user.role ?? ''] ?? user.role}</h3>
+				{#if form?.editUserId === user.id && form?.editError}<p class="error" role="alert">{form.editError}</p>{/if}
+				{#if form?.editUserId === user.id && form?.editMessage}<p class="success" role="status">{form.editMessage}</p>{/if}
+				<div class="edit-forms">
+					<form method="POST" oninput={() => { editDirty = true; }} onsubmit={() => { editDirty = false; }}><input type="hidden" name="operation" value="update-account" /><input type="hidden" name="userId" value={user.id} />
+						<h4>Data akun</h4>
+						<label>Nama<input name="name" maxlength="200" required autocomplete="off" value={form && 'editName' in form && form.editUserId === user.id && form.editName ? form.editName : user.name} /></label>
+						<label>Email<input name="email" type="email" maxlength="254" required autocomplete="off" value={form && 'editEmail' in form && form.editUserId === user.id && form.editEmail ? form.editEmail : user.email} /></label>
+						<p>Peran tidak dapat diubah. Untuk peran lain, buat akun baru.</p>
+						<button type="submit">Simpan data akun</button>
+					</form>
+					<form method="POST" oninput={() => { editDirty = true; }} onsubmit={(event) => submitReset(event, user.name)}><input type="hidden" name="operation" value="reset-password" /><input type="hidden" name="userId" value={user.id} />
+						<h4>Atur ulang kata sandi</h4>
+						<PasswordInput label="Kata sandi baru" name="password" autocomplete="new-password" minlength={12} required bind:value={resetPassword} describedby="reset-help-{user.id}" />
+						<PasswordInput label="Konfirmasi kata sandi baru" name="confirm" autocomplete="new-password" minlength={12} required bind:value={resetConfirm} />
+						<p id="reset-help-{user.id}">Minimal 12 karakter. Semua sesi masuk akun ini dicabut setelah disimpan; sampaikan kata sandi baru melalui cara yang aman.</p>
+						{#if resetError}<p class="error" role="alert">{resetError}</p>{/if}
+						<button type="submit">Atur ulang kata sandi</button>
+					</form>
+				</div>
+			</div></td></tr>{/if}{/each}</tbody></table></div>{/if}
 		{#if data.page > 1 || data.hasNext}<nav aria-label="Halaman pengguna"><a aria-disabled={data.page === 1} href={data.page === 1 ? undefined : `?page=${data.page - 1}`}>Sebelumnya</a><span>Halaman {data.page}</span><a aria-disabled={!data.hasNext} href={data.hasNext ? `?page=${data.page + 1}` : undefined}>Berikutnya</a></nav>{/if}
 		</div></div>
 		<div class="page-panel desks"><h2>Meja pelayanan</h2>
@@ -88,6 +129,14 @@
 	a[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
 	.desks { margin-top: 24px; } .desk-form { margin-top: 16px; }
 	.desk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 16rem; } .inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; max-width: none; } .inline input, .inline select { flex: 0 1 12rem; width: auto; min-width: 9rem; } .inline button { min-height: 44px; }
+	.row-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+	.edit-row td { padding: 0 16px 20px; background: #fffcf5; }
+	.edit { padding-top: 16px; border-top: 1px dashed #e2d9c6; }
+	.edit h3 { margin: 0 0 12px; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.1rem; }
+	.edit h4 { margin: 0; font-size: 1rem; }
+	.edit-forms { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr)); gap: 16px; margin-top: 12px; }
+	.edit-forms form { align-content: start; gap: 12px; max-width: none; padding: 16px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
+	.edit-forms p { font-size: .875rem; }
 	td:first-child { min-width: 9rem; } td:nth-child(2) { overflow-wrap: anywhere; }
 
 

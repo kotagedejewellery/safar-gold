@@ -15,7 +15,7 @@ const issueTicket: typeof issueQueueTicket = (pool, id, ...rest) => { issuedTick
 
 describe.skipIf(!local)('kiosk logout', () => {
 	afterAll(async () => { await cancelWaitingTestTickets(authPool, issuedTickets); await authPool.end(); });
-	async function session(role: 'kiosk' | 'admin' | 'cs') {
+	async function session(role: 'kiosk' | 'admin' | 'cs' | 'customer_tablet') {
 		const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
 		await auth.api.createUser({ body: { email, password, name: 'Synthetic test', role } });
 		const response = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
@@ -46,6 +46,20 @@ describe.skipIf(!local)('kiosk logout', () => {
 		expect(await auth.api.getSession({ headers: new Headers({ cookie: kiosk.cookie }) })).toBeTruthy();
 		expect((await request('kiosk-sign-out', kiosk.cookie, { password: kiosk.password })).status).toBe(200);
 		expect(await auth.api.getSession({ headers: new Headers({ cookie: kiosk.cookie }) })).toBeNull();
+	});
+	it('signs a desk tablet out only with its account password', async () => {
+		const tablet = await session('customer_tablet');
+		expect((await request('sign-out', tablet.cookie, {})).status).toBe(403);
+		expect((await request('revoke-sessions', tablet.cookie, {})).status).toBe(403);
+		expect((await request('kiosk-sign-out', tablet.cookie, { password: 'wrong' }, '198.51.100.30')).status).toBe(400);
+		expect(await auth.api.getSession({ headers: new Headers({ cookie: tablet.cookie }) })).toBeTruthy();
+		expect((await request('kiosk-sign-out', tablet.cookie, { password: tablet.password }, '198.51.100.31')).status).toBe(200);
+		expect(await auth.api.getSession({ headers: new Headers({ cookie: tablet.cookie }) })).toBeNull();
+	});
+	it('refuses the device logout for staff accounts', async () => {
+		const cs = await session('cs');
+		expect((await request('kiosk-sign-out', cs.cookie, { password: cs.password }, '198.51.100.32')).status).toBe(401);
+		expect(await auth.api.getSession({ headers: new Headers({ cookie: cs.cookie }) })).toBeTruthy();
 	});
 	it('recovers a ticket from the server and refuses logout until it is finished', async () => {
 		const kiosk = await session('kiosk');

@@ -9,7 +9,7 @@ Status: rancangan untuk implementasi; transaksi final, pembayaran, dokumen final
 - Pelanggan memberikan keputusan pemeriksaan melalui tablet yang terpasang. Keputusan ini terpisah dari persetujuan transaksi.
 - Nota akhir ditandatangani basah setelah keputusan jual. Foto atau hasil pindainya disimpan privat; salinan yang sudah dapat diunggah saat ini masih bersifat sementara.
 - Saat koneksi terputus, pelayanan V1 dapat menunggu koneksi pulih. Dokumen ini tidak mengasumsikan transaksi offline.
-- Identitas nama, nomor HP, dan NIK boleh dicatat secara opsional oleh CS pemilik sesi dan hanya dapat diakses CS pemilik saat ini; pengalihan memindahkan akses. Penilaian CS disepakati bernilai 1–5 dengan komentar opsional dan hasil hanya dapat dilihat admin, setelah penyelesaian pelayanan yang sah tersedia.
+- Identitas dicatat oleh CS pemilik sesi: nama dan nomor HP wajib, NIK opsional (keputusan Safar yang menggantikan ketentuan opsional sebelumnya), dan hanya dapat diakses CS pemilik saat ini; pengalihan memindahkan akses. Pelanggan memeriksa identitas yang tersimpan dan menjawab izin WhatsApp sendiri di tablet atas permintaan CS; konfirmasi ini bukan persetujuan transaksi. Penilaian CS disepakati bernilai 1–5 dengan komentar opsional dan hasil hanya dapat dilihat admin, setelah penyelesaian pelayanan yang sah tersedia.
 
 ## Pemisahan data dan tanggung jawab
 

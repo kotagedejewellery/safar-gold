@@ -63,6 +63,33 @@ export const actions: Actions = {
 				return fail(400, { deskError: reason === 'Desk in use' ? 'Meja sedang menampilkan pelayanan hari ini. Selesaikan pelayanan di meja itu dulu, lalu ubah namanya.' : reason === 'Tablet unavailable' ? 'Akun tablet tersebut sudah terpasang di meja lain atau tidak tersedia.' : 'Perubahan meja belum dapat disimpan. Muat ulang halaman dan coba lagi.', label: '' });
 			}
 		}
+		// Accounts created on this page can be edited; roles stay fixed and other administrators are not editable here.
+		if (operation === 'update-account' || operation === 'reset-password') {
+			const editUserId = String(form.get('userId') ?? '');
+			if (!editUserId || editUserId.length > 128) return fail(400, { editError: 'Akun tidak tersedia.', editUserId: '' });
+			let user: { role?: string | null; name: string };
+			try { user = await auth.api.getUser({ headers: request.headers, query: { id: editUserId } }); }
+			catch { return fail(400, { editError: 'Akun tidak tersedia. Muat ulang daftar dan coba lagi.', editUserId }); }
+			if (!['cs', 'finance', 'kiosk', 'customer_tablet'].includes(user.role ?? '')) return fail(400, { editError: 'Akun ini tidak dapat diubah dari halaman ini.', editUserId });
+			if (operation === 'update-account') {
+				const editName = String(form.get('name') ?? '').trim();
+				const editEmail = String(form.get('email') ?? '').trim().toLowerCase();
+				if (!editName || editName.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editEmail) || editEmail.length > 254) return fail(400, { editError: 'Isi nama dan email yang valid.', editUserId, editName, editEmail });
+				const { authPool } = await import('../../../lib/server/auth');
+				if ((await authPool.query('SELECT 1 FROM "user" WHERE lower(email) = $1 AND id <> $2', [editEmail, editUserId])).rowCount) return fail(400, { editError: 'Email sudah dipakai akun lain.', editUserId, editName, editEmail });
+				try { await auth.api.adminUpdateUser({ headers: request.headers, body: { userId: editUserId, data: { name: editName, email: editEmail } } }); }
+				catch { return fail(400, { editError: 'Data akun belum dapat disimpan. Muat ulang daftar dan periksa kembali.', editUserId, editName, editEmail }); }
+				return { editMessage: `Data akun ${editName} disimpan.`, editUserId };
+			}
+			const password = String(form.get('password') ?? '');
+			if (password.length < 12 || password.length > 128) return fail(400, { editError: 'Kata sandi baru harus 12–128 karakter.', editUserId });
+			if (password !== String(form.get('confirm') ?? '')) return fail(400, { editError: 'Konfirmasi kata sandi baru tidak cocok.', editUserId });
+			try { await auth.api.setUserPassword({ headers: request.headers, body: { userId: editUserId, newPassword: password } }); }
+			catch { return fail(400, { editError: 'Kata sandi belum dapat diubah. Coba lagi.', editUserId }); }
+			try { await auth.api.revokeUserSessions({ headers: request.headers, body: { userId: editUserId } }); }
+			catch { return fail(400, { editError: 'Kata sandi diubah, tetapi sesi masuk lama belum dapat dipastikan tercabut. Nonaktifkan lalu aktifkan akun ini untuk mencabutnya.', editUserId }); }
+			return { editMessage: `Kata sandi ${user.name} diatur ulang dan semua sesi masuknya dicabut. ${user.role === 'customer_tablet' || user.role === 'kiosk' ? 'Perangkat' : 'Petugas'} perlu masuk kembali dengan kata sandi baru.`, editUserId };
+		}
 		if (operation === 'disable-staff' || operation === 'enable-staff') {
 			const userId = String(form.get('userId') ?? '');
 			if (!userId || userId.length > 128) return fail(400, { staffError: 'Akun petugas tidak tersedia.' });

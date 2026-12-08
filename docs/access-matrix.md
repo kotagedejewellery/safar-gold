@@ -5,14 +5,15 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Kemampuan | Admin | CS | Finance | Kios | Pelanggan | Publik |
 | --- | --- | --- | --- | --- | --- | --- |
 | Halaman operasional | Ya | Ya | Ya | Tidak | Tidak | Tidak |
-| Kelola akun dan status CS, Finance, kios, tablet pelanggan; daftarkan meja pelayanan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Kelola akun dan status CS, Finance, kios, tablet pelanggan (buat, ubah nama dan email, atur ulang kata sandi, nonaktifkan; peran tetap dan akun admin lain tidak dapat diubah); daftarkan meja pelayanan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Kelola antrean dan lihat riwayat antrean hari ini | Ya | Ya | Tidak | Tidak | Tidak | Tidak |
 | Ambil nomor melalui kios | Tidak melalui operasi kios | Tidak melalui operasi kios | Tidak | Ya | Melalui perangkat kios | Tidak |
 | Sesi, data awal, barang, catatan pemeriksaan, draf dan meja | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Ringkasan terbatas untuk sesi terpasang | Tidak |
 | Identitas pelanggan dalam sesi (nama, HP, NIK) | Tidak | CS pemilik sesi | Tidak | Tidak | Tidak | Tidak |
 | Cari sesi berdasarkan nama, nomor HP atau NIK | Tidak | Sesi milik CS sendiri | Tidak | Tidak | Tidak | Tidak |
 | Menu Pelanggan dan kunjungan sebelumnya (dikelompokkan dari NIK atau nomor HP yang sama) | Tidak | Sesi milik CS sendiri; NIK disamarkan di daftar dan dibuka per permintaan | Tidak | Tidak | Tidak | Tidak |
-| Catat izin dihubungi lewat WhatsApp | Tidak | CS pemilik sesi; jawaban terakhir dan riwayat perubahan dicatat dengan waktu dan CS | Tidak | Tidak | Tidak | Tidak |
+| Catat izin dihubungi lewat WhatsApp | Tidak | CS pemilik sesi; jawaban terakhir dan riwayat perubahan dicatat dengan waktu dan CS | Tidak | Tidak | Pelanggan menjawab sendiri di tablet yang terpasang atas permintaan CS; tercatat dengan akun tablet dan permintaannya | Tidak |
+| Minta pelanggan memeriksa identitas dan menjawab izin WhatsApp di tablet; lihat hasilnya | Tidak | CS pemilik sesi, setelah identitas disimpan dan sesi tampil di tablet meja | Tidak | Tidak | Tablet yang terpasang: nama, nomor HP dan NIK tersamar selama permintaan terbuka dan masih sesuai data tersimpan | Tidak |
 | Rekening pelanggan untuk pembayaran (bank, nomor, nama pemilik) | Tidak | CS pemilik sesi | Belum; menyusul bersama fitur konfirmasi pembayaran | Tidak | Tidak | Tidak |
 | Batalkan pelayanan dengan alasan (sesi menjadi hanya-baca, meja dilepas) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
 | Hapus identitas pelanggan atas permintaan | Tidak | Sesi milik CS sendiri; dengan alasan, diaudit tanpa data pribadi | Tidak | Tidak | Tidak | Tidak |
@@ -38,7 +39,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Lihat ringkasan pemeriksaan tertunda seluruh sesi | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Lihat tampilan dan suara antrean TV | Ya | Ya | Ya | Ya | Ya | Ya |
 
-Ringkasan pelanggan hanya memuat data yang dipilih untuk layar pelanggan, bukan catatan internal CS atau foto. Setiap tablet pelanggan masuk sekali dengan akun peran `customer_tablet` yang dibuat admin dan terikat ke satu meja; tablet tidak dapat keluar sendiri. Tablet hanya menampilkan sesi yang ditempatkan di mejanya pada hari layanan yang sama, dan kembali ke layar sambutan saat CS menekan "Selesai di meja", CS pindah atau melepas meja, sesi dialihkan atau dibatalkan, atau tablet dilepas dari meja oleh admin. Token perangkat dihitung di server dari akun tablet dan disimpan sebagai hash. Menonaktifkan akun tablet mencabut sesi masuknya. Tampilan pelanggan menyembunyikan data ketika pembaruan gagal dan memeriksa ulang saat halaman kembali aktif.
+Ringkasan pelanggan hanya memuat data yang dipilih untuk layar pelanggan, bukan catatan internal CS atau foto. Identitas tampil di tablet hanya selama permintaan konfirmasi terbuka dan masih sesuai data tersimpan, dengan NIK tersamar; setelah dijawab, tablet hanya menampilkan hasil jawaban. Setiap tablet pelanggan masuk sekali dengan akun peran `customer_tablet` yang dibuat admin dan terikat ke satu meja; pelanggan tidak dapat mengeluarkan tablet: tombol "Petugas" meminta kata sandi akun tablet (batas lima percobaan per menit) dan hanya mencabut sesi perangkat itu, sedangkan keluar biasa tanpa kata sandi tetap ditolak. Tablet hanya menampilkan sesi yang ditempatkan di mejanya pada hari layanan yang sama, dan kembali ke layar sambutan saat CS menekan "Selesai di meja", CS pindah atau melepas meja, sesi dialihkan atau dibatalkan, atau tablet dilepas dari meja oleh admin. Token perangkat dihitung di server dari akun tablet dan disimpan sebagai hash. Menonaktifkan akun tablet atau mengatur ulang kata sandi akun mana pun mencabut semua sesi masuknya. Tampilan pelanggan menyembunyikan data ketika pembaruan gagal dan memeriksa ulang saat halaman kembali aktif.
 
 Menonaktifkan akun CS atau Finance mencabut sesi masuk akun tersebut. Sesi pelayanan tetap menjadi tanggung jawab CS sebelumnya hingga dialihkan secara terpisah; sambungan tablet tidak otomatis diputus oleh penonaktifan akun, tetapi diputus ketika admin mengalihkan sesi.
 

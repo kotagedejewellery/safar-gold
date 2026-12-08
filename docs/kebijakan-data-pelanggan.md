@@ -26,7 +26,8 @@ Status: ditetapkan Desember 2026 berdasarkan jawaban Safar dan rekomendasi tim p
 - Setiap perubahan jawaban dicatat di `whatsapp_consent_events` beserta waktu, CS pencatat dan versi kalimat, termasuk penarikan izin. Riwayat tidak diubah atau dihapus oleh aplikasi.
 - Izin dicatat per kunjungan. Jawaban kunjungan sebelumnya ditampilkan sebagai informasi, tetapi CS tetap menanyakan ulang.
 - Izin hanya mencakup tujuan yang disebut dalam kalimat. Pesan promosi memerlukan izin terpisah.
-- Jawaban dicatat oleh CS, belum dipilih sendiri oleh pelanggan di tablet. Bila Safar membutuhkan bukti yang lebih kuat, pola persetujuan di tablet (seperti persetujuan pemeriksaan) dapat dipakai.
+- Jawaban dapat dicatat CS dari jawaban lisan, atau dipilih sendiri oleh pelanggan di tablet: CS menekan "Minta konfirmasi di tablet" setelah identitas disimpan. Pelanggan memeriksa nama, nomor HP dan NIK tersamar; bila datanya benar, pelanggan menjawab pertanyaan WhatsApp dengan kalimat versi yang sama. Jawaban dari tablet tercatat di riwayat dengan akun tablet dan identitas permintaannya, lalu menjadi jawaban sesi. Bila pelanggan memilih "Perlu diperbaiki", tidak ada jawaban WhatsApp yang dicatat karena pertanyaannya menyebut nomor yang salah; CS memperbaiki data lalu meminta konfirmasi ulang.
+- Konfirmasi identitas berlaku untuk versi data yang ditampilkan. Setiap perubahan identitas sesudahnya, termasuk penghapusan atas permintaan, membuat konfirmasi tidak berlaku dan CS perlu meminta ulang. Permintaan dan jawaban konfirmasi tidak menyimpan data pribadi.
 
 ## Hak pelanggan atas datanya (UU 27/2022 tentang Pelindungan Data Pribadi)
 

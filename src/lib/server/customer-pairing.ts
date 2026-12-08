@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { placedToday } from './desk-day';
+import { confirmationViewSql, tabletConfirmation } from './customer-confirmations';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -45,6 +46,7 @@ export async function customerView(pool: Pool, token: string) {
 		  JOIN inspection_consent_publications pub ON pub.id = r.publication_id
 		  LEFT JOIN inspection_consent_decisions decision ON decision.request_id = r.id
 		  WHERE r.assignment_id = d.id AND r.device_hash = p.device_hash AND r.created_by = s.owner_id) AS inspection_consent_request,
+		 ${confirmationViewSql('d', 'p', 's')} AS customer_confirmation,
 		 CASE WHEN EXISTS (SELECT 1 FROM order_drafts o WHERE o.ticket_id = d.ticket_id)
 		 THEN jsonb_build_object('intent', s.transaction_intent) ELSE NULL END AS draft_order,
 		 COALESCE((SELECT jsonb_agg(jsonb_build_object('description', i.description, 'inspections',
@@ -58,7 +60,9 @@ export async function customerView(pool: Pool, token: string) {
 		 JOIN service_sessions s ON s.ticket_id = d.ticket_id
 		 WHERE p.device_hash = $1 AND p.device_expires_at > now() AND ${placedToday('d')}`, [digest(token)]
 	);
-	return result.rows[0] ?? null;
+	const row = result.rows[0];
+	// Identity leaves the server only as the tablet may show it (masked NIK, and only while the request is open).
+	return row ? { ...row, customer_confirmation: tabletConfirmation(row.customer_confirmation) } : null;
 }
 
 export async function decideInspectionConsent(pool: Pool, token: string, requestId: string, decision: string) {
