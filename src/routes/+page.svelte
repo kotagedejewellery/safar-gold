@@ -39,6 +39,12 @@
 	const wibDay = (value: string | Date) => new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 	let priceTitle = $derived(data.prices && wibDay(data.prices.published_at) === wibDay(new Date()) ? 'Harga acuan hari ini' : 'Harga acuan terbaru');
 	let entries = $derived(data.prices?.entries ?? []);
+	let market = $derived(data.market);
+	// Each source with its time; world gold names the ECB reference rate when the rupiah used it.
+	let marketSources = $derived([
+		market.gold && `${market.gold.usd_idr_source === 'frankfurter' ? 'MetalpriceAPI dengan kurs acuan ECB' : 'MetalpriceAPI'} (${shortTime(market.gold.fetched_at)})`,
+		market.antam && `logammulia.com (${shortTime(market.antam.source_updated_at ?? market.antam.fetched_at)})`
+	].filter(Boolean).join(' dan '));
 
 	function rupiah(amount: string) {
 		const [whole, fraction] = amount.split('.');
@@ -49,6 +55,20 @@
 		const day = date.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 		const time = date.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
 		return `${day}, pukul ${time} WIB`;
+	}
+	function shortTime(value: string) {
+		const date = new Date(value);
+		const day = date.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long' });
+		const time = date.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
+		return `${day}, ${time} WIB`;
+	}
+	const usd = (amount: string) => Number(amount).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+	// Antam's own change as its page states it; nothing when the page did not say.
+	function marketChange(amount: string | null) {
+		if (amount === null) return null;
+		const value = BigInt(amount);
+		if (value === 0n) return 'Sama dengan harga sebelumnya';
+		return `${value > 0n ? 'Naik' : 'Turun'} Rp ${(value > 0n ? value : -value).toLocaleString('id-ID')} dari harga sebelumnya`;
 	}
 
 	const measures = [
@@ -239,9 +259,25 @@
 					{#if data.prices}<p class="stamp">Diterbitkan {published(data.prices.published_at)}</p>{/if}
 					{#if entries.length > CARD_LIMIT}<a class="more" href="#daftar-harga">Lihat semua {entries.length} harga</a>{/if}
 				{:else}
-					<p class="price-empty">{data.pricesAvailable ? 'Harga hari ini belum diterbitkan. Silakan tanyakan langsung kepada petugas kami.' : 'Harga tidak dapat dimuat saat ini. Silakan muat ulang halaman beberapa saat lagi.'}</p>
+					<p class="price-empty">{!data.pricesAvailable ? `Harga ${market.gold || market.antam ? 'Safar ' : ''}tidak dapat dimuat saat ini. Silakan muat ulang halaman beberapa saat lagi.` : market.gold || market.antam ? 'Harga Safar hari ini belum diterbitkan. Tanyakan kepada petugas kami.' : 'Harga hari ini belum diterbitkan. Silakan tanyakan langsung kepada petugas kami.'}</p>
 				{/if}
-				<p class="note">Harga acuan per satuan. Nilai transaksi ditetapkan setelah barang diperiksa dan Anda setujui.</p>
+				{#if market.gold || market.antam}
+					<section class="market" aria-labelledby="pasar-title">
+						<h3 id="pasar-title">Harga pasar</h3>
+						<ul class="price-list">
+							{#if market.gold}
+								<li><span class="price-name">Emas dunia</span><span class="price-value"><strong class="num">{rupiah(market.gold.idr_per_gram)}</strong> per gram</span><span class="market-sub">USD {usd(market.gold.xau_usd_oz)} per troy ounce</span></li>
+							{/if}
+							{#if market.antam}
+								<li><span class="price-name">Emas Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.idr_per_gram)}</strong> per gram</span>{#if marketChange(market.antam.change_idr_per_gram)}<span class="market-sub">{marketChange(market.antam.change_idr_per_gram)}</span>{/if}</li>
+								{#if market.antam.buyback_idr_per_gram}
+									<li><span class="price-name">Buyback Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.buyback_idr_per_gram)}</strong> per gram</span>{#if marketChange(market.antam.buyback_change_idr_per_gram)}<span class="market-sub">{marketChange(market.antam.buyback_change_idr_per_gram)}</span>{/if}</li>
+								{/if}
+							{/if}
+						</ul>
+					</section>
+				{/if}
+				<p class="note">{#if market.gold || market.antam}Harga pasar dari {marketSources}, bukan harga jual beli Safar.{:else}Harga acuan per satuan.{/if} Nilai transaksi ditetapkan setelah barang diperiksa dan Anda setujui.</p>
 			</aside>
 		</div>
 	</section>

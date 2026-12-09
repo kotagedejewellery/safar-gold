@@ -18,11 +18,11 @@
 	type SourceStatus = { configured: boolean; last_attempt_at: string | null; last_status: string | null; last_error: string | null; next_run_at: string | null; behind: boolean };
 	type Market = {
 		gold: { fetched_at: string; xau_usd_oz: string; xag_usd_oz: string | null; xpd_usd_oz: string | null; usd_idr: string; usd_idr_source: string; idr_per_gram: string; previous_idr_per_gram: string | null } | null;
-		antam: { fetched_at: string; idr_per_gram: string; previous_idr_per_gram: string | null; buyback_idr_per_gram: string | null; previous_buyback_idr_per_gram: string | null; source_updated_at: string | null; previous_source_updated_at: string | null } | null;
+		antam: { fetched_at: string; idr_per_gram: string; previous_idr_per_gram: string | null; buyback_idr_per_gram: string | null; previous_buyback_idr_per_gram: string | null; source_updated_at: string | null; previous_source_updated_at: string | null; change_idr_per_gram: string | null; buyback_change_idr_per_gram: string | null } | null;
 		goldStatus: SourceStatus; antamStatus: SourceStatus;
 	};
 	type MarketSource = 'metalpriceapi' | 'antam';
-	const marketFields = 'gold { fetched_at xau_usd_oz xag_usd_oz xpd_usd_oz usd_idr usd_idr_source idr_per_gram previous_idr_per_gram } antam { fetched_at idr_per_gram previous_idr_per_gram buyback_idr_per_gram previous_buyback_idr_per_gram source_updated_at previous_source_updated_at } goldStatus { configured last_attempt_at last_status last_error next_run_at behind } antamStatus { configured last_attempt_at last_status last_error next_run_at behind }';
+	const marketFields = 'gold { fetched_at xau_usd_oz xag_usd_oz xpd_usd_oz usd_idr usd_idr_source idr_per_gram previous_idr_per_gram } antam { fetched_at idr_per_gram previous_idr_per_gram buyback_idr_per_gram previous_buyback_idr_per_gram source_updated_at previous_source_updated_at change_idr_per_gram buyback_change_idr_per_gram } goldStatus { configured last_attempt_at last_status last_error next_run_at behind } antamStatus { configured last_attempt_at last_status last_error next_run_at behind }';
 	let market = $state<Market | null>(null), marketLoading = $state(true), marketError = $state('');
 	let refreshing = $state<MarketSource | null>(null);
 	let marketNotice = $state<Record<MarketSource, string>>({ metalpriceapi: '', antam: '' });
@@ -47,6 +47,13 @@
 		const difference = BigInt(current) - BigInt(previous);
 		if (difference === 0n) return `Sama dengan ${reference}`;
 		return `${difference > 0n ? 'Naik' : 'Turun'} Rp ${(difference > 0n ? difference : -difference).toLocaleString('id-ID')} dari ${reference}`;
+	}
+	// Antam's own change as its page states it; without it, the comparison above.
+	function antamChange(official: string | null, current: string, previous: string | null, previousAntamTime: string | null) {
+		if (official === null) return change(current, previous, previousAntamTime);
+		const amount = BigInt(official);
+		if (amount === 0n) return 'Tidak berubah menurut Logam Mulia';
+		return `${amount > 0n ? 'Naik' : 'Turun'} Rp ${(amount > 0n ? amount : -amount).toLocaleString('id-ID')} menurut Logam Mulia`;
 	}
 	async function loadMarket() {
 		marketLoading = true; marketError = '';
@@ -140,7 +147,7 @@
 		{#if message}<p role="status">{message}</p>{/if}
 		<div class="page-panel market-panel" aria-busy={marketLoading}>
 			<div class="panel-heading"><div><h2>Data pasar</h2>
-			<p>Acuan untuk menyiapkan harga. Data ini tidak tampil di TV atau website sampai Anda menerbitkan harga.</p></div><button class="secondary" disabled={marketLoading} onclick={loadMarket}>Muat ulang data pasar</button></div>
+			<p>Acuan untuk menyiapkan harga. Nilai terakhir yang berhasil diambil juga tampil di website sebagai harga pasar, terpisah dari harga yang Anda terbitkan, dan tidak tampil di TV.</p></div><button class="secondary" disabled={marketLoading} onclick={loadMarket}>Muat ulang data pasar</button></div>
 			{#if marketError}<p class="error" role="alert">{marketError}</p>{:else if !market}<p>Memuat data pasar…</p>{:else}
 				<div class="market-grid">
 					{#each [{ source: 'metalpriceapi' as const, title: 'Emas dunia', status: market.goldStatus, value: market.gold }, { source: 'antam' as const, title: 'Logam Mulia Antam', status: market.antamStatus, value: market.antam }] as card (card.source)}
@@ -149,7 +156,7 @@
 							{#if card.value}
 								{#if card.source === 'antam'}<p class="market-label">Harga beli emas</p>{/if}
 								<p class="market-value"><strong>{rupiah(card.value.idr_per_gram)}</strong> per gram</p>
-								{@const movement = change(card.value.idr_per_gram, card.value.previous_idr_per_gram, card.source === 'antam' ? market.antam?.previous_source_updated_at ?? null : null)}
+								{@const movement = card.source === 'antam' && market.antam ? antamChange(market.antam.change_idr_per_gram, market.antam.idr_per_gram, market.antam.previous_idr_per_gram, market.antam.previous_source_updated_at) : change(card.value.idr_per_gram, card.value.previous_idr_per_gram)}
 								{#if movement}<p class="market-change">{movement}</p>{/if}
 								{#if card.source === 'metalpriceapi' && market.gold}
 									<dl class="market-facts">
@@ -159,7 +166,7 @@
 										{#if market.gold.xpd_usd_oz}<div><dt>Palladium</dt><dd>USD {decimal(market.gold.xpd_usd_oz)} / troy ounce</dd></div>{/if}
 									</dl>
 								{:else if market.antam}
-									{@const buybackMovement = market.antam.buyback_idr_per_gram ? change(market.antam.buyback_idr_per_gram, market.antam.previous_buyback_idr_per_gram, market.antam.previous_source_updated_at) : null}
+									{@const buybackMovement = market.antam.buyback_idr_per_gram ? antamChange(market.antam.buyback_change_idr_per_gram, market.antam.buyback_idr_per_gram, market.antam.previous_buyback_idr_per_gram, market.antam.previous_source_updated_at) : null}
 									<dl class="market-facts">
 										<div><dt>Buyback</dt><dd>{market.antam.buyback_idr_per_gram ? `${rupiah(market.antam.buyback_idr_per_gram)} per gram` : 'Tidak tercantum di halaman Antam'}{#if buybackMovement}<span class="market-sub">{buybackMovement}</span>{/if}</dd></div>
 										{#if market.antam.source_updated_at}<div><dt>Diperbarui Antam</dt><dd>{wib(market.antam.source_updated_at)}</dd></div>{/if}

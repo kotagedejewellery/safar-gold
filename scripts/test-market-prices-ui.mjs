@@ -38,7 +38,8 @@ try {
 		($5, 'antam', 'schedule', now() - interval '1 hour', 'failed', NULL, 'parse_failed')`,
 		[...ids, gold('2121951'), gold('2148478'),
 			JSON.stringify({ idr_per_gram: '2525000', buyback_idr_per_gram: '2250000', source_updated_at: '2026-12-07T23:02:00.000Z' }),
-			JSON.stringify({ idr_per_gram: '2510000', buyback_idr_per_gram: '2235000', source_updated_at: '2026-12-08T23:02:00.000Z' })]);
+			// Antam's own change read for the buy price only: the buyback falls back to the stored comparison.
+			JSON.stringify({ idr_per_gram: '2510000', buyback_idr_per_gram: '2235000', source_updated_at: '2026-12-08T23:02:00.000Z', change_idr_per_gram: '-15000', buyback_change_idr_per_gram: null })]);
 	if (process.env.SAFAR_UI_BROWSER_PATH) run('--executable-path', process.env.SAFAR_UI_BROWSER_PATH, 'open', new URL('/login', origin).href);
 	else run('open', new URL('/login', origin).href);
 	waitForLoginHydration(run);
@@ -62,10 +63,10 @@ try {
 		assert(panel.gold?.includes('Rp 2.148.478 per gram') && panel.gold.includes('Naik Rp 26.527 dari pengambilan sebelumnya'), `World gold card wrong: ${panel.gold}`);
 		assert(panel.gold.includes('USD 4.000,00 / troy ounce') && panel.gold.includes('Rp 16.500,00 per USD (MetalpriceAPI)') && panel.gold.includes('Perak') && !panel.gold.includes('Palladium'), `World gold facts wrong: ${panel.gold}`);
 		// Antam: buy price and buyback with their change, Antam's own update time, and the later failure kept apart.
-		for (const text of ['Harga beli emas', 'Rp 2.510.000 per gram', 'Turun Rp 15.000 dari harga Antam Selasa, 8 Desember pukul 06.02 WIB', 'Buyback', 'Rp 2.235.000 per gram', 'Diperbarui Antam', 'Rabu, 9 Desember pukul 06.02 WIB', 'Tampilan situsnya mungkin berubah', 'Angka di atas adalah data terakhir yang berhasil']) {
+		for (const text of ['Harga beli emas', 'Rp 2.510.000 per gram', 'Turun Rp 15.000 menurut Logam Mulia', 'Turun Rp 15.000 dari harga Antam Selasa, 8 Desember pukul 06.02 WIB', 'Buyback', 'Rp 2.235.000 per gram', 'Diperbarui Antam', 'Rabu, 9 Desember pukul 06.02 WIB', 'Tampilan situsnya mungkin berubah', 'Angka di atas adalah data terakhir yang berhasil']) {
 			assert(panel.antam?.includes(text), `Antam card lacks "${text}": ${panel.antam}`);
 		}
-		assert((panel.antam.match(/Turun Rp 15\.000 dari harga Antam Selasa, 8 Desember pukul 06\.02 WIB/g) ?? []).length === 2, `Antam card should show both changes: ${panel.antam}`);
+		assert((panel.antam.match(/Turun Rp 15\.000/g) ?? []).length === 2, `Antam card should show both changes: ${panel.antam}`);
 		// A source without an API key says so and its button is disabled; with a key the next scheduled fetch is shown.
 		[panel.gold, panel.antam].forEach((text, index) => {
 			const missing = text.includes('Kunci API belum diatur');

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { fetchAntam, fetchGold, MarketError, marketPrices, parseAntamPrice, parseFrankfurterRate, parseMetalprice, refreshMarketSource } from './market-prices';
+import { fetchAntam, fetchGold, MarketError, marketPrices, parseAntamPrice, parseFrankfurterRate, parseMetalprice, publicMarketPrices, refreshMarketSource } from './market-prices';
 import { currentSlot, nextSlot, previousSlot, scheduleEnabled } from './market-schedule';
 import { auth, authPool } from './auth';
 import { yoga } from './graphql';
@@ -23,11 +23,11 @@ describe('market price parsing', () => {
 		expect(parseFrankfurterRate({ amount: 1, base: 'USD', date: '2026-12-08', rates: { IDR: 18398 } })).toBe(18398);
 		for (const body of [null, {}, { base: 'EUR', rates: { IDR: 18398 } }, { base: 'USD', rates: { IDR: 12 } }, { base: 'USD', rates: { IDR: '18398' } }]) expect(parseFrankfurterRate(body)).toBeNull();
 	});
-	it('reads the Antam buy price, buyback and update time from the live page and nothing else', () => {
-		expect(parseAntamPrice(antamPage)).toEqual({ buy: 2510000, buyback: 2235000, updatedAt: '2026-12-08T23:02:00.000Z' });
+	it('reads the Antam buy price, buyback, update time and Antam changes from the live page and nothing else', () => {
+		expect(parseAntamPrice(antamPage)).toEqual({ buy: 2510000, buyback: 2235000, updatedAt: '2026-12-08T23:02:00.000Z', buyChange: -15000, buybackChange: -15000 });
 		// Dot thousands and cents are read the same way; the buyback and update time are optional.
-		expect(parseAntamPrice('Harga Beli Emas\n\nRp 2.510.000,00/gr')).toEqual({ buy: 2510000, buyback: null, updatedAt: null });
-		expect(parseAntamPrice('Harga Beli Emas\nRp2510000 / gram\nHarga Jual Emas\nRp 2,235,000/gr')).toEqual({ buy: 2510000, buyback: 2235000, updatedAt: null });
+		expect(parseAntamPrice('Harga Beli Emas\n\nRp 2.510.000,00/gr')).toEqual({ buy: 2510000, buyback: null, updatedAt: null, buyChange: null, buybackChange: null });
+		expect(parseAntamPrice('Harga Beli Emas\nRp2510000 / gram\nHarga Jual Emas\nRp 2,235,000/gr')).toEqual({ buy: 2510000, buyback: 2235000, updatedAt: null, buyChange: null, buybackChange: null });
 		// Without its own price right after the label (BRANKAS, silver, the change line) there is no buy price.
 		expect(parseAntamPrice(antamPage.replace('Harga Beli Emas', 'Harga Emas'))).toBeNull();
 		expect(parseAntamPrice('Harga Beli Emas\n\n![arrow down](x.svg)\n\nRp 15,000\n\nBRANKAS\n\nRp 2,452,120/gr')).toBeNull();
@@ -35,7 +35,7 @@ describe('market price parsing', () => {
 		// Implausible or mixed separators are refused rather than misread.
 		expect(parseAntamPrice('Harga Beli Emas\n\nRp 31,450/gr')).toBeNull();
 		expect(parseAntamPrice('Harga Beli Emas\n\nRp 2,510.000/gr')).toBeNull();
-		expect(parseAntamPrice('Harga Beli Emas\n\nRp 2,510,000/gr\n\nHarga Jual Emas\n\nRp 9/gr')).toEqual({ buy: 2510000, buyback: null, updatedAt: null });
+		expect(parseAntamPrice('Harga Beli Emas\n\nRp 2,510,000/gr\n\nHarga Jual Emas\n\nRp 9/gr')).toEqual({ buy: 2510000, buyback: null, updatedAt: null, buyChange: null, buybackChange: null });
 		// An unreadable update time is dropped, not guessed.
 		expect(parseAntamPrice(antamPage.replace('Desember', 'Desembr'))?.updatedAt).toBeNull();
 		// Any weekday spelling is accepted; a date that does not exist is dropped instead of rolling over.
@@ -43,6 +43,11 @@ describe('market price parsing', () => {
 		expect(parseAntamPrice(antamPage.replace('09 Desember', '31 Februari'))?.updatedAt).toBeNull();
 		expect(parseAntamPrice(antamPage.replace('06:02', '24:02'))?.updatedAt).toBeNull();
 		expect(parseAntamPrice('')).toBeNull();
+		// Antam's own change: up, unchanged, or unknown when the arrow says neither; never the next price.
+		expect(parseAntamPrice(antamPage.replaceAll('arrow down', 'arrow up').replaceAll('ic-price-down', 'ic-price-up'))).toMatchObject({ buyChange: 15000, buybackChange: 15000 });
+		expect(parseAntamPrice('Harga Beli Emas\n\nRp 2,510,000/gr\n\nRp 0\n\nSelengkapnya')).toMatchObject({ buyChange: 0 });
+		expect(parseAntamPrice(antamPage.replace('![arrow down](https://logammulia.com/images/dashboard/ic-price-down.svg)', '![](https://logammulia.com/images/dashboard/ic.svg)'))).toMatchObject({ buyChange: null, buybackChange: -15000 });
+		expect(parseAntamPrice('Harga Beli Emas\n\nRp 2,510,000/gr\n\n![arrow down](x.svg)\n\nRp 2,452,120/gr')).toMatchObject({ buyChange: null });
 	});
 });
 
@@ -63,7 +68,7 @@ describe('market price fetching', () => {
 		const noPause = async () => {};
 		let calls = 0;
 		const flaky = (async () => (++calls < 3 ? json({}, 502) : json({ success: true, data: { markdown: antamPage } }))) as typeof fetch;
-		expect(await fetchAntam('test-key', flaky, noPause)).toEqual({ idr_per_gram: '2510000', buyback_idr_per_gram: '2235000', source_updated_at: '2026-12-08T23:02:00.000Z' });
+		expect(await fetchAntam('test-key', flaky, noPause)).toEqual({ idr_per_gram: '2510000', buyback_idr_per_gram: '2235000', source_updated_at: '2026-12-08T23:02:00.000Z', change_idr_per_gram: '-15000', buyback_change_idr_per_gram: '-15000' });
 		expect(calls).toBe(3);
 		calls = 0;
 		const changed = (async () => { calls++; return json({ success: true, data: { markdown: '# Halaman baru' } }); }) as typeof fetch;
@@ -179,12 +184,36 @@ describe.skipIf(!local)('market price storage', () => {
 			await authPool.query(`INSERT INTO market_price_snapshots (id, source, trigger, fetched_at, status, data) VALUES ($1, 'antam', 'schedule', '2030-01-05T09:00:00Z', 'ok', '{"idr_per_gram":"2350000"}')`, [randomUUID()]);
 			const behind = async (now: string) => (await marketPrices(authPool, env, new Date(now))).antamStatus.behind;
 			// A value stored before the buyback and update time were read still shows, with both empty.
-			expect((await marketPrices(authPool, env, new Date('2030-01-06T05:00:00Z'))).antam).toMatchObject({ idr_per_gram: '2350000', buyback_idr_per_gram: null, source_updated_at: null, previous_buyback_idr_per_gram: null });
+			expect((await marketPrices(authPool, env, new Date('2030-01-06T05:00:00Z'))).antam).toMatchObject({ idr_per_gram: '2350000', buyback_idr_per_gram: null, source_updated_at: null, previous_buyback_idr_per_gram: null, change_idr_per_gram: null, buyback_change_idr_per_gram: null });
 			expect(await behind('2030-01-06T05:00:00Z')).toBe(false);
 			expect(await behind('2030-01-07T05:20:00Z')).toBe(false);
 			expect(await behind('2030-01-07T06:00:00Z')).toBe(true);
 		} finally {
 			await authPool.query("DELETE FROM market_price_snapshots WHERE source = 'antam'");
+		}
+	}, 30000);
+
+	it('shows the public only recent figures and their times, never fetch status or errors', async () => {
+		const add = (source: string, fetchedAt: string, status: 'ok' | 'failed', data: Record<string, unknown> | null) =>
+			authPool.query(`INSERT INTO market_price_snapshots (id, source, trigger, fetched_at, status, data, error_type) VALUES ($1, $2, 'schedule', $3, $4, $5, $6)`,
+				[randomUUID(), source, fetchedAt, status, data && JSON.stringify(data), status === 'failed' ? 'provider_http' : null]);
+		await authPool.query('DELETE FROM market_price_snapshots');
+		try {
+			expect(await publicMarketPrices(authPool, new Date('2031-02-03T05:00:00Z'))).toEqual({ gold: null, antam: null });
+			await add('metalpriceapi', '2031-02-03T03:00:00Z', 'ok', { xau_usd_oz: '4000.00', xag_usd_oz: '50.00', xpd_usd_oz: null, usd_idr: '16500.00', usd_idr_source: 'metalpriceapi', idr_per_gram: '2121951' });
+			await add('metalpriceapi', '2031-02-03T04:00:00Z', 'failed', null);
+			await add('antam', '2031-02-03T01:30:00Z', 'ok', { idr_per_gram: '2510000', buyback_idr_per_gram: '2235000', source_updated_at: '2031-02-02T23:02:00.000Z', change_idr_per_gram: '-15000', buyback_change_idr_per_gram: null });
+			const shown = await publicMarketPrices(authPool, new Date('2031-02-03T05:00:00Z'));
+			// A later failure does not hide the last good value, and nothing about it is shown.
+			expect(shown).toEqual({
+				gold: { fetched_at: '2031-02-03T03:00:00.000Z', idr_per_gram: '2121951', xau_usd_oz: '4000.00', usd_idr_source: 'metalpriceapi' },
+				antam: { fetched_at: '2031-02-03T01:30:00.000Z', idr_per_gram: '2510000', buyback_idr_per_gram: '2235000', change_idr_per_gram: '-15000', buyback_change_idr_per_gram: null, source_updated_at: '2031-02-02T23:02:00.000Z' }
+			});
+			// Three days after the last good value, a source is no longer shown.
+			expect(await publicMarketPrices(authPool, new Date('2031-02-06T02:00:00Z'))).toEqual({ gold: expect.objectContaining({ idr_per_gram: '2121951' }), antam: null });
+			expect(await publicMarketPrices(authPool, new Date('2031-02-06T04:00:00Z'))).toEqual({ gold: null, antam: null });
+		} finally {
+			await authPool.query('DELETE FROM market_price_snapshots');
 		}
 	}, 30000);
 

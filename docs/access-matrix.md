@@ -32,6 +32,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Cari dan alihkan penanggung jawab sesi (halaman Pengalihan sesi) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Terbitkan dan lihat riwayat harga acuan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Lihat dan perbarui data pasar (emas dunia, Antam) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Lihat harga pasar terakhir (angka dan waktunya saja, maksimal tiga hari) di landing page | Ya | Ya | Ya | Ya | Ya | Ya |
 | Lihat harga acuan terbaru | Ya | Ya | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya |
 | Lihat ringkasan antrean admin | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Pelayanan berjalan semua CS (nomor, nama CS, meja, tablet, tahap, durasi; tanpa identitas pelanggan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |

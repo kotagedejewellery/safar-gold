@@ -20,7 +20,8 @@ export class MarketError extends Error {
 type Fetch = typeof fetch;
 type Env = Record<string, string | undefined>;
 export type GoldData = { xau_usd_oz: string; xag_usd_oz: string | null; xpd_usd_oz: string | null; usd_idr: string; usd_idr_source: 'metalpriceapi' | 'frankfurter'; idr_per_gram: string };
-export type AntamData = { idr_per_gram: string; buyback_idr_per_gram: string | null; source_updated_at: string | null };
+/** The changes are Antam's own, signed rupiah per gram as its page shows them; null when the page did not say clearly. */
+export type AntamData = { idr_per_gram: string; buyback_idr_per_gram: string | null; source_updated_at: string | null; change_idr_per_gram: string | null; buyback_change_idr_per_gram: string | null };
 
 const keyName: Record<MarketSource, string> = { metalpriceapi: 'METALPRICE_API_KEY', antam: 'FIRECRAWL_API_KEY' };
 const keyOf = (source: MarketSource, env: Env) => env[keyName[source]]?.trim() || null;
@@ -65,16 +66,20 @@ const months = ['januari', 'februari', 'maret', 'april', 'mei', 'juni', 'juli', 
  * The "Harga Hari Ini" block of logammulia.com as Firecrawl markdown (December 2026):
  * "Terakhir diperbarui: Rabu, 09 Desember 2026 \| 06:02 WIB", "Harga Beli Emas" (what a customer pays Antam per
  * gram) and "Harga Jual Emas" (what Antam pays, its buyback), each followed by "Rp 2,510,000/gr". Each label must be
- * followed directly by its price, so BRANKAS, silver and the "Rp 15,000" change lines are never taken. The buy price
- * is required; the buyback and the update time are kept when present.
+ * followed directly by its price, so BRANKAS, silver and the "Rp 15,000" change lines are never taken as prices. Right
+ * after each price the page gives Antam's own change: an arrow image ("![arrow down](…ic-price-down.svg)") and
+ * "Rp 15,000". The buy price is required; the buyback, the update time and the changes are kept when present.
  */
-export function parseAntamPrice(markdown: string): { buy: number; buyback: number | null; updatedAt: string | null } | null {
-	const price = (label: string) => {
+export function parseAntamPrice(markdown: string): { buy: number; buyback: number | null; updatedAt: string | null; buyChange: number | null; buybackChange: number | null } | null {
+	const read = (label: string) => {
 		const match = markdown.match(new RegExp(String.raw`${label}\s+Rp\.?\s*([\d.,]+)\s*\/\s*gr(?:am)?\b`, 'i'));
-		return match ? gramAmount(match[1]) : null;
+		if (!match || match.index === undefined) return { price: null, change: null };
+		const price = gramAmount(match[1]);
+		return { price, change: price === null ? null : antamChange(markdown.slice(match.index + match[0].length)) };
 	};
-	const buy = price('Harga Beli Emas');
+	const { price: buy, change: buyChange } = read('Harga Beli Emas');
 	if (buy === null) return null;
+	const { price: buyback, change: buybackChange } = read('Harga Jual Emas');
 	let updatedAt: string | null = null;
 	// Any weekday spelling up to the comma ("Rabu", "Jum'at"); a date that does not exist is dropped, not rolled over.
 	const stamp = markdown.match(/Terakhir diperbarui:\s*[^,\n]{2,12},\s*(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\s*\\?\|\s*(\d{1,2})[:.](\d{2})\s*WIB/i);
@@ -84,7 +89,22 @@ export function parseAntamPrice(markdown: string): { buy: number; buyback: numbe
 		const wib = new Date(Date.UTC(year, month, day, hour, minute));
 		if (month >= 0 && hour <= 23 && minute <= 59 && wib.getUTCDate() === day && wib.getUTCMonth() === month) updatedAt = new Date(wib.getTime() - 7 * 60 * 60 * 1000).toISOString();
 	}
-	return { buy, buyback: price('Harga Jual Emas'), updatedAt };
+	return { buy, buyback, updatedAt, buyChange, buybackChange };
+}
+
+/**
+ * The change line directly after a price: an optional arrow image, then "Rp 15,000" (never another "/gr" price). The
+ * direction comes only from an arrow that clearly says up or down; Rp 0 is no change. Anything else is unknown (null).
+ */
+function antamChange(rest: string): number | null {
+	const match = rest.match(/^\s*(?:!\[([^\]]*)\]\(([^)]*)\)\s*)?Rp\.?\s*(\d{1,3}(?:([.,])\d{3}(?:\4\d{3})*)?|\d+)(?![\d.,]*\s*\/)/i);
+	if (!match) return null;
+	const amount = Number(match[3].replace(/[.,]/g, ''));
+	if (amount === 0) return 0;
+	if (amount > 1_000_000) return null;
+	const arrow = `${match[1] ?? ''} ${match[2] ?? ''}`.toLowerCase();
+	const up = /\bup\b|price-up|naik/.test(arrow), down = /\bdown\b|price-down|turun/.test(arrow);
+	return up === down ? null : up ? amount : -amount;
 }
 
 async function request(fetcher: Fetch, url: string, init: RequestInit, timeout: number) {
@@ -139,7 +159,8 @@ export async function fetchAntam(apiKey: string, fetcher: Fetch = fetch, pause =
 			const quote = parseAntamPrice(data.data.markdown);
 			// A page that loads but no longer matches is a site change, not a passing glitch: do not retry it.
 			if (quote === null) throw new MarketError('parse_failed');
-			return { idr_per_gram: String(quote.buy), buyback_idr_per_gram: quote.buyback === null ? null : String(quote.buyback), source_updated_at: quote.updatedAt };
+			const text = (value: number | null) => (value === null ? null : String(value));
+			return { idr_per_gram: String(quote.buy), buyback_idr_per_gram: text(quote.buyback), source_updated_at: quote.updatedAt, change_idr_per_gram: text(quote.buyChange), buyback_change_idr_per_gram: text(quote.buybackChange) };
 		} catch (error) {
 			if (error instanceof MarketError && error.type === 'parse_failed') throw error;
 			last = error instanceof MarketError ? error : new MarketError('network');
@@ -226,13 +247,15 @@ async function sourceState(pool: Pool, source: MarketSource, env: Env, now: Date
 	};
 }
 
-// Antam values stored before the buyback and update time were read have neither; they read as null.
+// Antam values stored before the buyback, update time or Antam's own changes were read lack them; they read as null.
 function antamView(fetchedAt: string, latest: Partial<AntamData>, previous?: Partial<AntamData>) {
 	return {
 		fetched_at: fetchedAt,
 		idr_per_gram: latest.idr_per_gram,
 		buyback_idr_per_gram: latest.buyback_idr_per_gram ?? null,
 		source_updated_at: latest.source_updated_at ?? null,
+		change_idr_per_gram: latest.change_idr_per_gram ?? null,
+		buyback_change_idr_per_gram: latest.buyback_change_idr_per_gram ?? null,
 		previous_idr_per_gram: previous?.idr_per_gram ?? null,
 		previous_buyback_idr_per_gram: previous?.buyback_idr_per_gram ?? null,
 		previous_source_updated_at: previous?.source_updated_at ?? null
@@ -247,5 +270,33 @@ export async function marketPrices(pool: Pool, env: Env = process.env, now = new
 		antam: antam.latest ? antamView(antam.latest.fetched_at, antam.latest.data, antam.previous?.data) : null,
 		goldStatus: gold.status,
 		antamStatus: antam.status
+	};
+}
+
+/** Market data shown to anyone is dropped once it is this old, so a stalled source never shows a stale price. */
+export const PUBLIC_MAX_AGE_MS = 3 * 24 * 60 * 60 * 1000;
+
+/**
+ * The latest successful value per source for the public landing page: the figures and their times only. Fetch
+ * status, errors and whether a key is set stay with administrators.
+ */
+export async function publicMarketPrices(pool: Pool, now = new Date()) {
+	const since = new Date(now.getTime() - PUBLIC_MAX_AGE_MS);
+	const latest = (source: MarketSource) => pool.query<{ fetched_at: Date; data: Record<string, unknown> }>(
+		`SELECT fetched_at, data FROM market_price_snapshots WHERE source = $1 AND status = 'ok' AND fetched_at > $2 AND fetched_at <= $3 ORDER BY fetched_at DESC, id DESC LIMIT 1`,
+		[source, since, now]);
+	const [gold, antam] = await Promise.all([latest('metalpriceapi'), latest('antam')]);
+	const goldRow = gold.rows[0], antamRow = antam.rows[0];
+	const goldData = goldRow?.data as Partial<GoldData> | undefined, antamData = antamRow?.data as Partial<AntamData> | undefined;
+	return {
+		gold: goldRow && goldData?.idr_per_gram && goldData.xau_usd_oz ? { fetched_at: goldRow.fetched_at.toISOString(), idr_per_gram: goldData.idr_per_gram, xau_usd_oz: goldData.xau_usd_oz, usd_idr_source: goldData.usd_idr_source === 'frankfurter' ? 'frankfurter' as const : 'metalpriceapi' as const } : null,
+		antam: antamRow && antamData?.idr_per_gram ? {
+			fetched_at: antamRow.fetched_at.toISOString(),
+			idr_per_gram: antamData.idr_per_gram,
+			buyback_idr_per_gram: antamData.buyback_idr_per_gram ?? null,
+			change_idr_per_gram: antamData.change_idr_per_gram ?? null,
+			buyback_change_idr_per_gram: antamData.buyback_change_idr_per_gram ?? null,
+			source_updated_at: antamData.source_updated_at ?? null
+		} : null
 	};
 }

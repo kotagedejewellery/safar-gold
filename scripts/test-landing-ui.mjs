@@ -14,6 +14,7 @@ if (!process.env.SAFAR_UI_ADMIN_EMAIL?.endsWith('@example.test') || !process.env
 const session = `safar-landing-${randomUUID()}`;
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const publicationId = randomUUID();
+const marketIds = [randomUUID(), randomUUID()];
 
 function run(...args) {
 	const result = spawnSync(process.env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', session, ...args], { encoding: 'utf8', windowsHide: true });
@@ -123,6 +124,23 @@ try {
 		assert(prices.title === 'Harga acuan terbaru', `Older price title wrong: ${prices.title}`);
 	}
 	console.log('Price list: ok');
+
+	// Market prices: the latest good world gold and Antam values with their sources, apart from Safar's prices.
+	await pool.query(`INSERT INTO market_price_snapshots (id, source, trigger, fetched_at, status, data) VALUES
+		($1, 'metalpriceapi', 'schedule', now() - interval '10 minutes', 'ok', $3), ($2, 'antam', 'schedule', now() - interval '10 minutes', 'ok', $4)`,
+		[...marketIds, JSON.stringify({ xau_usd_oz: '4000.00', xag_usd_oz: null, xpd_usd_oz: null, usd_idr: '16500.00', usd_idr_source: 'frankfurter', idr_per_gram: '2121951' }),
+			JSON.stringify({ idr_per_gram: '2510000', buyback_idr_per_gram: '2235000', source_updated_at: null, change_idr_per_gram: '-15000', buyback_change_idr_per_gram: null })]);
+	open('/');
+	const market = value(`document.querySelector('.price-card .market')?.innerText.replace(/\\s+/g, ' ') ?? ''`);
+	for (const text of ['Harga pasar', 'Emas dunia', 'Rp 2.121.951 per gram', 'USD 4.000,00 per troy ounce', 'Emas Antam', 'Rp 2.510.000 per gram', 'Turun Rp 15.000 dari harga sebelumnya', 'Buyback Antam', 'Rp 2.235.000 per gram']) {
+		assert(market.includes(text), `Market prices lack "${text}": ${market}`);
+	}
+	assert((market.match(/dari harga sebelumnya/g) ?? []).length === 1, `Only the stated Antam change is shown: ${market}`);
+	// One closing note names the sources (the ECB rate when the rupiah used it) and what the figures are not.
+	const note = value(`document.querySelector('.price-card .note')?.innerText.replace(/\\s+/g, ' ') ?? ''`);
+	assert(/^Harga pasar dari MetalpriceAPI dengan kurs acuan ECB \(.+ WIB\) dan logammulia\.com \(.+ WIB\), bukan harga jual beli Safar\. Nilai transaksi ditetapkan setelah barang diperiksa dan Anda setujui\.$/.test(note), `Closing note wrong: ${note}`);
+	assert(value(`document.querySelectorAll('.price-card .market .stamp').length`) === 0, 'Market sources repeated above the note');
+	console.log('Market prices: ok');
 
 	// Layout at six widths, and the phone navigation keeps Harga and Lokasi.
 	for (const width of [2560, 1920, 1440, 1366, 1280, 1180, 1101, 1024, 820, 390, 320]) {
@@ -253,6 +271,7 @@ try {
 	console.log('robots.txt: ok');
 } finally {
 	await pool.query('DELETE FROM reference_price_publications WHERE id = $1', [publicationId]);
+	await pool.query('DELETE FROM market_price_snapshots WHERE id = ANY($1::uuid[])', [marketIds]);
 	await pool.end();
 	spawnSync(process.env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', session, 'close'], { windowsHide: true });
 }
