@@ -300,9 +300,9 @@
     "semantic_hash": ""
   },
   "docs/deployment.md": {
-    "mtime": 1796786905.3182106,
-    "seen": 1796786923.0049338,
-    "ast_hash": "63fe445bf8acba1dbd3f1273d312e31b",
+    "mtime": 1796799268.6148329,
+    "seen": 1796799293.3261778,
+    "ast_hash": "98bc40302b9ea2957f05d7b1f1c4e080",
     "semantic_hash": ""
   },
   "src/routes/admin/+layout.server.ts": {
@@ -1920,15 +1920,21 @@
     "semantic_hash": ""
   },
   "src/lib/server/market-runner.ts": {
-    "mtime": 1796786563.9460256,
-    "seen": 1796786923.0045924,
-    "ast_hash": "397bb619ba0e0910c438d642ff4a9e93",
+    "mtime": 1796799042.302802,
+    "seen": 1796799293.3254933,
+    "ast_hash": "e7cb6c9df71abf986726a40c5521f030",
     "semantic_hash": ""
   },
   "src/lib/server/market-schedule.ts": {
     "mtime": 1796786563.9443338,
     "seen": 1796786923.004594,
     "ast_hash": "3f016749a5725b5d7a134a4162d3c090",
+    "semantic_hash": ""
+  },
+  "src/lib/server/market-runner.test.ts": {
+    "mtime": 1796799053.999971,
+    "seen": 1796799293.3254867,
+    "ast_hash": "a1b1177e3607700382c74ad06d00134d",
     "semantic_hash": ""
   }
 }

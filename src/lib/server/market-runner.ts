@@ -21,7 +21,9 @@ export function startMarketSchedule(pool: Pool) {
 				if (!slot || !isConfigured(source)) continue;
 				try {
 					const result = await refreshMarketSource(pool, source, { trigger: 'schedule', slotStart: slot });
-					if (result.status === 'failed') console.error('[market] schedule', { source, errorType: result.error_type });
+					// Only fetches are logged (never prices or keys); skipped minutes stay silent.
+					if (result.status === 'ok') console.log('[market] schedule ok', { source });
+					else if (result.status === 'failed') console.error('[market] schedule', { source, errorType: result.error_type });
 				} catch (error) {
 					console.error('[market] schedule', { source, errorType: error instanceof Error ? error.name : typeof error });
 				}
