@@ -112,7 +112,7 @@ export const yoga = createYoga({
 			type PublishReferencePricesResult { status: String!, publication: ReferencePrices }
 			enum MarketSource { metalpriceapi antam }
 			type MarketGold { fetched_at: String!, xau_usd_oz: String!, xag_usd_oz: String, xpd_usd_oz: String, usd_idr: String!, usd_idr_source: String!, idr_per_gram: String!, previous_idr_per_gram: String }
-			type MarketAntam { fetched_at: String!, idr_per_gram: String!, previous_idr_per_gram: String }
+			type MarketAntam { fetched_at: String!, idr_per_gram: String!, previous_idr_per_gram: String, buyback_idr_per_gram: String, previous_buyback_idr_per_gram: String, source_updated_at: String, previous_source_updated_at: String }
 			type MarketSourceStatus { configured: Boolean!, last_attempt_at: String, last_status: String, last_error: String, next_run_at: String, behind: Boolean! }
 			type MarketPrices { gold: MarketGold, antam: MarketAntam, goldStatus: MarketSourceStatus!, antamStatus: MarketSourceStatus! }
 			type MarketRefreshResult { status: String!, error_type: String, prices: MarketPrices! }

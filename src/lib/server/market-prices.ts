@@ -13,14 +13,14 @@ const SLOT_RETRY_AFTER = '15 minutes';
 const SLOT_ATTEMPTS = 2;
 const FRANKFURTER_URL = 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=IDR';
 
-export type ErrorType = 'not_configured' | 'network' | 'timeout' | 'provider_http' | 'provider_rejected' | 'invalid_data' | 'parse_failed';
+export type ErrorType = 'not_configured' | 'network' | 'timeout' | 'provider_http' | 'provider_rejected' | 'source_blocked' | 'invalid_data' | 'parse_failed';
 export class MarketError extends Error {
 	constructor(readonly type: ErrorType) { super(type); }
 }
 type Fetch = typeof fetch;
 type Env = Record<string, string | undefined>;
 export type GoldData = { xau_usd_oz: string; xag_usd_oz: string | null; xpd_usd_oz: string | null; usd_idr: string; usd_idr_source: 'metalpriceapi' | 'frankfurter'; idr_per_gram: string };
-export type AntamData = { idr_per_gram: string };
+export type AntamData = { idr_per_gram: string; buyback_idr_per_gram: string | null; source_updated_at: string | null };
 
 const keyName: Record<MarketSource, string> = { metalpriceapi: 'METALPRICE_API_KEY', antam: 'FIRECRAWL_API_KEY' };
 const keyOf = (source: MarketSource, env: Env) => env[keyName[source]]?.trim() || null;
@@ -52,16 +52,39 @@ export function parseFrankfurterRate(body: unknown): number | null {
 	return positive(rate) && rate >= 5_000 && rate <= 100_000 ? rate : null;
 }
 
-/** logammulia.com as Firecrawl markdown: "Emas / Harga/gram Rp2.700.000,00", else "Harga Terakhir: Rp...". */
-export function parseAntamPrice(markdown: string): number | null {
-	const patterns = [/Emas\s*\n+\s*Harga\s*\/\s*gram\s*:?\s*Rp\.?\s*([\d.]+)/i, /Harga\s+Terakhir\s*:?\s*Rp\.?\s*([\d.]+)/i];
-	for (const pattern of patterns) {
-		const match = markdown.match(pattern);
-		if (!match) continue;
-		const price = Number(match[1].replace(/\./g, ''));
-		if (Number.isInteger(price) && price >= 500_000 && price <= 20_000_000) return price;
+/** A rupiah amount per gram written with comma or dot thousands ("2,510,000", "2.510.000,00"), within a sane range. */
+function gramAmount(raw: string): number | null {
+	const value = raw.replace(/[.,]\d{1,2}$/, '');
+	if (!/^\d{1,3}(?:([.,])\d{3}(?:\1\d{3})*)?$|^\d+$/.test(value)) return null;
+	const amount = Number(value.replace(/[.,]/g, ''));
+	return amount >= 500_000 && amount <= 20_000_000 ? amount : null;
+}
+const months = ['januari', 'februari', 'maret', 'april', 'mei', 'juni', 'juli', 'agustus', 'september', 'oktober', 'november', 'desember'];
+
+/**
+ * The "Harga Hari Ini" block of logammulia.com as Firecrawl markdown (December 2026):
+ * "Terakhir diperbarui: Rabu, 09 Desember 2026 \| 06:02 WIB", "Harga Beli Emas" (what a customer pays Antam per
+ * gram) and "Harga Jual Emas" (what Antam pays, its buyback), each followed by "Rp 2,510,000/gr". Each label must be
+ * followed directly by its price, so BRANKAS, silver and the "Rp 15,000" change lines are never taken. The buy price
+ * is required; the buyback and the update time are kept when present.
+ */
+export function parseAntamPrice(markdown: string): { buy: number; buyback: number | null; updatedAt: string | null } | null {
+	const price = (label: string) => {
+		const match = markdown.match(new RegExp(String.raw`${label}\s+Rp\.?\s*([\d.,]+)\s*\/\s*gr(?:am)?\b`, 'i'));
+		return match ? gramAmount(match[1]) : null;
+	};
+	const buy = price('Harga Beli Emas');
+	if (buy === null) return null;
+	let updatedAt: string | null = null;
+	// Any weekday spelling up to the comma ("Rabu", "Jum'at"); a date that does not exist is dropped, not rolled over.
+	const stamp = markdown.match(/Terakhir diperbarui:\s*[^,\n]{2,12},\s*(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})\s*\\?\|\s*(\d{1,2})[:.](\d{2})\s*WIB/i);
+	if (stamp) {
+		const month = months.indexOf(stamp[2].toLowerCase());
+		const [day, year, hour, minute] = [stamp[1], stamp[3], stamp[4], stamp[5]].map(Number);
+		const wib = new Date(Date.UTC(year, month, day, hour, minute));
+		if (month >= 0 && hour <= 23 && minute <= 59 && wib.getUTCDate() === day && wib.getUTCMonth() === month) updatedAt = new Date(wib.getTime() - 7 * 60 * 60 * 1000).toISOString();
 	}
-	return null;
+	return { buy, buyback: price('Harga Jual Emas'), updatedAt };
 }
 
 async function request(fetcher: Fetch, url: string, init: RequestInit, timeout: number) {
@@ -107,12 +130,16 @@ export async function fetchAntam(apiKey: string, fetcher: Fetch = fetch, pause =
 		try {
 			const response = await request(fetcher, 'https://api.firecrawl.dev/v2/scrape', { method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' }, body }, 30_000);
 			if (!response.ok) { last = new MarketError('provider_http'); continue; }
-			const data = await response.json().catch(() => null) as { success?: unknown; data?: { markdown?: unknown } } | null;
-			if (!data || data.success !== true || typeof data.data?.markdown !== 'string' || !data.data.markdown) { last = new MarketError('provider_rejected'); continue; }
-			const price = parseAntamPrice(data.data.markdown);
+			const data = await response.json().catch(() => null) as { success?: unknown; data?: { markdown?: unknown; metadata?: { statusCode?: unknown } } } | null;
+			if (!data || data.success !== true) { last = new MarketError('provider_rejected'); continue; }
+			// Firecrawl succeeds even when logammulia.com refuses it (403 "Access Denied"): that is a refusal to retry, not a site change.
+			const pageStatus = data.data?.metadata?.statusCode;
+			if (typeof pageStatus === 'number' && pageStatus >= 400) { last = new MarketError('source_blocked'); continue; }
+			if (typeof data.data?.markdown !== 'string' || !data.data.markdown) { last = new MarketError('provider_rejected'); continue; }
+			const quote = parseAntamPrice(data.data.markdown);
 			// A page that loads but no longer matches is a site change, not a passing glitch: do not retry it.
-			if (price === null) throw new MarketError('parse_failed');
-			return { idr_per_gram: String(price) };
+			if (quote === null) throw new MarketError('parse_failed');
+			return { idr_per_gram: String(quote.buy), buyback_idr_per_gram: quote.buyback === null ? null : String(quote.buyback), source_updated_at: quote.updatedAt };
 		} catch (error) {
 			if (error instanceof MarketError && error.type === 'parse_failed') throw error;
 			last = error instanceof MarketError ? error : new MarketError('network');
@@ -170,14 +197,23 @@ export async function refreshMarketSource(pool: Pool, source: MarketSource, opti
 
 async function sourceState(pool: Pool, source: MarketSource, env: Env, now: Date) {
 	const [ok, attempt] = await Promise.all([
-		pool.query(`SELECT fetched_at::text AS fetched_at, data FROM market_price_snapshots WHERE source = $1 AND status = 'ok' ORDER BY fetched_at DESC, id DESC LIMIT 2`, [source]),
+		pool.query(`SELECT id, fetched_at, fetched_at::text AS fetched_text, data FROM market_price_snapshots WHERE source = $1 AND status = 'ok' ORDER BY fetched_at DESC, id DESC LIMIT 1`, [source]),
 		pool.query(`SELECT fetched_at::text AS fetched_at, status, error_type FROM market_price_snapshots WHERE source = $1 ORDER BY fetched_at DESC, id DESC LIMIT 1`, [source])
 	]);
+	const latest = ok.rows[0];
+	// The value to compare with. Antam publishes once or a few times a day while it is fetched three times, so its
+	// change is measured against the last value Antam published at a different time; without that time (older
+	// values, world gold) it is the fetch before.
+	const previous = latest ? await pool.query(`
+		SELECT data FROM market_price_snapshots
+		WHERE source = $1 AND status = 'ok' AND (fetched_at, id) < ($2::timestamptz, $3::uuid)
+			AND ($4::text IS NULL OR data->>'source_updated_at' IS DISTINCT FROM $4::text)
+		ORDER BY fetched_at DESC, id DESC LIMIT 1`, [source, latest.fetched_at, latest.id, latest.data?.source_updated_at ?? null]) : null;
 	const configured = isConfigured(source, env);
 	const due = previousSlot(source, now);
 	return {
-		latest: ok.rows[0] ?? null,
-		previous: ok.rows[1] ?? null,
+		latest: latest ? { fetched_at: latest.fetched_text as string, data: latest.data } : null,
+		previous: previous?.rows[0] ?? null,
 		status: {
 			configured,
 			last_attempt_at: attempt.rows[0]?.fetched_at ?? null,
@@ -185,8 +221,21 @@ async function sourceState(pool: Pool, source: MarketSource, env: Env, now: Date
 			last_error: attempt.rows[0]?.error_type ?? null,
 			next_run_at: configured ? nextSlot(source, now).toISOString() : null,
 			// Behind only when the latest slot that has passed brought no value; weekends and nights are not late.
-			behind: Boolean(ok.rows[0]) && new Date(ok.rows[0].fetched_at) < due && now.getTime() - due.getTime() > 30 * 60_000
+			behind: Boolean(latest) && latest.fetched_at < due && now.getTime() - due.getTime() > 30 * 60_000
 		}
+	};
+}
+
+// Antam values stored before the buyback and update time were read have neither; they read as null.
+function antamView(fetchedAt: string, latest: Partial<AntamData>, previous?: Partial<AntamData>) {
+	return {
+		fetched_at: fetchedAt,
+		idr_per_gram: latest.idr_per_gram,
+		buyback_idr_per_gram: latest.buyback_idr_per_gram ?? null,
+		source_updated_at: latest.source_updated_at ?? null,
+		previous_idr_per_gram: previous?.idr_per_gram ?? null,
+		previous_buyback_idr_per_gram: previous?.buyback_idr_per_gram ?? null,
+		previous_source_updated_at: previous?.source_updated_at ?? null
 	};
 }
 
@@ -195,7 +244,7 @@ export async function marketPrices(pool: Pool, env: Env = process.env, now = new
 	const [gold, antam] = await Promise.all([sourceState(pool, 'metalpriceapi', env, now), sourceState(pool, 'antam', env, now)]);
 	return {
 		gold: gold.latest ? { fetched_at: gold.latest.fetched_at, ...(gold.latest.data as GoldData), previous_idr_per_gram: (gold.previous?.data as GoldData | undefined)?.idr_per_gram ?? null } : null,
-		antam: antam.latest ? { fetched_at: antam.latest.fetched_at, ...(antam.latest.data as AntamData), previous_idr_per_gram: (antam.previous?.data as AntamData | undefined)?.idr_per_gram ?? null } : null,
+		antam: antam.latest ? antamView(antam.latest.fetched_at, antam.latest.data, antam.previous?.data) : null,
 		goldStatus: gold.status,
 		antamStatus: antam.status
 	};

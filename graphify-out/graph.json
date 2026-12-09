@@ -4,17 +4,43 @@
   "graph": {},
   "nodes": [
     {
+      "id": "src_lib_server_inspection_inspectioninput",
+      "label": "InspectionInput",
+      "_callable": true,
+      "_callable_class": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "inspectioninput",
+      "source_file": "src/lib/server/inspection.ts",
+      "source_location": "L7"
+    },
+    {
       "id": "src_lib_server_service_stage_trigger",
       "label": "Trigger",
       "_callable": true,
       "_callable_class": true,
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "trigger",
       "source_file": "src/lib/server/service-stage.ts",
       "source_location": "L24"
+    },
+    {
+      "id": "src_routes_admin_adminactiveservices_warn",
+      "label": "warn",
+      "_callable": true,
+      "_callable_class": true,
+      "_origin": "ast",
+      "community": 108,
+      "community_name": "svelte",
+      "file_type": "code",
+      "norm_label": "warn",
+      "source_file": "src/routes/admin/AdminActiveServices.svelte",
+      "source_location": "L53"
     },
     {
       "id": "src_lib_server_queue_queuelane",
@@ -23,37 +49,11 @@
       "_callable_class": true,
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "queuelane",
       "source_file": "src/lib/server/queue.ts",
       "source_location": "L4"
-    },
-    {
-      "id": "src_routes_page_server_prices",
-      "label": "Prices",
-      "_callable": true,
-      "_callable_class": true,
-      "_origin": "ast",
-      "community": 117,
-      "community_name": "authPool",
-      "file_type": "code",
-      "norm_label": "prices",
-      "source_file": "src/routes/+page.server.ts",
-      "source_location": "L5"
-    },
-    {
-      "id": "src_lib_customer_inspection_customerinspection",
-      "label": "CustomerInspection",
-      "_callable": true,
-      "_callable_class": true,
-      "_origin": "ast",
-      "community": 118,
-      "community_name": "routes/pelanggan/+page.svelte",
-      "file_type": "code",
-      "norm_label": "customerinspection",
-      "source_file": "src/lib/customer-inspection.ts",
-      "source_location": "L1"
     },
     {
       "id": "src_lib_customer_session_refresh_customersessionstate",
@@ -108,17 +108,30 @@
       "source_location": "L8"
     },
     {
-      "id": "src_routes_admin_adminactiveservices_warn",
-      "label": "warn",
+      "id": "src_lib_customer_inspection_customerinspection",
+      "label": "CustomerInspection",
       "_callable": true,
       "_callable_class": true,
       "_origin": "ast",
-      "community": 123,
-      "community_name": "lib/service-stage.ts",
+      "community": 130,
+      "community_name": "customer-inspection.ts",
       "file_type": "code",
-      "norm_label": "warn",
-      "source_file": "src/routes/admin/AdminActiveServices.svelte",
-      "source_location": "L53"
+      "norm_label": "customerinspection",
+      "source_file": "src/lib/customer-inspection.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_page_server_prices",
+      "label": "Prices",
+      "_callable": true,
+      "_callable_class": true,
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "@sveltejs/kit",
+      "file_type": "code",
+      "norm_label": "prices",
+      "source_file": "src/routes/+page.server.ts",
+      "source_location": "L5"
     },
     {
       "id": "src_lib_server_market_prices_antamdata",
@@ -209,7 +222,7 @@
       "file_type": "code",
       "norm_label": "refreshoptions",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L125"
+      "source_location": "L152"
     },
     {
       "id": "src_lib_server_market_prices_refreshresult",
@@ -222,7 +235,7 @@
       "file_type": "code",
       "norm_label": "refreshresult",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L124"
+      "source_location": "L151"
     },
     {
       "id": "src_lib_server_market_schedule_marketsource",
@@ -290,17 +303,17 @@
       "source_location": "L27"
     },
     {
-      "id": "src_lib_server_inspection_inspectioninput",
-      "label": "InspectionInput",
+      "id": "src_lib_inspection_summary_inspectionnote",
+      "label": "InspectionNote",
       "_callable": true,
       "_callable_class": true,
       "_origin": "ast",
       "community": 54,
-      "community_name": "pg",
+      "community_name": "InspectionNotes.svelte",
       "file_type": "code",
-      "norm_label": "inspectioninput",
-      "source_file": "src/lib/server/inspection.ts",
-      "source_location": "L7"
+      "norm_label": "inspectionnote",
+      "source_file": "src/lib/inspection-summary.ts",
+      "source_location": "L1"
     },
     {
       "id": "src_lib_server_customer_profile_customer",
@@ -309,7 +322,7 @@
       "_callable_class": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "customer",
       "source_file": "src/lib/server/customer-profile.ts",
@@ -322,7 +335,7 @@
       "_callable_class": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "customersearch",
       "source_file": "src/lib/server/customer-profile.ts",
@@ -335,7 +348,7 @@
       "_callable_class": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "visit",
       "source_file": "src/lib/server/customer-profile.ts",
@@ -361,7 +374,7 @@
       "_callable_class": true,
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "file_type": "code",
       "norm_label": "active",
       "source_file": "src/routes/admin/+layout.svelte",
@@ -444,19 +457,6 @@
       "norm_label": "entry",
       "source_file": "src/lib/server/reference-prices.ts",
       "source_location": "L3"
-    },
-    {
-      "id": "src_lib_inspection_summary_inspectionnote",
-      "label": "InspectionNote",
-      "_callable": true,
-      "_callable_class": true,
-      "_origin": "ast",
-      "community": 77,
-      "community_name": "session-readonly.ts",
-      "file_type": "code",
-      "norm_label": "inspectionnote",
-      "source_file": "src/lib/inspection-summary.ts",
-      "source_location": "L1"
     },
     {
       "id": "src_routes_admin_antrean_deskassignment_warn",
@@ -1029,11 +1029,83 @@
       "_callable": true,
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "addinspectionnote()",
       "source_file": "src/lib/server/inspection.ts",
       "source_location": "L57"
+    },
+    {
+      "id": "src_lib_server_inspection_listinspectionnotes",
+      "label": "listInspectionNotes()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "listinspectionnotes()",
+      "source_file": "src/lib/server/inspection.ts",
+      "source_location": "L46"
+    },
+    {
+      "id": "src_lib_server_inspection_listpendinginspections",
+      "label": "listPendingInspections()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "listpendinginspections()",
+      "source_file": "src/lib/server/inspection.ts",
+      "source_location": "L27"
+    },
+    {
+      "id": "src_lib_server_inspection_pendinginspectionsummary",
+      "label": "pendingInspectionSummary()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "pendinginspectionsummary()",
+      "source_file": "src/lib/server/inspection.ts",
+      "source_location": "L9"
+    },
+    {
+      "id": "src_lib_server_payment_lock_issessionpaid",
+      "label": "isSessionPaid()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "issessionpaid()",
+      "source_file": "src/lib/server/payment-lock.ts",
+      "source_location": "L4"
+    },
+    {
+      "id": "src_lib_server_payment_lock_refusewhenpaid",
+      "label": "refuseWhenPaid()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "refusewhenpaid()",
+      "source_file": "src/lib/server/payment-lock.ts",
+      "source_location": "L12"
+    },
+    {
+      "id": "src_lib_server_queue_listtodayticketpage",
+      "label": "listTodayTicketPage()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "listtodayticketpage()",
+      "source_file": "src/lib/server/queue.ts",
+      "source_location": "L225"
     },
     {
       "id": "src_lib_server_service_items_addserviceitem",
@@ -1041,7 +1113,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "addserviceitem()",
       "source_file": "src/lib/server/service-items.ts",
@@ -1053,11 +1125,71 @@
       "_callable": true,
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "listserviceitems()",
       "source_file": "src/lib/server/service-items.ts",
       "source_location": "L7"
+    },
+    {
+      "id": "src_lib_server_service_session_cancelservicesession",
+      "label": "cancelServiceSession()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "cancelservicesession()",
+      "source_file": "src/lib/server/service-session.ts",
+      "source_location": "L108"
+    },
+    {
+      "id": "src_lib_server_service_session_completeservicesession",
+      "label": "completeServiceSession()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "completeservicesession()",
+      "source_file": "src/lib/server/service-session.ts",
+      "source_location": "L133"
+    },
+    {
+      "id": "src_lib_server_service_session_findservicesession",
+      "label": "findServiceSession()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "findservicesession()",
+      "source_file": "src/lib/server/service-session.ts",
+      "source_location": "L43"
+    },
+    {
+      "id": "src_lib_server_service_session_getserviceintake",
+      "label": "getServiceIntake()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "getserviceintake()",
+      "source_file": "src/lib/server/service-session.ts",
+      "source_location": "L51"
+    },
+    {
+      "id": "src_lib_server_service_session_listservicesessions",
+      "label": "listServiceSessions()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "listservicesessions()",
+      "source_file": "src/lib/server/service-session.ts",
+      "source_location": "L30"
     },
     {
       "id": "src_lib_server_service_session_saveserviceintake",
@@ -1065,11 +1197,23 @@
       "_callable": true,
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "saveserviceintake()",
       "source_file": "src/lib/server/service-session.ts",
       "source_location": "L81"
+    },
+    {
+      "id": "src_lib_server_service_session_savetransactionintent",
+      "label": "saveTransactionIntent()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "savetransactionintent()",
+      "source_file": "src/lib/server/service-session.ts",
+      "source_location": "L63"
     },
     {
       "id": "src_lib_server_service_stage_advancestage",
@@ -1077,7 +1221,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "advancestage()",
       "source_file": "src/lib/server/service-stage.ts",
@@ -1089,7 +1233,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "advancestagenow()",
       "source_file": "src/lib/server/service-stage.ts",
@@ -1101,7 +1245,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "getservicestage()",
       "source_file": "src/lib/server/service-stage.ts",
@@ -1113,7 +1257,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "latestautosql()",
       "source_file": "src/lib/server/service-stage.ts",
@@ -1125,7 +1269,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "position()",
       "source_file": "src/lib/server/service-stage.ts",
@@ -1137,11 +1281,71 @@
       "_callable": true,
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "saveservicestage()",
       "source_file": "src/lib/server/service-stage.ts",
       "source_location": "L59"
+    },
+    {
+      "id": "src_routes_admin_adminactiveservices_elapsed",
+      "label": "elapsed()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 108,
+      "community_name": "svelte",
+      "file_type": "code",
+      "norm_label": "elapsed()",
+      "source_file": "src/routes/admin/AdminActiveServices.svelte",
+      "source_location": "L14"
+    },
+    {
+      "id": "src_routes_admin_adminactiveservices_load",
+      "label": "load()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 108,
+      "community_name": "svelte",
+      "file_type": "code",
+      "norm_label": "load()",
+      "source_file": "src/routes/admin/AdminActiveServices.svelte",
+      "source_location": "L19"
+    },
+    {
+      "id": "src_routes_admin_adminactiveservices_today",
+      "label": "today()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 108,
+      "community_name": "svelte",
+      "file_type": "code",
+      "norm_label": "today()",
+      "source_file": "src/routes/admin/AdminActiveServices.svelte",
+      "source_location": "L13"
+    },
+    {
+      "id": "src_routes_admin_antrean_inspectionconsentrequest_if",
+      "label": "if()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 108,
+      "community_name": "svelte",
+      "file_type": "code",
+      "norm_label": "if()",
+      "source_file": "src/routes/admin/antrean/InspectionConsentRequest.svelte",
+      "source_location": "L26"
+    },
+    {
+      "id": "src_routes_admin_antrean_serviceitems_boolean",
+      "label": "Boolean()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 108,
+      "community_name": "svelte",
+      "file_type": "code",
+      "norm_label": "boolean()",
+      "source_file": "src/routes/admin/antrean/ServiceItems.svelte",
+      "source_location": "L70"
     },
     {
       "id": "scripts_test_cs_stage_ui_browser",
@@ -1180,108 +1384,12 @@
       "source_location": "L15"
     },
     {
-      "id": "src_lib_server_payment_lock_issessionpaid",
-      "label": "isSessionPaid()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 111,
-      "community_name": "service-session.ts",
-      "file_type": "code",
-      "norm_label": "issessionpaid()",
-      "source_file": "src/lib/server/payment-lock.ts",
-      "source_location": "L4"
-    },
-    {
-      "id": "src_lib_server_payment_lock_refusewhenpaid",
-      "label": "refuseWhenPaid()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 111,
-      "community_name": "service-session.ts",
-      "file_type": "code",
-      "norm_label": "refusewhenpaid()",
-      "source_file": "src/lib/server/payment-lock.ts",
-      "source_location": "L12"
-    },
-    {
-      "id": "src_lib_server_service_session_cancelservicesession",
-      "label": "cancelServiceSession()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 111,
-      "community_name": "service-session.ts",
-      "file_type": "code",
-      "norm_label": "cancelservicesession()",
-      "source_file": "src/lib/server/service-session.ts",
-      "source_location": "L108"
-    },
-    {
-      "id": "src_lib_server_service_session_completeservicesession",
-      "label": "completeServiceSession()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 111,
-      "community_name": "service-session.ts",
-      "file_type": "code",
-      "norm_label": "completeservicesession()",
-      "source_file": "src/lib/server/service-session.ts",
-      "source_location": "L133"
-    },
-    {
-      "id": "src_lib_server_service_session_findservicesession",
-      "label": "findServiceSession()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 111,
-      "community_name": "service-session.ts",
-      "file_type": "code",
-      "norm_label": "findservicesession()",
-      "source_file": "src/lib/server/service-session.ts",
-      "source_location": "L43"
-    },
-    {
-      "id": "src_lib_server_service_session_getserviceintake",
-      "label": "getServiceIntake()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 111,
-      "community_name": "service-session.ts",
-      "file_type": "code",
-      "norm_label": "getserviceintake()",
-      "source_file": "src/lib/server/service-session.ts",
-      "source_location": "L51"
-    },
-    {
-      "id": "src_lib_server_service_session_listservicesessions",
-      "label": "listServiceSessions()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 111,
-      "community_name": "service-session.ts",
-      "file_type": "code",
-      "norm_label": "listservicesessions()",
-      "source_file": "src/lib/server/service-session.ts",
-      "source_location": "L30"
-    },
-    {
-      "id": "src_lib_server_service_session_savetransactionintent",
-      "label": "saveTransactionIntent()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 111,
-      "community_name": "service-session.ts",
-      "file_type": "code",
-      "norm_label": "savetransactionintent()",
-      "source_file": "src/lib/server/service-session.ts",
-      "source_location": "L63"
-    },
-    {
       "id": "src_routes_api_customer_payout_server_actor",
       "label": "actor()",
       "_callable": true,
       "_origin": "ast",
       "community": 111,
-      "community_name": "service-session.ts",
+      "community_name": "customer-payout/+server.ts",
       "file_type": "code",
       "norm_label": "actor()",
       "source_file": "src/routes/api/customer-payout/+server.ts",
@@ -1293,7 +1401,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 111,
-      "community_name": "service-session.ts",
+      "community_name": "customer-payout/+server.ts",
       "file_type": "code",
       "norm_label": "get()",
       "source_file": "src/routes/api/customer-payout/+server.ts",
@@ -1305,7 +1413,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 111,
-      "community_name": "service-session.ts",
+      "community_name": "customer-payout/+server.ts",
       "file_type": "code",
       "norm_label": "post()",
       "source_file": "src/routes/api/customer-payout/+server.ts",
@@ -1324,6 +1432,18 @@
       "source_location": "L4"
     },
     {
+      "id": "src_routes_admin_antrean_tiket_id_page_server_load",
+      "label": "load()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 113,
+      "community_name": "auth.ts",
+      "file_type": "code",
+      "norm_label": "load()",
+      "source_file": "src/routes/admin/antrean/tiket/[id]/+page.server.ts",
+      "source_location": "L4"
+    },
+    {
       "id": "src_routes_admin_meja_page_server_load",
       "label": "load()",
       "_callable": true,
@@ -1334,6 +1454,18 @@
       "norm_label": "load()",
       "source_file": "src/routes/admin/meja/+page.server.ts",
       "source_location": "L6"
+    },
+    {
+      "id": "src_routes_admin_pembayaran_id_invoice_page_server_load",
+      "label": "load()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 113,
+      "community_name": "auth.ts",
+      "file_type": "code",
+      "norm_label": "load()",
+      "source_file": "src/routes/admin/pembayaran/[id]/invoice/+page.server.ts",
+      "source_location": "L4"
     },
     {
       "id": "src_routes_admin_users_page_server_adminauth",
@@ -1396,40 +1528,52 @@
       "source_location": "L21"
     },
     {
-      "id": "src_routes_kios_state_server_get",
-      "label": "GET()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 113,
-      "community_name": "auth.ts",
-      "file_type": "code",
-      "norm_label": "get()",
-      "source_file": "src/routes/kios/state/+server.ts",
-      "source_location": "L5"
-    },
-    {
-      "id": "src_lib_server_inspection_consent_drafts_test_graphql",
+      "id": "src_lib_server_graphql_queue_test_graphql",
       "label": "graphql()",
       "_callable": true,
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "graphql()",
-      "source_file": "src/lib/server/inspection-consent-drafts.test.ts",
-      "source_location": "L7"
+      "source_file": "src/lib/server/graphql.queue.test.ts",
+      "source_location": "L28"
     },
     {
-      "id": "src_lib_server_queue_adminactiveservices",
-      "label": "adminActiveServices()",
+      "id": "src_lib_server_graphql_queue_test_issueticket",
+      "label": "issueTicket()",
       "_callable": true,
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
-      "norm_label": "adminactiveservices()",
-      "source_file": "src/lib/server/queue.ts",
-      "source_location": "L308"
+      "norm_label": "issueticket()",
+      "source_file": "src/lib/server/graphql.queue.test.ts",
+      "source_location": "L26"
+    },
+    {
+      "id": "src_lib_server_graphql_queue_test_movetickettopast",
+      "label": "moveTicketToPast()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 114,
+      "community_name": "graphql.queue.test.ts",
+      "file_type": "code",
+      "norm_label": "movetickettopast()",
+      "source_file": "src/lib/server/graphql.queue.test.ts",
+      "source_location": "L46"
+    },
+    {
+      "id": "src_lib_server_graphql_queue_test_signin",
+      "label": "signIn()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 114,
+      "community_name": "graphql.queue.test.ts",
+      "file_type": "code",
+      "norm_label": "signin()",
+      "source_file": "src/lib/server/graphql.queue.test.ts",
+      "source_location": "L38"
     },
     {
       "id": "src_lib_server_queue_callticket",
@@ -1437,23 +1581,23 @@
       "_callable": true,
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "callticket()",
       "source_file": "src/lib/server/queue.ts",
       "source_location": "L244"
     },
     {
-      "id": "src_lib_server_queue_listtodayticketpage",
-      "label": "listTodayTicketPage()",
+      "id": "src_lib_server_queue_issueticket",
+      "label": "issueTicket()",
       "_callable": true,
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
-      "norm_label": "listtodayticketpage()",
+      "norm_label": "issueticket()",
       "source_file": "src/lib/server/queue.ts",
-      "source_location": "L225"
+      "source_location": "L29"
     },
     {
       "id": "src_lib_server_queue_listtodaytickets",
@@ -1461,23 +1605,11 @@
       "_callable": true,
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "listtodaytickets()",
       "source_file": "src/lib/server/queue.ts",
       "source_location": "L74"
-    },
-    {
-      "id": "src_lib_server_queue_myqueuedesk",
-      "label": "myQueueDesk()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 114,
-      "community_name": "vitest",
-      "file_type": "code",
-      "norm_label": "myqueuedesk()",
-      "source_file": "src/lib/server/queue.ts",
-      "source_location": "L278"
     },
     {
       "id": "src_lib_server_queue_publicqueueaudio",
@@ -1485,11 +1617,23 @@
       "_callable": true,
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "publicqueueaudio()",
       "source_file": "src/lib/server/queue.ts",
       "source_location": "L123"
+    },
+    {
+      "id": "src_lib_server_queue_publicqueuedisplay",
+      "label": "publicQueueDisplay()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 114,
+      "community_name": "graphql.queue.test.ts",
+      "file_type": "code",
+      "norm_label": "publicqueuedisplay()",
+      "source_file": "src/lib/server/queue.ts",
+      "source_location": "L103"
     },
     {
       "id": "src_lib_server_queue_queuehistory",
@@ -1497,7 +1641,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "queuehistory()",
       "source_file": "src/lib/server/queue.ts",
@@ -1509,7 +1653,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "recallticket()",
       "source_file": "src/lib/server/queue.ts",
@@ -1521,7 +1665,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "setabsence()",
       "source_file": "src/lib/server/queue.ts",
@@ -1533,7 +1677,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "setcancellation()",
       "source_file": "src/lib/server/queue.ts",
@@ -1545,11 +1689,47 @@
       "_callable": true,
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "todayqueuesummary()",
       "source_file": "src/lib/server/queue.ts",
       "source_location": "L6"
+    },
+    {
+      "id": "src_lib_server_service_desks_releasedesk",
+      "label": "releaseDesk()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 114,
+      "community_name": "graphql.queue.test.ts",
+      "file_type": "code",
+      "norm_label": "releasedesk()",
+      "source_file": "src/lib/server/service-desks.ts",
+      "source_location": "L61"
+    },
+    {
+      "id": "src_lib_server_test_ticket_cleanup_cancelwaitingtesttickets",
+      "label": "cancelWaitingTestTickets()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 114,
+      "community_name": "graphql.queue.test.ts",
+      "file_type": "code",
+      "norm_label": "cancelwaitingtesttickets()",
+      "source_file": "src/lib/server/test-ticket-cleanup.ts",
+      "source_location": "L6"
+    },
+    {
+      "id": "src_lib_server_test_ticket_cleanup_removetestdesks",
+      "label": "removeTestDesks()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 114,
+      "community_name": "graphql.queue.test.ts",
+      "file_type": "code",
+      "norm_label": "removetestdesks()",
+      "source_file": "src/lib/server/test-ticket-cleanup.ts",
+      "source_location": "L15"
     },
     {
       "id": "src_routes_api_queue_audio_server_get",
@@ -1557,35 +1737,11 @@
       "_callable": true,
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "get()",
       "source_file": "src/routes/api/queue-audio/+server.ts",
       "source_location": "L6"
-    },
-    {
-      "id": "src_routes_api_graphql_server_get",
-      "label": "GET()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 115,
-      "community_name": "graphql/+server.ts",
-      "file_type": "code",
-      "norm_label": "get()",
-      "source_file": "src/routes/api/graphql/+server.ts",
-      "source_location": "L4"
-    },
-    {
-      "id": "src_routes_api_graphql_server_post",
-      "label": "POST()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 115,
-      "community_name": "graphql/+server.ts",
-      "file_type": "code",
-      "norm_label": "post()",
-      "source_file": "src/routes/api/graphql/+server.ts",
-      "source_location": "L5"
     },
     {
       "id": "scripts_test_customer_confirmation_ui_check",
@@ -1672,6 +1828,42 @@
       "source_location": "L78"
     },
     {
+      "id": "src_lib_server_inspection_consent_drafts_test_graphql",
+      "label": "graphql()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 117,
+      "community_name": "authPool",
+      "file_type": "code",
+      "norm_label": "graphql()",
+      "source_file": "src/lib/server/inspection-consent-drafts.test.ts",
+      "source_location": "L7"
+    },
+    {
+      "id": "src_lib_server_kiosk_logout_test_issueticket",
+      "label": "issueTicket()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 117,
+      "community_name": "authPool",
+      "file_type": "code",
+      "norm_label": "issueticket()",
+      "source_file": "src/lib/server/kiosk-logout.test.ts",
+      "source_location": "L14"
+    },
+    {
+      "id": "src_lib_server_kiosk_logout_test_request",
+      "label": "request()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 117,
+      "community_name": "authPool",
+      "file_type": "code",
+      "norm_label": "request()",
+      "source_file": "src/lib/server/kiosk-logout.test.ts",
+      "source_location": "L24"
+    },
+    {
       "id": "src_lib_server_manual_stock_test_graphql",
       "label": "graphql()",
       "_callable": true,
@@ -1682,18 +1874,6 @@
       "norm_label": "graphql()",
       "source_file": "src/lib/server/manual-stock.test.ts",
       "source_location": "L14"
-    },
-    {
-      "id": "src_lib_server_reference_prices_currentreferenceprices",
-      "label": "currentReferencePrices()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 117,
-      "community_name": "authPool",
-      "file_type": "code",
-      "norm_label": "currentreferenceprices()",
-      "source_file": "src/lib/server/reference-prices.ts",
-      "source_location": "L29"
     },
     {
       "id": "src_lib_server_reference_prices_test_graphql",
@@ -1720,7 +1900,19 @@
       "source_location": "L8"
     },
     {
-      "id": "src_routes_api_reference_prices_server_get",
+      "id": "src_routes_kios_request_server_post",
+      "label": "POST()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 117,
+      "community_name": "authPool",
+      "file_type": "code",
+      "norm_label": "post()",
+      "source_file": "src/routes/kios/request/+server.ts",
+      "source_location": "L5"
+    },
+    {
+      "id": "src_routes_kios_state_server_get",
       "label": "GET()",
       "_callable": true,
       "_origin": "ast",
@@ -1728,56 +1920,8 @@
       "community_name": "authPool",
       "file_type": "code",
       "norm_label": "get()",
-      "source_file": "src/routes/api/reference-prices/+server.ts",
-      "source_location": "L6"
-    },
-    {
-      "id": "src_routes_page_server_load",
-      "label": "load()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 117,
-      "community_name": "authPool",
-      "file_type": "code",
-      "norm_label": "load()",
-      "source_file": "src/routes/+page.server.ts",
-      "source_location": "L7"
-    },
-    {
-      "id": "src_lib_customer_inspection_decimal",
-      "label": "decimal()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 118,
-      "community_name": "routes/pelanggan/+page.svelte",
-      "file_type": "code",
-      "norm_label": "decimal()",
-      "source_file": "src/lib/customer-inspection.ts",
-      "source_location": "L17"
-    },
-    {
-      "id": "src_lib_customer_inspection_inspectioncomparison",
-      "label": "inspectionComparison()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 118,
-      "community_name": "routes/pelanggan/+page.svelte",
-      "file_type": "code",
-      "norm_label": "inspectioncomparison()",
-      "source_file": "src/lib/customer-inspection.ts",
-      "source_location": "L10"
-    },
-    {
-      "id": "src_lib_customer_inspection_inspectionvalue",
-      "label": "inspectionValue()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 118,
-      "community_name": "routes/pelanggan/+page.svelte",
-      "file_type": "code",
-      "norm_label": "inspectionvalue()",
-      "source_file": "src/lib/customer-inspection.ts",
-      "source_location": "L18"
+      "source_file": "src/routes/kios/state/+server.ts",
+      "source_location": "L5"
     },
     {
       "id": "src_routes_pelanggan_page_countnote",
@@ -1792,18 +1936,6 @@
       "source_location": "L41"
     },
     {
-      "id": "src_routes_pelanggan_page_notes",
-      "label": "notes()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 118,
-      "community_name": "routes/pelanggan/+page.svelte",
-      "file_type": "code",
-      "norm_label": "notes()",
-      "source_file": "src/routes/pelanggan/+page.svelte",
-      "source_location": "L49"
-    },
-    {
       "id": "src_routes_pelanggan_page_openstaff",
       "label": "openStaff()",
       "_callable": true,
@@ -1814,18 +1946,6 @@
       "norm_label": "openstaff()",
       "source_file": "src/routes/pelanggan/+page.svelte",
       "source_location": "L53"
-    },
-    {
-      "id": "src_routes_pelanggan_page_phasetext",
-      "label": "phaseText()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 118,
-      "community_name": "routes/pelanggan/+page.svelte",
-      "file_type": "code",
-      "norm_label": "phasetext()",
-      "source_file": "src/routes/pelanggan/+page.svelte",
-      "source_location": "L43"
     },
     {
       "id": "src_routes_pelanggan_page_signout",
@@ -1888,6 +2008,30 @@
       "source_location": "L1"
     },
     {
+      "id": "src_routes_admin_csdesk_day",
+      "label": "day()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 121,
+      "community_name": "call-highlight.ts",
+      "file_type": "code",
+      "norm_label": "day()",
+      "source_file": "src/routes/admin/CSDesk.svelte",
+      "source_location": "L30"
+    },
+    {
+      "id": "src_routes_admin_csdesk_today",
+      "label": "today()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 121,
+      "community_name": "call-highlight.ts",
+      "file_type": "code",
+      "norm_label": "today()",
+      "source_file": "src/routes/admin/CSDesk.svelte",
+      "source_location": "L29"
+    },
+    {
       "id": "src_routes_tv_call_highlight_detectnewcalls",
       "label": "detectNewCalls()",
       "_callable": true,
@@ -1924,52 +2068,40 @@
       "source_location": "L12"
     },
     {
-      "id": "src_routes_admin_adminactiveservices_elapsed",
-      "label": "elapsed()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 123,
-      "community_name": "lib/service-stage.ts",
-      "file_type": "code",
-      "norm_label": "elapsed()",
-      "source_file": "src/routes/admin/AdminActiveServices.svelte",
-      "source_location": "L14"
-    },
-    {
-      "id": "src_routes_admin_adminactiveservices_load",
-      "label": "load()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 123,
-      "community_name": "lib/service-stage.ts",
-      "file_type": "code",
-      "norm_label": "load()",
-      "source_file": "src/routes/admin/AdminActiveServices.svelte",
-      "source_location": "L19"
-    },
-    {
-      "id": "src_routes_admin_adminactiveservices_today",
-      "label": "today()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 123,
-      "community_name": "lib/service-stage.ts",
-      "file_type": "code",
-      "norm_label": "today()",
-      "source_file": "src/routes/admin/AdminActiveServices.svelte",
-      "source_location": "L13"
-    },
-    {
-      "id": "src_routes_admin_antrean_servicestage_if",
+      "id": "src_routes_kios_page_if",
       "label": "if()",
       "_callable": true,
       "_origin": "ast",
-      "community": 123,
-      "community_name": "lib/service-stage.ts",
+      "community": 124,
+      "community_name": "kios/+page.svelte",
       "file_type": "code",
       "norm_label": "if()",
-      "source_file": "src/routes/admin/antrean/ServiceStage.svelte",
-      "source_location": "L24"
+      "source_file": "src/routes/kios/+page.svelte",
+      "source_location": "L29"
+    },
+    {
+      "id": "src_routes_pelanggan_page_closestaff",
+      "label": "closeStaff()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 124,
+      "community_name": "kios/+page.svelte",
+      "file_type": "code",
+      "norm_label": "closestaff()",
+      "source_file": "src/routes/pelanggan/+page.svelte",
+      "source_location": "L54"
+    },
+    {
+      "id": "src_routes_tv_queueaudio_function",
+      "label": "function()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 124,
+      "community_name": "kios/+page.svelte",
+      "file_type": "code",
+      "norm_label": "function()",
+      "source_file": "src/routes/tv/QueueAudio.svelte",
+      "source_location": "L45"
     },
     {
       "id": "src_routes_admin_pembayaran_id_invoice_page_when",
@@ -2032,16 +2164,112 @@
       "source_location": "L35"
     },
     {
-      "id": "src_lib_server_queue_publicqueuedisplay",
-      "label": "publicQueueDisplay()",
+      "id": "src_lib_customer_inspection_decimal",
+      "label": "decimal()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 130,
+      "community_name": "customer-inspection.ts",
+      "file_type": "code",
+      "norm_label": "decimal()",
+      "source_file": "src/lib/customer-inspection.ts",
+      "source_location": "L17"
+    },
+    {
+      "id": "src_lib_customer_inspection_inspectioncomparison",
+      "label": "inspectionComparison()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 130,
+      "community_name": "customer-inspection.ts",
+      "file_type": "code",
+      "norm_label": "inspectioncomparison()",
+      "source_file": "src/lib/customer-inspection.ts",
+      "source_location": "L10"
+    },
+    {
+      "id": "src_lib_customer_inspection_inspectionvalue",
+      "label": "inspectionValue()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 130,
+      "community_name": "customer-inspection.ts",
+      "file_type": "code",
+      "norm_label": "inspectionvalue()",
+      "source_file": "src/lib/customer-inspection.ts",
+      "source_location": "L18"
+    },
+    {
+      "id": "src_routes_pelanggan_page_notes",
+      "label": "notes()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 130,
+      "community_name": "customer-inspection.ts",
+      "file_type": "code",
+      "norm_label": "notes()",
+      "source_file": "src/routes/pelanggan/+page.svelte",
+      "source_location": "L49"
+    },
+    {
+      "id": "src_routes_pelanggan_page_phasetext",
+      "label": "phaseText()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 130,
+      "community_name": "customer-inspection.ts",
+      "file_type": "code",
+      "norm_label": "phasetext()",
+      "source_file": "src/routes/pelanggan/+page.svelte",
+      "source_location": "L43"
+    },
+    {
+      "id": "scripts_seed_local_test_accounts_password",
+      "label": "password()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 132,
+      "community_name": "seed-local-test-accounts.mjs",
+      "file_type": "code",
+      "norm_label": "password()",
+      "source_file": "scripts/seed-local-test-accounts.mjs",
+      "source_location": "L15"
+    },
+    {
+      "id": "src_lib_server_auth_test_cookie",
+      "label": "cookie()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 132,
+      "community_name": "seed-local-test-accounts.mjs",
+      "file_type": "code",
+      "norm_label": "cookie()",
+      "source_file": "src/lib/server/auth.test.ts",
+      "source_location": "L72"
+    },
+    {
+      "id": "src_routes_tv_price_rotation_nextpriceindex",
+      "label": "nextPriceIndex()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 133,
+      "community_name": "price-timing.test.ts",
+      "file_type": "code",
+      "norm_label": "nextpriceindex()",
+      "source_file": "src/routes/tv/price-rotation.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_reference_prices_currentreferenceprices",
+      "label": "currentReferencePrices()",
       "_callable": true,
       "_origin": "ast",
       "community": 15,
       "community_name": "@sveltejs/kit",
       "file_type": "code",
-      "norm_label": "publicqueuedisplay()",
-      "source_file": "src/lib/server/queue.ts",
-      "source_location": "L103"
+      "norm_label": "currentreferenceprices()",
+      "source_file": "src/lib/server/reference-prices.ts",
+      "source_location": "L29"
     },
     {
       "id": "src_routes_admin_antrean_page_server_load",
@@ -2090,18 +2318,6 @@
       "norm_label": "load()",
       "source_file": "src/routes/admin/pelanggan/+page.server.ts",
       "source_location": "L5"
-    },
-    {
-      "id": "src_routes_admin_pembayaran_id_invoice_page_server_load",
-      "label": "load()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 15,
-      "community_name": "@sveltejs/kit",
-      "file_type": "code",
-      "norm_label": "load()",
-      "source_file": "src/routes/admin/pembayaran/[id]/invoice/+page.server.ts",
-      "source_location": "L4"
     },
     {
       "id": "src_routes_admin_pembayaran_page_server_load",
@@ -2176,6 +2392,42 @@
       "source_location": "L6"
     },
     {
+      "id": "src_routes_api_reference_prices_server_get",
+      "label": "GET()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "@sveltejs/kit",
+      "file_type": "code",
+      "norm_label": "get()",
+      "source_file": "src/routes/api/reference-prices/+server.ts",
+      "source_location": "L6"
+    },
+    {
+      "id": "src_routes_kios_page_server_load",
+      "label": "load()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "@sveltejs/kit",
+      "file_type": "code",
+      "norm_label": "load()",
+      "source_file": "src/routes/kios/+page.server.ts",
+      "source_location": "L4"
+    },
+    {
+      "id": "src_routes_page_server_load",
+      "label": "load()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "@sveltejs/kit",
+      "file_type": "code",
+      "norm_label": "load()",
+      "source_file": "src/routes/+page.server.ts",
+      "source_location": "L7"
+    },
+    {
       "id": "src_hooks_server_handle",
       "label": "handle()",
       "_callable": true,
@@ -2200,6 +2452,18 @@
       "source_location": "L6"
     },
     {
+      "id": "src_lib_server_market_prices_antamview",
+      "label": "antamView()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 22,
+      "community_name": "market-prices.ts",
+      "file_type": "code",
+      "norm_label": "antamview()",
+      "source_file": "src/lib/server/market-prices.ts",
+      "source_location": "L230"
+    },
+    {
       "id": "src_lib_server_market_prices_fetchantam",
       "label": "fetchAntam()",
       "_callable": true,
@@ -2209,7 +2473,7 @@
       "file_type": "code",
       "norm_label": "fetchantam()",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L102"
+      "source_location": "L125"
     },
     {
       "id": "src_lib_server_market_prices_fetchfrankfurter",
@@ -2221,7 +2485,7 @@
       "file_type": "code",
       "norm_label": "fetchfrankfurter()",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L75"
+      "source_location": "L98"
     },
     {
       "id": "src_lib_server_market_prices_fetchgold",
@@ -2233,7 +2497,7 @@
       "file_type": "code",
       "norm_label": "fetchgold()",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L82"
+      "source_location": "L105"
     },
     {
       "id": "src_lib_server_market_prices_fixed",
@@ -2246,6 +2510,18 @@
       "norm_label": "fixed()",
       "source_file": "src/lib/server/market-prices.ts",
       "source_location": "L30"
+    },
+    {
+      "id": "src_lib_server_market_prices_gramamount",
+      "label": "gramAmount()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 22,
+      "community_name": "market-prices.ts",
+      "file_type": "code",
+      "norm_label": "gramamount()",
+      "source_file": "src/lib/server/market-prices.ts",
+      "source_location": "L56"
     },
     {
       "id": "src_lib_server_market_prices_isconfigured",
@@ -2293,7 +2569,7 @@
       "file_type": "code",
       "norm_label": "marketprices()",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L194"
+      "source_location": "L243"
     },
     {
       "id": "src_lib_server_market_prices_parseantamprice",
@@ -2305,7 +2581,7 @@
       "file_type": "code",
       "norm_label": "parseantamprice()",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L56"
+      "source_location": "L71"
     },
     {
       "id": "src_lib_server_market_prices_parsefrankfurterrate",
@@ -2353,7 +2629,7 @@
       "file_type": "code",
       "norm_label": "refreshmarketsource()",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L133"
+      "source_location": "L160"
     },
     {
       "id": "src_lib_server_market_prices_request",
@@ -2365,7 +2641,7 @@
       "file_type": "code",
       "norm_label": "request()",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L67"
+      "source_location": "L90"
     },
     {
       "id": "src_lib_server_market_prices_sourcestate",
@@ -2377,7 +2653,7 @@
       "file_type": "code",
       "norm_label": "sourcestate()",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L171"
+      "source_location": "L198"
     },
     {
       "id": "src_lib_server_market_prices_test_json",
@@ -2401,7 +2677,7 @@
       "file_type": "code",
       "norm_label": "signin()",
       "source_file": "src/lib/server/market-prices.test.ts",
-      "source_location": "L92"
+      "source_location": "L112"
     },
     {
       "id": "src_lib_server_market_prices_test_typeof",
@@ -2413,7 +2689,7 @@
       "file_type": "code",
       "norm_label": "typeof()",
       "source_file": "src/lib/server/market-prices.test.ts",
-      "source_location": "L11"
+      "source_location": "L12"
     },
     {
       "id": "src_lib_server_market_runner_startmarketschedule",
@@ -2968,18 +3244,6 @@
       "source_location": "L223"
     },
     {
-      "id": "scripts_seed_local_test_accounts_password",
-      "label": "password()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "password()",
-      "source_file": "scripts/seed-local-test-accounts.mjs",
-      "source_location": "L15"
-    },
-    {
       "id": "scripts_test_db_docker",
       "label": "docker()",
       "_callable": true,
@@ -3002,18 +3266,6 @@
       "norm_label": "run()",
       "source_file": "scripts/test-db.mjs",
       "source_location": "L9"
-    },
-    {
-      "id": "src_lib_server_auth_test_cookie",
-      "label": "cookie()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "cookie()",
-      "source_file": "src/lib/server/auth.test.ts",
-      "source_location": "L72"
     },
     {
       "id": "src_lib_server_portrait_video_currentvideo",
@@ -3170,18 +3422,6 @@
       "norm_label": "post()",
       "source_file": "src/routes/api/portrait-videos/+server.ts",
       "source_location": "L17"
-    },
-    {
-      "id": "src_routes_tv_price_rotation_nextpriceindex",
-      "label": "nextPriceIndex()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "nextpriceindex()",
-      "source_file": "src/routes/tv/price-rotation.ts",
-      "source_location": "L1"
     },
     {
       "id": "scripts_test_desk_tablet_ui_browser",
@@ -3472,52 +3712,52 @@
       "source_location": "L272"
     },
     {
+      "id": "src_lib_inspection_summary_latestinspectionnotes",
+      "label": "latestInspectionNotes()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 54,
+      "community_name": "InspectionNotes.svelte",
+      "file_type": "code",
+      "norm_label": "latestinspectionnotes()",
+      "source_file": "src/lib/inspection-summary.ts",
+      "source_location": "L4"
+    },
+    {
       "id": "src_lib_purity_validpurity",
       "label": "validPurity()",
       "_callable": true,
       "_origin": "ast",
       "community": 54,
-      "community_name": "pg",
+      "community_name": "InspectionNotes.svelte",
       "file_type": "code",
       "norm_label": "validpurity()",
       "source_file": "src/lib/purity.ts",
       "source_location": "L1"
     },
     {
-      "id": "src_lib_server_inspection_listinspectionnotes",
-      "label": "listInspectionNotes()",
+      "id": "src_routes_admin_antrean_inspectionnotes_continueinspection",
+      "label": "continueInspection()",
       "_callable": true,
       "_origin": "ast",
       "community": 54,
-      "community_name": "pg",
+      "community_name": "InspectionNotes.svelte",
       "file_type": "code",
-      "norm_label": "listinspectionnotes()",
-      "source_file": "src/lib/server/inspection.ts",
-      "source_location": "L46"
+      "norm_label": "continueinspection()",
+      "source_file": "src/routes/admin/antrean/InspectionNotes.svelte",
+      "source_location": "L33"
     },
     {
-      "id": "src_lib_server_inspection_listpendinginspections",
-      "label": "listPendingInspections()",
+      "id": "src_lib_customer_format_masknik",
+      "label": "maskNik()",
       "_callable": true,
       "_origin": "ast",
-      "community": 54,
-      "community_name": "pg",
+      "community": 58,
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
-      "norm_label": "listpendinginspections()",
-      "source_file": "src/lib/server/inspection.ts",
-      "source_location": "L27"
-    },
-    {
-      "id": "src_lib_server_inspection_pendinginspectionsummary",
-      "label": "pendingInspectionSummary()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "pg",
-      "file_type": "code",
-      "norm_label": "pendinginspectionsummary()",
-      "source_file": "src/lib/server/inspection.ts",
-      "source_location": "L9"
+      "norm_label": "masknik()",
+      "source_file": "src/lib/customer-format.ts",
+      "source_location": "L2"
     },
     {
       "id": "src_lib_server_customer_profile_erasecustomeridentity",
@@ -3525,7 +3765,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "erasecustomeridentity()",
       "source_file": "src/lib/server/customer-profile.ts",
@@ -3537,7 +3777,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "groupvisits()",
       "source_file": "src/lib/server/customer-profile.ts",
@@ -3549,7 +3789,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "listcustomers()",
       "source_file": "src/lib/server/customer-profile.ts",
@@ -3561,7 +3801,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "phonekey()",
       "source_file": "src/lib/server/customer-profile.ts",
@@ -3573,7 +3813,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "previousvisits()",
       "source_file": "src/lib/server/customer-profile.ts",
@@ -3585,7 +3825,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "publiccustomer()",
       "source_file": "src/lib/server/customer-profile.ts",
@@ -3597,7 +3837,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "publicvisit()",
       "source_file": "src/lib/server/customer-profile.ts",
@@ -3609,7 +3849,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "relatedvisits()",
       "source_file": "src/lib/server/customer-profile.ts",
@@ -3621,7 +3861,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "sqlphonekey()",
       "source_file": "src/lib/server/customer-profile.ts",
@@ -3633,7 +3873,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "validsearch()",
       "source_file": "src/lib/server/customer-profile.ts",
@@ -3645,7 +3885,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "post()",
       "source_file": "src/routes/api/customer-identity/customers/+server.ts",
@@ -3657,7 +3897,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "post()",
       "source_file": "src/routes/api/customer-identity/erase/+server.ts",
@@ -3669,7 +3909,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "post()",
       "source_file": "src/routes/api/customer-identity/search/+server.ts",
@@ -3681,7 +3921,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "actor()",
       "source_file": "src/routes/api/customer-identity/+server.ts",
@@ -3693,7 +3933,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "get()",
       "source_file": "src/routes/api/customer-identity/+server.ts",
@@ -3705,7 +3945,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "post()",
       "source_file": "src/routes/api/customer-identity/+server.ts",
@@ -3717,7 +3957,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "get()",
       "source_file": "src/routes/api/customer-identity/visits/+server.ts",
@@ -4185,7 +4425,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "file_type": "code",
       "norm_label": "collapsegroup()",
       "source_file": "src/routes/admin/+layout.svelte",
@@ -4197,7 +4437,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "file_type": "code",
       "norm_label": "menuicon()",
       "source_file": "src/routes/admin/+layout.svelte",
@@ -4209,7 +4449,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "file_type": "code",
       "norm_label": "signout()",
       "source_file": "src/routes/admin/+layout.svelte",
@@ -4221,47 +4461,11 @@
       "_callable": true,
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "file_type": "code",
       "norm_label": "publish()",
       "source_file": "src/routes/admin/video/+page.svelte",
       "source_location": "L48"
-    },
-    {
-      "id": "src_routes_kios_page_if",
-      "label": "if()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 65,
-      "community_name": "svelte",
-      "file_type": "code",
-      "norm_label": "if()",
-      "source_file": "src/routes/kios/+page.svelte",
-      "source_location": "L29"
-    },
-    {
-      "id": "src_routes_pelanggan_page_closestaff",
-      "label": "closeStaff()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 65,
-      "community_name": "svelte",
-      "file_type": "code",
-      "norm_label": "closestaff()",
-      "source_file": "src/routes/pelanggan/+page.svelte",
-      "source_location": "L54"
-    },
-    {
-      "id": "src_routes_tv_queueaudio_function",
-      "label": "function()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 65,
-      "community_name": "svelte",
-      "file_type": "code",
-      "norm_label": "function()",
-      "source_file": "src/routes/tv/QueueAudio.svelte",
-      "source_location": "L45"
     },
     {
       "id": "src_routes_admin_csdesk_call",
@@ -4274,18 +4478,6 @@
       "norm_label": "call()",
       "source_file": "src/routes/admin/CSDesk.svelte",
       "source_location": "L78"
-    },
-    {
-      "id": "src_routes_admin_csdesk_day",
-      "label": "day()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 66,
-      "community_name": "CSDesk.svelte",
-      "file_type": "code",
-      "norm_label": "day()",
-      "source_file": "src/routes/admin/CSDesk.svelte",
-      "source_location": "L30"
     },
     {
       "id": "src_routes_admin_csdesk_graphql",
@@ -4358,30 +4550,6 @@
       "norm_label": "start()",
       "source_file": "src/routes/admin/CSDesk.svelte",
       "source_location": "L97"
-    },
-    {
-      "id": "src_routes_admin_csdesk_today",
-      "label": "today()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 66,
-      "community_name": "CSDesk.svelte",
-      "file_type": "code",
-      "norm_label": "today()",
-      "source_file": "src/routes/admin/CSDesk.svelte",
-      "source_location": "L29"
-    },
-    {
-      "id": "src_lib_customer_format_masknik",
-      "label": "maskNik()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 68,
-      "community_name": "customer-confirmations.ts",
-      "file_type": "code",
-      "norm_label": "masknik()",
-      "source_file": "src/lib/customer-format.ts",
-      "source_location": "L2"
     },
     {
       "id": "src_lib_server_customer_confirmations_answercustomerconfirmation",
@@ -4552,6 +4720,54 @@
       "source_location": "L3"
     },
     {
+      "id": "src_lib_server_inspection_consent_requests_createinspectionconsentrequest",
+      "label": "createInspectionConsentRequest()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 68,
+      "community_name": "customer-confirmations.ts",
+      "file_type": "code",
+      "norm_label": "createinspectionconsentrequest()",
+      "source_file": "src/lib/server/inspection-consent-requests.ts",
+      "source_location": "L32"
+    },
+    {
+      "id": "src_lib_server_inspection_consent_requests_inspectionconsentcontext",
+      "label": "inspectionConsentContext()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 68,
+      "community_name": "customer-confirmations.ts",
+      "file_type": "code",
+      "norm_label": "inspectionconsentcontext()",
+      "source_file": "src/lib/server/inspection-consent-requests.ts",
+      "source_location": "L19"
+    },
+    {
+      "id": "src_lib_server_inspection_consent_requests_inspectionconsenthistory",
+      "label": "inspectionConsentHistory()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 68,
+      "community_name": "customer-confirmations.ts",
+      "file_type": "code",
+      "norm_label": "inspectionconsenthistory()",
+      "source_file": "src/lib/server/inspection-consent-requests.ts",
+      "source_location": "L6"
+    },
+    {
+      "id": "src_lib_server_inspection_consent_requests_resolveinspectionconsentrequest",
+      "label": "resolveInspectionConsentRequest()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 68,
+      "community_name": "customer-confirmations.ts",
+      "file_type": "code",
+      "norm_label": "resolveinspectionconsentrequest()",
+      "source_file": "src/lib/server/inspection-consent-requests.ts",
+      "source_location": "L64"
+    },
+    {
       "id": "src_lib_server_service_desks_activedesk",
       "label": "activeDesk()",
       "_callable": true,
@@ -4576,18 +4792,6 @@
       "source_location": "L19"
     },
     {
-      "id": "src_lib_server_service_desks_mydesk",
-      "label": "myDesk()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 68,
-      "community_name": "customer-confirmations.ts",
-      "file_type": "code",
-      "norm_label": "mydesk()",
-      "source_file": "src/lib/server/service-desks.ts",
-      "source_location": "L114"
-    },
-    {
       "id": "src_lib_server_service_desks_placesessionatmydesk",
       "label": "placeSessionAtMyDesk()",
       "_callable": true,
@@ -4610,18 +4814,6 @@
       "norm_label": "renamedesk()",
       "source_file": "src/lib/server/service-desks.ts",
       "source_location": "L75"
-    },
-    {
-      "id": "src_lib_server_service_desks_selectmydesk",
-      "label": "selectMyDesk()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 68,
-      "community_name": "customer-confirmations.ts",
-      "file_type": "code",
-      "norm_label": "selectmydesk()",
-      "source_file": "src/lib/server/service-desks.ts",
-      "source_location": "L133"
     },
     {
       "id": "src_lib_server_service_desks_setdesktablet",
@@ -4701,7 +4893,7 @@
       "_callable": true,
       "_origin": "ast",
       "community": 70,
-      "community_name": "test-transaction-detail-ui.mjs",
+      "community_name": "test-login-ui.mjs",
       "file_type": "code",
       "norm_label": "check()",
       "source_file": "scripts/test-login-ui.mjs",
@@ -4713,95 +4905,11 @@
       "_callable": true,
       "_origin": "ast",
       "community": 70,
-      "community_name": "test-transaction-detail-ui.mjs",
+      "community_name": "test-login-ui.mjs",
       "file_type": "code",
       "norm_label": "run()",
       "source_file": "scripts/test-login-ui.mjs",
       "source_location": "L8"
-    },
-    {
-      "id": "scripts_test_transaction_detail_ui_browser",
-      "label": "browser()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 70,
-      "community_name": "test-transaction-detail-ui.mjs",
-      "file_type": "code",
-      "norm_label": "browser()",
-      "source_file": "scripts/test-transaction-detail-ui.mjs",
-      "source_location": "L10"
-    },
-    {
-      "id": "scripts_test_transaction_detail_ui_call",
-      "label": "call()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 70,
-      "community_name": "test-transaction-detail-ui.mjs",
-      "file_type": "code",
-      "norm_label": "call()",
-      "source_file": "scripts/test-transaction-detail-ui.mjs",
-      "source_location": "L27"
-    },
-    {
-      "id": "scripts_test_transaction_detail_ui_note",
-      "label": "note()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 70,
-      "community_name": "test-transaction-detail-ui.mjs",
-      "file_type": "code",
-      "norm_label": "note()",
-      "source_file": "scripts/test-transaction-detail-ui.mjs",
-      "source_location": "L32"
-    },
-    {
-      "id": "scripts_test_transaction_detail_ui_ref",
-      "label": "ref()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 70,
-      "community_name": "test-transaction-detail-ui.mjs",
-      "file_type": "code",
-      "norm_label": "ref()",
-      "source_file": "scripts/test-transaction-detail-ui.mjs",
-      "source_location": "L20"
-    },
-    {
-      "id": "scripts_test_transaction_detail_ui_reloaddraft",
-      "label": "reloadDraft()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 70,
-      "community_name": "test-transaction-detail-ui.mjs",
-      "file_type": "code",
-      "norm_label": "reloaddraft()",
-      "source_file": "scripts/test-transaction-detail-ui.mjs",
-      "source_location": "L34"
-    },
-    {
-      "id": "scripts_test_transaction_detail_ui_run",
-      "label": "run()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 70,
-      "community_name": "test-transaction-detail-ui.mjs",
-      "file_type": "code",
-      "norm_label": "run()",
-      "source_file": "scripts/test-transaction-detail-ui.mjs",
-      "source_location": "L15"
-    },
-    {
-      "id": "scripts_test_transaction_detail_ui_text",
-      "label": "text()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 70,
-      "community_name": "test-transaction-detail-ui.mjs",
-      "file_type": "code",
-      "norm_label": "text()",
-      "source_file": "scripts/test-transaction-detail-ui.mjs",
-      "source_location": "L25"
     },
     {
       "id": "src_lib_server_graphql_adminaccess",
@@ -4910,54 +5018,6 @@
       "norm_label": "saveinspectionconsentdraft()",
       "source_file": "src/lib/server/inspection-consent-drafts.ts",
       "source_location": "L5"
-    },
-    {
-      "id": "src_lib_server_inspection_consent_requests_createinspectionconsentrequest",
-      "label": "createInspectionConsentRequest()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 71,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "createinspectionconsentrequest()",
-      "source_file": "src/lib/server/inspection-consent-requests.ts",
-      "source_location": "L32"
-    },
-    {
-      "id": "src_lib_server_inspection_consent_requests_inspectionconsentcontext",
-      "label": "inspectionConsentContext()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 71,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "inspectionconsentcontext()",
-      "source_file": "src/lib/server/inspection-consent-requests.ts",
-      "source_location": "L19"
-    },
-    {
-      "id": "src_lib_server_inspection_consent_requests_inspectionconsenthistory",
-      "label": "inspectionConsentHistory()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 71,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "inspectionconsenthistory()",
-      "source_file": "src/lib/server/inspection-consent-requests.ts",
-      "source_location": "L6"
-    },
-    {
-      "id": "src_lib_server_inspection_consent_requests_resolveinspectionconsentrequest",
-      "label": "resolveInspectionConsentRequest()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 71,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "resolveinspectionconsentrequest()",
-      "source_file": "src/lib/server/inspection-consent-requests.ts",
-      "source_location": "L64"
     },
     {
       "id": "src_lib_server_manual_stock_adjuststock",
@@ -5128,6 +5188,30 @@
       "source_location": "L14"
     },
     {
+      "id": "src_lib_server_queue_adminactiveservices",
+      "label": "adminActiveServices()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 71,
+      "community_name": "graphql.ts",
+      "file_type": "code",
+      "norm_label": "adminactiveservices()",
+      "source_file": "src/lib/server/queue.ts",
+      "source_location": "L308"
+    },
+    {
+      "id": "src_lib_server_queue_myqueuedesk",
+      "label": "myQueueDesk()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 71,
+      "community_name": "graphql.ts",
+      "file_type": "code",
+      "norm_label": "myqueuedesk()",
+      "source_file": "src/lib/server/queue.ts",
+      "source_location": "L278"
+    },
+    {
       "id": "src_lib_server_reference_prices_publishreferenceprices",
       "label": "publishReferencePrices()",
       "_callable": true,
@@ -5152,16 +5236,28 @@
       "source_location": "L34"
     },
     {
-      "id": "src_lib_server_service_desks_releasedesk",
-      "label": "releaseDesk()",
+      "id": "src_lib_server_service_desks_mydesk",
+      "label": "myDesk()",
       "_callable": true,
       "_origin": "ast",
       "community": 71,
       "community_name": "graphql.ts",
       "file_type": "code",
-      "norm_label": "releasedesk()",
+      "norm_label": "mydesk()",
       "source_file": "src/lib/server/service-desks.ts",
-      "source_location": "L61"
+      "source_location": "L114"
+    },
+    {
+      "id": "src_lib_server_service_desks_selectmydesk",
+      "label": "selectMyDesk()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 71,
+      "community_name": "graphql.ts",
+      "file_type": "code",
+      "norm_label": "selectmydesk()",
+      "source_file": "src/lib/server/service-desks.ts",
+      "source_location": "L133"
     },
     {
       "id": "src_lib_server_service_session_openservicesession",
@@ -5236,16 +5332,28 @@
       "source_location": "L44"
     },
     {
-      "id": "src_lib_inspection_summary_latestinspectionnotes",
-      "label": "latestInspectionNotes()",
+      "id": "src_routes_api_graphql_server_get",
+      "label": "GET()",
       "_callable": true,
       "_origin": "ast",
-      "community": 77,
-      "community_name": "session-readonly.ts",
+      "community": 71,
+      "community_name": "graphql.ts",
       "file_type": "code",
-      "norm_label": "latestinspectionnotes()",
-      "source_file": "src/lib/inspection-summary.ts",
+      "norm_label": "get()",
+      "source_file": "src/routes/api/graphql/+server.ts",
       "source_location": "L4"
+    },
+    {
+      "id": "src_routes_api_graphql_server_post",
+      "label": "POST()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 71,
+      "community_name": "graphql.ts",
+      "file_type": "code",
+      "norm_label": "post()",
+      "source_file": "src/routes/api/graphql/+server.ts",
+      "source_location": "L5"
     },
     {
       "id": "src_lib_session_readonly_providesessioncompleted",
@@ -5296,7 +5404,7 @@
       "source_location": "L7"
     },
     {
-      "id": "src_routes_admin_antrean_inspectionconsentrequest_if",
+      "id": "src_routes_admin_antrean_servicestage_if",
       "label": "if()",
       "_callable": true,
       "_origin": "ast",
@@ -5304,32 +5412,8 @@
       "community_name": "session-readonly.ts",
       "file_type": "code",
       "norm_label": "if()",
-      "source_file": "src/routes/admin/antrean/InspectionConsentRequest.svelte",
-      "source_location": "L26"
-    },
-    {
-      "id": "src_routes_admin_antrean_inspectionnotes_continueinspection",
-      "label": "continueInspection()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 77,
-      "community_name": "session-readonly.ts",
-      "file_type": "code",
-      "norm_label": "continueinspection()",
-      "source_file": "src/routes/admin/antrean/InspectionNotes.svelte",
-      "source_location": "L33"
-    },
-    {
-      "id": "src_routes_admin_antrean_serviceitems_boolean",
-      "label": "Boolean()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 77,
-      "community_name": "session-readonly.ts",
-      "file_type": "code",
-      "norm_label": "boolean()",
-      "source_file": "src/routes/admin/antrean/ServiceItems.svelte",
-      "source_location": "L70"
+      "source_file": "src/routes/admin/antrean/ServiceStage.svelte",
+      "source_location": "L24"
     },
     {
       "id": "src_routes_admin_antrean_transactiondetail_if",
@@ -5509,7 +5593,7 @@
       "file_type": "code",
       "norm_label": "if()",
       "source_file": "src/routes/admin/harga/+page.svelte",
-      "source_location": "L85"
+      "source_location": "L88"
     },
     {
       "id": "src_routes_admin_meja_page_async",
@@ -5728,160 +5812,16 @@
       "source_location": "L25"
     },
     {
-      "id": "src_lib_server_graphql_queue_test_graphql",
-      "label": "graphql()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "graphql()",
-      "source_file": "src/lib/server/graphql.queue.test.ts",
-      "source_location": "L28"
-    },
-    {
-      "id": "src_lib_server_graphql_queue_test_issueticket",
-      "label": "issueTicket()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "issueticket()",
-      "source_file": "src/lib/server/graphql.queue.test.ts",
-      "source_location": "L26"
-    },
-    {
-      "id": "src_lib_server_graphql_queue_test_movetickettopast",
-      "label": "moveTicketToPast()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "movetickettopast()",
-      "source_file": "src/lib/server/graphql.queue.test.ts",
-      "source_location": "L46"
-    },
-    {
-      "id": "src_lib_server_graphql_queue_test_signin",
-      "label": "signIn()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "signin()",
-      "source_file": "src/lib/server/graphql.queue.test.ts",
-      "source_location": "L38"
-    },
-    {
-      "id": "src_lib_server_kiosk_logout_test_issueticket",
-      "label": "issueTicket()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "issueticket()",
-      "source_file": "src/lib/server/kiosk-logout.test.ts",
-      "source_location": "L14"
-    },
-    {
-      "id": "src_lib_server_kiosk_logout_test_request",
-      "label": "request()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "request()",
-      "source_file": "src/lib/server/kiosk-logout.test.ts",
-      "source_location": "L24"
-    },
-    {
-      "id": "src_lib_server_queue_issueticket",
-      "label": "issueTicket()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "issueticket()",
-      "source_file": "src/lib/server/queue.ts",
-      "source_location": "L29"
-    },
-    {
-      "id": "src_lib_server_test_ticket_cleanup_cancelwaitingtesttickets",
-      "label": "cancelWaitingTestTickets()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "cancelwaitingtesttickets()",
-      "source_file": "src/lib/server/test-ticket-cleanup.ts",
-      "source_location": "L6"
-    },
-    {
-      "id": "src_lib_server_test_ticket_cleanup_removetestdesks",
-      "label": "removeTestDesks()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "removetestdesks()",
-      "source_file": "src/lib/server/test-ticket-cleanup.ts",
-      "source_location": "L15"
-    },
-    {
-      "id": "src_routes_admin_antrean_tiket_id_page_server_load",
-      "label": "load()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "load()",
-      "source_file": "src/routes/admin/antrean/tiket/[id]/+page.server.ts",
-      "source_location": "L4"
-    },
-    {
       "id": "src_routes_admin_layout_server_load",
       "label": "load()",
       "_callable": true,
       "_origin": "ast",
       "community": 89,
-      "community_name": "graphql.queue.test.ts",
+      "community_name": "+layout.server.ts",
       "file_type": "code",
       "norm_label": "load()",
       "source_file": "src/routes/admin/+layout.server.ts",
       "source_location": "L4"
-    },
-    {
-      "id": "src_routes_kios_page_server_load",
-      "label": "load()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "load()",
-      "source_file": "src/routes/kios/+page.server.ts",
-      "source_location": "L4"
-    },
-    {
-      "id": "src_routes_kios_request_server_post",
-      "label": "POST()",
-      "_callable": true,
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "post()",
-      "source_file": "src/routes/kios/request/+server.ts",
-      "source_location": "L5"
     },
     {
       "id": "scripts_test_market_prices_ui_assert",
@@ -5942,6 +5882,90 @@
       "norm_label": "value()",
       "source_file": "scripts/test-market-prices-ui.mjs",
       "source_location": "L23"
+    },
+    {
+      "id": "scripts_test_transaction_detail_ui_browser",
+      "label": "browser()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 91,
+      "community_name": "test-market-prices-ui.mjs",
+      "file_type": "code",
+      "norm_label": "browser()",
+      "source_file": "scripts/test-transaction-detail-ui.mjs",
+      "source_location": "L10"
+    },
+    {
+      "id": "scripts_test_transaction_detail_ui_call",
+      "label": "call()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 91,
+      "community_name": "test-market-prices-ui.mjs",
+      "file_type": "code",
+      "norm_label": "call()",
+      "source_file": "scripts/test-transaction-detail-ui.mjs",
+      "source_location": "L27"
+    },
+    {
+      "id": "scripts_test_transaction_detail_ui_note",
+      "label": "note()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 91,
+      "community_name": "test-market-prices-ui.mjs",
+      "file_type": "code",
+      "norm_label": "note()",
+      "source_file": "scripts/test-transaction-detail-ui.mjs",
+      "source_location": "L32"
+    },
+    {
+      "id": "scripts_test_transaction_detail_ui_ref",
+      "label": "ref()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 91,
+      "community_name": "test-market-prices-ui.mjs",
+      "file_type": "code",
+      "norm_label": "ref()",
+      "source_file": "scripts/test-transaction-detail-ui.mjs",
+      "source_location": "L20"
+    },
+    {
+      "id": "scripts_test_transaction_detail_ui_reloaddraft",
+      "label": "reloadDraft()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 91,
+      "community_name": "test-market-prices-ui.mjs",
+      "file_type": "code",
+      "norm_label": "reloaddraft()",
+      "source_file": "scripts/test-transaction-detail-ui.mjs",
+      "source_location": "L34"
+    },
+    {
+      "id": "scripts_test_transaction_detail_ui_run",
+      "label": "run()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 91,
+      "community_name": "test-market-prices-ui.mjs",
+      "file_type": "code",
+      "norm_label": "run()",
+      "source_file": "scripts/test-transaction-detail-ui.mjs",
+      "source_location": "L15"
+    },
+    {
+      "id": "scripts_test_transaction_detail_ui_text",
+      "label": "text()",
+      "_callable": true,
+      "_origin": "ast",
+      "community": 91,
+      "community_name": "test-market-prices-ui.mjs",
+      "file_type": "code",
+      "norm_label": "text()",
+      "source_file": "scripts/test-transaction-detail-ui.mjs",
+      "source_location": "L25"
     },
     {
       "id": "src_routes_admin_antrean_deskassignment_place",
@@ -7358,14 +7382,69 @@
       "source_location": null
     },
     {
+      "id": "src_lib_server_inspection",
+      "label": "inspection.ts",
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "inspection.ts",
+      "source_file": "src/lib/server/inspection.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_payment_lock",
+      "label": "payment-lock.ts",
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "payment-lock.ts",
+      "source_file": "src/lib/server/payment-lock.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_pending_inspections_test",
+      "label": "pending-inspections.test.ts",
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "pending-inspections.test.ts",
+      "source_file": "src/lib/server/pending-inspections.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_pending_inspections_test_local",
+      "label": "local",
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "local",
+      "source_file": "src/lib/server/pending-inspections.test.ts",
+      "source_location": "L8"
+    },
+    {
       "id": "src_lib_server_service_items",
       "label": "service-items.ts",
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "service-items.ts",
       "source_file": "src/lib/server/service-items.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_service_session",
+      "label": "service-session.ts",
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "service-session.ts",
+      "source_file": "src/lib/server/service-session.ts",
       "source_location": "L1"
     },
     {
@@ -7373,7 +7452,7 @@
       "label": "server/service-stage.ts",
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "server/service-stage.ts",
       "source_file": "src/lib/server/service-stage.ts",
@@ -7384,7 +7463,7 @@
       "label": "stageOrder",
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "stageorder",
       "source_file": "src/lib/server/service-stage.ts",
@@ -7395,7 +7474,7 @@
       "label": "service-stage.test.ts",
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "service-stage.test.ts",
       "source_file": "src/lib/server/service-stage.test.ts",
@@ -7406,99 +7485,242 @@
       "label": "local",
       "_origin": "ast",
       "community": 107,
-      "community_name": "server/service-stage.ts",
+      "community_name": "pg",
       "file_type": "code",
       "norm_label": "local",
       "source_file": "src/lib/server/service-stage.test.ts",
       "source_location": "L9"
     },
     {
-      "id": "state",
-      "label": "$app/state",
+      "id": "src_lib_server_session_cancellation_test",
+      "label": "session-cancellation.test.ts",
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "session-cancellation.test.ts",
+      "source_file": "src/lib/server/session-cancellation.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_session_cancellation_test_jpeg",
+      "label": "jpeg",
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "jpeg",
+      "source_file": "src/lib/server/session-cancellation.test.ts",
+      "source_location": "L19"
+    },
+    {
+      "id": "src_lib_server_session_cancellation_test_local",
+      "label": "local",
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "local",
+      "source_file": "src/lib/server/session-cancellation.test.ts",
+      "source_location": "L18"
+    },
+    {
+      "id": "src_lib_server_session_search_test",
+      "label": "session-search.test.ts",
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "session-search.test.ts",
+      "source_file": "src/lib/server/session-search.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_session_search_test_local",
+      "label": "local",
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "code",
+      "norm_label": "local",
+      "source_file": "src/lib/server/session-search.test.ts",
+      "source_location": "L8"
+    },
+    {
+      "id": "ref_pg",
+      "label": "pg",
+      "_origin": "ast",
+      "community": 107,
+      "community_name": "pg",
+      "file_type": "concept",
+      "norm_label": "pg",
+      "source_file": "package.json",
+      "source_location": "L37"
+    },
+    {
+      "id": "navigation",
+      "label": "$app/navigation",
       "_origin": "ast",
       "community": 108,
-      "community_name": "+error.svelte",
+      "community_name": "svelte",
       "confidence": "EXTRACTED",
       "file_type": "code",
-      "norm_label": "$app/state",
-      "source_file": "$app/state"
+      "norm_label": "$app/navigation",
+      "source_file": "$app/navigation"
     },
     {
-      "id": "src_routes_admin_pengalihan_sesi_page",
-      "label": "pengalihan-sesi/+page.svelte",
+      "id": "src_routes_admin_types",
+      "label": "./$types",
       "_origin": "ast",
       "community": 108,
-      "community_name": "+error.svelte",
+      "community_name": "svelte",
+      "confidence": "EXTRACTED",
       "file_type": "code",
-      "norm_label": "pengalihan-sesi/+page.svelte",
-      "source_file": "src/routes/admin/pengalihan-sesi/+page.svelte",
+      "norm_label": "./$types",
+      "source_file": "src/routes/admin/$types"
+    },
+    {
+      "id": "svelte",
+      "label": "svelte",
+      "_origin": "ast",
+      "community": 108,
+      "community_name": "svelte",
+      "confidence": "EXTRACTED",
+      "file_type": "code",
+      "norm_label": "svelte",
+      "source_file": "svelte"
+    },
+    {
+      "id": "src_routes_admin_adminactiveservices",
+      "label": "AdminActiveServices.svelte",
+      "_origin": "ast",
+      "community": 108,
+      "community_name": "svelte",
+      "file_type": "code",
+      "norm_label": "adminactiveservices.svelte",
+      "source_file": "src/routes/admin/AdminActiveServices.svelte",
       "source_location": "L1"
     },
     {
-      "id": "src_routes_error",
-      "label": "+error.svelte",
+      "id": "src_routes_admin_antrean_inspectionconsenthistory",
+      "label": "InspectionConsentHistory.svelte",
       "_origin": "ast",
       "community": 108,
-      "community_name": "+error.svelte",
+      "community_name": "svelte",
       "file_type": "code",
-      "norm_label": "+error.svelte",
-      "source_file": "src/routes/+error.svelte",
+      "norm_label": "inspectionconsenthistory.svelte",
+      "source_file": "src/routes/admin/antrean/InspectionConsentHistory.svelte",
       "source_location": "L1"
     },
     {
-      "id": "src_routes_error_adminarea",
-      "label": "adminArea",
+      "id": "src_routes_admin_antrean_inspectionconsentrequest",
+      "label": "InspectionConsentRequest.svelte",
       "_origin": "ast",
       "community": 108,
-      "community_name": "+error.svelte",
+      "community_name": "svelte",
       "file_type": "code",
-      "norm_label": "adminarea",
-      "source_file": "src/routes/+error.svelte",
-      "source_location": "L14"
+      "norm_label": "inspectionconsentrequest.svelte",
+      "source_file": "src/routes/admin/antrean/InspectionConsentRequest.svelte",
+      "source_location": "L1"
     },
     {
-      "id": "src_routes_error_message",
-      "label": "message",
+      "id": "src_routes_admin_antrean_itemphotos",
+      "label": "ItemPhotos.svelte",
       "_origin": "ast",
       "community": 108,
-      "community_name": "+error.svelte",
+      "community_name": "svelte",
       "file_type": "code",
-      "norm_label": "message",
-      "source_file": "src/routes/+error.svelte",
-      "source_location": "L7"
+      "norm_label": "itemphotos.svelte",
+      "source_file": "src/routes/admin/antrean/ItemPhotos.svelte",
+      "source_location": "L1"
     },
     {
-      "id": "src_routes_error_showdashboard",
-      "label": "showDashboard",
+      "id": "src_routes_admin_antrean_queuehistory",
+      "label": "QueueHistory.svelte",
       "_origin": "ast",
       "community": 108,
-      "community_name": "+error.svelte",
+      "community_name": "svelte",
       "file_type": "code",
-      "norm_label": "showdashboard",
-      "source_file": "src/routes/+error.svelte",
-      "source_location": "L15"
+      "norm_label": "queuehistory.svelte",
+      "source_file": "src/routes/admin/antrean/QueueHistory.svelte",
+      "source_location": "L1"
     },
     {
-      "id": "src_routes_error_staffarea",
-      "label": "staffArea",
+      "id": "src_routes_admin_antrean_referenceprices",
+      "label": "ReferencePrices.svelte",
       "_origin": "ast",
       "community": 108,
-      "community_name": "+error.svelte",
+      "community_name": "svelte",
       "file_type": "code",
-      "norm_label": "staffarea",
-      "source_file": "src/routes/+error.svelte",
-      "source_location": "L13"
+      "norm_label": "referenceprices.svelte",
+      "source_file": "src/routes/admin/antrean/ReferencePrices.svelte",
+      "source_location": "L1"
     },
     {
-      "id": "src_routes_error_staffprefixes",
-      "label": "staffPrefixes",
+      "id": "src_routes_admin_antrean_serviceitems",
+      "label": "ServiceItems.svelte",
       "_origin": "ast",
       "community": 108,
-      "community_name": "+error.svelte",
+      "community_name": "svelte",
       "file_type": "code",
-      "norm_label": "staffprefixes",
-      "source_file": "src/routes/+error.svelte",
-      "source_location": "L12"
+      "norm_label": "serviceitems.svelte",
+      "source_file": "src/routes/admin/antrean/ServiceItems.svelte",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_admin_antrean_temporarysignednotes",
+      "label": "TemporarySignedNotes.svelte",
+      "_origin": "ast",
+      "community": 108,
+      "community_name": "svelte",
+      "file_type": "code",
+      "norm_label": "temporarysignednotes.svelte",
+      "source_file": "src/routes/admin/antrean/TemporarySignedNotes.svelte",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_admin_page",
+      "label": "admin/+page.svelte",
+      "_origin": "ast",
+      "community": 108,
+      "community_name": "svelte",
+      "file_type": "code",
+      "norm_label": "admin/+page.svelte",
+      "source_file": "src/routes/admin/+page.svelte",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_admin_pendinginspectionsummary",
+      "label": "PendingInspectionSummary.svelte",
+      "_origin": "ast",
+      "community": 108,
+      "community_name": "svelte",
+      "file_type": "code",
+      "norm_label": "pendinginspectionsummary.svelte",
+      "source_file": "src/routes/admin/PendingInspectionSummary.svelte",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_admin_queuesummary",
+      "label": "QueueSummary.svelte",
+      "_origin": "ast",
+      "community": 108,
+      "community_name": "svelte",
+      "file_type": "code",
+      "norm_label": "queuesummary.svelte",
+      "source_file": "src/routes/admin/QueueSummary.svelte",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_login_page",
+      "label": "login/+page.svelte",
+      "_origin": "ast",
+      "community": 108,
+      "community_name": "svelte",
+      "file_type": "code",
+      "norm_label": "login/+page.svelte",
+      "source_file": "src/routes/login/+page.svelte",
+      "source_location": "L1"
     },
     {
       "id": "scripts_test_cs_stage_ui",
@@ -7642,55 +7864,11 @@
       "source_location": null
     },
     {
-      "id": "src_lib_server_payment_lock",
-      "label": "payment-lock.ts",
-      "_origin": "ast",
-      "community": 111,
-      "community_name": "service-session.ts",
-      "file_type": "code",
-      "norm_label": "payment-lock.ts",
-      "source_file": "src/lib/server/payment-lock.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_service_session",
-      "label": "service-session.ts",
-      "_origin": "ast",
-      "community": 111,
-      "community_name": "service-session.ts",
-      "file_type": "code",
-      "norm_label": "service-session.ts",
-      "source_file": "src/lib/server/service-session.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_session_search_test",
-      "label": "session-search.test.ts",
-      "_origin": "ast",
-      "community": 111,
-      "community_name": "service-session.ts",
-      "file_type": "code",
-      "norm_label": "session-search.test.ts",
-      "source_file": "src/lib/server/session-search.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_session_search_test_local",
-      "label": "local",
-      "_origin": "ast",
-      "community": 111,
-      "community_name": "service-session.ts",
-      "file_type": "code",
-      "norm_label": "local",
-      "source_file": "src/lib/server/session-search.test.ts",
-      "source_location": "L8"
-    },
-    {
       "id": "src_routes_api_customer_payout_server",
       "label": "customer-payout/+server.ts",
       "_origin": "ast",
       "community": 111,
-      "community_name": "service-session.ts",
+      "community_name": "customer-payout/+server.ts",
       "file_type": "code",
       "norm_label": "customer-payout/+server.ts",
       "source_file": "src/routes/api/customer-payout/+server.ts",
@@ -7701,7 +7879,7 @@
       "label": "headers",
       "_origin": "ast",
       "community": 111,
-      "community_name": "service-session.ts",
+      "community_name": "customer-payout/+server.ts",
       "file_type": "code",
       "norm_label": "headers",
       "source_file": "src/routes/api/customer-payout/+server.ts",
@@ -7741,6 +7919,17 @@
       "source_location": "L1"
     },
     {
+      "id": "src_routes_admin_antrean_tiket_id_page_server",
+      "label": "[id]/+page.server.ts",
+      "_origin": "ast",
+      "community": 113,
+      "community_name": "auth.ts",
+      "file_type": "code",
+      "norm_label": "[id]/+page.server.ts",
+      "source_file": "src/routes/admin/antrean/tiket/[id]/+page.server.ts",
+      "source_location": "L1"
+    },
+    {
       "id": "src_routes_admin_meja_page_server",
       "label": "meja/+page.server.ts",
       "_origin": "ast",
@@ -7761,6 +7950,17 @@
       "norm_label": "actions",
       "source_file": "src/routes/admin/meja/+page.server.ts",
       "source_location": "L19"
+    },
+    {
+      "id": "src_routes_admin_pembayaran_id_invoice_page_server",
+      "label": "invoice/+page.server.ts",
+      "_origin": "ast",
+      "community": 113,
+      "community_name": "auth.ts",
+      "file_type": "code",
+      "norm_label": "invoice/+page.server.ts",
+      "source_file": "src/routes/admin/pembayaran/[id]/invoice/+page.server.ts",
+      "source_location": "L1"
     },
     {
       "id": "src_routes_admin_users_page_server",
@@ -7829,55 +8029,66 @@
       "source_location": "L39"
     },
     {
-      "id": "src_routes_kios_state_server",
-      "label": "kios/state/+server.ts",
+      "id": "src_lib_server_graphql_queue_test",
+      "label": "graphql.queue.test.ts",
       "_origin": "ast",
-      "community": 113,
-      "community_name": "auth.ts",
+      "community": 114,
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
-      "norm_label": "kios/state/+server.ts",
-      "source_file": "src/routes/kios/state/+server.ts",
+      "norm_label": "graphql.queue.test.ts",
+      "source_file": "src/lib/server/graphql.queue.test.ts",
       "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_graphql_queue_test_issuedtickets",
+      "label": "issuedTickets",
+      "_origin": "ast",
+      "community": 114,
+      "community_name": "graphql.queue.test.ts",
+      "file_type": "code",
+      "norm_label": "issuedtickets",
+      "source_file": "src/lib/server/graphql.queue.test.ts",
+      "source_location": "L25"
+    },
+    {
+      "id": "src_lib_server_graphql_queue_test_local",
+      "label": "local",
+      "_origin": "ast",
+      "community": 114,
+      "community_name": "graphql.queue.test.ts",
+      "file_type": "code",
+      "norm_label": "local",
+      "source_file": "src/lib/server/graphql.queue.test.ts",
+      "source_location": "L22"
+    },
+    {
+      "id": "src_lib_server_graphql_queue_test_testdesks",
+      "label": "testDesks",
+      "_origin": "ast",
+      "community": 114,
+      "community_name": "graphql.queue.test.ts",
+      "file_type": "code",
+      "norm_label": "testdesks",
+      "source_file": "src/lib/server/graphql.queue.test.ts",
+      "source_location": "L7"
     },
     {
       "id": "src_lib_server_graphql_test",
       "label": "graphql.test.ts",
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "graphql.test.ts",
       "source_file": "src/lib/server/graphql.test.ts",
       "source_location": "L1"
     },
     {
-      "id": "src_lib_server_inspection_consent_drafts_test",
-      "label": "inspection-consent-drafts.test.ts",
-      "_origin": "ast",
-      "community": 114,
-      "community_name": "vitest",
-      "file_type": "code",
-      "norm_label": "inspection-consent-drafts.test.ts",
-      "source_file": "src/lib/server/inspection-consent-drafts.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_inspection_consent_drafts_test_local",
-      "label": "local",
-      "_origin": "ast",
-      "community": 114,
-      "community_name": "vitest",
-      "file_type": "code",
-      "norm_label": "local",
-      "source_file": "src/lib/server/inspection-consent-drafts.test.ts",
-      "source_location": "L6"
-    },
-    {
       "id": "src_lib_server_queue",
       "label": "queue.ts",
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "queue.ts",
       "source_file": "src/lib/server/queue.ts",
@@ -7888,7 +8099,7 @@
       "label": "queue-audio.test.ts",
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "queue-audio.test.ts",
       "source_file": "src/lib/server/queue-audio.test.ts",
@@ -7899,32 +8110,10 @@
       "label": "local",
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "local",
       "source_file": "src/lib/server/queue-audio.test.ts",
-      "source_location": "L8"
-    },
-    {
-      "id": "src_lib_server_queue_desk_test",
-      "label": "queue-desk.test.ts",
-      "_origin": "ast",
-      "community": 114,
-      "community_name": "vitest",
-      "file_type": "code",
-      "norm_label": "queue-desk.test.ts",
-      "source_file": "src/lib/server/queue-desk.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_queue_desk_test_local",
-      "label": "local",
-      "_origin": "ast",
-      "community": 114,
-      "community_name": "vitest",
-      "file_type": "code",
-      "norm_label": "local",
-      "source_file": "src/lib/server/queue-desk.test.ts",
       "source_location": "L8"
     },
     {
@@ -7932,7 +8121,7 @@
       "label": "queue-display.test.ts",
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "queue-display.test.ts",
       "source_file": "src/lib/server/queue-display.test.ts",
@@ -7943,7 +8132,7 @@
       "label": "local",
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "local",
       "source_file": "src/lib/server/queue-display.test.ts",
@@ -7954,7 +8143,7 @@
       "label": "queue-summary.test.ts",
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "queue-summary.test.ts",
       "source_file": "src/lib/server/queue-summary.test.ts",
@@ -7965,7 +8154,7 @@
       "label": "local",
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "local",
       "source_file": "src/lib/server/queue-summary.test.ts",
@@ -7976,66 +8165,176 @@
       "label": "queue.test.ts",
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "queue.test.ts",
       "source_file": "src/lib/server/queue.test.ts",
       "source_location": "L1"
     },
     {
-      "id": "src_lib_server_session_cancellation_test",
-      "label": "session-cancellation.test.ts",
+      "id": "src_lib_server_test_ticket_cleanup",
+      "label": "test-ticket-cleanup.ts",
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
-      "norm_label": "session-cancellation.test.ts",
-      "source_file": "src/lib/server/session-cancellation.test.ts",
+      "norm_label": "test-ticket-cleanup.ts",
+      "source_file": "src/lib/server/test-ticket-cleanup.ts",
       "source_location": "L1"
     },
     {
-      "id": "src_lib_server_session_cancellation_test_jpeg",
-      "label": "jpeg",
+      "id": "src_lib_server_test_ticket_cleanup_test",
+      "label": "test-ticket-cleanup.test.ts",
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
-      "norm_label": "jpeg",
-      "source_file": "src/lib/server/session-cancellation.test.ts",
-      "source_location": "L19"
+      "norm_label": "test-ticket-cleanup.test.ts",
+      "source_file": "src/lib/server/test-ticket-cleanup.test.ts",
+      "source_location": "L1"
     },
     {
-      "id": "src_lib_server_session_cancellation_test_local",
+      "id": "src_lib_server_test_ticket_cleanup_test_local",
       "label": "local",
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "code",
       "norm_label": "local",
-      "source_file": "src/lib/server/session-cancellation.test.ts",
-      "source_location": "L18"
+      "source_file": "src/lib/server/test-ticket-cleanup.test.ts",
+      "source_location": "L7"
     },
     {
       "id": "ref_vitest",
       "label": "vitest",
       "_origin": "ast",
       "community": 114,
-      "community_name": "vitest",
+      "community_name": "graphql.queue.test.ts",
       "file_type": "concept",
       "norm_label": "vitest",
       "source_file": "package.json",
       "source_location": "L30"
     },
     {
-      "id": "src_routes_api_graphql_server",
-      "label": "graphql/+server.ts",
+      "id": "package_devdependencies",
+      "label": "devDependencies",
       "_origin": "ast",
       "community": 115,
-      "community_name": "graphql/+server.ts",
+      "community_name": "devDependencies",
       "file_type": "code",
-      "norm_label": "graphql/+server.ts",
-      "source_file": "src/routes/api/graphql/+server.ts",
-      "source_location": "L1"
+      "norm_label": "devdependencies",
+      "source_file": "package.json",
+      "source_location": "L20"
+    },
+    {
+      "id": "package_devdependencies_svelte",
+      "label": "svelte",
+      "_origin": "ast",
+      "community": 115,
+      "community_name": "devDependencies",
+      "file_type": "code",
+      "norm_label": "svelte",
+      "source_file": "package.json",
+      "source_location": "L26"
+    },
+    {
+      "id": "package_devdependencies_svelte_check",
+      "label": "svelte-check",
+      "_origin": "ast",
+      "community": 115,
+      "community_name": "devDependencies",
+      "file_type": "code",
+      "norm_label": "svelte-check",
+      "source_file": "package.json",
+      "source_location": "L27"
+    },
+    {
+      "id": "package_devdependencies_sveltejs_adapter_auto",
+      "label": "@sveltejs/adapter-auto",
+      "_origin": "ast",
+      "community": 115,
+      "community_name": "devDependencies",
+      "file_type": "code",
+      "norm_label": "@sveltejs/adapter-auto",
+      "source_file": "package.json",
+      "source_location": "L21"
+    },
+    {
+      "id": "package_devdependencies_sveltejs_adapter_node",
+      "label": "@sveltejs/adapter-node",
+      "_origin": "ast",
+      "community": 115,
+      "community_name": "devDependencies",
+      "file_type": "code",
+      "norm_label": "@sveltejs/adapter-node",
+      "source_file": "package.json",
+      "source_location": "L22"
+    },
+    {
+      "id": "package_devdependencies_sveltejs_kit",
+      "label": "@sveltejs/kit",
+      "_origin": "ast",
+      "community": 115,
+      "community_name": "devDependencies",
+      "file_type": "code",
+      "norm_label": "@sveltejs/kit",
+      "source_file": "package.json",
+      "source_location": "L23"
+    },
+    {
+      "id": "package_devdependencies_sveltejs_vite_plugin_svelte",
+      "label": "@sveltejs/vite-plugin-svelte",
+      "_origin": "ast",
+      "community": 115,
+      "community_name": "devDependencies",
+      "file_type": "code",
+      "norm_label": "@sveltejs/vite-plugin-svelte",
+      "source_file": "package.json",
+      "source_location": "L24"
+    },
+    {
+      "id": "package_devdependencies_types_pg",
+      "label": "@types/pg",
+      "_origin": "ast",
+      "community": 115,
+      "community_name": "devDependencies",
+      "file_type": "code",
+      "norm_label": "@types/pg",
+      "source_file": "package.json",
+      "source_location": "L25"
+    },
+    {
+      "id": "package_devdependencies_typescript",
+      "label": "typescript",
+      "_origin": "ast",
+      "community": 115,
+      "community_name": "devDependencies",
+      "file_type": "code",
+      "norm_label": "typescript",
+      "source_file": "package.json",
+      "source_location": "L28"
+    },
+    {
+      "id": "package_devdependencies_vite",
+      "label": "vite",
+      "_origin": "ast",
+      "community": 115,
+      "community_name": "devDependencies",
+      "file_type": "code",
+      "norm_label": "vite",
+      "source_file": "package.json",
+      "source_location": "L29"
+    },
+    {
+      "id": "package_devdependencies_vitest",
+      "label": "vitest",
+      "_origin": "ast",
+      "community": 115,
+      "community_name": "devDependencies",
+      "file_type": "code",
+      "norm_label": "vitest",
+      "source_file": "package.json",
+      "source_location": "L30"
     },
     {
       "id": "scripts_test_customer_confirmation_ui",
@@ -8082,6 +8381,17 @@
       "source_location": "L15"
     },
     {
+      "id": "src_lib_server_auth_auth",
+      "label": "auth",
+      "_origin": "ast",
+      "community": 117,
+      "community_name": "authPool",
+      "file_type": "code",
+      "norm_label": "auth",
+      "source_file": "src/lib/server/auth.ts",
+      "source_location": "L10"
+    },
+    {
       "id": "src_lib_server_auth_authpool",
       "label": "authPool",
       "_origin": "ast",
@@ -8113,6 +8423,61 @@
       "norm_label": "islocal",
       "source_file": "src/lib/server/auth.test.ts",
       "source_location": "L6"
+    },
+    {
+      "id": "src_lib_server_inspection_consent_drafts_test",
+      "label": "inspection-consent-drafts.test.ts",
+      "_origin": "ast",
+      "community": 117,
+      "community_name": "authPool",
+      "file_type": "code",
+      "norm_label": "inspection-consent-drafts.test.ts",
+      "source_file": "src/lib/server/inspection-consent-drafts.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_inspection_consent_drafts_test_local",
+      "label": "local",
+      "_origin": "ast",
+      "community": 117,
+      "community_name": "authPool",
+      "file_type": "code",
+      "norm_label": "local",
+      "source_file": "src/lib/server/inspection-consent-drafts.test.ts",
+      "source_location": "L6"
+    },
+    {
+      "id": "src_lib_server_kiosk_logout_test",
+      "label": "kiosk-logout.test.ts",
+      "_origin": "ast",
+      "community": 117,
+      "community_name": "authPool",
+      "file_type": "code",
+      "norm_label": "kiosk-logout.test.ts",
+      "source_file": "src/lib/server/kiosk-logout.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_kiosk_logout_test_issuedtickets",
+      "label": "issuedTickets",
+      "_origin": "ast",
+      "community": 117,
+      "community_name": "authPool",
+      "file_type": "code",
+      "norm_label": "issuedtickets",
+      "source_file": "src/lib/server/kiosk-logout.test.ts",
+      "source_location": "L13"
+    },
+    {
+      "id": "src_lib_server_kiosk_logout_test_local",
+      "label": "local",
+      "_origin": "ast",
+      "community": 117,
+      "community_name": "authPool",
+      "file_type": "code",
+      "norm_label": "local",
+      "source_file": "src/lib/server/kiosk-logout.test.ts",
+      "source_location": "L10"
     },
     {
       "id": "src_lib_server_manual_stock_test",
@@ -8181,25 +8546,25 @@
       "source_location": "L1"
     },
     {
-      "id": "src_routes_api_reference_prices_server",
-      "label": "reference-prices/+server.ts",
+      "id": "src_routes_kios_request_server",
+      "label": "request/+server.ts",
       "_origin": "ast",
       "community": 117,
       "community_name": "authPool",
       "file_type": "code",
-      "norm_label": "reference-prices/+server.ts",
-      "source_file": "src/routes/api/reference-prices/+server.ts",
+      "norm_label": "request/+server.ts",
+      "source_file": "src/routes/kios/request/+server.ts",
       "source_location": "L1"
     },
     {
-      "id": "src_routes_page_server",
-      "label": "routes/+page.server.ts",
+      "id": "src_routes_kios_state_server",
+      "label": "kios/state/+server.ts",
       "_origin": "ast",
       "community": 117,
       "community_name": "authPool",
       "file_type": "code",
-      "norm_label": "routes/+page.server.ts",
-      "source_file": "src/routes/+page.server.ts",
+      "norm_label": "kios/state/+server.ts",
+      "source_file": "src/routes/kios/state/+server.ts",
       "source_location": "L1"
     },
     {
@@ -8212,28 +8577,6 @@
       "file_type": "code",
       "norm_label": "./$types",
       "source_file": "src/routes/pelanggan/$types"
-    },
-    {
-      "id": "src_lib_customer_inspection",
-      "label": "customer-inspection.ts",
-      "_origin": "ast",
-      "community": 118,
-      "community_name": "routes/pelanggan/+page.svelte",
-      "file_type": "code",
-      "norm_label": "customer-inspection.ts",
-      "source_file": "src/lib/customer-inspection.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_customer_inspection_test",
-      "label": "customer-inspection.test.ts",
-      "_origin": "ast",
-      "community": 118,
-      "community_name": "routes/pelanggan/+page.svelte",
-      "file_type": "code",
-      "norm_label": "customer-inspection.test.ts",
-      "source_file": "src/lib/customer-inspection.test.ts",
-      "source_location": "L1"
     },
     {
       "id": "src_routes_pelanggan_page",
@@ -8409,6 +8752,17 @@
       "file_type": "code",
       "norm_label": "waitingbarwidth.test.ts",
       "source_file": "src/routes/admin/waitingBarWidth.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_admin_financesummary",
+      "label": "FinanceSummary.svelte",
+      "_origin": "ast",
+      "community": 121,
+      "community_name": "call-highlight.ts",
+      "file_type": "code",
+      "norm_label": "financesummary.svelte",
+      "source_file": "src/routes/admin/FinanceSummary.svelte",
       "source_location": "L1"
     },
     {
@@ -8621,26 +8975,180 @@
       "source_location": "L1"
     },
     {
-      "id": "src_routes_admin_adminactiveservices",
-      "label": "AdminActiveServices.svelte",
+      "id": "kiosk_logam_mulia_png",
+      "label": "#lib/assets/kiosk-logam-mulia.png",
       "_origin": "ast",
-      "community": 123,
-      "community_name": "lib/service-stage.ts",
+      "community": 124,
+      "community_name": "kios/+page.svelte",
+      "confidence": "EXTRACTED",
       "file_type": "code",
-      "norm_label": "adminactiveservices.svelte",
-      "source_file": "src/routes/admin/AdminActiveServices.svelte",
+      "norm_label": "#lib/assets/kiosk-logam-mulia.png",
+      "source_file": "#lib/assets/kiosk-logam-mulia.png"
+    },
+    {
+      "id": "kiosk_perhiasan_png",
+      "label": "#lib/assets/kiosk-perhiasan.png",
+      "_origin": "ast",
+      "community": 124,
+      "community_name": "kios/+page.svelte",
+      "confidence": "EXTRACTED",
+      "file_type": "code",
+      "norm_label": "#lib/assets/kiosk-perhiasan.png",
+      "source_file": "#lib/assets/kiosk-perhiasan.png"
+    },
+    {
+      "id": "queueicon_svelte",
+      "label": "#lib/QueueIcon.svelte",
+      "_origin": "ast",
+      "community": 124,
+      "community_name": "kios/+page.svelte",
+      "confidence": "EXTRACTED",
+      "file_type": "code",
+      "norm_label": "#lib/queueicon.svelte",
+      "source_file": "#lib/QueueIcon.svelte"
+    },
+    {
+      "id": "src_lib_passwordinput",
+      "label": "lib/PasswordInput.svelte",
+      "_origin": "ast",
+      "community": 124,
+      "community_name": "kios/+page.svelte",
+      "file_type": "code",
+      "norm_label": "lib/passwordinput.svelte",
+      "source_file": "src/lib/PasswordInput.svelte",
       "source_location": "L1"
     },
     {
-      "id": "src_routes_admin_antrean_servicestage",
-      "label": "ServiceStage.svelte",
+      "id": "src_routes_kios_page",
+      "label": "kios/+page.svelte",
       "_origin": "ast",
-      "community": 123,
-      "community_name": "lib/service-stage.ts",
+      "community": 124,
+      "community_name": "kios/+page.svelte",
       "file_type": "code",
-      "norm_label": "servicestage.svelte",
-      "source_file": "src/routes/admin/antrean/ServiceStage.svelte",
+      "norm_label": "kios/+page.svelte",
+      "source_file": "src/routes/kios/+page.svelte",
       "source_location": "L1"
+    },
+    {
+      "id": "src_routes_tv_page",
+      "label": "tv/+page.svelte",
+      "_origin": "ast",
+      "community": 124,
+      "community_name": "kios/+page.svelte",
+      "file_type": "code",
+      "norm_label": "tv/+page.svelte",
+      "source_file": "src/routes/tv/+page.svelte",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_tv_queueaudio",
+      "label": "QueueAudio.svelte",
+      "_origin": "ast",
+      "community": 124,
+      "community_name": "kios/+page.svelte",
+      "file_type": "code",
+      "norm_label": "queueaudio.svelte",
+      "source_file": "src/routes/tv/QueueAudio.svelte",
+      "source_location": "L1"
+    },
+    {
+      "id": "package_scripts",
+      "label": "scripts",
+      "_origin": "ast",
+      "community": 125,
+      "community_name": "scripts",
+      "file_type": "code",
+      "norm_label": "scripts",
+      "source_file": "package.json",
+      "source_location": "L10"
+    },
+    {
+      "id": "package_scripts_build",
+      "label": "build",
+      "_origin": "ast",
+      "community": 125,
+      "community_name": "scripts",
+      "file_type": "code",
+      "norm_label": "build",
+      "source_file": "package.json",
+      "source_location": "L12"
+    },
+    {
+      "id": "package_scripts_check",
+      "label": "check",
+      "_origin": "ast",
+      "community": 125,
+      "community_name": "scripts",
+      "file_type": "code",
+      "norm_label": "check",
+      "source_file": "package.json",
+      "source_location": "L15"
+    },
+    {
+      "id": "package_scripts_check_watch",
+      "label": "check:watch",
+      "_origin": "ast",
+      "community": 125,
+      "community_name": "scripts",
+      "file_type": "code",
+      "norm_label": "check:watch",
+      "source_file": "package.json",
+      "source_location": "L16"
+    },
+    {
+      "id": "package_scripts_dev",
+      "label": "dev",
+      "_origin": "ast",
+      "community": 125,
+      "community_name": "scripts",
+      "file_type": "code",
+      "norm_label": "dev",
+      "source_file": "package.json",
+      "source_location": "L11"
+    },
+    {
+      "id": "package_scripts_prepare",
+      "label": "prepare",
+      "_origin": "ast",
+      "community": 125,
+      "community_name": "scripts",
+      "file_type": "code",
+      "norm_label": "prepare",
+      "source_file": "package.json",
+      "source_location": "L14"
+    },
+    {
+      "id": "package_scripts_preview",
+      "label": "preview",
+      "_origin": "ast",
+      "community": 125,
+      "community_name": "scripts",
+      "file_type": "code",
+      "norm_label": "preview",
+      "source_file": "package.json",
+      "source_location": "L13"
+    },
+    {
+      "id": "package_scripts_seed_local_accounts",
+      "label": "seed:local-accounts",
+      "_origin": "ast",
+      "community": 125,
+      "community_name": "scripts",
+      "file_type": "code",
+      "norm_label": "seed:local-accounts",
+      "source_file": "package.json",
+      "source_location": "L18"
+    },
+    {
+      "id": "package_scripts_test_db",
+      "label": "test:db",
+      "_origin": "ast",
+      "community": 125,
+      "community_name": "scripts",
+      "file_type": "code",
+      "norm_label": "test:db",
+      "source_file": "package.json",
+      "source_location": "L17"
     },
     {
       "id": "src_routes_admin_pembayaran_id_invoice_types",
@@ -8718,6 +9226,83 @@
       "norm_label": "market_price_snapshots_latest",
       "source_file": "migrations/052_market_price_snapshots.sql",
       "source_location": "L18"
+    },
+    {
+      "id": "scripts_create_first_admin",
+      "label": "create-first-admin.mjs",
+      "_origin": "ast",
+      "community": 129,
+      "community_name": "better-auth",
+      "file_type": "code",
+      "norm_label": "create-first-admin.mjs",
+      "source_file": "scripts/create-first-admin.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_create_first_admin_name_email",
+      "label": "[name, email]",
+      "_origin": "ast",
+      "community": 129,
+      "community_name": "better-auth",
+      "file_type": "code",
+      "norm_label": "[name, email]",
+      "source_file": "scripts/create-first-admin.mjs",
+      "source_location": "L6"
+    },
+    {
+      "id": "scripts_create_first_admin_pool",
+      "label": "pool",
+      "_origin": "ast",
+      "community": 129,
+      "community_name": "better-auth",
+      "file_type": "code",
+      "norm_label": "pool",
+      "source_file": "scripts/create-first-admin.mjs",
+      "source_location": "L14"
+    },
+    {
+      "id": "scripts_create_first_admin_target",
+      "label": "target",
+      "_origin": "ast",
+      "community": 129,
+      "community_name": "better-auth",
+      "file_type": "code",
+      "norm_label": "target",
+      "source_file": "scripts/create-first-admin.mjs",
+      "source_location": "L8"
+    },
+    {
+      "id": "scripts_setup_kiosk_ui_test",
+      "label": "setup-kiosk-ui-test.mjs",
+      "_origin": "ast",
+      "community": 129,
+      "community_name": "better-auth",
+      "file_type": "code",
+      "norm_label": "setup-kiosk-ui-test.mjs",
+      "source_file": "scripts/setup-kiosk-ui-test.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_setup_kiosk_ui_test_pool",
+      "label": "pool",
+      "_origin": "ast",
+      "community": 129,
+      "community_name": "better-auth",
+      "file_type": "code",
+      "norm_label": "pool",
+      "source_file": "scripts/setup-kiosk-ui-test.mjs",
+      "source_location": "L7"
+    },
+    {
+      "id": "ref_better_auth",
+      "label": "better-auth",
+      "_origin": "ast",
+      "community": 129,
+      "community_name": "better-auth",
+      "file_type": "concept",
+      "norm_label": "better-auth",
+      "source_file": "package.json",
+      "source_location": "L33"
     },
     {
       "id": "migrations_001_queue",
@@ -8918,6 +9503,182 @@
       "source_location": "L1"
     },
     {
+      "id": "src_lib_customer_inspection",
+      "label": "customer-inspection.ts",
+      "_origin": "ast",
+      "community": 130,
+      "community_name": "customer-inspection.ts",
+      "file_type": "code",
+      "norm_label": "customer-inspection.ts",
+      "source_file": "src/lib/customer-inspection.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_customer_inspection_test",
+      "label": "customer-inspection.test.ts",
+      "_origin": "ast",
+      "community": 130,
+      "community_name": "customer-inspection.ts",
+      "file_type": "code",
+      "norm_label": "customer-inspection.test.ts",
+      "source_file": "src/lib/customer-inspection.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "package_dependencies",
+      "label": "dependencies",
+      "_origin": "ast",
+      "community": 131,
+      "community_name": "dependencies",
+      "file_type": "code",
+      "norm_label": "dependencies",
+      "source_file": "package.json",
+      "source_location": "L32"
+    },
+    {
+      "id": "package_dependencies_better_auth",
+      "label": "better-auth",
+      "_origin": "ast",
+      "community": 131,
+      "community_name": "dependencies",
+      "file_type": "code",
+      "norm_label": "better-auth",
+      "source_file": "package.json",
+      "source_location": "L33"
+    },
+    {
+      "id": "package_dependencies_dataloader",
+      "label": "dataloader",
+      "_origin": "ast",
+      "community": 131,
+      "community_name": "dependencies",
+      "file_type": "code",
+      "norm_label": "dataloader",
+      "source_file": "package.json",
+      "source_location": "L34"
+    },
+    {
+      "id": "package_dependencies_graphql",
+      "label": "graphql",
+      "_origin": "ast",
+      "community": 131,
+      "community_name": "dependencies",
+      "file_type": "code",
+      "norm_label": "graphql",
+      "source_file": "package.json",
+      "source_location": "L35"
+    },
+    {
+      "id": "package_dependencies_graphql_yoga",
+      "label": "graphql-yoga",
+      "_origin": "ast",
+      "community": 131,
+      "community_name": "dependencies",
+      "file_type": "code",
+      "norm_label": "graphql-yoga",
+      "source_file": "package.json",
+      "source_location": "L36"
+    },
+    {
+      "id": "package_dependencies_pg",
+      "label": "pg",
+      "_origin": "ast",
+      "community": 131,
+      "community_name": "dependencies",
+      "file_type": "code",
+      "norm_label": "pg",
+      "source_file": "package.json",
+      "source_location": "L37"
+    },
+    {
+      "id": "scripts_seed_local_test_accounts",
+      "label": "seed-local-test-accounts.mjs",
+      "_origin": "ast",
+      "community": 132,
+      "community_name": "seed-local-test-accounts.mjs",
+      "file_type": "code",
+      "norm_label": "seed-local-test-accounts.mjs",
+      "source_file": "scripts/seed-local-test-accounts.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_seed_local_test_accounts_accounts",
+      "label": "accounts",
+      "_origin": "ast",
+      "community": 132,
+      "community_name": "seed-local-test-accounts.mjs",
+      "file_type": "code",
+      "norm_label": "accounts",
+      "source_file": "scripts/seed-local-test-accounts.mjs",
+      "source_location": "L16"
+    },
+    {
+      "id": "scripts_seed_local_test_accounts_file",
+      "label": "file",
+      "_origin": "ast",
+      "community": 132,
+      "community_name": "seed-local-test-accounts.mjs",
+      "file_type": "code",
+      "norm_label": "file",
+      "source_file": "scripts/seed-local-test-accounts.mjs",
+      "source_location": "L13"
+    },
+    {
+      "id": "scripts_seed_local_test_accounts_pool",
+      "label": "pool",
+      "_origin": "ast",
+      "community": 132,
+      "community_name": "seed-local-test-accounts.mjs",
+      "file_type": "code",
+      "norm_label": "pool",
+      "source_file": "scripts/seed-local-test-accounts.mjs",
+      "source_location": "L25"
+    },
+    {
+      "id": "src_routes_tv_price_rotation",
+      "label": "price-rotation.ts",
+      "_origin": "ast",
+      "community": 133,
+      "community_name": "price-timing.test.ts",
+      "file_type": "code",
+      "norm_label": "price-rotation.ts",
+      "source_file": "src/routes/tv/price-rotation.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_tv_price_rotation_test",
+      "label": "price-rotation.test.ts",
+      "_origin": "ast",
+      "community": 133,
+      "community_name": "price-timing.test.ts",
+      "file_type": "code",
+      "norm_label": "price-rotation.test.ts",
+      "source_file": "src/routes/tv/price-rotation.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_tv_price_timing_test",
+      "label": "price-timing.test.ts",
+      "_origin": "ast",
+      "community": 133,
+      "community_name": "price-timing.test.ts",
+      "file_type": "code",
+      "norm_label": "price-timing.test.ts",
+      "source_file": "src/routes/tv/price-timing.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "ref_typescript",
+      "label": "typescript",
+      "_origin": "ast",
+      "community": 133,
+      "community_name": "price-timing.test.ts",
+      "file_type": "concept",
+      "norm_label": "typescript",
+      "source_file": "package.json",
+      "source_location": "L28"
+    },
+    {
       "id": "docs_sveltekit_scaffold",
       "label": "sveltekit-scaffold.md",
       "_origin": "ast",
@@ -9034,17 +9795,6 @@
       "source_location": "L1"
     },
     {
-      "id": "src_routes_admin_pembayaran_id_invoice_page_server",
-      "label": "invoice/+page.server.ts",
-      "_origin": "ast",
-      "community": 15,
-      "community_name": "@sveltejs/kit",
-      "file_type": "code",
-      "norm_label": "invoice/+page.server.ts",
-      "source_file": "src/routes/admin/pembayaran/[id]/invoice/+page.server.ts",
-      "source_location": "L1"
-    },
-    {
       "id": "src_routes_admin_pembayaran_page_server",
       "label": "pembayaran/+page.server.ts",
       "_origin": "ast",
@@ -9108,6 +9858,39 @@
       "file_type": "code",
       "norm_label": "queue-display/+server.ts",
       "source_file": "src/routes/api/queue-display/+server.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_api_reference_prices_server",
+      "label": "reference-prices/+server.ts",
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "@sveltejs/kit",
+      "file_type": "code",
+      "norm_label": "reference-prices/+server.ts",
+      "source_file": "src/routes/api/reference-prices/+server.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_kios_page_server",
+      "label": "kios/+page.server.ts",
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "@sveltejs/kit",
+      "file_type": "code",
+      "norm_label": "kios/+page.server.ts",
+      "source_file": "src/routes/kios/+page.server.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_page_server",
+      "label": "routes/+page.server.ts",
+      "_origin": "ast",
+      "community": 15,
+      "community_name": "@sveltejs/kit",
+      "file_type": "code",
+      "norm_label": "routes/+page.server.ts",
+      "source_file": "src/routes/+page.server.ts",
       "source_location": "L1"
     },
     {
@@ -9464,6 +10247,17 @@
       "source_location": "L25"
     },
     {
+      "id": "src_lib_server_market_prices_months",
+      "label": "months",
+      "_origin": "ast",
+      "community": 22,
+      "community_name": "market-prices.ts",
+      "file_type": "code",
+      "norm_label": "months",
+      "source_file": "src/lib/server/market-prices.ts",
+      "source_location": "L62"
+    },
+    {
       "id": "src_lib_server_market_prices_test",
       "label": "market-prices.test.ts",
       "_origin": "ast",
@@ -9483,7 +10277,7 @@
       "file_type": "code",
       "norm_label": "local",
       "source_file": "src/lib/server/market-prices.test.ts",
-      "source_location": "L89"
+      "source_location": "L109"
     },
     {
       "id": "src_lib_server_market_prices_test_metalprice",
@@ -10896,50 +11690,6 @@
       "source_location": "L2"
     },
     {
-      "id": "scripts_create_first_admin",
-      "label": "create-first-admin.mjs",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "create-first-admin.mjs",
-      "source_file": "scripts/create-first-admin.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_create_first_admin_name_email",
-      "label": "[name, email]",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "[name, email]",
-      "source_file": "scripts/create-first-admin.mjs",
-      "source_location": "L6"
-    },
-    {
-      "id": "scripts_create_first_admin_pool",
-      "label": "pool",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "pool",
-      "source_file": "scripts/create-first-admin.mjs",
-      "source_location": "L14"
-    },
-    {
-      "id": "scripts_create_first_admin_target",
-      "label": "target",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "target",
-      "source_file": "scripts/create-first-admin.mjs",
-      "source_location": "L8"
-    },
-    {
       "id": "scripts_generate_auth_migration",
       "label": "generate-auth-migration.mjs",
       "_origin": "ast",
@@ -11004,72 +11754,6 @@
       "norm_label": "target",
       "source_file": "scripts/migrate-production.mjs",
       "source_location": "L5"
-    },
-    {
-      "id": "scripts_seed_local_test_accounts",
-      "label": "seed-local-test-accounts.mjs",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "seed-local-test-accounts.mjs",
-      "source_file": "scripts/seed-local-test-accounts.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_seed_local_test_accounts_accounts",
-      "label": "accounts",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "accounts",
-      "source_file": "scripts/seed-local-test-accounts.mjs",
-      "source_location": "L16"
-    },
-    {
-      "id": "scripts_seed_local_test_accounts_file",
-      "label": "file",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "file",
-      "source_file": "scripts/seed-local-test-accounts.mjs",
-      "source_location": "L13"
-    },
-    {
-      "id": "scripts_seed_local_test_accounts_pool",
-      "label": "pool",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "pool",
-      "source_file": "scripts/seed-local-test-accounts.mjs",
-      "source_location": "L25"
-    },
-    {
-      "id": "scripts_setup_kiosk_ui_test",
-      "label": "setup-kiosk-ui-test.mjs",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "setup-kiosk-ui-test.mjs",
-      "source_file": "scripts/setup-kiosk-ui-test.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_setup_kiosk_ui_test_pool",
-      "label": "pool",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "code",
-      "norm_label": "pool",
-      "source_file": "scripts/setup-kiosk-ui-test.mjs",
-      "source_location": "L7"
     },
     {
       "id": "scripts_test_db",
@@ -11213,17 +11897,6 @@
       "norm_label": "headers",
       "source_file": "src/routes/api/portrait-videos/+server.ts",
       "source_location": "L12"
-    },
-    {
-      "id": "ref_better_auth",
-      "label": "better-auth",
-      "_origin": "ast",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "file_type": "concept",
-      "norm_label": "better-auth",
-      "source_file": "package.json",
-      "source_location": "L33"
     },
     {
       "id": "migrations_002_auth",
@@ -11424,193 +12097,6 @@
       "source_location": "L1"
     },
     {
-      "id": "package_dependencies",
-      "label": "dependencies",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "dependencies",
-      "source_file": "package.json",
-      "source_location": "L32"
-    },
-    {
-      "id": "package_dependencies_better_auth",
-      "label": "better-auth",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "better-auth",
-      "source_file": "package.json",
-      "source_location": "L33"
-    },
-    {
-      "id": "package_dependencies_dataloader",
-      "label": "dataloader",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "dataloader",
-      "source_file": "package.json",
-      "source_location": "L34"
-    },
-    {
-      "id": "package_dependencies_graphql",
-      "label": "graphql",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "graphql",
-      "source_file": "package.json",
-      "source_location": "L35"
-    },
-    {
-      "id": "package_dependencies_graphql_yoga",
-      "label": "graphql-yoga",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "graphql-yoga",
-      "source_file": "package.json",
-      "source_location": "L36"
-    },
-    {
-      "id": "package_dependencies_pg",
-      "label": "pg",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "pg",
-      "source_file": "package.json",
-      "source_location": "L37"
-    },
-    {
-      "id": "package_devdependencies",
-      "label": "devDependencies",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "devdependencies",
-      "source_file": "package.json",
-      "source_location": "L20"
-    },
-    {
-      "id": "package_devdependencies_svelte",
-      "label": "svelte",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "svelte",
-      "source_file": "package.json",
-      "source_location": "L26"
-    },
-    {
-      "id": "package_devdependencies_svelte_check",
-      "label": "svelte-check",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "svelte-check",
-      "source_file": "package.json",
-      "source_location": "L27"
-    },
-    {
-      "id": "package_devdependencies_sveltejs_adapter_auto",
-      "label": "@sveltejs/adapter-auto",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "@sveltejs/adapter-auto",
-      "source_file": "package.json",
-      "source_location": "L21"
-    },
-    {
-      "id": "package_devdependencies_sveltejs_adapter_node",
-      "label": "@sveltejs/adapter-node",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "@sveltejs/adapter-node",
-      "source_file": "package.json",
-      "source_location": "L22"
-    },
-    {
-      "id": "package_devdependencies_sveltejs_kit",
-      "label": "@sveltejs/kit",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "@sveltejs/kit",
-      "source_file": "package.json",
-      "source_location": "L23"
-    },
-    {
-      "id": "package_devdependencies_sveltejs_vite_plugin_svelte",
-      "label": "@sveltejs/vite-plugin-svelte",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "@sveltejs/vite-plugin-svelte",
-      "source_file": "package.json",
-      "source_location": "L24"
-    },
-    {
-      "id": "package_devdependencies_types_pg",
-      "label": "@types/pg",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "@types/pg",
-      "source_file": "package.json",
-      "source_location": "L25"
-    },
-    {
-      "id": "package_devdependencies_typescript",
-      "label": "typescript",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "typescript",
-      "source_file": "package.json",
-      "source_location": "L28"
-    },
-    {
-      "id": "package_devdependencies_vite",
-      "label": "vite",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "vite",
-      "source_file": "package.json",
-      "source_location": "L29"
-    },
-    {
-      "id": "package_devdependencies_vitest",
-      "label": "vitest",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "vitest",
-      "source_file": "package.json",
-      "source_location": "L30"
-    },
-    {
       "id": "package_imports",
       "label": "imports",
       "_origin": "ast",
@@ -11655,105 +12141,6 @@
       "source_location": "L4"
     },
     {
-      "id": "package_scripts",
-      "label": "scripts",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "scripts",
-      "source_file": "package.json",
-      "source_location": "L10"
-    },
-    {
-      "id": "package_scripts_build",
-      "label": "build",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "build",
-      "source_file": "package.json",
-      "source_location": "L12"
-    },
-    {
-      "id": "package_scripts_check",
-      "label": "check",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "check",
-      "source_file": "package.json",
-      "source_location": "L15"
-    },
-    {
-      "id": "package_scripts_check_watch",
-      "label": "check:watch",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "check:watch",
-      "source_file": "package.json",
-      "source_location": "L16"
-    },
-    {
-      "id": "package_scripts_dev",
-      "label": "dev",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "dev",
-      "source_file": "package.json",
-      "source_location": "L11"
-    },
-    {
-      "id": "package_scripts_prepare",
-      "label": "prepare",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "prepare",
-      "source_file": "package.json",
-      "source_location": "L14"
-    },
-    {
-      "id": "package_scripts_preview",
-      "label": "preview",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "preview",
-      "source_file": "package.json",
-      "source_location": "L13"
-    },
-    {
-      "id": "package_scripts_seed_local_accounts",
-      "label": "seed:local-accounts",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "seed:local-accounts",
-      "source_file": "package.json",
-      "source_location": "L18"
-    },
-    {
-      "id": "package_scripts_test_db",
-      "label": "test:db",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "test:db",
-      "source_file": "package.json",
-      "source_location": "L17"
-    },
-    {
       "id": "package_type",
       "label": "type",
       "_origin": "ast",
@@ -11774,39 +12161,6 @@
       "norm_label": "version",
       "source_file": "package.json",
       "source_location": "L3"
-    },
-    {
-      "id": "src_routes_tv_price_rotation",
-      "label": "price-rotation.ts",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "price-rotation.ts",
-      "source_file": "src/routes/tv/price-rotation.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_tv_price_rotation_test",
-      "label": "price-rotation.test.ts",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "price-rotation.test.ts",
-      "source_file": "src/routes/tv/price-rotation.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_tv_price_timing_test",
-      "label": "price-timing.test.ts",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "code",
-      "norm_label": "price-timing.test.ts",
-      "source_file": "src/routes/tv/price-timing.test.ts",
-      "source_location": "L1"
     },
     {
       "id": "vite_config",
@@ -11906,17 +12260,6 @@
       "norm_label": "@types/pg",
       "source_file": "package.json",
       "source_location": "L25"
-    },
-    {
-      "id": "ref_typescript",
-      "label": "typescript",
-      "_origin": "ast",
-      "community": 42,
-      "community_name": "package.json",
-      "file_type": "concept",
-      "norm_label": "typescript",
-      "source_file": "package.json",
-      "source_location": "L28"
     },
     {
       "id": "ref_vite",
@@ -12976,11 +13319,33 @@
       "source_location": "L1"
     },
     {
+      "id": "src_lib_inspection_summary",
+      "label": "inspection-summary.ts",
+      "_origin": "ast",
+      "community": 54,
+      "community_name": "InspectionNotes.svelte",
+      "file_type": "code",
+      "norm_label": "inspection-summary.ts",
+      "source_file": "src/lib/inspection-summary.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_inspection_summary_test",
+      "label": "inspection-summary.test.ts",
+      "_origin": "ast",
+      "community": 54,
+      "community_name": "InspectionNotes.svelte",
+      "file_type": "code",
+      "norm_label": "inspection-summary.test.ts",
+      "source_file": "src/lib/inspection-summary.test.ts",
+      "source_location": "L1"
+    },
+    {
       "id": "src_lib_purity",
       "label": "purity.ts",
       "_origin": "ast",
       "community": 54,
-      "community_name": "pg",
+      "community_name": "InspectionNotes.svelte",
       "file_type": "code",
       "norm_label": "purity.ts",
       "source_file": "src/lib/purity.ts",
@@ -12991,55 +13356,22 @@
       "label": "purity.test.ts",
       "_origin": "ast",
       "community": 54,
-      "community_name": "pg",
+      "community_name": "InspectionNotes.svelte",
       "file_type": "code",
       "norm_label": "purity.test.ts",
       "source_file": "src/lib/purity.test.ts",
       "source_location": "L1"
     },
     {
-      "id": "src_lib_server_inspection",
-      "label": "inspection.ts",
+      "id": "src_routes_admin_antrean_inspectionnotes",
+      "label": "InspectionNotes.svelte",
       "_origin": "ast",
       "community": 54,
-      "community_name": "pg",
+      "community_name": "InspectionNotes.svelte",
       "file_type": "code",
-      "norm_label": "inspection.ts",
-      "source_file": "src/lib/server/inspection.ts",
+      "norm_label": "inspectionnotes.svelte",
+      "source_file": "src/routes/admin/antrean/InspectionNotes.svelte",
       "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_pending_inspections_test",
-      "label": "pending-inspections.test.ts",
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "pg",
-      "file_type": "code",
-      "norm_label": "pending-inspections.test.ts",
-      "source_file": "src/lib/server/pending-inspections.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_pending_inspections_test_local",
-      "label": "local",
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "pg",
-      "file_type": "code",
-      "norm_label": "local",
-      "source_file": "src/lib/server/pending-inspections.test.ts",
-      "source_location": "L8"
-    },
-    {
-      "id": "ref_pg",
-      "label": "pg",
-      "_origin": "ast",
-      "community": 54,
-      "community_name": "pg",
-      "file_type": "concept",
-      "norm_label": "pg",
-      "source_file": "package.json",
-      "source_location": "L37"
     },
     {
       "id": "src_lib_queueicon",
@@ -13132,22 +13464,11 @@
       "source_location": null
     },
     {
-      "id": "src_lib_server_auth_auth",
-      "label": "auth",
-      "_origin": "ast",
-      "community": 58,
-      "community_name": "auth",
-      "file_type": "code",
-      "norm_label": "auth",
-      "source_file": "src/lib/server/auth.ts",
-      "source_location": "L10"
-    },
-    {
       "id": "src_lib_server_customer_profile",
       "label": "customer-profile.ts",
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "customer-profile.ts",
       "source_file": "src/lib/server/customer-profile.ts",
@@ -13158,7 +13479,7 @@
       "label": "customer-profile.test.ts",
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "customer-profile.test.ts",
       "source_file": "src/lib/server/customer-profile.test.ts",
@@ -13169,7 +13490,7 @@
       "label": "local",
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "local",
       "source_file": "src/lib/server/customer-profile.test.ts",
@@ -13180,7 +13501,7 @@
       "label": "customers/+server.ts",
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "customers/+server.ts",
       "source_file": "src/routes/api/customer-identity/customers/+server.ts",
@@ -13191,7 +13512,7 @@
       "label": "headers",
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "headers",
       "source_file": "src/routes/api/customer-identity/customers/+server.ts",
@@ -13202,7 +13523,7 @@
       "label": "erase/+server.ts",
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "erase/+server.ts",
       "source_file": "src/routes/api/customer-identity/erase/+server.ts",
@@ -13213,7 +13534,7 @@
       "label": "headers",
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "headers",
       "source_file": "src/routes/api/customer-identity/erase/+server.ts",
@@ -13224,7 +13545,7 @@
       "label": "search/+server.ts",
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "search/+server.ts",
       "source_file": "src/routes/api/customer-identity/search/+server.ts",
@@ -13235,7 +13556,7 @@
       "label": "headers",
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "headers",
       "source_file": "src/routes/api/customer-identity/search/+server.ts",
@@ -13246,7 +13567,7 @@
       "label": "customer-identity/+server.ts",
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "customer-identity/+server.ts",
       "source_file": "src/routes/api/customer-identity/+server.ts",
@@ -13257,7 +13578,7 @@
       "label": "headers",
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "headers",
       "source_file": "src/routes/api/customer-identity/+server.ts",
@@ -13268,7 +13589,7 @@
       "label": "visits/+server.ts",
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "visits/+server.ts",
       "source_file": "src/routes/api/customer-identity/visits/+server.ts",
@@ -13279,7 +13600,7 @@
       "label": "headers",
       "_origin": "ast",
       "community": 58,
-      "community_name": "auth",
+      "community_name": "customer-profile.test.ts",
       "file_type": "code",
       "norm_label": "headers",
       "source_file": "src/routes/api/customer-identity/visits/+server.ts",
@@ -14100,179 +14421,58 @@
       "source_location": "L15"
     },
     {
-      "id": "kiosk_logam_mulia_png",
-      "label": "#lib/assets/kiosk-logam-mulia.png",
-      "_origin": "ast",
-      "community": 65,
-      "community_name": "svelte",
-      "confidence": "EXTRACTED",
-      "file_type": "code",
-      "norm_label": "#lib/assets/kiosk-logam-mulia.png",
-      "source_file": "#lib/assets/kiosk-logam-mulia.png"
-    },
-    {
-      "id": "kiosk_perhiasan_png",
-      "label": "#lib/assets/kiosk-perhiasan.png",
-      "_origin": "ast",
-      "community": 65,
-      "community_name": "svelte",
-      "confidence": "EXTRACTED",
-      "file_type": "code",
-      "norm_label": "#lib/assets/kiosk-perhiasan.png",
-      "source_file": "#lib/assets/kiosk-perhiasan.png"
-    },
-    {
-      "id": "navigation",
-      "label": "$app/navigation",
-      "_origin": "ast",
-      "community": 65,
-      "community_name": "svelte",
-      "confidence": "EXTRACTED",
-      "file_type": "code",
-      "norm_label": "$app/navigation",
-      "source_file": "$app/navigation"
-    },
-    {
-      "id": "queueicon_svelte",
-      "label": "#lib/QueueIcon.svelte",
-      "_origin": "ast",
-      "community": 65,
-      "community_name": "svelte",
-      "confidence": "EXTRACTED",
-      "file_type": "code",
-      "norm_label": "#lib/queueicon.svelte",
-      "source_file": "#lib/QueueIcon.svelte"
-    },
-    {
       "id": "safar_logo_webp",
       "label": "#lib/assets/safar-logo.webp",
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "confidence": "EXTRACTED",
       "file_type": "code",
       "norm_label": "#lib/assets/safar-logo.webp",
       "source_file": "#lib/assets/safar-logo.webp"
     },
     {
-      "id": "src_routes_admin_types",
-      "label": "./$types",
+      "id": "state",
+      "label": "$app/state",
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "confidence": "EXTRACTED",
       "file_type": "code",
-      "norm_label": "./$types",
-      "source_file": "src/routes/admin/$types"
-    },
-    {
-      "id": "svelte",
-      "label": "svelte",
-      "_origin": "ast",
-      "community": 65,
-      "community_name": "svelte",
-      "confidence": "EXTRACTED",
-      "file_type": "code",
-      "norm_label": "svelte",
-      "source_file": "svelte"
+      "norm_label": "$app/state",
+      "source_file": "$app/state"
     },
     {
       "id": "render",
       "label": "render",
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "file_type": "code",
       "norm_label": "render",
       "source_file": "",
       "source_location": ""
     },
     {
-      "id": "src_lib_passwordinput",
-      "label": "lib/PasswordInput.svelte",
-      "_origin": "ast",
-      "community": 65,
-      "community_name": "svelte",
-      "file_type": "code",
-      "norm_label": "lib/passwordinput.svelte",
-      "source_file": "src/lib/PasswordInput.svelte",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_admin_antrean_queuehistory",
-      "label": "QueueHistory.svelte",
-      "_origin": "ast",
-      "community": 65,
-      "community_name": "svelte",
-      "file_type": "code",
-      "norm_label": "queuehistory.svelte",
-      "source_file": "src/routes/admin/antrean/QueueHistory.svelte",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_admin_antrean_referenceprices",
-      "label": "ReferencePrices.svelte",
-      "_origin": "ast",
-      "community": 65,
-      "community_name": "svelte",
-      "file_type": "code",
-      "norm_label": "referenceprices.svelte",
-      "source_file": "src/routes/admin/antrean/ReferencePrices.svelte",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_admin_financesummary",
-      "label": "FinanceSummary.svelte",
-      "_origin": "ast",
-      "community": 65,
-      "community_name": "svelte",
-      "file_type": "code",
-      "norm_label": "financesummary.svelte",
-      "source_file": "src/routes/admin/FinanceSummary.svelte",
-      "source_location": "L1"
-    },
-    {
       "id": "src_routes_admin_layout",
       "label": "admin/+layout.svelte",
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "file_type": "code",
       "norm_label": "admin/+layout.svelte",
       "source_file": "src/routes/admin/+layout.svelte",
       "source_location": "L1"
     },
     {
-      "id": "src_routes_admin_page",
-      "label": "admin/+page.svelte",
+      "id": "src_routes_admin_pengalihan_sesi_page",
+      "label": "pengalihan-sesi/+page.svelte",
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "file_type": "code",
-      "norm_label": "admin/+page.svelte",
-      "source_file": "src/routes/admin/+page.svelte",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_admin_pendinginspectionsummary",
-      "label": "PendingInspectionSummary.svelte",
-      "_origin": "ast",
-      "community": 65,
-      "community_name": "svelte",
-      "file_type": "code",
-      "norm_label": "pendinginspectionsummary.svelte",
-      "source_file": "src/routes/admin/PendingInspectionSummary.svelte",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_admin_queuesummary",
-      "label": "QueueSummary.svelte",
-      "_origin": "ast",
-      "community": 65,
-      "community_name": "svelte",
-      "file_type": "code",
-      "norm_label": "queuesummary.svelte",
-      "source_file": "src/routes/admin/QueueSummary.svelte",
+      "norm_label": "pengalihan-sesi/+page.svelte",
+      "source_file": "src/routes/admin/pengalihan-sesi/+page.svelte",
       "source_location": "L1"
     },
     {
@@ -14280,62 +14480,84 @@
       "label": "admin/video/+page.svelte",
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "file_type": "code",
       "norm_label": "admin/video/+page.svelte",
       "source_file": "src/routes/admin/video/+page.svelte",
       "source_location": "L1"
     },
     {
-      "id": "src_routes_kios_page",
-      "label": "kios/+page.svelte",
+      "id": "src_routes_error",
+      "label": "+error.svelte",
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "file_type": "code",
-      "norm_label": "kios/+page.svelte",
-      "source_file": "src/routes/kios/+page.svelte",
+      "norm_label": "+error.svelte",
+      "source_file": "src/routes/+error.svelte",
       "source_location": "L1"
     },
     {
-      "id": "src_routes_login_page",
-      "label": "login/+page.svelte",
+      "id": "src_routes_error_adminarea",
+      "label": "adminArea",
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "file_type": "code",
-      "norm_label": "login/+page.svelte",
-      "source_file": "src/routes/login/+page.svelte",
-      "source_location": "L1"
+      "norm_label": "adminarea",
+      "source_file": "src/routes/+error.svelte",
+      "source_location": "L14"
     },
     {
-      "id": "src_routes_tv_page",
-      "label": "tv/+page.svelte",
+      "id": "src_routes_error_message",
+      "label": "message",
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "file_type": "code",
-      "norm_label": "tv/+page.svelte",
-      "source_file": "src/routes/tv/+page.svelte",
-      "source_location": "L1"
+      "norm_label": "message",
+      "source_file": "src/routes/+error.svelte",
+      "source_location": "L7"
     },
     {
-      "id": "src_routes_tv_queueaudio",
-      "label": "QueueAudio.svelte",
+      "id": "src_routes_error_showdashboard",
+      "label": "showDashboard",
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "file_type": "code",
-      "norm_label": "queueaudio.svelte",
-      "source_file": "src/routes/tv/QueueAudio.svelte",
-      "source_location": "L1"
+      "norm_label": "showdashboard",
+      "source_file": "src/routes/+error.svelte",
+      "source_location": "L15"
+    },
+    {
+      "id": "src_routes_error_staffarea",
+      "label": "staffArea",
+      "_origin": "ast",
+      "community": 65,
+      "community_name": "#lib/assets/safar-logo.webp",
+      "file_type": "code",
+      "norm_label": "staffarea",
+      "source_file": "src/routes/+error.svelte",
+      "source_location": "L13"
+    },
+    {
+      "id": "src_routes_error_staffprefixes",
+      "label": "staffPrefixes",
+      "_origin": "ast",
+      "community": 65,
+      "community_name": "#lib/assets/safar-logo.webp",
+      "file_type": "code",
+      "norm_label": "staffprefixes",
+      "source_file": "src/routes/+error.svelte",
+      "source_location": "L12"
     },
     {
       "id": "src_routes_tv_video_page",
       "label": "tv/video/+page.svelte",
       "_origin": "ast",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "file_type": "code",
       "norm_label": "tv/video/+page.svelte",
       "source_file": "src/routes/tv/video/+page.svelte",
@@ -14565,6 +14787,17 @@
       "file_type": "code",
       "norm_label": "desk-day.ts",
       "source_file": "src/lib/server/desk-day.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_inspection_consent_requests",
+      "label": "inspection-consent-requests.ts",
+      "_origin": "ast",
+      "community": 68,
+      "community_name": "customer-confirmations.ts",
+      "file_type": "code",
+      "norm_label": "inspection-consent-requests.ts",
+      "source_file": "src/lib/server/inspection-consent-requests.ts",
       "source_location": "L1"
     },
     {
@@ -14899,7 +15132,7 @@
       "label": "test-login-ui.mjs",
       "_origin": "ast",
       "community": 70,
-      "community_name": "test-transaction-detail-ui.mjs",
+      "community_name": "test-login-ui.mjs",
       "file_type": "code",
       "norm_label": "test-login-ui.mjs",
       "source_file": "scripts/test-login-ui.mjs",
@@ -14910,32 +15143,10 @@
       "label": "base",
       "_origin": "ast",
       "community": 70,
-      "community_name": "test-transaction-detail-ui.mjs",
+      "community_name": "test-login-ui.mjs",
       "file_type": "code",
       "norm_label": "base",
       "source_file": "scripts/test-login-ui.mjs",
-      "source_location": "L5"
-    },
-    {
-      "id": "scripts_test_transaction_detail_ui",
-      "label": "test-transaction-detail-ui.mjs",
-      "_origin": "ast",
-      "community": 70,
-      "community_name": "test-transaction-detail-ui.mjs",
-      "file_type": "code",
-      "norm_label": "test-transaction-detail-ui.mjs",
-      "source_file": "scripts/test-transaction-detail-ui.mjs",
-      "source_location": "L1"
-    },
-    {
-      "id": "scripts_test_transaction_detail_ui_base",
-      "label": "base",
-      "_origin": "ast",
-      "community": 70,
-      "community_name": "test-transaction-detail-ui.mjs",
-      "file_type": "code",
-      "norm_label": "base",
-      "source_file": "scripts/test-transaction-detail-ui.mjs",
       "source_location": "L5"
     },
     {
@@ -14972,17 +15183,6 @@
       "source_location": "L1"
     },
     {
-      "id": "src_lib_server_inspection_consent_requests",
-      "label": "inspection-consent-requests.ts",
-      "_origin": "ast",
-      "community": 71,
-      "community_name": "graphql.ts",
-      "file_type": "code",
-      "norm_label": "inspection-consent-requests.ts",
-      "source_file": "src/lib/server/inspection-consent-requests.ts",
-      "source_location": "L1"
-    },
-    {
       "id": "src_lib_server_manual_stock",
       "label": "manual-stock.ts",
       "_origin": "ast",
@@ -15005,6 +15205,28 @@
       "source_location": "L1"
     },
     {
+      "id": "src_lib_server_queue_desk_test",
+      "label": "queue-desk.test.ts",
+      "_origin": "ast",
+      "community": 71,
+      "community_name": "graphql.ts",
+      "file_type": "code",
+      "norm_label": "queue-desk.test.ts",
+      "source_file": "src/lib/server/queue-desk.test.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_lib_server_queue_desk_test_local",
+      "label": "local",
+      "_origin": "ast",
+      "community": 71,
+      "community_name": "graphql.ts",
+      "file_type": "code",
+      "norm_label": "local",
+      "source_file": "src/lib/server/queue-desk.test.ts",
+      "source_location": "L8"
+    },
+    {
       "id": "src_lib_server_reference_prices",
       "label": "reference-prices.ts",
       "_origin": "ast",
@@ -15024,6 +15246,17 @@
       "file_type": "code",
       "norm_label": "session-transfer.ts",
       "source_file": "src/lib/server/session-transfer.ts",
+      "source_location": "L1"
+    },
+    {
+      "id": "src_routes_api_graphql_server",
+      "label": "graphql/+server.ts",
+      "_origin": "ast",
+      "community": 71,
+      "community_name": "graphql.ts",
+      "file_type": "code",
+      "norm_label": "graphql/+server.ts",
+      "source_file": "src/routes/api/graphql/+server.ts",
       "source_location": "L1"
     },
     {
@@ -15305,28 +15538,6 @@
       "source_location": "L20"
     },
     {
-      "id": "src_lib_inspection_summary",
-      "label": "inspection-summary.ts",
-      "_origin": "ast",
-      "community": 77,
-      "community_name": "session-readonly.ts",
-      "file_type": "code",
-      "norm_label": "inspection-summary.ts",
-      "source_file": "src/lib/inspection-summary.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_inspection_summary_test",
-      "label": "inspection-summary.test.ts",
-      "_origin": "ast",
-      "community": 77,
-      "community_name": "session-readonly.ts",
-      "file_type": "code",
-      "norm_label": "inspection-summary.test.ts",
-      "source_file": "src/lib/inspection-summary.test.ts",
-      "source_location": "L1"
-    },
-    {
       "id": "src_lib_session_readonly",
       "label": "session-readonly.ts",
       "_origin": "ast",
@@ -15360,50 +15571,6 @@
       "source_location": "L5"
     },
     {
-      "id": "src_routes_admin_antrean_inspectionconsenthistory",
-      "label": "InspectionConsentHistory.svelte",
-      "_origin": "ast",
-      "community": 77,
-      "community_name": "session-readonly.ts",
-      "file_type": "code",
-      "norm_label": "inspectionconsenthistory.svelte",
-      "source_file": "src/routes/admin/antrean/InspectionConsentHistory.svelte",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_admin_antrean_inspectionconsentrequest",
-      "label": "InspectionConsentRequest.svelte",
-      "_origin": "ast",
-      "community": 77,
-      "community_name": "session-readonly.ts",
-      "file_type": "code",
-      "norm_label": "inspectionconsentrequest.svelte",
-      "source_file": "src/routes/admin/antrean/InspectionConsentRequest.svelte",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_admin_antrean_inspectionnotes",
-      "label": "InspectionNotes.svelte",
-      "_origin": "ast",
-      "community": 77,
-      "community_name": "session-readonly.ts",
-      "file_type": "code",
-      "norm_label": "inspectionnotes.svelte",
-      "source_file": "src/routes/admin/antrean/InspectionNotes.svelte",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_admin_antrean_itemphotos",
-      "label": "ItemPhotos.svelte",
-      "_origin": "ast",
-      "community": 77,
-      "community_name": "session-readonly.ts",
-      "file_type": "code",
-      "norm_label": "itemphotos.svelte",
-      "source_file": "src/routes/admin/antrean/ItemPhotos.svelte",
-      "source_location": "L1"
-    },
-    {
       "id": "src_routes_admin_antrean_orderdraft",
       "label": "OrderDraft.svelte",
       "_origin": "ast",
@@ -15415,25 +15582,14 @@
       "source_location": "L1"
     },
     {
-      "id": "src_routes_admin_antrean_serviceitems",
-      "label": "ServiceItems.svelte",
+      "id": "src_routes_admin_antrean_servicestage",
+      "label": "ServiceStage.svelte",
       "_origin": "ast",
       "community": 77,
       "community_name": "session-readonly.ts",
       "file_type": "code",
-      "norm_label": "serviceitems.svelte",
-      "source_file": "src/routes/admin/antrean/ServiceItems.svelte",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_admin_antrean_temporarysignednotes",
-      "label": "TemporarySignedNotes.svelte",
-      "_origin": "ast",
-      "community": 77,
-      "community_name": "session-readonly.ts",
-      "file_type": "code",
-      "norm_label": "temporarysignednotes.svelte",
-      "source_file": "src/routes/admin/antrean/TemporarySignedNotes.svelte",
+      "norm_label": "servicestage.svelte",
+      "source_file": "src/routes/admin/antrean/ServiceStage.svelte",
       "source_location": "L1"
     },
     {
@@ -16071,121 +16227,11 @@
       "source_location": "L16"
     },
     {
-      "id": "src_lib_server_graphql_queue_test",
-      "label": "graphql.queue.test.ts",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "graphql.queue.test.ts",
-      "source_file": "src/lib/server/graphql.queue.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_graphql_queue_test_issuedtickets",
-      "label": "issuedTickets",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "issuedtickets",
-      "source_file": "src/lib/server/graphql.queue.test.ts",
-      "source_location": "L25"
-    },
-    {
-      "id": "src_lib_server_graphql_queue_test_local",
-      "label": "local",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "local",
-      "source_file": "src/lib/server/graphql.queue.test.ts",
-      "source_location": "L22"
-    },
-    {
-      "id": "src_lib_server_graphql_queue_test_testdesks",
-      "label": "testDesks",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "testdesks",
-      "source_file": "src/lib/server/graphql.queue.test.ts",
-      "source_location": "L7"
-    },
-    {
-      "id": "src_lib_server_kiosk_logout_test",
-      "label": "kiosk-logout.test.ts",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "kiosk-logout.test.ts",
-      "source_file": "src/lib/server/kiosk-logout.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_kiosk_logout_test_issuedtickets",
-      "label": "issuedTickets",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "issuedtickets",
-      "source_file": "src/lib/server/kiosk-logout.test.ts",
-      "source_location": "L13"
-    },
-    {
-      "id": "src_lib_server_kiosk_logout_test_local",
-      "label": "local",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "local",
-      "source_file": "src/lib/server/kiosk-logout.test.ts",
-      "source_location": "L10"
-    },
-    {
-      "id": "src_lib_server_test_ticket_cleanup",
-      "label": "test-ticket-cleanup.ts",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "test-ticket-cleanup.ts",
-      "source_file": "src/lib/server/test-ticket-cleanup.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_test_ticket_cleanup_test",
-      "label": "test-ticket-cleanup.test.ts",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "test-ticket-cleanup.test.ts",
-      "source_file": "src/lib/server/test-ticket-cleanup.test.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_lib_server_test_ticket_cleanup_test_local",
-      "label": "local",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "local",
-      "source_file": "src/lib/server/test-ticket-cleanup.test.ts",
-      "source_location": "L7"
-    },
-    {
       "id": "src_routes_admin_access_test",
       "label": "access.test.ts",
       "_origin": "ast",
       "community": 89,
-      "community_name": "graphql.queue.test.ts",
+      "community_name": "+layout.server.ts",
       "file_type": "code",
       "norm_label": "access.test.ts",
       "source_file": "src/routes/admin/access.test.ts",
@@ -16196,7 +16242,7 @@
       "label": "event",
       "_origin": "ast",
       "community": 89,
-      "community_name": "graphql.queue.test.ts",
+      "community_name": "+layout.server.ts",
       "file_type": "code",
       "norm_label": "event",
       "source_file": "src/routes/admin/access.test.ts",
@@ -16207,54 +16253,21 @@
       "label": "getSession",
       "_origin": "ast",
       "community": 89,
-      "community_name": "graphql.queue.test.ts",
+      "community_name": "+layout.server.ts",
       "file_type": "code",
       "norm_label": "getsession",
       "source_file": "src/routes/admin/access.test.ts",
       "source_location": "L3"
     },
     {
-      "id": "src_routes_admin_antrean_tiket_id_page_server",
-      "label": "[id]/+page.server.ts",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "[id]/+page.server.ts",
-      "source_file": "src/routes/admin/antrean/tiket/[id]/+page.server.ts",
-      "source_location": "L1"
-    },
-    {
       "id": "src_routes_admin_layout_server",
       "label": "+layout.server.ts",
       "_origin": "ast",
       "community": 89,
-      "community_name": "graphql.queue.test.ts",
+      "community_name": "+layout.server.ts",
       "file_type": "code",
       "norm_label": "+layout.server.ts",
       "source_file": "src/routes/admin/+layout.server.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_kios_page_server",
-      "label": "kios/+page.server.ts",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "kios/+page.server.ts",
-      "source_file": "src/routes/kios/+page.server.ts",
-      "source_location": "L1"
-    },
-    {
-      "id": "src_routes_kios_request_server",
-      "label": "request/+server.ts",
-      "_origin": "ast",
-      "community": 89,
-      "community_name": "graphql.queue.test.ts",
-      "file_type": "code",
-      "norm_label": "request/+server.ts",
-      "source_file": "src/routes/kios/request/+server.ts",
       "source_location": "L1"
     },
     {
@@ -16624,6 +16637,28 @@
       "norm_label": "pool",
       "source_file": "scripts/test-market-prices-ui.mjs",
       "source_location": "L14"
+    },
+    {
+      "id": "scripts_test_transaction_detail_ui",
+      "label": "test-transaction-detail-ui.mjs",
+      "_origin": "ast",
+      "community": 91,
+      "community_name": "test-market-prices-ui.mjs",
+      "file_type": "code",
+      "norm_label": "test-transaction-detail-ui.mjs",
+      "source_file": "scripts/test-transaction-detail-ui.mjs",
+      "source_location": "L1"
+    },
+    {
+      "id": "scripts_test_transaction_detail_ui_base",
+      "label": "base",
+      "_origin": "ast",
+      "community": 91,
+      "community_name": "test-market-prices-ui.mjs",
+      "file_type": "code",
+      "norm_label": "base",
+      "source_file": "scripts/test-transaction-detail-ui.mjs",
+      "source_location": "L5"
     },
     {
       "id": "design_design_tokens",
@@ -17289,6 +17324,18 @@
       "type": "external"
     },
     {
+      "id": "ref_node_process",
+      "label": "ref_node_process",
+      "_origin": "semantic",
+      "community": 129,
+      "community_name": "better-auth",
+      "external": true,
+      "file_type": "concept",
+      "norm_label": "ref_node_process",
+      "source_file": "",
+      "type": "external"
+    },
+    {
       "id": "ref_types",
       "label": "ref_types",
       "_origin": "semantic",
@@ -17373,18 +17420,6 @@
       "type": "external"
     },
     {
-      "id": "ref_node_process",
-      "label": "ref_node_process",
-      "_origin": "semantic",
-      "community": 4,
-      "community_name": "portrait-video.test.ts",
-      "external": true,
-      "file_type": "concept",
-      "norm_label": "ref_node_process",
-      "source_file": "",
-      "type": "external"
-    },
-    {
       "id": "ref_node_stream",
       "label": "ref_node_stream",
       "_origin": "semantic",
@@ -17437,7 +17472,7 @@
       "label": "src_lib_video_tokens",
       "_origin": "semantic",
       "community": 65,
-      "community_name": "svelte",
+      "community_name": "#lib/assets/safar-logo.webp",
       "external": true,
       "file_type": "concept",
       "norm_label": "src_lib_video_tokens",
@@ -19759,7 +19794,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L104",
+      "source_location": "L127",
       "weight": 1.0
     },
     {
@@ -19771,7 +19806,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L108",
+      "source_location": "L131",
       "weight": 1.0
     },
     {
@@ -19783,7 +19818,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L112",
+      "source_location": "L139",
       "weight": 1.0
     },
     {
@@ -19795,7 +19830,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L77",
+      "source_location": "L100",
       "weight": 1.0
     },
     {
@@ -19807,7 +19842,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L78",
+      "source_location": "L101",
       "weight": 1.0
     },
     {
@@ -19819,7 +19854,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L84",
+      "source_location": "L107",
       "weight": 1.0
     },
     {
@@ -19831,7 +19866,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L85",
+      "source_location": "L108",
       "weight": 1.0
     },
     {
@@ -19843,7 +19878,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L88",
+      "source_location": "L111",
       "weight": 1.0
     },
     {
@@ -19855,7 +19890,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L90",
+      "source_location": "L113",
       "weight": 1.0
     },
     {
@@ -19867,7 +19902,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L93",
+      "source_location": "L116",
       "weight": 1.0
     },
     {
@@ -19891,7 +19926,31 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L195",
+      "source_location": "L244",
+      "weight": 1.0
+    },
+    {
+      "source": "src_lib_server_market_prices_marketprices",
+      "target": "src_lib_server_market_prices_antamview",
+      "relation": "calls",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "source_file": "src/lib/server/market-prices.ts",
+      "source_location": "L247",
+      "weight": 1.0
+    },
+    {
+      "source": "src_lib_server_market_prices_parseantamprice",
+      "target": "src_lib_server_market_prices_gramamount",
+      "relation": "calls",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "source_file": "src/lib/server/market-prices.ts",
+      "source_location": "L74",
       "weight": 1.0
     },
     {
@@ -19939,7 +19998,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L134",
+      "source_location": "L161",
       "weight": 1.0
     },
     {
@@ -19951,7 +20010,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L154",
+      "source_location": "L181",
       "weight": 1.0
     },
     {
@@ -19963,7 +20022,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L154",
+      "source_location": "L181",
       "weight": 1.0
     },
     {
@@ -19975,7 +20034,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L71",
+      "source_location": "L94",
       "weight": 1.0
     },
     {
@@ -19987,7 +20046,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L176",
+      "source_location": "L212",
       "weight": 1.0
     },
     {
@@ -19999,7 +20058,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L177",
+      "source_location": "L213",
       "weight": 1.0
     },
     {
@@ -20011,7 +20070,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L186",
+      "source_location": "L222",
       "weight": 1.0
     },
     {
@@ -22776,6 +22835,18 @@
     },
     {
       "source": "src_lib_server_market_prices_test",
+      "target": "src_lib_server_market_prices_test_signin",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "source_file": "src/lib/server/market-prices.test.ts",
+      "source_location": "L112",
+      "weight": 1.0
+    },
+    {
+      "source": "src_lib_server_market_prices_test",
       "target": "src_lib_server_market_prices_test_typeof",
       "relation": "contains",
       "_origin": "ast",
@@ -22783,7 +22854,7 @@
       "confidence_score": 1.0,
       "context": "call",
       "source_file": "src/lib/server/market-prices.test.ts",
-      "source_location": "L11",
+      "source_location": "L12",
       "weight": 1.0
     },
     {
@@ -22796,18 +22867,6 @@
       "context": "call",
       "source_file": "src/lib/server/market-prices.test.ts",
       "source_location": "L8",
-      "weight": 1.0
-    },
-    {
-      "source": "src_lib_server_market_prices_test",
-      "target": "src_lib_server_market_prices_test_signin",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "source_file": "src/lib/server/market-prices.test.ts",
-      "source_location": "L92",
       "weight": 1.0
     },
     {
@@ -42663,29 +42722,18 @@
     },
     {
       "source": "src_lib_server_market_prices",
+      "target": "src_lib_server_market_prices_fetchgold",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "src/lib/server/market-prices.ts",
+      "source_location": "L105",
+      "weight": 1.0
+    },
+    {
+      "source": "src_lib_server_market_prices",
       "target": "src_lib_server_market_prices_fetchantam",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L102",
-      "weight": 1.0
-    },
-    {
-      "source": "src_lib_server_market_prices",
-      "target": "src_lib_server_market_prices_refreshresult",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L124",
-      "weight": 1.0
-    },
-    {
-      "source": "src_lib_server_market_prices",
-      "target": "src_lib_server_market_prices_refreshoptions",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -42696,13 +42744,24 @@
     },
     {
       "source": "src_lib_server_market_prices",
-      "target": "src_lib_server_market_prices_refreshmarketsource",
+      "target": "src_lib_server_market_prices_refreshresult",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L133",
+      "source_location": "L151",
+      "weight": 1.0
+    },
+    {
+      "source": "src_lib_server_market_prices",
+      "target": "src_lib_server_market_prices_refreshoptions",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "src/lib/server/market-prices.ts",
+      "source_location": "L152",
       "weight": 1.0
     },
     {
@@ -42714,6 +42773,17 @@
       "confidence_score": 1.0,
       "source_file": "src/lib/server/market-prices.ts",
       "source_location": "L16",
+      "weight": 1.0
+    },
+    {
+      "source": "src_lib_server_market_prices",
+      "target": "src_lib_server_market_prices_refreshmarketsource",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "src/lib/server/market-prices.ts",
+      "source_location": "L160",
       "weight": 1.0
     },
     {
@@ -42735,18 +42805,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L171",
-      "weight": 1.0
-    },
-    {
-      "source": "src_lib_server_market_prices",
-      "target": "src_lib_server_market_prices_marketprices",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L194",
+      "source_location": "L198",
       "weight": 1.0
     },
     {
@@ -42791,6 +42850,28 @@
       "confidence_score": 1.0,
       "source_file": "src/lib/server/market-prices.ts",
       "source_location": "L23",
+      "weight": 1.0
+    },
+    {
+      "source": "src_lib_server_market_prices",
+      "target": "src_lib_server_market_prices_antamview",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "src/lib/server/market-prices.ts",
+      "source_location": "L230",
+      "weight": 1.0
+    },
+    {
+      "source": "src_lib_server_market_prices",
+      "target": "src_lib_server_market_prices_marketprices",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "src/lib/server/market-prices.ts",
+      "source_location": "L243",
       "weight": 1.0
     },
     {
@@ -42872,7 +42953,7 @@
     },
     {
       "source": "src_lib_server_market_prices",
-      "target": "src_lib_server_market_prices_parseantamprice",
+      "target": "src_lib_server_market_prices_gramamount",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
@@ -42883,13 +42964,35 @@
     },
     {
       "source": "src_lib_server_market_prices",
+      "target": "src_lib_server_market_prices_months",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "src/lib/server/market-prices.ts",
+      "source_location": "L62",
+      "weight": 1.0
+    },
+    {
+      "source": "src_lib_server_market_prices",
+      "target": "src_lib_server_market_prices_parseantamprice",
+      "relation": "contains",
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "source_file": "src/lib/server/market-prices.ts",
+      "source_location": "L71",
+      "weight": 1.0
+    },
+    {
+      "source": "src_lib_server_market_prices",
       "target": "src_lib_server_market_prices_request",
       "relation": "contains",
       "_origin": "ast",
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L67",
+      "source_location": "L90",
       "weight": 1.0
     },
     {
@@ -42900,18 +43003,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L75",
-      "weight": 1.0
-    },
-    {
-      "source": "src_lib_server_market_prices",
-      "target": "src_lib_server_market_prices_fetchgold",
-      "relation": "contains",
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "source_file": "src/lib/server/market-prices.ts",
-      "source_location": "L82",
+      "source_location": "L98",
       "weight": 1.0
     },
     {
@@ -42922,7 +43014,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/lib/server/market-prices.test.ts",
-      "source_location": "L89",
+      "source_location": "L109",
       "weight": 1.0
     },
     {
@@ -45639,7 +45731,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/routes/admin/harga/+page.svelte",
-      "source_location": "L97",
+      "source_location": "L100",
       "weight": 1.0
     },
     {
@@ -51206,7 +51298,19 @@
       "confidence_score": 0.85,
       "context": "argument",
       "source_file": "scripts/test-market-prices-ui.mjs",
-      "source_location": "L39",
+      "source_location": "L44",
+      "weight": 1.0
+    },
+    {
+      "source": "scripts_test_market_prices_ui",
+      "target": "scripts_test_transaction_detail_ui_text",
+      "relation": "indirect_call",
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "context": "argument",
+      "source_file": "scripts/test-market-prices-ui.mjs",
+      "source_location": "L66",
       "weight": 1.0
     },
     {
@@ -51734,7 +51838,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "src/routes/admin/harga/+page.svelte",
-      "source_location": "L67",
+      "source_location": "L70",
       "weight": 1.0
     },
     {
@@ -51955,5 +52059,5 @@
     }
   ],
   "hyperedges": [],
-  "built_at_commit": "8e6ca6d6a22b1136e495e4c9dfdab8b280fe1d65"
+  "built_at_commit": "db025ca65f28ef05574772417a528aa9be9159fd"
 }

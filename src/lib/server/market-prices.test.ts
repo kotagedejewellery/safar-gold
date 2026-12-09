@@ -7,7 +7,8 @@ import { yoga } from './graphql';
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
 const metalprice = { success: true, base: 'USD', rates: { XAU: 1 / 4000, XAG: 1 / 50, XPD: 1 / 1200, IDR: 16500 } };
-const antamPage = '## Harga Emas Hari Ini\n\nEmas\n\nHarga/gram Rp2.350.000,00\n\nPerak\n\nHarga/gram Rp30.000,00';
+// The "Harga Hari Ini" block of logammulia.com exactly as Firecrawl returned it in production on 9 December 2026.
+const antamPage = "## Harga Hari Ini\n\nTerakhir diperbarui: Rabu, 09 Desember 2026 \| 06:02 WIB\n\nHarga Beli Emas\n\n\nRp 2,510,000/gr\n\n![arrow down](https://logammulia.com/images/dashboard/ic-price-down.svg)\n\nRp 15,000\n\n\nSelengkapnya\n\n\nBRANKAS\n\n\nRp 2,452,120/gr\n\n![arrow down](https://logammulia.com/images/dashboard/ic-price-down.svg)\n\nRp 15,000\n\n\nSelengkapnya\n\n\nBRANKAS Korporat\n\n\nRp 2,450,600/gr\n\n![arrow down](https://logammulia.com/images/dashboard/ic-price-down.svg)\n\nRp 15,000\n\n\nSelengkapnya\n\n\nHarga Beli Perak\n\n\nRp 31,450/gr\n\n![arrow down](https://logammulia.com/images/dashboard/ic-price-down.svg)\n\nRp 300\n\n\nSelengkapnya\n\n\nHarga Jual Emas\n\n\nRp 2,235,000/gr\n\n![arrow down](https://logammulia.com/images/dashboard/ic-price-down.svg)\n\nRp 15,000\n\n\nSelengkapnya\n\n\nApa yang kami tawarkan\n\n\n## Produk dan Layanan Kami\n\nKami menyediakan produk dan layanan terbaik untuk memenuhi kebutuhan Anda.";
 const typeOf = async (promise: Promise<unknown>) => promise.then(() => 'resolved', (error) => error instanceof MarketError ? error.type : 'other');
 
 describe('market price parsing', () => {
@@ -22,11 +23,25 @@ describe('market price parsing', () => {
 		expect(parseFrankfurterRate({ amount: 1, base: 'USD', date: '2026-12-08', rates: { IDR: 18398 } })).toBe(18398);
 		for (const body of [null, {}, { base: 'EUR', rates: { IDR: 18398 } }, { base: 'USD', rates: { IDR: 12 } }, { base: 'USD', rates: { IDR: '18398' } }]) expect(parseFrankfurterRate(body)).toBeNull();
 	});
-	it('reads the Antam gold price per gram and ignores other metals and implausible values', () => {
-		expect(parseAntamPrice(antamPage)).toBe(2350000);
-		expect(parseAntamPrice('Harga Terakhir: Rp2.341.000,00')).toBe(2341000);
-		expect(parseAntamPrice('Perak\n\nHarga/gram Rp30.000,00')).toBeNull();
-		expect(parseAntamPrice('Emas\nHarga/gram Rp1.000')).toBeNull();
+	it('reads the Antam buy price, buyback and update time from the live page and nothing else', () => {
+		expect(parseAntamPrice(antamPage)).toEqual({ buy: 2510000, buyback: 2235000, updatedAt: '2026-12-08T23:02:00.000Z' });
+		// Dot thousands and cents are read the same way; the buyback and update time are optional.
+		expect(parseAntamPrice('Harga Beli Emas\n\nRp 2.510.000,00/gr')).toEqual({ buy: 2510000, buyback: null, updatedAt: null });
+		expect(parseAntamPrice('Harga Beli Emas\nRp2510000 / gram\nHarga Jual Emas\nRp 2,235,000/gr')).toEqual({ buy: 2510000, buyback: 2235000, updatedAt: null });
+		// Without its own price right after the label (BRANKAS, silver, the change line) there is no buy price.
+		expect(parseAntamPrice(antamPage.replace('Harga Beli Emas', 'Harga Emas'))).toBeNull();
+		expect(parseAntamPrice('Harga Beli Emas\n\n![arrow down](x.svg)\n\nRp 15,000\n\nBRANKAS\n\nRp 2,452,120/gr')).toBeNull();
+		expect(parseAntamPrice('Harga Beli Perak\n\nRp 31,450/gr')).toBeNull();
+		// Implausible or mixed separators are refused rather than misread.
+		expect(parseAntamPrice('Harga Beli Emas\n\nRp 31,450/gr')).toBeNull();
+		expect(parseAntamPrice('Harga Beli Emas\n\nRp 2,510.000/gr')).toBeNull();
+		expect(parseAntamPrice('Harga Beli Emas\n\nRp 2,510,000/gr\n\nHarga Jual Emas\n\nRp 9/gr')).toEqual({ buy: 2510000, buyback: null, updatedAt: null });
+		// An unreadable update time is dropped, not guessed.
+		expect(parseAntamPrice(antamPage.replace('Desember', 'Desembr'))?.updatedAt).toBeNull();
+		// Any weekday spelling is accepted; a date that does not exist is dropped instead of rolling over.
+		expect(parseAntamPrice(antamPage.replace('Rabu, 09 Desember', "Jum'at, 11 Desember"))?.updatedAt).toBe('2026-12-10T23:02:00.000Z');
+		expect(parseAntamPrice(antamPage.replace('09 Desember', '31 Februari'))?.updatedAt).toBeNull();
+		expect(parseAntamPrice(antamPage.replace('06:02', '24:02'))?.updatedAt).toBeNull();
 		expect(parseAntamPrice('')).toBeNull();
 	});
 });
@@ -48,13 +63,18 @@ describe('market price fetching', () => {
 		const noPause = async () => {};
 		let calls = 0;
 		const flaky = (async () => (++calls < 3 ? json({}, 502) : json({ success: true, data: { markdown: antamPage } }))) as typeof fetch;
-		expect(await fetchAntam('test-key', flaky, noPause)).toEqual({ idr_per_gram: '2350000' });
+		expect(await fetchAntam('test-key', flaky, noPause)).toEqual({ idr_per_gram: '2510000', buyback_idr_per_gram: '2235000', source_updated_at: '2026-12-08T23:02:00.000Z' });
 		expect(calls).toBe(3);
 		calls = 0;
 		const changed = (async () => { calls++; return json({ success: true, data: { markdown: '# Halaman baru' } }); }) as typeof fetch;
 		expect(await typeOf(fetchAntam('test-key', changed, noPause))).toBe('parse_failed');
 		expect(calls).toBe(1);
 		expect(await typeOf(fetchAntam('test-key', (async () => json({ success: false })) as typeof fetch, noPause))).toBe('provider_rejected');
+		// Firecrawl answers fine but Logam Mulia refused it: a refusal, retried, never read as a changed page.
+		calls = 0;
+		const blocked = (async () => { calls++; return json({ success: true, data: { markdown: 'Access Denied', metadata: { statusCode: 403 } } }); }) as typeof fetch;
+		expect(await typeOf(fetchAntam('test-key', blocked, noPause))).toBe('source_blocked');
+		expect(calls).toBe(3);
 	});
 });
 
@@ -158,9 +178,34 @@ describe.skipIf(!local)('market price storage', () => {
 			// Monday's slot has passed without a value.
 			await authPool.query(`INSERT INTO market_price_snapshots (id, source, trigger, fetched_at, status, data) VALUES ($1, 'antam', 'schedule', '2030-01-05T09:00:00Z', 'ok', '{"idr_per_gram":"2350000"}')`, [randomUUID()]);
 			const behind = async (now: string) => (await marketPrices(authPool, env, new Date(now))).antamStatus.behind;
+			// A value stored before the buyback and update time were read still shows, with both empty.
+			expect((await marketPrices(authPool, env, new Date('2030-01-06T05:00:00Z'))).antam).toMatchObject({ idr_per_gram: '2350000', buyback_idr_per_gram: null, source_updated_at: null, previous_buyback_idr_per_gram: null });
 			expect(await behind('2030-01-06T05:00:00Z')).toBe(false);
 			expect(await behind('2030-01-07T05:20:00Z')).toBe(false);
 			expect(await behind('2030-01-07T06:00:00Z')).toBe(true);
+		} finally {
+			await authPool.query("DELETE FROM market_price_snapshots WHERE source = 'antam'");
+		}
+	}, 30000);
+
+	it('compares Antam with its previous published price, not with a fetch of the same price', async () => {
+		const env = { FIRECRAWL_API_KEY: 'test-key' };
+		const add = (fetchedAt: string, data: Record<string, string>) =>
+			authPool.query(`INSERT INTO market_price_snapshots (id, source, trigger, fetched_at, status, data) VALUES ($1, 'antam', 'schedule', $2, 'ok', $3)`, [randomUUID(), fetchedAt, JSON.stringify(data)]);
+		const monday = { idr_per_gram: '2525000', buyback_idr_per_gram: '2250000', source_updated_at: '2031-01-05T23:02:00.000Z' };
+		const tuesday = { idr_per_gram: '2510000', buyback_idr_per_gram: '2235000', source_updated_at: '2031-01-06T23:02:00.000Z' };
+		await authPool.query("DELETE FROM market_price_snapshots WHERE source = 'antam'");
+		try {
+			await add('2031-01-06T01:30:00Z', monday);
+			// Tuesday's price fetched at all three slots.
+			await add('2031-01-07T01:30:00Z', tuesday);
+			await add('2031-01-07T05:00:00Z', tuesday);
+			await add('2031-01-07T08:00:00Z', tuesday);
+			const now = new Date('2031-01-07T09:00:00Z');
+			expect((await marketPrices(authPool, env, now)).antam).toMatchObject({ idr_per_gram: '2510000', previous_idr_per_gram: '2525000', buyback_idr_per_gram: '2235000', previous_buyback_idr_per_gram: '2250000', source_updated_at: tuesday.source_updated_at, previous_source_updated_at: monday.source_updated_at });
+			// A value stored without Antam's update time is compared with the fetch before it.
+			await add('2031-01-08T01:30:00Z', { idr_per_gram: '2600000' });
+			expect((await marketPrices(authPool, env, new Date('2031-01-08T02:00:00Z'))).antam).toMatchObject({ idr_per_gram: '2600000', previous_idr_per_gram: '2510000', source_updated_at: null, previous_source_updated_at: tuesday.source_updated_at });
 		} finally {
 			await authPool.query("DELETE FROM market_price_snapshots WHERE source = 'antam'");
 		}

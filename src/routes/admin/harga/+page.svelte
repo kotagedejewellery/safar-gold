@@ -18,11 +18,11 @@
 	type SourceStatus = { configured: boolean; last_attempt_at: string | null; last_status: string | null; last_error: string | null; next_run_at: string | null; behind: boolean };
 	type Market = {
 		gold: { fetched_at: string; xau_usd_oz: string; xag_usd_oz: string | null; xpd_usd_oz: string | null; usd_idr: string; usd_idr_source: string; idr_per_gram: string; previous_idr_per_gram: string | null } | null;
-		antam: { fetched_at: string; idr_per_gram: string; previous_idr_per_gram: string | null } | null;
+		antam: { fetched_at: string; idr_per_gram: string; previous_idr_per_gram: string | null; buyback_idr_per_gram: string | null; previous_buyback_idr_per_gram: string | null; source_updated_at: string | null; previous_source_updated_at: string | null } | null;
 		goldStatus: SourceStatus; antamStatus: SourceStatus;
 	};
 	type MarketSource = 'metalpriceapi' | 'antam';
-	const marketFields = 'gold { fetched_at xau_usd_oz xag_usd_oz xpd_usd_oz usd_idr usd_idr_source idr_per_gram previous_idr_per_gram } antam { fetched_at idr_per_gram previous_idr_per_gram } goldStatus { configured last_attempt_at last_status last_error next_run_at behind } antamStatus { configured last_attempt_at last_status last_error next_run_at behind }';
+	const marketFields = 'gold { fetched_at xau_usd_oz xag_usd_oz xpd_usd_oz usd_idr usd_idr_source idr_per_gram previous_idr_per_gram } antam { fetched_at idr_per_gram previous_idr_per_gram buyback_idr_per_gram previous_buyback_idr_per_gram source_updated_at previous_source_updated_at } goldStatus { configured last_attempt_at last_status last_error next_run_at behind } antamStatus { configured last_attempt_at last_status last_error next_run_at behind }';
 	let market = $state<Market | null>(null), marketLoading = $state(true), marketError = $state('');
 	let refreshing = $state<MarketSource | null>(null);
 	let marketNotice = $state<Record<MarketSource, string>>({ metalpriceapi: '', antam: '' });
@@ -33,17 +33,20 @@
 		provider_http: 'Penyedia menolak permintaan. Periksa kunci API dan kuota paket.',
 		provider_rejected: 'Penyedia tidak mengirim data. Periksa kunci API dan kuota paket.',
 		invalid_data: 'Data dari penyedia tidak wajar sehingga tidak disimpan.',
+		source_blocked: 'Logam Mulia menolak akses Firecrawl. Coba lagi nanti.',
 		parse_failed: 'Harga tidak ditemukan di halaman Logam Mulia. Tampilan situsnya mungkin berubah.'
 	};
 	const refreshNotices: Record<string, string> = { ok: 'Data diperbarui.', cooldown: 'Data baru saja diambil. Coba lagi beberapa menit lagi.', busy: 'Pengambilan sedang berjalan. Muat ulang sebentar lagi.' };
 	const wib = (value: string) => `${new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} WIB`;
 	const rupiah = (value: string) => `Rp ${BigInt(value).toLocaleString('id-ID')}`;
 	const decimal = (value: string) => Number(value).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-	function change(current: string, previous: string | null) {
+	// Antam's change is against its previous published price (named by its time); world gold against the previous fetch.
+	function change(current: string, previous: string | null, previousAntamTime: string | null = null) {
 		if (previous === null) return null;
+		const reference = previousAntamTime ? `harga Antam ${wib(previousAntamTime)}` : 'pengambilan sebelumnya';
 		const difference = BigInt(current) - BigInt(previous);
-		if (difference === 0n) return 'Sama dengan pengambilan sebelumnya';
-		return `${difference > 0n ? 'Naik' : 'Turun'} Rp ${(difference > 0n ? difference : -difference).toLocaleString('id-ID')} dari pengambilan sebelumnya`;
+		if (difference === 0n) return `Sama dengan ${reference}`;
+		return `${difference > 0n ? 'Naik' : 'Turun'} Rp ${(difference > 0n ? difference : -difference).toLocaleString('id-ID')} dari ${reference}`;
 	}
 	async function loadMarket() {
 		marketLoading = true; marketError = '';
@@ -144,8 +147,9 @@
 						<article class="market-card" aria-labelledby={`market-${card.source}`}>
 							<h3 id={`market-${card.source}`}>{card.title}</h3>
 							{#if card.value}
+								{#if card.source === 'antam'}<p class="market-label">Harga beli emas</p>{/if}
 								<p class="market-value"><strong>{rupiah(card.value.idr_per_gram)}</strong> per gram</p>
-								{@const movement = change(card.value.idr_per_gram, card.value.previous_idr_per_gram)}
+								{@const movement = change(card.value.idr_per_gram, card.value.previous_idr_per_gram, card.source === 'antam' ? market.antam?.previous_source_updated_at ?? null : null)}
 								{#if movement}<p class="market-change">{movement}</p>{/if}
 								{#if card.source === 'metalpriceapi' && market.gold}
 									<dl class="market-facts">
@@ -154,8 +158,13 @@
 										{#if market.gold.xag_usd_oz}<div><dt>Perak</dt><dd>USD {decimal(market.gold.xag_usd_oz)} / troy ounce</dd></div>{/if}
 										{#if market.gold.xpd_usd_oz}<div><dt>Palladium</dt><dd>USD {decimal(market.gold.xpd_usd_oz)} / troy ounce</dd></div>{/if}
 									</dl>
-								{:else}
-									<p class="market-note">Harga jual emas batangan per gram di logammulia.com.</p>
+								{:else if market.antam}
+									{@const buybackMovement = market.antam.buyback_idr_per_gram ? change(market.antam.buyback_idr_per_gram, market.antam.previous_buyback_idr_per_gram, market.antam.previous_source_updated_at) : null}
+									<dl class="market-facts">
+										<div><dt>Buyback</dt><dd>{market.antam.buyback_idr_per_gram ? `${rupiah(market.antam.buyback_idr_per_gram)} per gram` : 'Tidak tercantum di halaman Antam'}{#if buybackMovement}<span class="market-sub">{buybackMovement}</span>{/if}</dd></div>
+										{#if market.antam.source_updated_at}<div><dt>Diperbarui Antam</dt><dd>{wib(market.antam.source_updated_at)}</dd></div>{/if}
+									</dl>
+									<p class="market-note">Harga beli: yang dibayar pelanggan ke Antam per gram. Buyback: yang dibayar Antam saat pelanggan menjual.</p>
 								{/if}
 								<p class="market-time">Diambil {wib(card.value.fetched_at)}{card.source === 'metalpriceapi' ? ' dari MetalpriceAPI' : ' dari logammulia.com'}</p>
 								{#if card.status.behind}<p class="market-warning">Jadwal pengambilan terakhir belum menghasilkan data baru.</p>{/if}
@@ -232,7 +241,9 @@
 	.market-card p { margin: 0; }
 	.market-value { font-variant-numeric: tabular-nums; }
 	.market-value strong { color: #1a1a1a; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.6rem; }
-	.market-change, .market-time, .market-note { font-size: .875rem; }
+	.market-change, .market-time, .market-note, .market-label { font-size: .875rem; }
+	.market-label { color: #1a1a1a; font-weight: 600; }
+	.market-sub { display: block; }
 	.market-facts { display: grid; gap: 4px; margin: 4px 0; font-size: .875rem; font-variant-numeric: tabular-nums; }
 	.market-facts div { display: flex; flex-wrap: wrap; gap: 4px 8px; }
 	.market-facts dt { min-width: 5.5rem; color: #1a1a1a; font-weight: 600; }
