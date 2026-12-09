@@ -21,13 +21,14 @@
 	const openHours = contact.hours.find((row) => row.time !== 'Tutup');
 	const year = new Date().getFullYear();
 	const origin = page.url.origin;
-	const ogImage = new URL(interior, origin).href;
+	const storeImage = new URL(interior, origin).href;
+	const shareImage = new URL(emasBatangan, origin).href;
 	const structuredData = JSON.stringify({
 		'@context': 'https://schema.org',
 		'@type': 'JewelryStore',
 		name: 'Safar Gold',
 		url: `${origin}/`,
-		image: ogImage,
+		image: storeImage,
 		description,
 		...(contact.schemaTelephone ? { telephone: contact.schemaTelephone } : {}),
 		...(contact.schemaAddress ? { address: { '@type': 'PostalAddress', ...contact.schemaAddress, addressCountry: 'ID' } } : {}),
@@ -117,9 +118,14 @@
 			if (element.getBoundingClientRect().top < window.innerHeight) element.classList.add('is-visible');
 			else reveal.observe(element);
 		}
+		// The phone menu is a modal; once the full header nav returns it would keep the page locked behind it.
+		const wide = window.matchMedia('(min-width: 1101px)');
+		const onWide = (event: MediaQueryListEvent) => { if (event.matches) closeMenu(); };
+		wide.addEventListener('change', onWide);
 		enhanced = true;
 
 		return () => {
+			wide.removeEventListener('change', onWide);
 			window.removeEventListener('scroll', onScroll);
 			window.removeEventListener('resize', onScroll);
 			for (const observer of [spy, reveal]) observer.disconnect();
@@ -134,7 +140,11 @@
 	<meta property="og:title" content="Safar Gold" />
 	<meta property="og:description" content={description} />
 	<meta property="og:url" content={`${origin}/`} />
-	<meta property="og:image" content={ogImage} />
+	<meta property="og:image" content={shareImage} />
+	<meta property="og:image:width" content="1600" />
+	<meta property="og:image:height" content="800" />
+	<meta property="og:image:alt" content="Emas batangan logam mulia di Safar Gold" />
+	<meta name="twitter:card" content="summary_large_image" />
 	<meta property="og:locale" content="id_ID" />
 	<link rel="canonical" href={`${origin}/`} />
 	<link rel="preload" as="font" type="font/woff2" href={playfairFont} crossorigin="anonymous" />
@@ -162,6 +172,7 @@
 {/snippet}
 
 <div class="landing" id="top" data-js={enhanced || undefined}>
+	<a class="skip-link" href="#konten">Lewati ke konten</a>
 	<header class="site-header" data-scrolled={scrolled || undefined}>
 		<div class="header-bar">
 			<div class="container">
@@ -185,7 +196,7 @@
 				<span class="brand"><img src={logo} alt="" width="34" height="37" /><span class="brand-name">Safar Gold</span></span>
 				<button class="menu-close" type="button" aria-label="Tutup menu" onclick={closeMenu}>{@render icon('close')}</button>
 			</div>
-			<nav class="menu-nav" aria-label="Bagian halaman">
+			<nav class="menu-nav" aria-label="Menu navigasi">
 				{#each navSections as section (section.id)}<a href={`#${section.id}`} onclick={closeMenu}>{section.label}</a>{/each}
 			</nav>
 			{#if hasVisit}
@@ -203,6 +214,7 @@
 		</div>
 	</dialog>
 
+	<main id="konten" tabindex="-1">
 	<section class="hero" aria-labelledby="hero-title">
 		<img class="hero-media" src={emasBatangan} alt="" width="1600" height="800" fetchpriority="high" />
 		<div class="container hero-grid">
@@ -234,7 +246,6 @@
 		</div>
 	</section>
 
-	<main>
 		{#if entries.length > CARD_LIMIT}
 			<section id="daftar-harga" class="board" aria-labelledby="daftar-harga-title">
 				<div class="container reveal">

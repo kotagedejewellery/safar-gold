@@ -15,6 +15,52 @@
 	let publications = $state<Publication[]>([]), historyCursors = $state<(string | null)[]>([null]);
 	let historyNext = $state<string | null>(null), historyLoading = $state(true), historyError = $state('');
 	let historyRequest = 0;
+	type SourceStatus = { configured: boolean; last_attempt_at: string | null; last_status: string | null; last_error: string | null; next_run_at: string | null; behind: boolean };
+	type Market = {
+		gold: { fetched_at: string; xau_usd_oz: string; xag_usd_oz: string | null; xpd_usd_oz: string | null; usd_idr: string; usd_idr_source: string; idr_per_gram: string; previous_idr_per_gram: string | null } | null;
+		antam: { fetched_at: string; idr_per_gram: string; previous_idr_per_gram: string | null } | null;
+		goldStatus: SourceStatus; antamStatus: SourceStatus;
+	};
+	type MarketSource = 'metalpriceapi' | 'antam';
+	const marketFields = 'gold { fetched_at xau_usd_oz xag_usd_oz xpd_usd_oz usd_idr usd_idr_source idr_per_gram previous_idr_per_gram } antam { fetched_at idr_per_gram previous_idr_per_gram } goldStatus { configured last_attempt_at last_status last_error next_run_at behind } antamStatus { configured last_attempt_at last_status last_error next_run_at behind }';
+	let market = $state<Market | null>(null), marketLoading = $state(true), marketError = $state('');
+	let refreshing = $state<MarketSource | null>(null);
+	let marketNotice = $state<Record<MarketSource, string>>({ metalpriceapi: '', antam: '' });
+	const marketErrors: Record<string, string> = {
+		not_configured: 'Kunci API belum diatur di server.',
+		network: 'Server tidak dapat terhubung ke penyedia.',
+		timeout: 'Penyedia tidak menjawab tepat waktu.',
+		provider_http: 'Penyedia menolak permintaan. Periksa kunci API dan kuota paket.',
+		provider_rejected: 'Penyedia tidak mengirim data. Periksa kunci API dan kuota paket.',
+		invalid_data: 'Data dari penyedia tidak wajar sehingga tidak disimpan.',
+		parse_failed: 'Harga tidak ditemukan di halaman Logam Mulia. Tampilan situsnya mungkin berubah.'
+	};
+	const refreshNotices: Record<string, string> = { ok: 'Data diperbarui.', cooldown: 'Data baru saja diambil. Coba lagi beberapa menit lagi.', busy: 'Pengambilan sedang berjalan. Muat ulang sebentar lagi.' };
+	const wib = (value: string) => `${new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} WIB`;
+	const rupiah = (value: string) => `Rp ${BigInt(value).toLocaleString('id-ID')}`;
+	const decimal = (value: string) => Number(value).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+	function change(current: string, previous: string | null) {
+		if (previous === null) return null;
+		const difference = BigInt(current) - BigInt(previous);
+		if (difference === 0n) return 'Sama dengan pengambilan sebelumnya';
+		return `${difference > 0n ? 'Naik' : 'Turun'} Rp ${(difference > 0n ? difference : -difference).toLocaleString('id-ID')} dari pengambilan sebelumnya`;
+	}
+	async function loadMarket() {
+		marketLoading = true; marketError = '';
+		try { market = (await graphql(`query { adminMarketPrices { ${marketFields} } }`)).adminMarketPrices; }
+		catch { marketError = 'Data pasar tidak dapat dimuat. Periksa koneksi dan coba lagi.'; }
+		finally { marketLoading = false; }
+	}
+	async function refreshMarket(source: MarketSource) {
+		if (refreshing) return;
+		refreshing = source; marketNotice[source] = '';
+		try {
+			const result = (await graphql(`mutation($source: MarketSource!) { refreshMarketPrices(source: $source) { status error_type prices { ${marketFields} } } }`, { source })).refreshMarketPrices;
+			market = result.prices;
+			marketNotice[source] = refreshNotices[result.status] ?? `Pengambilan gagal. ${marketErrors[result.error_type] ?? ''}`.trim();
+		} catch { marketNotice[source] = 'Permintaan tidak dapat dikirim. Periksa koneksi dan coba lagi.'; }
+		finally { refreshing = null; }
+	}
 	const key = 'safar-reference-prices-pending';
 	const valid = (entry: Entry) => typeof entry.name === 'string' && !!entry.name.trim() && entry.name.trim().length <= 100 && typeof entry.unit === 'string' && !!entry.unit.trim() && entry.unit.trim().length <= 40 && typeof entry.amount === 'string' && entry.amount.trim().length <= 30 && /^\d+(?:[.,]\d+)?$/.test(entry.amount.trim()) && /[1-9]/.test(entry.amount);
 	async function graphql(query: string, variables: Record<string, unknown> = {}) {
@@ -77,6 +123,7 @@
 		} catch { storageError = true; error = 'Permintaan sebelumnya tidak dapat dibaca. Hubungi administrator.'; }
 		void loadCurrent().catch(() => {});
 		void loadHistory([null]);
+		void loadMarket();
 	});
 </script>
 
@@ -88,6 +135,44 @@
 		<p>Masukkan harga dalam rupiah dan satuannya. Harga ini ditampilkan sebagai acuan dan belum digunakan untuk menghitung transaksi.</p>
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 		{#if message}<p role="status">{message}</p>{/if}
+		<div class="page-panel market-panel" aria-busy={marketLoading}>
+			<div class="panel-heading"><div><h2>Data pasar</h2>
+			<p>Acuan untuk menyiapkan harga. Data ini tidak tampil di TV atau website sampai Anda menerbitkan harga.</p></div><button class="secondary" disabled={marketLoading} onclick={loadMarket}>Muat ulang data pasar</button></div>
+			{#if marketError}<p class="error" role="alert">{marketError}</p>{:else if !market}<p>Memuat data pasar…</p>{:else}
+				<div class="market-grid">
+					{#each [{ source: 'metalpriceapi' as const, title: 'Emas dunia', status: market.goldStatus, value: market.gold }, { source: 'antam' as const, title: 'Logam Mulia Antam', status: market.antamStatus, value: market.antam }] as card (card.source)}
+						<article class="market-card" aria-labelledby={`market-${card.source}`}>
+							<h3 id={`market-${card.source}`}>{card.title}</h3>
+							{#if card.value}
+								<p class="market-value"><strong>{rupiah(card.value.idr_per_gram)}</strong> per gram</p>
+								{@const movement = change(card.value.idr_per_gram, card.value.previous_idr_per_gram)}
+								{#if movement}<p class="market-change">{movement}</p>{/if}
+								{#if card.source === 'metalpriceapi' && market.gold}
+									<dl class="market-facts">
+										<div><dt>Emas</dt><dd>USD {decimal(market.gold.xau_usd_oz)} / troy ounce</dd></div>
+										<div><dt>Kurs</dt><dd>Rp {decimal(market.gold.usd_idr)} per USD ({market.gold.usd_idr_source === 'frankfurter' ? 'kurs acuan ECB via Frankfurter' : 'MetalpriceAPI'})</dd></div>
+										{#if market.gold.xag_usd_oz}<div><dt>Perak</dt><dd>USD {decimal(market.gold.xag_usd_oz)} / troy ounce</dd></div>{/if}
+										{#if market.gold.xpd_usd_oz}<div><dt>Palladium</dt><dd>USD {decimal(market.gold.xpd_usd_oz)} / troy ounce</dd></div>{/if}
+									</dl>
+								{:else}
+									<p class="market-note">Harga jual emas batangan per gram di logammulia.com.</p>
+								{/if}
+								<p class="market-time">Diambil {wib(card.value.fetched_at)}{card.source === 'metalpriceapi' ? ' dari MetalpriceAPI' : ' dari logammulia.com'}</p>
+								{#if card.status.behind}<p class="market-warning">Jadwal pengambilan terakhir belum menghasilkan data baru.</p>{/if}
+							{:else}
+								<p class="empty">Belum ada data yang berhasil diambil.</p>
+							{/if}
+							{#if card.status.last_status === 'failed' && card.status.last_attempt_at}
+								<p class="market-warning">Pengambilan {wib(card.status.last_attempt_at)} gagal. {marketErrors[card.status.last_error ?? ''] ?? ''}{card.value ? ' Angka di atas adalah data terakhir yang berhasil.' : ''}</p>
+							{/if}
+							{#if !card.status.configured}<p class="market-warning">{marketErrors.not_configured} Pengambilan otomatis tidak berjalan.</p>{:else if card.status.next_run_at}<p class="market-time">Pengambilan otomatis berikutnya {wib(card.status.next_run_at)}.</p>{/if}
+							<div class="actions"><button class="secondary" disabled={!!refreshing || !card.status.configured} onclick={() => refreshMarket(card.source)}>{refreshing === card.source ? 'Mengambil data…' : 'Perbarui sekarang'}</button></div>
+							{#if marketNotice[card.source]}<p role="status" class="market-notice">{marketNotice[card.source]}</p>{/if}
+						</article>
+					{/each}
+				</div>
+			{/if}
+		</div>
 		<div class="page-grid"><div class="page-panel"><h2>Harga yang dipublikasikan</h2>
 		{#if loading}<p>Memuat harga…</p>{:else if !currentReady}<p>Harga saat ini belum dapat dipastikan.</p>{:else if !current}<p class="empty">Belum ada harga acuan.</p>{:else}<p>Diperbarui {new Date(current.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p><ul>{#each current.entries as entry}<li>{entry.name}: Rp {entry.amount} / {entry.unit}</li>{/each}</ul>{/if}
 		{#if !loading && !currentReady}<button class="secondary" onclick={() => { error = ''; void loadCurrent().catch(() => {}); }}>Muat ulang harga</button>{/if}
@@ -140,5 +225,20 @@
 
 
 	.history-panel { margin-top: 24px; }
+	.market-panel { margin-top: 24px; }
+	.market-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+	.market-card { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 18px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
+	.market-card h3 { margin: 0; font-size: 1rem; }
+	.market-card p { margin: 0; }
+	.market-value { font-variant-numeric: tabular-nums; }
+	.market-value strong { color: #1a1a1a; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.6rem; }
+	.market-change, .market-time, .market-note { font-size: .875rem; }
+	.market-facts { display: grid; gap: 4px; margin: 4px 0; font-size: .875rem; font-variant-numeric: tabular-nums; }
+	.market-facts div { display: flex; flex-wrap: wrap; gap: 4px 8px; }
+	.market-facts dt { min-width: 5.5rem; color: #1a1a1a; font-weight: 600; }
+	.market-facts dd { margin: 0; color: #606060; }
+	.market-warning { padding: 8px 10px; border-radius: 8px; background: #fbf3df; color: #6b4b06; font-size: .875rem; }
+	.market-notice { font-size: .875rem; }
+	@media (max-width: 720px) { .market-grid { grid-template-columns: minmax(0, 1fr); } }
 
 </style>

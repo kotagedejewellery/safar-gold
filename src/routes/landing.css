@@ -44,6 +44,9 @@ html:has(.landing) { scroll-padding-top: calc(var(--header-h-compact) + var(--sp
 .landing { min-height: 100vh; color: var(--color-ink); background: var(--color-ivory); font-family: var(--font-body); font-size: var(--text-md); line-height: 1.65; -webkit-font-smoothing: antialiased; }
 .landing *, .landing *::before, .landing *::after { box-sizing: border-box; }
 .landing ::selection { background: var(--color-champagne); color: var(--color-ink); }
+.skip-link { position: absolute; z-index: 60; top: var(--space-sm); left: var(--space-sm); padding: var(--space-sm) var(--space-md); border-radius: var(--radius-control); background: var(--color-ivory); color: var(--color-ink); font-weight: 600; text-decoration: none; transform: translateY(calc(-100% - var(--space-lg))); }
+.skip-link:focus-visible { transform: none; }
+main:focus { outline: none; }
 .landing :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; border-radius: 4px; }
 .landing .hero :focus-visible, .landing .store :focus-visible, .landing .site-footer :focus-visible, .landing .site-header :focus-visible, .landing .action-bar :focus-visible, .landing .menu-sheet :focus-visible { outline-color: var(--color-focus-on-band); }
 .landing .hero .price-card :focus-visible { outline-color: var(--color-focus); }
@@ -134,7 +137,7 @@ html:has(.landing) { scroll-padding-top: calc(var(--header-h-compact) + var(--sp
 }
 
 /* Sections */
-main > section { padding: var(--section-gap) 0; }
+main > section:not(.hero) { padding: var(--section-gap) 0; }
 main h2 { font-size: var(--text-section); }
 .section-head { display: grid; justify-items: start; gap: var(--space-md); }
 .section-lead { max-width: var(--measure); font-size: var(--text-lead); color: var(--color-muted); }
@@ -170,7 +173,7 @@ main h2 { font-size: var(--text-section); }
 .closing-icon svg { width: 26px; height: 26px; }
 
 .store { padding-block: var(--space-2xl); background: var(--color-band); color: var(--color-band-ink); }
-.store-grid { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 420px) minmax(0, 1fr); gap: var(--space-xl); align-items: center; }
+.store-grid { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 420px) minmax(22rem, 1fr); gap: var(--space-xl); align-items: center; }
 .store-photo { margin: 0; max-width: 420px; overflow: clip; border-radius: var(--radius-media); box-shadow: var(--shadow-lift); }
 .store-photo img { width: 100%; aspect-ratio: 382 / 510; object-fit: cover; transition: transform var(--dur-media) var(--ease-out); }
 .store-photo:hover img { transform: scale(1.04); }

@@ -31,6 +31,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Tampilkan sesi pada tablet pelanggan di meja | Sesi sendiri di meja yang dipilih | Sesi sendiri di meja yang dipilih | Tidak | Tidak | Akun tablet yang terikat ke meja; tanpa kode. Tablet melihat nomor, meja, tahap, keperluan, jumlah barang dibawa, barang dan hasil pemeriksaan | Tidak |
 | Cari dan alihkan penanggung jawab sesi (halaman Pengalihan sesi) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Terbitkan dan lihat riwayat harga acuan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Lihat dan perbarui data pasar (emas dunia, Antam) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Lihat harga acuan terbaru | Ya | Ya | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya |
 | Lihat ringkasan antrean admin | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Pelayanan berjalan semua CS (nomor, nama CS, meja, tablet, tahap, durasi; tanpa identitas pelanggan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |

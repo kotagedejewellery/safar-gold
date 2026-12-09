@@ -1,0 +1,189 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, describe, expect, it } from 'vitest';
+import { fetchAntam, fetchGold, MarketError, marketPrices, parseAntamPrice, parseFrankfurterRate, parseMetalprice, refreshMarketSource } from './market-prices';
+import { currentSlot, nextSlot, previousSlot, scheduleEnabled } from './market-schedule';
+import { auth, authPool } from './auth';
+import { yoga } from './graphql';
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+const metalprice = { success: true, base: 'USD', rates: { XAU: 1 / 4000, XAG: 1 / 50, XPD: 1 / 1200, IDR: 16500 } };
+const antamPage = '## Harga Emas Hari Ini\n\nEmas\n\nHarga/gram Rp2.350.000,00\n\nPerak\n\nHarga/gram Rp30.000,00';
+const typeOf = async (promise: Promise<unknown>) => promise.then(() => 'resolved', (error) => error instanceof MarketError ? error.type : 'other');
+
+describe('market price parsing', () => {
+	it('reads MetalpriceAPI quotes as dollars per ounce and refuses missing or absurd gold', () => {
+		expect(parseMetalprice(metalprice)).toEqual({ xauUsdOz: 4000, xagUsdOz: 50, xpdUsdOz: 1200, usdIdr: 16500 });
+		expect(parseMetalprice({ success: true, rates: { XAU: 1 / 4000, IDR: 1 } })).toMatchObject({ xagUsdOz: null, xpdUsdOz: null, usdIdr: null });
+		for (const body of [null, { success: false, error: { info: 'secret' } }, { success: true, rates: {} }, { success: true, rates: { XAU: 0 } }, { success: true, rates: { XAU: 1 } }]) {
+			expect(() => parseMetalprice(body)).toThrow(MarketError);
+		}
+	});
+	it('reads the Frankfurter USD to rupiah rate and refuses other bases or absurd values', () => {
+		expect(parseFrankfurterRate({ amount: 1, base: 'USD', date: '2026-12-08', rates: { IDR: 18398 } })).toBe(18398);
+		for (const body of [null, {}, { base: 'EUR', rates: { IDR: 18398 } }, { base: 'USD', rates: { IDR: 12 } }, { base: 'USD', rates: { IDR: '18398' } }]) expect(parseFrankfurterRate(body)).toBeNull();
+	});
+	it('reads the Antam gold price per gram and ignores other metals and implausible values', () => {
+		expect(parseAntamPrice(antamPage)).toBe(2350000);
+		expect(parseAntamPrice('Harga Terakhir: Rp2.341.000,00')).toBe(2341000);
+		expect(parseAntamPrice('Perak\n\nHarga/gram Rp30.000,00')).toBeNull();
+		expect(parseAntamPrice('Emas\nHarga/gram Rp1.000')).toBeNull();
+		expect(parseAntamPrice('')).toBeNull();
+	});
+});
+
+describe('market price fetching', () => {
+	it('converts world gold to rupiah per gram and falls back to Frankfurter for the rate', async () => {
+		const urls: string[] = [];
+		const gold = await fetchGold('test-key', (async (url: string) => { urls.push(url); return json(metalprice); }) as typeof fetch);
+		expect(gold).toEqual({ xau_usd_oz: '4000.00', xag_usd_oz: '50.00', xpd_usd_oz: '1200.00', usd_idr: '16500.00', usd_idr_source: 'metalpriceapi', idr_per_gram: String(Math.round((4000 * 16500) / 31.1034768)) });
+		expect(urls).toHaveLength(1);
+		const withoutRate = { ...metalprice, rates: { XAU: 1 / 4000 } };
+		const fallback = await fetchGold('test-key', (async (url: string) => url.includes('frankfurter') ? json({ amount: 1, base: 'USD', rates: { IDR: 16000 } }) : json(withoutRate)) as typeof fetch);
+		expect(fallback).toMatchObject({ usd_idr: '16000.00', usd_idr_source: 'frankfurter', xag_usd_oz: null });
+		expect(await typeOf(fetchGold('test-key', (async (url: string) => url.includes('frankfurter') ? new Response('', { status: 500 }) : json(withoutRate)) as typeof fetch))).toBe('invalid_data');
+		expect(await typeOf(fetchGold('test-key', (async () => json({}, 401)) as typeof fetch))).toBe('provider_http');
+		expect(await typeOf(fetchGold('test-key', (async () => { throw new TypeError('fetch failed'); }) as typeof fetch))).toBe('network');
+	});
+	it('retries Firecrawl on provider errors but stops when the page no longer matches', async () => {
+		const noPause = async () => {};
+		let calls = 0;
+		const flaky = (async () => (++calls < 3 ? json({}, 502) : json({ success: true, data: { markdown: antamPage } }))) as typeof fetch;
+		expect(await fetchAntam('test-key', flaky, noPause)).toEqual({ idr_per_gram: '2350000' });
+		expect(calls).toBe(3);
+		calls = 0;
+		const changed = (async () => { calls++; return json({ success: true, data: { markdown: '# Halaman baru' } }); }) as typeof fetch;
+		expect(await typeOf(fetchAntam('test-key', changed, noPause))).toBe('parse_failed');
+		expect(calls).toBe(1);
+		expect(await typeOf(fetchAntam('test-key', (async () => json({ success: false })) as typeof fetch, noPause))).toBe('provider_rejected');
+	});
+});
+
+describe('market schedule', () => {
+	const at = (iso: string) => new Date(iso);
+	it('runs world gold hourly 09.00–17.00 WIB and Antam at 08.30, 12.00 and 15.00 WIB, Monday to Saturday', () => {
+		// Wednesday 9 December 2026, 10.20 WIB.
+		expect(currentSlot('metalpriceapi', at('2026-12-09T03:20:00Z'))?.toISOString()).toBe('2026-12-09T03:00:00.000Z');
+		expect(currentSlot('antam', at('2026-12-09T03:20:00Z'))?.toISOString()).toBe('2026-12-09T01:30:00.000Z');
+		expect(nextSlot('antam', at('2026-12-09T03:20:00Z')).toISOString()).toBe('2026-12-09T05:00:00.000Z');
+		// 07.00 WIB: no slot yet today.
+		expect(currentSlot('metalpriceapi', at('2026-12-09T00:00:00Z'))).toBeNull();
+		// Saturday 18.00 WIB: the next gold slot is Monday 09.00 WIB; Sunday has none.
+		expect(nextSlot('metalpriceapi', at('2026-12-12T11:00:00Z')).toISOString()).toBe('2026-12-14T02:00:00.000Z');
+		expect(currentSlot('antam', at('2026-12-13T06:00:00Z'))).toBeNull();
+		// 23.30 UTC on Tuesday is already Wednesday 06.30 WIB.
+		expect(nextSlot('antam', at('2026-12-08T23:30:00Z')).toISOString()).toBe('2026-12-09T01:30:00.000Z');
+		// The latest slot that has passed: on Sunday and early Monday it is still Saturday's last one.
+		expect(previousSlot('antam', at('2026-12-13T06:00:00Z')).toISOString()).toBe('2026-12-12T08:00:00.000Z');
+		expect(previousSlot('metalpriceapi', at('2026-12-14T01:00:00Z')).toISOString()).toBe('2026-12-12T10:00:00.000Z');
+		expect(previousSlot('metalpriceapi', at('2026-12-09T03:20:00Z')).toISOString()).toBe('2026-12-09T03:00:00.000Z');
+	});
+	it('fetches on schedule in the built server only, unless the setting says otherwise', () => {
+		expect(scheduleEnabled(false, undefined)).toBe(true);
+		expect(scheduleEnabled(false, 'off')).toBe(false);
+		expect(scheduleEnabled(true, undefined)).toBe(false);
+		expect(scheduleEnabled(true, '')).toBe(false);
+		expect(scheduleEnabled(true, 'on')).toBe(true);
+	});
+});
+
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+describe.skipIf(!local)('market price storage', () => {
+	afterAll(async () => { await authPool.end(); });
+	async function signIn(role: 'admin' | 'cs' | 'finance') {
+		const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
+		await auth.api.createUser({ body: { email, password, name: 'Market Price Test', role } });
+		const response = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
+		return response.headers.getSetCookie().map((value) => value.split(';')[0]).join('; ');
+	}
+	const graphql = async (query: string, cookie: string, variables: Record<string, unknown> = {}) =>
+		(await yoga.fetch('http://localhost:5173/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json', cookie }, body: JSON.stringify({ query, variables }) })).json();
+
+	it('records every attempt, keeps the last good value, and spends no quota twice in a slot or a cooldown', async () => {
+		const admin = await signIn('admin');
+		const actorId = (await auth.api.getSession({ headers: new Headers({ cookie: admin }) }))!.user.id;
+		const env = { METALPRICE_API_KEY: 'test-key', FIRECRAWL_API_KEY: 'test-key' };
+		let calls = 0;
+		const quote = (gold: number) => (async () => { calls++; return json({ ...metalprice, rates: { ...metalprice.rates, XAU: 1 / gold } }); }) as typeof fetch;
+		await authPool.query("DELETE FROM market_price_snapshots WHERE source = 'metalpriceapi'");
+		const slotStart = new Date(Date.now() - 60_000);
+
+		expect(await refreshMarketSource(authPool, 'metalpriceapi', { trigger: 'schedule', slotStart }, { env, fetcher: quote(4000) })).toEqual({ status: 'ok', error_type: null });
+		expect(await refreshMarketSource(authPool, 'metalpriceapi', { trigger: 'schedule', slotStart }, { env, fetcher: quote(4100) })).toEqual({ status: 'skipped', error_type: null });
+		expect(await refreshMarketSource(authPool, 'metalpriceapi', { trigger: 'manual', actorId }, { env, fetcher: quote(4100) })).toEqual({ status: 'cooldown', error_type: null });
+		expect(calls).toBe(1);
+		expect(await refreshMarketSource(authPool, 'metalpriceapi', { trigger: 'manual', actorId }, { env: {}, fetcher: quote(4100) })).toEqual({ status: 'not_configured', error_type: 'not_configured' });
+
+		// Older attempts make room for a new slot: a good value, then a failure that must not replace it.
+		await authPool.query("UPDATE market_price_snapshots SET fetched_at = now() - interval '2 hours' WHERE source = 'metalpriceapi'");
+		expect((await refreshMarketSource(authPool, 'metalpriceapi', { trigger: 'manual', actorId }, { env, fetcher: quote(4100) })).status).toBe('ok');
+		await authPool.query("UPDATE market_price_snapshots SET fetched_at = fetched_at - interval '1 hour' WHERE source = 'metalpriceapi'");
+		expect(await refreshMarketSource(authPool, 'metalpriceapi', { trigger: 'schedule', slotStart }, { env, fetcher: (async () => json({}, 429)) as typeof fetch })).toEqual({ status: 'failed', error_type: 'provider_http' });
+
+		const state = await marketPrices(authPool, env, new Date('2026-12-09T03:20:00Z'));
+		expect(state.gold).toMatchObject({ xau_usd_oz: '4100.00', idr_per_gram: String(Math.round((4100 * 16500) / 31.1034768)), previous_idr_per_gram: String(Math.round((4000 * 16500) / 31.1034768)) });
+		expect(state.goldStatus).toMatchObject({ configured: true, last_status: 'failed', last_error: 'provider_http', next_run_at: '2026-12-09T04:00:00.000Z' });
+		const stored = await authPool.query("SELECT trigger, requested_by, status, data, error_type FROM market_price_snapshots WHERE source = 'metalpriceapi' ORDER BY fetched_at");
+		expect(stored.rows.map((row) => [row.trigger, row.requested_by, row.status])).toEqual([['schedule', null, 'ok'], ['manual', actorId, 'ok'], ['schedule', null, 'failed']]);
+		expect(JSON.stringify(stored.rows)).not.toContain('test-key');
+
+		// Two runs at once: one fetches, the other is told a run is already in progress.
+		await authPool.query("UPDATE market_price_snapshots SET fetched_at = fetched_at - interval '1 hour' WHERE source = 'metalpriceapi'");
+		let release!: () => void;
+		const held = new Promise<void>((resolve) => { release = resolve; });
+		const slow = (async () => { await held; return json(metalprice); }) as typeof fetch;
+		const first = refreshMarketSource(authPool, 'metalpriceapi', { trigger: 'manual', actorId }, { env, fetcher: slow });
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(await refreshMarketSource(authPool, 'metalpriceapi', { trigger: 'manual', actorId }, { env, fetcher: slow })).toEqual({ status: 'busy', error_type: null });
+		release();
+		expect((await first).status).toBe('ok');
+	}, 30000);
+
+	it('retries a failed slot once after 15 minutes and flags only slots that brought no value', async () => {
+		const env = { FIRECRAWL_API_KEY: 'test-key' };
+		let calls = 0;
+		const changed = (async () => { calls++; return json({ success: true, data: { markdown: '# Halaman baru' } }); }) as typeof fetch;
+		const slotStart = new Date(Date.now() - 60 * 60_000);
+		const age = (minutes: number) => authPool.query(`UPDATE market_price_snapshots SET fetched_at = fetched_at - make_interval(mins => $1) WHERE source = 'antam'`, [minutes]);
+		await authPool.query("DELETE FROM market_price_snapshots WHERE source = 'antam'");
+		try {
+			expect(await refreshMarketSource(authPool, 'antam', { trigger: 'schedule', slotStart }, { env, fetcher: changed })).toEqual({ status: 'failed', error_type: 'parse_failed' });
+			expect((await refreshMarketSource(authPool, 'antam', { trigger: 'schedule', slotStart }, { env, fetcher: changed })).status).toBe('skipped');
+			await age(20);
+			expect(await refreshMarketSource(authPool, 'antam', { trigger: 'schedule', slotStart }, { env, fetcher: changed })).toEqual({ status: 'failed', error_type: 'parse_failed' });
+			await age(20);
+			expect((await refreshMarketSource(authPool, 'antam', { trigger: 'schedule', slotStart }, { env, fetcher: changed })).status).toBe('skipped');
+			expect(calls).toBe(2);
+
+			// A good value after Saturday's last slot is not late on Sunday or right at Monday's slot, only once
+			// Monday's slot has passed without a value.
+			await authPool.query(`INSERT INTO market_price_snapshots (id, source, trigger, fetched_at, status, data) VALUES ($1, 'antam', 'schedule', '2030-01-05T09:00:00Z', 'ok', '{"idr_per_gram":"2350000"}')`, [randomUUID()]);
+			const behind = async (now: string) => (await marketPrices(authPool, env, new Date(now))).antamStatus.behind;
+			expect(await behind('2030-01-06T05:00:00Z')).toBe(false);
+			expect(await behind('2030-01-07T05:20:00Z')).toBe(false);
+			expect(await behind('2030-01-07T06:00:00Z')).toBe(true);
+		} finally {
+			await authPool.query("DELETE FROM market_price_snapshots WHERE source = 'antam'");
+		}
+	}, 30000);
+
+	it('shows market data and manual refresh to administrators only', async () => {
+		const admin = await signIn('admin'), cs = await signIn('cs'), finance = await signIn('finance');
+		const query = 'query { adminMarketPrices { gold { idr_per_gram } goldStatus { configured } antamStatus { configured next_run_at } } }';
+		const mutation = 'mutation($source: MarketSource!) { refreshMarketPrices(source: $source) { status error_type } }';
+		for (const cookie of ['', cs, finance]) {
+			for (const result of [await graphql(query, cookie), await graphql(mutation, cookie, { source: 'antam' })]) {
+				expect(result.errors).toBeDefined();
+				expect(result.data ?? null).toBeNull();
+			}
+		}
+		const before = await authPool.query("SELECT count(*)::int AS count FROM market_price_snapshots WHERE source = 'antam'");
+		const read = await graphql(query, admin);
+		expect(read.errors).toBeUndefined();
+		expect(read.data.adminMarketPrices.antamStatus).toEqual({ configured: false, next_run_at: null });
+		// The test server has no API keys: the refresh says so and records nothing.
+		expect((await graphql(mutation, admin, { source: 'antam' })).data.refreshMarketPrices).toEqual({ status: 'not_configured', error_type: 'not_configured' });
+		expect((await graphql(mutation, admin, { source: 'other' })).errors).toBeDefined();
+		const after = await authPool.query("SELECT count(*)::int AS count FROM market_price_snapshots WHERE source = 'antam'");
+		expect(after.rows[0].count).toBe(before.rows[0].count);
+	}, 30000);
+});

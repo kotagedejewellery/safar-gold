@@ -59,6 +59,12 @@ try {
 		brand: document.querySelector('.site-header .brand')?.innerText.replace(/\\s+/g, ' ').trim(),
 		staffLinks: [...document.querySelectorAll('a')].filter((a) => a.getAttribute('href')?.startsWith('/login') || /petugas/i.test(a.textContent)).length,
 		ogImage: document.querySelector('meta[property="og:image"]')?.content,
+		ogImageAlt: document.querySelector('meta[property="og:image:alt"]')?.content,
+		twitterCard: document.querySelector('meta[name="twitter:card"]')?.content,
+		h1InMain: !!document.querySelector('main h1'),
+		skip: document.querySelector('.landing > a.skip-link')?.getAttribute('href'),
+		skipTarget: document.getElementById('konten')?.tagName,
+		navLabels: [...document.querySelectorAll('nav')].map((nav) => nav.getAttribute('aria-label')),
 		canonical: document.querySelector('link[rel="canonical"]')?.href,
 		ld: JSON.parse(document.querySelector('script[type="application/ld+json"]')?.textContent ?? 'null'),
 		description: document.querySelector('meta[name="description"]')?.content,
@@ -87,7 +93,10 @@ try {
 	assert(page.todayTags === 1 && page.today === (wibDay === 0 ? 'Minggu' : 'Senin–Sabtu'), `Today's opening row wrong: ${page.today} (${page.todayTags})`);
 	assert(page.footerToday === page.today, `Footer marks a different day: ${page.footerToday}`);
 	assert(page.staffLinks === 0, 'The landing page still links to the staff login');
-	assert(page.ogImage?.startsWith(origin.origin + '/'), `og:image must be absolute: ${page.ogImage}`);
+	assert(page.ogImage?.startsWith(origin.origin + '/') && page.ogImage.includes('emas-batangan'), `og:image must be the absolute landscape photo: ${page.ogImage}`);
+	assert(page.ogImageAlt && page.twitterCard === 'summary_large_image', 'Share preview metadata missing');
+	assert(page.h1InMain && page.skip === '#konten' && page.skipTarget === 'MAIN', `Main landmark or skip link wrong: ${JSON.stringify({ h1InMain: page.h1InMain, skip: page.skip, target: page.skipTarget })}`);
+	assert(new Set(page.navLabels).size === page.navLabels.length, `Navigation labels repeat: ${JSON.stringify(page.navLabels)}`);
 	assert(page.canonical === `${origin.origin}/`, 'Canonical link wrong');
 	assert(page.ld?.['@type'] === 'JewelryStore' && page.ld.address?.postalCode === '55194' && page.ld.openingHours?.[0] === 'Mo-Sa 09:00-17:00' && page.ld.telephone === '+62-852-8100-8200', 'Structured data wrong');
 	// The tablet does not show transaction values yet, so the page must not claim it does.
@@ -116,9 +125,15 @@ try {
 	console.log('Price list: ok');
 
 	// Layout at six widths, and the phone navigation keeps Harga and Lokasi.
-	for (const width of [2560, 1920, 1440, 1024, 820, 390, 320]) {
+	for (const width of [2560, 1920, 1440, 1366, 1280, 1180, 1101, 1024, 820, 390, 320]) {
 		open('/', width);
 		assert(!value('document.documentElement.scrollWidth > innerWidth'), `Horizontal overflow at ${width}px`);
+		// overflow-x: clip hides overflowing elements from scrollWidth, so element edges are checked too.
+		const outside = value(`[...document.querySelectorAll('.landing *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && (r.right > innerWidth + 1 || r.left < -1) && !el.closest('.hero-media, .skip-link, dialog'); }).map((el) => el.className || el.tagName).slice(0, 5)`);
+		assert(outside.length === 0, `Elements outside the viewport at ${width}px: ${JSON.stringify(outside)}`);
+		// Laptop widths: the store text keeps a readable column beside or below the photos.
+		const storeText = value(`Math.round(document.querySelector('.store-text').getBoundingClientRect().width)`);
+		assert(width < 1024 || storeText >= 300, `Store text column too narrow at ${width}px: ${storeText}`);
 		// Wide layout: the content column grows to 1600px, so a 1920px screen keeps at most 160px each side.
 		if (width >= 1920) {
 			const edge = value(`Math.round(document.querySelector('.hero-copy').getBoundingClientRect().left)`);
@@ -193,6 +208,15 @@ try {
 	run('wait', '1500');
 	const afterLink = value(`({ open: document.getElementById('menu').open, top: document.getElementById('pemeriksaan-title').getBoundingClientRect().top })`);
 	assert(!afterLink.open && afterLink.top > 60 && afterLink.top < 400, `Menu link did not close and scroll: ${JSON.stringify(afterLink)}`);
+	// Widening past the phone layout (a tablet turned sideways) closes the open menu instead of leaving the page locked.
+	run('set', 'viewport', '800', '900');
+	run('click', '.menu-button');
+	run('wait', '400');
+	assert(menuState().open, 'Menu did not open at 800px');
+	run('set', 'viewport', '1440', '900');
+	run('wait', '500');
+	menuNow = menuState();
+	assert(!menuNow.open && menuNow.expanded === 'false', `Menu stayed open after widening: ${JSON.stringify(menuNow)}`);
 	console.log('Phone menu: ok');
 
 	// Unknown addresses get the Safar 404 page.

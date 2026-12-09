@@ -1,0 +1,74 @@
+// Browser check for the "Data pasar" panel on /admin/harga, opened by the synthetic admin account.
+// It adds three market snapshots directly in the local database (two world-gold values and one failed Antam
+// attempt) and deletes exactly those rows afterwards; run it only against the local database.
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import pg from 'pg';
+import { waitForLoginHydration } from './ui-login-hydration.mjs';
+
+const origin = new URL(process.env.SAFAR_UI_TEST_URL ?? 'http://127.0.0.1:4178');
+if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(origin.hostname)) throw new Error('Loopback test server required');
+if (process.env.DATABASE_URL !== 'postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local') throw new Error('Local database required');
+if (!process.env.SAFAR_UI_ADMIN_EMAIL?.endsWith('@example.test')) throw new Error('Synthetic admin account required');
+const session = `safar-market-${randomUUID()}`;
+const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+const ids = [randomUUID(), randomUUID(), randomUUID()];
+
+function run(...args) {
+	const result = spawnSync(process.env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', session, ...args], { encoding: 'utf8', windowsHide: true });
+	if (result.error) throw result.error;
+	if (result.status !== 0) throw new Error(`Browser command failed: ${args.join(' ').slice(0, 120)}: ${result.stdout}${result.stderr}`);
+	return result.stdout ?? '';
+}
+const value = (script) => JSON.parse(JSON.parse(run('eval', `JSON.stringify(${script})`).trim()));
+function assert(condition, message) { if (!condition) throw new Error(message); }
+function ref(snapshot, label) {
+	const match = snapshot.split('\n').find((line) => line.includes(label))?.match(/\bref=(e\d+)\]/);
+	if (!match) throw new Error(`Element not found: ${label}`);
+	return `@${match[1]}`;
+}
+const gold = (idr) => JSON.stringify({ xau_usd_oz: '4000.00', xag_usd_oz: '50.00', xpd_usd_oz: null, usd_idr: '16500.00', usd_idr_source: 'metalpriceapi', idr_per_gram: idr });
+
+try {
+	await pool.query(`INSERT INTO market_price_snapshots (id, source, trigger, fetched_at, status, data, error_type) VALUES
+		($1, 'metalpriceapi', 'schedule', now() - interval '3 hours', 'ok', $4::jsonb, NULL),
+		($2, 'metalpriceapi', 'schedule', now() - interval '2 hours', 'ok', $5::jsonb, NULL),
+		($3, 'antam', 'schedule', now() - interval '1 hour', 'failed', NULL, 'parse_failed')`, [...ids, gold('2121951'), gold('2148478')]);
+	if (process.env.SAFAR_UI_BROWSER_PATH) run('--executable-path', process.env.SAFAR_UI_BROWSER_PATH, 'open', new URL('/login', origin).href);
+	else run('open', new URL('/login', origin).href);
+	waitForLoginHydration(run);
+	const login = run('snapshot', '-i');
+	run('fill', ref(login, 'textbox "Email"'), process.env.SAFAR_UI_ADMIN_EMAIL);
+	run('fill', ref(login, 'textbox "Kata sandi"'), process.env.SAFAR_UI_ADMIN_PASSWORD);
+	run('click', ref(login, 'button "Masuk"'));
+	run('wait', '--url', '**/admin');
+
+	for (const width of [1440, 390]) {
+		run('set', 'viewport', String(width), '900');
+		run('open', new URL('/admin/harga', origin).href);
+		run('wait', '.market-card');
+		const panel = value(`({
+			gold: document.getElementById('market-metalpriceapi')?.closest('article')?.innerText.replace(/\\s+/g, ' '),
+			antam: document.getElementById('market-antam')?.closest('article')?.innerText.replace(/\\s+/g, ' '),
+			buttons: [...document.querySelectorAll('.market-card button')].map((button) => button.disabled),
+			columns: getComputedStyle(document.querySelector('.market-grid')).gridTemplateColumns.split(' ').length,
+			outside: [...document.querySelectorAll('main *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1; }).length
+		})`);
+		assert(panel.gold?.includes('Rp 2.148.478 per gram') && panel.gold.includes('Naik Rp 26.527 dari pengambilan sebelumnya'), `World gold card wrong: ${panel.gold}`);
+		assert(panel.gold.includes('USD 4.000,00 / troy ounce') && panel.gold.includes('Rp 16.500,00 per USD (MetalpriceAPI)') && panel.gold.includes('Perak') && !panel.gold.includes('Palladium'), `World gold facts wrong: ${panel.gold}`);
+		assert(panel.antam?.includes('Belum ada data yang berhasil diambil') && panel.antam.includes('Tampilan situsnya mungkin berubah'), `Antam failure not shown: ${panel.antam}`);
+		// A source without an API key says so and its button is disabled; with a key the next scheduled fetch is shown.
+		[panel.gold, panel.antam].forEach((text, index) => {
+			const missing = text.includes('Kunci API belum diatur');
+			assert(missing ? panel.buttons[index] : !panel.buttons[index] && text.includes('Pengambilan otomatis berikutnya'), `Key state wrong: ${text}`);
+		});
+		assert(panel.columns === (width >= 1000 ? 2 : 1), `Card columns wrong at ${width}px: ${panel.columns}`);
+		assert(panel.outside === 0, `Elements outside the viewport at ${width}px`);
+		if (process.env.SAFAR_UI_SCREENSHOT_DIR) run('screenshot', `${process.env.SAFAR_UI_SCREENSHOT_DIR}/market-${width}.png`);
+	}
+	console.log('Market data panel: ok');
+} finally {
+	await pool.query('DELETE FROM market_price_snapshots WHERE id = ANY($1::uuid[])', [ids]);
+	await pool.end();
+	spawnSync(process.env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', session, 'close'], { windowsHide: true });
+}
