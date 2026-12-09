@@ -13,8 +13,9 @@ export type LandingContact = {
 	phone: string | null;
 	/** The same number in international format for search engines, e.g. '+62-852-8100-8200'. */
 	schemaTelephone: string | null;
-	/** Opening hours, e.g. { days: 'Senin–Sabtu', time: '09.00–17.00 WIB' }; leave days empty to show the time only. */
-	hours: { days: string; time: string }[];
+	/** Opening hours, e.g. { days: 'Senin–Sabtu', time: '09.00–17.00 WIB', weekdays: [1, 2, 3, 4, 5, 6] }; leave days empty to show the time only.
+	 * weekdays lists the days the row covers (0 = Minggu … 6 = Sabtu, in WIB) so the page can mark today's row. */
+	hours: { days: string; time: string; weekdays: number[] }[];
 	/** The same hours for search engines (schema.org openingHours), e.g. 'Mo-Sa 09:00-17:00'. */
 	schemaHours: string[];
 	/** The same address split into schema.org PostalAddress fields for search engines. */
@@ -32,7 +33,7 @@ export const landingContact: LandingContact = {
 	whatsapp: '6285281008200',
 	phone: '0852-8100-8200',
 	schemaTelephone: '+62-852-8100-8200',
-	hours: [{ days: 'Senin–Sabtu', time: '09.00–17.00 WIB' }, { days: 'Minggu', time: 'Tutup' }],
+	hours: [{ days: 'Senin–Sabtu', time: '09.00–17.00 WIB', weekdays: [1, 2, 3, 4, 5, 6] }, { days: 'Minggu', time: 'Tutup', weekdays: [0] }],
 	schemaHours: ['Mo-Sa 09:00-17:00'],
 	schemaAddress: { streetAddress: 'Jl. Gedongkuning Selatan No. 97, Pringgolayan', addressLocality: 'Banguntapan, Kabupaten Bantul', addressRegion: 'Daerah Istimewa Yogyakarta', postalCode: '55194' },
 	instagram: 'safargold.id'

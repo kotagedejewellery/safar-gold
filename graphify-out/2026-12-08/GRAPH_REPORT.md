@@ -1,7 +1,7 @@
 # Graph Report - safar-gold  (2026-12-08)
 
 ## Corpus Check
-- 297 files · ~364,575 words
+- 297 files · ~365,476 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 11 file(s) not represented in the graph (top: (none) 5, .css 3, .woff2 2)
 
@@ -563,11 +563,11 @@ Nodes (4): closeMore(), menuKeys(), showHistory(), toggleMore()
 _Questions this graph is uniquely positioned to answer:_
 
 - **Why does `Safar Gold — sistem baru` connect `deployment.md` to `ref_node_crypto`, `portrait-video.test.ts`?**
-  _High betweenness centrality (0.079) - this node is a cross-community bridge._
+  _High betweenness centrality (0.080) - this node is a cross-community bridge._
 - **Why does `admin()` connect `portrait-video.test.ts` to `Pekerjaan Selesai`, `deployment.md`, `Spec: Order Lifecycle Hardening`?**
-  _High betweenness centrality (0.073) - this node is a cross-community bridge._
+  _High betweenness centrality (0.074) - this node is a cross-community bridge._
 - **Why does `myQueueDesk()` connect `ref_node_crypto` to `deployment.md`, `graphql.queue.test.ts`, `session-cancellation.test.ts`, `graphql.ts`?**
-  _High betweenness centrality (0.064) - this node is a cross-community bridge._
+  _High betweenness centrality (0.065) - this node is a cross-community bridge._
 - **What connects `public.app_settings`, `public.customers`, `public.eod_reports` to the rest of the system?**
   _460 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Pekerjaan Selesai` be split into smaller, more focused modules?**

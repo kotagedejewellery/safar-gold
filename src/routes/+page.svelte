@@ -62,6 +62,9 @@
 		{ id: 'pemeriksaan', label: 'Pemeriksaan', extra: true },
 		...(hasVisit ? [{ id: 'lokasi', label: 'Lokasi', extra: false }] : [])
 	];
+	const closedDays = contact.hours.filter((row) => row.time === 'Tutup').map((row) => row.days).join(', ');
+	const instagramUrl = contact.instagram ? `https://instagram.com/${contact.instagram}` : null;
+	const telUrl = contact.phone ? `tel:${contact.phone.replace(/\D/g, '')}` : null;
 
 	// Progressive enhancement: without JavaScript the header scrolls with the page, every section is visible
 	// and the phone action bar stays hidden.
@@ -72,17 +75,31 @@
 	let active = $state('');
 	let heroActions: HTMLElement | undefined = $state();
 	let showBar = $derived(pastHero && !reachedLocation);
+	let menu: HTMLDialogElement | undefined = $state();
+	let menuOpen = $state(false);
+	// Today's weekday in WIB (0 = Minggu), set in the browser only so server and client markup agree.
+	let today: number | null = $state(null);
+
+	function openMenu() {
+		menu?.showModal();
+		menuOpen = true;
+	}
+	const closeMenu = () => menu?.close();
 
 	$effect(() => {
-		const onScroll = () => { scrolled = window.scrollY > 8; };
+		const weekday = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jakarta', weekday: 'short' }).format(new Date());
+		today = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(weekday);
+		// Positions are read on every scroll rather than observed: a jump (End key, an anchor, a fast fling) can carry
+		// the hero actions or the location section past the viewport without ever intersecting it.
+		const location = document.getElementById('lokasi');
+		const onScroll = () => {
+			scrolled = window.scrollY > 8;
+			pastHero = heroActions ? heroActions.getBoundingClientRect().bottom < 0 : false;
+			reachedLocation = location ? location.getBoundingClientRect().top < window.innerHeight : false;
+		};
 		onScroll();
 		window.addEventListener('scroll', onScroll, { passive: true });
-
-		const heroWatch = new IntersectionObserver(([entry]) => { pastHero = !entry.isIntersecting && entry.boundingClientRect.top < 0; });
-		if (heroActions) heroWatch.observe(heroActions);
-		const location = document.getElementById('lokasi');
-		const locationWatch = new IntersectionObserver(([entry]) => { reachedLocation = entry.isIntersecting || entry.boundingClientRect.top < 0; });
-		if (location) locationWatch.observe(location);
+		window.addEventListener('resize', onScroll, { passive: true });
 
 		// The section crossing a band just below the header is the one being read.
 		const visible = new Set<string>();
@@ -104,7 +121,8 @@
 
 		return () => {
 			window.removeEventListener('scroll', onScroll);
-			for (const observer of [heroWatch, locationWatch, spy, reveal]) observer.disconnect();
+			window.removeEventListener('resize', onScroll);
+			for (const observer of [spy, reveal]) observer.disconnect();
 		};
 	});
 </script>
@@ -133,35 +151,57 @@
 		{:else if name === 'water'}<path d="M12 3.5s6 6.4 6 10.5a6 6 0 0 1-12 0c0-4.1 6-10.5 6-10.5Z" /><path d="M9.5 14.5a2.5 2.5 0 0 0 2.5 2.5" />
 		{:else if name === 'xrf'}<path d="M4 13h16v7H4zM8 13V9h8v4M8 16.5h3" /><path d="M12 3v3M7 4.5l1.5 2.2M17 4.5l-1.5 2.2" />
 		{:else if name === 'whatsapp'}<path d="M4 20l1.3-3.9A8 8 0 1 1 8 19z" /><path d="M9 9.5c0 3 2.5 5.5 5.5 5.5l1-1.5-2-1-1 1a4 4 0 0 1-2-2l1-1-1-2z" />
+		{:else if name === 'tablet'}<rect x="4" y="3" width="16" height="18" rx="2.5" /><path d="M10.5 17.5h3M8 7.5h8M8 10.5h5" />
+		{:else if name === 'clock'}<circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" />
+		{:else if name === 'menu'}<path d="M4 7h16M4 12h16M4 17h16" />
+		{:else if name === 'close'}<path d="M6 6l12 12M18 6 6 18" />
+		{:else if name === 'phone'}<path d="M5.5 4h3.2l1.6 4.2-2.1 1.3a10.5 10.5 0 0 0 6.3 6.3l1.3-2.1 4.2 1.6v3.2a1.8 1.8 0 0 1-1.9 1.8A15.5 15.5 0 0 1 3.7 5.9 1.8 1.8 0 0 1 5.5 4Z" />
+		{:else if name === 'instagram'}<rect x="3.5" y="3.5" width="17" height="17" rx="5" /><circle cx="12" cy="12" r="4" /><path d="M17.2 6.8h.01" />
 		{:else if name === 'pin'}<path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21Z" /><circle cx="12" cy="9.5" r="2.5" />{/if}
 	</svg>
 {/snippet}
 
-<div class="landing" data-js={enhanced || undefined}>
-	{#if hasVisit}
-		<div class="info-bar">
-			<div class="container">
-				{#if openHours}<span class="info-hours">Buka {openHours.days}, {openHours.time}</span>{/if}
-				<span class="info-address">{contact.address[0]}, {contact.address[1]}</span>
-				{#if whatsappUrl}<a href={whatsappUrl} target="_blank" rel="noopener">WhatsApp<span class="info-number">&nbsp;{contact.phone}</span></a>{/if}
-			</div>
-		</div>
-	{/if}
+<div class="landing" id="top" data-js={enhanced || undefined}>
 	<header class="site-header" data-scrolled={scrolled || undefined}>
 		<div class="header-bar">
 			<div class="container">
-				<a class="brand" href="/" aria-label="Safar Gold, beranda"><img src={logo} alt="" width="38" height="42" /><span>Safar Gold</span></a>
-				<div class="header-end">
-					<nav aria-label="Bagian halaman">
-						{#each navSections as section (section.id)}
-							<a class:nav-extra={section.extra} href={`#${section.id}`} aria-current={scrolled && active === section.id ? 'location' : undefined}>{section.label}</a>
-						{/each}
-					</nav>
-					{#if whatsappUrl}<a class="button ghost header-cta" class:shown={pastHero} href={whatsappUrl} target="_blank" rel="noopener" inert={!pastHero}>{@render icon('whatsapp')}Chat WhatsApp</a>{/if}
+				<a class="brand" href="/" aria-label="Safar Gold, beranda"><img src={logo} alt="" width="38" height="42" /><span class="brand-text"><span class="brand-name">Safar Gold</span><span class="brand-sub">Bagian dari Kotagede Jewellery</span></span></a>
+				<nav class="header-nav" aria-label="Bagian halaman">
+					{#each navSections as section (section.id)}
+						<a class:nav-extra={section.extra} href={`#${section.id}`} aria-current={scrolled && active === section.id ? 'location' : undefined}>{section.label}</a>
+					{/each}
+				</nav>
+				<div class="header-actions">
+					{#if whatsappUrl}<a class="button ghost header-cta" href={whatsappUrl} target="_blank" rel="noopener">{@render icon('whatsapp')}Chat WhatsApp</a>{/if}
+					<button class="menu-button" type="button" aria-haspopup="dialog" aria-controls="menu" aria-expanded={menuOpen} onclick={openMenu}>{@render icon('menu')}Menu</button>
 				</div>
 			</div>
 		</div>
 	</header>
+
+	<dialog id="menu" class="menu-sheet" aria-label="Menu" bind:this={menu} onclose={() => (menuOpen = false)}>
+		<div class="menu-inner">
+			<div class="menu-top">
+				<span class="brand"><img src={logo} alt="" width="34" height="37" /><span class="brand-name">Safar Gold</span></span>
+				<button class="menu-close" type="button" aria-label="Tutup menu" onclick={closeMenu}>{@render icon('close')}</button>
+			</div>
+			<nav class="menu-nav" aria-label="Bagian halaman">
+				{#each navSections as section (section.id)}<a href={`#${section.id}`} onclick={closeMenu}>{section.label}</a>{/each}
+			</nav>
+			{#if hasVisit}
+				<dl class="menu-contact">
+					{#if openHours}<div><dt>Jam buka</dt><dd>{openHours.days} {openHours.time}{#if closedDays}<span class="sub">{closedDays} tutup</span>{/if}</dd></div>{/if}
+					<div><dt>Alamat</dt><dd>{contact.address[0]}<span class="sub">{contact.address[1]}</span></dd></div>
+					{#if contact.phone && telUrl}<div><dt>Telepon</dt><dd class="num"><a href={telUrl}>{contact.phone}</a></dd></div>{/if}
+					{#if contact.instagram && instagramUrl}<div><dt>Instagram</dt><dd><a href={instagramUrl} target="_blank" rel="noopener">@{contact.instagram}</a></dd></div>{/if}
+				</dl>
+			{/if}
+			<div class="menu-actions">
+				{#if contact.mapsUrl}<a class="button primary" href={contact.mapsUrl} target="_blank" rel="noopener">{@render icon('pin')}Petunjuk arah</a>{/if}
+				{#if whatsappUrl}<a class="button ghost" href={whatsappUrl} target="_blank" rel="noopener">{@render icon('whatsapp')}Chat WhatsApp</a>{/if}
+			</div>
+		</div>
+	</dialog>
 
 	<section class="hero" aria-labelledby="hero-title">
 		<img class="hero-media" src={emasBatangan} alt="" width="1600" height="800" fetchpriority="high" />
@@ -243,7 +283,7 @@
 						{/each}
 					</ul>
 				</div>
-				<p class="closing">Hasil setiap pengukuran tampil di tablet meja Anda.</p>
+				<p class="closing"><span class="closing-icon">{@render icon('tablet')}</span><span>Hasil setiap pengukuran tampil di tablet meja Anda.</span></p>
 			</div>
 		</section>
 
@@ -271,8 +311,8 @@
 							{#if whatsappUrl}<a class="button outline" href={whatsappUrl} target="_blank" rel="noopener">{@render icon('whatsapp')}Chat WhatsApp</a>{/if}
 						</div>
 						<dl class="facts">
-							{#each contact.hours as row (row.days)}<div><dt>{row.days}</dt><dd class="num">{row.time}</dd></div>{/each}
-							{#if contact.phone}<div><dt>Telepon</dt><dd class="num"><a href={`tel:${contact.phone.replace(/\D/g, '')}`}>{contact.phone}</a></dd></div>{/if}
+							{#each contact.hours as row (row.days)}<div class:today={today !== null && row.weekdays.includes(today)}><dt><span class="day">{row.days}</span>{#if today !== null && row.weekdays.includes(today)}<span class="today-tag">Hari ini</span>{/if}</dt><dd class="num">{row.time}</dd></div>{/each}
+							{#if contact.phone && telUrl}<div><dt>Telepon</dt><dd class="num"><a href={telUrl}>{contact.phone}</a></dd></div>{/if}
 							{#if contact.instagram}<div><dt>Instagram</dt><dd><a href={`https://instagram.com/${contact.instagram}`} target="_blank" rel="noopener">@{contact.instagram}</a></dd></div>{/if}
 							{#if contact.mapsUrl}<div><dt>Ulasan</dt><dd><a href={contact.mapsUrl} target="_blank" rel="noopener">Baca di Google Maps</a></dd></div>{/if}
 						</dl>
@@ -290,29 +330,39 @@
 
 	<footer class="site-footer">
 		<div class="container footer-grid">
-			<div>
-				<span class="brand"><img src={logo} alt="" width="32" height="35" /><span>Safar Gold</span></span>
-				<p>Bagian dari Kotagede Jewellery</p>
+			<div class="footer-brand">
+				<span class="brand"><img src={logo} alt="" width="34" height="37" /><span class="brand-text"><span class="brand-name">Safar Gold</span><span class="brand-sub">Bagian dari Kotagede Jewellery</span></span></span>
+				<p>Jual beli logam mulia dan perhiasan di Banguntapan, Bantul.</p>
 			</div>
+			<nav class="footer-col" aria-label="Navigasi halaman">
+				<h2>Navigasi</h2>
+				<ul>{#each navSections as section (section.id)}<li><a href={`#${section.id}`}>{section.label}</a></li>{/each}</ul>
+			</nav>
 			{#if hasVisit}
-				<div>
-					<h2>Alamat</h2>
-					<p>{#each contact.address as line (line)}<span>{line}</span>{/each}</p>
+				<div class="footer-col">
+					<h2>Kunjungi</h2>
+					<address>{#each contact.address as line (line)}<span>{line}</span>{/each}</address>
+					{#if contact.mapsUrl}<a class="footer-link" href={contact.mapsUrl} target="_blank" rel="noopener">{@render icon('pin')}Petunjuk arah</a>{/if}
 				</div>
-				<div>
+				<div class="footer-col">
 					<h2>Jam buka</h2>
-					<p>{#each contact.hours as row (row.days)}<span>{row.days}: {row.time}</span>{/each}</p>
+					<ul class="footer-hours">
+						{#each contact.hours as row (row.days)}
+							<li class:today={today !== null && row.weekdays.includes(today)}><span class="day">{row.days}{#if today !== null && row.weekdays.includes(today)}<span class="today-tag">Hari ini</span>{/if}</span><span class="num">{row.time}</span></li>
+						{/each}
+					</ul>
 				</div>
-				<div>
+				<div class="footer-col">
 					<h2>Hubungi</h2>
-					<p>
-						{#if whatsappUrl}<a href={whatsappUrl} target="_blank" rel="noopener">WhatsApp {contact.phone}</a>{/if}
-						{#if contact.instagram}<a href={`https://instagram.com/${contact.instagram}`} target="_blank" rel="noopener">Instagram @{contact.instagram}</a>{/if}
-					</p>
+					<ul class="footer-contact">
+						{#if whatsappUrl}<li><a class="footer-link" href={whatsappUrl} target="_blank" rel="noopener">{@render icon('whatsapp')}<span>WhatsApp <span class="num">{contact.phone}</span></span></a></li>{/if}
+						{#if contact.phone && telUrl}<li><a class="footer-link" href={telUrl}>{@render icon('phone')}<span>Telepon <span class="num">{contact.phone}</span></span></a></li>{/if}
+						{#if contact.instagram && instagramUrl}<li><a class="footer-link" href={instagramUrl} target="_blank" rel="noopener">{@render icon('instagram')}<span>Instagram @{contact.instagram}</span></a></li>{/if}
+					</ul>
 				</div>
 			{/if}
 		</div>
-		<div class="container footer-base"><span>© {year} Safar Gold</span></div>
+		<div class="container footer-base"><div><span>© {year} Safar Gold</span><a href="#top">Kembali ke atas</a></div></div>
 	</footer>
 
 	{#if hasVisit && (contact.mapsUrl || whatsappUrl)}

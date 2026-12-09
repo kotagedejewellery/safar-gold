@@ -45,11 +45,18 @@ try {
 		title: document.title,
 		h1: document.querySelector('h1')?.textContent,
 		links: Object.fromEntries([...document.querySelectorAll('#lokasi a')].map((a) => [a.textContent.trim(), a.getAttribute('href')])),
-		hours: [...document.querySelectorAll('#lokasi .facts div')].slice(0, 2).map((row) => row.innerText.replace(/\\s+/g, ' ').trim()),
+		hours: [...document.querySelectorAll('#lokasi .facts div')].slice(0, 2).map((row) => (row.querySelector('dt .day')?.textContent ?? row.querySelector('dt').textContent) + ' ' + row.querySelector('dd').textContent),
+		today: document.querySelector('#lokasi .facts .today .day')?.textContent ?? null,
+		todayTags: document.querySelectorAll('#lokasi .today-tag').length,
 		heroActions: [...document.querySelectorAll('.hero .actions a')].map((a) => a.textContent.trim()),
 		map: document.querySelector('#lokasi iframe') && { loading: document.querySelector('#lokasi iframe').getAttribute('loading'), title: document.querySelector('#lokasi iframe').title },
 		fontPreloads: document.querySelectorAll('link[rel="preload"][as="font"]').length,
-		infoBar: document.querySelector('.info-bar')?.innerText.replace(/\\s+/g, ' ').trim(),
+		infoBar: document.querySelectorAll('.info-bar').length,
+		heroInfo: document.querySelectorAll('.hero-info').length,
+		footer: document.querySelector('.site-footer')?.innerText.replace(/\\s+/g, ' ').trim(),
+		footerLinks: Object.fromEntries([...document.querySelectorAll('.site-footer a')].map((a) => [a.textContent.replace(/\\s+/g, ' ').trim(), a.getAttribute('href')])),
+		footerToday: document.querySelector('.site-footer .today .day')?.firstChild?.textContent ?? null,
+		brand: document.querySelector('.site-header .brand')?.innerText.replace(/\\s+/g, ' ').trim(),
 		staffLinks: [...document.querySelectorAll('a')].filter((a) => a.getAttribute('href')?.startsWith('/login') || /petugas/i.test(a.textContent)).length,
 		ogImage: document.querySelector('meta[property="og:image"]')?.content,
 		canonical: document.querySelector('link[rel="canonical"]')?.href,
@@ -67,7 +74,18 @@ try {
 	assert(JSON.stringify(page.heroActions) === '["Petunjuk arah","Chat WhatsApp"]', `Hero actions wrong: ${JSON.stringify(page.heroActions)}`);
 	assert(page.map?.loading === 'lazy' && page.map.title === 'Peta lokasi Safar Gold', `Map embed wrong: ${JSON.stringify(page.map)}`);
 	assert(page.fontPreloads === 2, `Font preloads: ${page.fontPreloads}`);
-	assert(page.infoBar?.startsWith('Buka Senin–Sabtu, 09.00–17.00 WIB') && page.infoBar.includes('WhatsApp'), `Info bar wrong: ${page.infoBar}`);
+	assert(page.infoBar === 0, 'The bar above the header is back');
+	assert(page.heroInfo === 0, 'The hero visit strip is back; the footer carries the contact details');
+	// The footer is the contact hub: brand, sections, address with directions, hours, WhatsApp, telephone and Instagram.
+	for (const text of ['Bagian dari Kotagede Jewellery', 'Navigasi', 'Kunjungi', 'Jl. Gedongkuning Selatan No. 97', 'Jam buka', 'Senin–Sabtu', '09.00–17.00 WIB', 'Minggu', 'Tutup', 'Hubungi', '© ']) assert(page.footer?.includes(text), `Footer is missing "${text}"`);
+	const fl = page.footerLinks;
+	assert(fl.Harga === '#harga' && fl.Layanan === '#layanan' && fl.Pemeriksaan === '#pemeriksaan' && fl.Lokasi === '#lokasi', `Footer navigation wrong: ${JSON.stringify(fl)}`);
+	assert(fl['Petunjuk arah']?.startsWith('https://www.google.com/maps/') && fl['WhatsApp 0852-8100-8200'] === 'https://wa.me/6285281008200' && fl['Telepon 0852-8100-8200'] === 'tel:085281008200' && fl['Instagram @safargold.id'] === 'https://instagram.com/safargold.id' && fl['Kembali ke atas'] === '#top', `Footer contact links wrong: ${JSON.stringify(fl)}`);
+	assert(page.brand === 'Safar Gold Bagian dari Kotagede Jewellery', `Header brand wrong: ${page.brand}`);
+	// Today's row in WIB is marked once (0 = Minggu).
+	const wibDay = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jakarta', weekday: 'short' }).format(new Date()));
+	assert(page.todayTags === 1 && page.today === (wibDay === 0 ? 'Minggu' : 'Senin–Sabtu'), `Today's opening row wrong: ${page.today} (${page.todayTags})`);
+	assert(page.footerToday === page.today, `Footer marks a different day: ${page.footerToday}`);
 	assert(page.staffLinks === 0, 'The landing page still links to the staff login');
 	assert(page.ogImage?.startsWith(origin.origin + '/'), `og:image must be absolute: ${page.ogImage}`);
 	assert(page.canonical === `${origin.origin}/`, 'Canonical link wrong');
@@ -98,13 +116,17 @@ try {
 	console.log('Price list: ok');
 
 	// Layout at six widths, and the phone navigation keeps Harga and Lokasi.
-	for (const width of [1920, 1440, 1024, 820, 390, 320]) {
+	for (const width of [2560, 1920, 1440, 1024, 820, 390, 320]) {
 		open('/', width);
 		assert(!value('document.documentElement.scrollWidth > innerWidth'), `Horizontal overflow at ${width}px`);
+		// Wide layout: the content column grows to 1600px, so a 1920px screen keeps at most 160px each side.
+		if (width >= 1920) {
+			const edge = value(`Math.round(document.querySelector('.hero-copy').getBoundingClientRect().left)`);
+			assert(edge <= (width - 1600) / 2 + 1, `Content column too narrow at ${width}px: left edge ${edge}`);
+		}
 	}
-	const nav = value(`[...document.querySelectorAll('nav a')].filter((a) => getComputedStyle(a).display !== 'none').map((a) => a.textContent)`);
-	assert(JSON.stringify(nav) === '["Harga","Lokasi"]', `Phone navigation wrong: ${JSON.stringify(nav)}`);
-	assert(value(`document.querySelector('.info-bar').scrollHeight <= 48`), 'Info bar wraps on phones');
+	const phoneHeader = value(`({ links: [...document.querySelectorAll('.header-nav a')].filter((a) => a.offsetParent).length, menu: getComputedStyle(document.querySelector('.menu-button')).display, brand: document.querySelector('.site-header .brand').getBoundingClientRect().right, button: document.querySelector('.menu-button').getBoundingClientRect().left })`);
+	assert(phoneHeader.links === 0 && phoneHeader.menu !== 'none' && phoneHeader.brand < phoneHeader.button, `Phone header wrong: ${JSON.stringify(phoneHeader)}`);
 	assert(value(`getComputedStyle(document.querySelector('.hero-media')).display !== 'none'`), 'Hero photo hidden on phones');
 	console.log('Responsive layout: ok');
 
@@ -113,19 +135,19 @@ try {
 	const header = () => value(`({
 		top: Math.round(document.querySelector('.header-bar').getBoundingClientRect().top),
 		scrolled: document.querySelector('.site-header').hasAttribute('data-scrolled'),
-		current: document.querySelector('nav a[aria-current]')?.textContent ?? null,
-		cta: document.querySelector('.header-cta').classList.contains('shown'),
+		current: document.querySelector('.header-nav a[aria-current]')?.textContent ?? null,
+		cta: !!document.querySelector('.header-cta')?.offsetParent,
 		bar: document.querySelector('.action-bar').classList.contains('shown')
 	})`);
 	open('/', 1440);
 	run('eval', `scrollTo({ top: 0, behavior: 'instant' })`);
 	run('wait', '500');
 	let state = header();
-	assert(!state.scrolled && state.current === null && !state.cta, `Header at the top wrong: ${JSON.stringify(state)}`);
+	assert(!state.scrolled && state.current === null && state.cta, `Header at the top wrong: ${JSON.stringify(state)}`);
 	jump(`document.getElementById('pemeriksaan')`);
 	state = header();
 	assert(state.top === 0 && state.scrolled && state.current === 'Pemeriksaan' && state.cta, `Sticky header wrong: ${JSON.stringify(state)}`);
-	run('eval', `document.querySelector('nav a[href="#lokasi"]').click()`);
+	run('eval', `document.querySelector('.header-nav a[href="#lokasi"]').click()`);
 	run('wait', '1500');
 	const lokasiTop = value(`document.getElementById('lokasi-title').getBoundingClientRect().top`);
 	assert(lokasiTop > 64, `Lokasi heading hidden under the header: ${lokasiTop}`);
@@ -139,7 +161,39 @@ try {
 	assert(state.bar && state.top === 0, `Phone action bar or header missing after the hero: ${JSON.stringify(state)}`);
 	jump(`document.getElementById('lokasi')`);
 	assert(!header().bar, 'Phone action bar still shown at the location section');
+	// A jump straight to the bottom never intersects the location section; the bar must still stay away from the footer.
+	open('/', 390);
+	run('eval', `scrollTo({ top: 0, behavior: 'instant' })`);
+	run('wait', '400');
+	run('eval', `scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })`);
+	run('wait', '600');
+	assert(!header().bar, 'Phone action bar covers the footer after a jump to the bottom');
+	run('click', '.footer-base a[href="#top"]');
+	run('wait', '1500');
+	assert(value('scrollY') < 5, 'Kembali ke atas did not return to the top');
 	console.log('Sticky header and action bar: ok');
+
+	// Phone menu: a modal dialog that Esc closes and whose links close it and scroll to their section.
+	open('/', 390);
+	run('eval', `scrollTo({ top: 0, behavior: 'instant' })`);
+	const menuState = () => value(`({ open: document.getElementById('menu').open, expanded: document.querySelector('.menu-button').getAttribute('aria-expanded'), focusInside: document.getElementById('menu').contains(document.activeElement) })`);
+	run('click', '.menu-button');
+	run('wait', '400');
+	let menuNow = menuState();
+	assert(menuNow.open && menuNow.expanded === 'true' && menuNow.focusInside, `Menu did not open: ${JSON.stringify(menuNow)}`);
+	const menuText = value(`document.getElementById('menu').innerText.replace(/\\s+/g, ' ')`);
+	assert(['Harga', 'Layanan', 'Pemeriksaan', 'Lokasi', 'Jam buka', 'Senin–Sabtu 09.00–17.00 WIB', '0852-8100-8200', '@safargold.id', 'Petunjuk arah'].every((text) => menuText.includes(text)), `Menu content wrong: ${menuText}`);
+	run('press', 'Escape');
+	run('wait', '300');
+	menuNow = menuState();
+	assert(!menuNow.open && menuNow.expanded === 'false', `Esc did not close the menu: ${JSON.stringify(menuNow)}`);
+	run('click', '.menu-button');
+	run('wait', '400');
+	run('click', '#menu a[href="#pemeriksaan"]');
+	run('wait', '1500');
+	const afterLink = value(`({ open: document.getElementById('menu').open, top: document.getElementById('pemeriksaan-title').getBoundingClientRect().top })`);
+	assert(!afterLink.open && afterLink.top > 60 && afterLink.top < 400, `Menu link did not close and scroll: ${JSON.stringify(afterLink)}`);
+	console.log('Phone menu: ok');
 
 	// Unknown addresses get the Safar 404 page.
 	const status = await fetch(new URL('/halaman-yang-tidak-ada', origin)).then((r) => r.status);
