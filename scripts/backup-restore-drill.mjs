@@ -19,7 +19,7 @@ try {
 	if (!/^[a-f0-9]{64}$/.test(container)) throw new Error('Container identifier unavailable');
 	let ready = false;
 	for (let attempt = 0; attempt < 30; attempt++) {
-		if (docker(['exec',container,'pg_isready','-U','postgres','-d','safar_drill_source'], undefined, true).status === 0) { ready = true; break; }
+		if (docker(['exec',container,'pg_isready','-h','127.0.0.1','-U','postgres','-d','safar_drill_source'], undefined, true).status === 0) { ready = true; break; }
 		await delay(1000);
 	}
 	if (!ready) throw new Error('Isolated PostgreSQL did not start');

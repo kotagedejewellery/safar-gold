@@ -20,9 +20,11 @@ try {
 	if (!/^[a-f0-9]{64}$/.test(network)) throw new Error('Network identifier unavailable');
 	database = docker(['run', '-d', '--rm', '--network', network, '--network-alias', 'database', '--tmpfs', '/var/lib/postgresql/data', '--pull', 'never', '-e', 'POSTGRES_DB=safar_gold', '-e', 'POSTGRES_USER=safar_migrator', '-e', `POSTGRES_PASSWORD=${password}`, 'postgres:17-alpine']).stdout.trim();
 	if (!/^[a-f0-9]{64}$/.test(database)) throw new Error('Container identifier unavailable');
+	// Over TCP: on first start the image runs a temporary socket-only server for initialisation and then restarts,
+	// so a socket check can pass just before that server shuts down and the next statement loses its connection.
 	let ready = false;
 	for (let attempt = 0; attempt < 30; attempt++) {
-		if (docker(['exec', database, 'pg_isready', '-U', 'safar_migrator', '-d', 'safar_gold'], undefined, true).status === 0) { ready = true; break; }
+		if (docker(['exec', database, 'pg_isready', '-h', '127.0.0.1', '-U', 'safar_migrator', '-d', 'safar_gold'], undefined, true).status === 0) { ready = true; break; }
 		await delay(1000);
 	}
 	if (!ready) throw new Error('Isolated PostgreSQL did not start');
@@ -37,7 +39,7 @@ try {
 	if (!/^[a-f0-9]{64}$/.test(database)) throw new Error('Container identifier unavailable');
 	ready = false;
 	for (let attempt = 0; attempt < 30; attempt++) {
-		if (docker(['exec', database, 'pg_isready', '-U', 'safar_migrator', '-d', 'safar_gold'], undefined, true).status === 0) { ready = true; break; }
+		if (docker(['exec', database, 'pg_isready', '-h', '127.0.0.1', '-U', 'safar_migrator', '-d', 'safar_gold'], undefined, true).status === 0) { ready = true; break; }
 		await delay(1000);
 	}
 	if (!ready) throw new Error('Isolated PostgreSQL did not start');

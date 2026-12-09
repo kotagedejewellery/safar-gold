@@ -26,7 +26,7 @@ jobs:
         ports:
           - 55440:5432
         options: >-
-          --health-cmd "pg_isready -U safar_system_local -d safar_system_local"
+          --health-cmd "pg_isready -h 127.0.0.1 -U safar_system_local -d safar_system_local"
           --health-interval 5s --health-timeout 3s --health-retries 12
     env:
       DATABASE_URL: postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55440/safar_system_local
