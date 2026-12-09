@@ -40,11 +40,11 @@
 	let priceTitle = $derived(data.prices && wibDay(data.prices.published_at) === wibDay(new Date()) ? 'Harga acuan hari ini' : 'Harga acuan terbaru');
 	let entries = $derived(data.prices?.entries ?? []);
 	let market = $derived(data.market);
-	// Each source with its time; world gold names the ECB reference rate when the rupiah used it.
-	let marketSources = $derived([
-		market.gold && `${market.gold.usd_idr_source === 'frankfurter' ? 'MetalpriceAPI dengan kurs acuan ECB' : 'MetalpriceAPI'} (${shortTime(market.gold.fetched_at)})`,
-		market.antam && `logammulia.com (${shortTime(market.antam.source_updated_at ?? market.antam.fetched_at)})`
-	].filter(Boolean).join(' dan '));
+	let hasMarket = $derived(Boolean(market.gold || market.antam));
+	// The oldest fetch among the market rows shown: the card's one update line is never newer than any of its prices,
+	// and "hari ini" holds only when every row was fetched today.
+	let marketTime = $derived([market.gold?.fetched_at, market.antam?.fetched_at].filter((value): value is string => Boolean(value)).sort().at(0) ?? null);
+	let cardTitle = $derived(entries.length || !marketTime ? priceTitle : wibDay(marketTime) === wibDay(new Date()) ? 'Harga emas hari ini' : 'Harga emas terbaru');
 
 	function rupiah(amount: string) {
 		const [whole, fraction] = amount.split('.');
@@ -62,13 +62,12 @@
 		const time = date.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
 		return `${day}, ${time} WIB`;
 	}
-	const usd = (amount: string) => Number(amount).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-	// Antam's own change as its page states it; nothing when the page did not say.
-	function marketChange(amount: string | null) {
-		if (amount === null) return null;
-		const value = BigInt(amount);
-		if (value === 0n) return 'Sama dengan harga sebelumnya';
-		return `${value > 0n ? 'Naik' : 'Turun'} Rp ${(value > 0n ? value : -value).toLocaleString('id-ID')} dari harga sebelumnya`;
+	// The unit line under a market price, with Antam's own change when its page states it.
+	function marketUnit(change: string | null = null) {
+		if (change === null) return 'per gram';
+		const value = BigInt(change);
+		if (value === 0n) return 'per gram, tetap';
+		return `per gram, ${value > 0n ? 'naik' : 'turun'} Rp ${(value > 0n ? value : -value).toLocaleString('id-ID')}`;
 	}
 
 	const measures = [
@@ -196,7 +195,7 @@
 	<header class="site-header" data-scrolled={scrolled || undefined}>
 		<div class="header-bar">
 			<div class="container">
-				<a class="brand" href="/" aria-label="Safar Gold, beranda"><img src={logo} alt="" width="38" height="42" /><span class="brand-text"><span class="brand-name">Safar Gold</span><span class="brand-sub">Bagian dari Kotagede Jewellery</span></span></a>
+				<a class="brand" href="/" aria-label="Safar Gold, beranda"><img src={logo} alt="" width="38" height="42" /><span class="brand-name">Safar Gold</span></a>
 				<nav class="header-nav" aria-label="Bagian halaman">
 					{#each navSections as section (section.id)}
 						<a class:nav-extra={section.extra} href={`#${section.id}`} aria-current={scrolled && active === section.id ? 'location' : undefined}>{section.label}</a>
@@ -249,35 +248,35 @@
 			</div>
 
 			<aside id="harga" class="price-card" aria-labelledby="harga-title">
-				<h2 id="harga-title">{priceTitle}</h2>
+				<h2 id="harga-title">{cardTitle}</h2>
 				{#if entries.length}
 					<ul class="price-list">
 						{#each entries.slice(0, CARD_LIMIT) as entry, index (index)}
-							<li><span class="price-name">{entry.name}</span><span class="price-value"><strong class="num">{rupiah(entry.amount)}</strong> per {entry.unit}</span></li>
+							<li><span class="price-name">{entry.name}</span><span class="price-value"><strong class="num">{rupiah(entry.amount)}</strong><span class="price-unit">per {entry.unit}</span></span></li>
 						{/each}
 					</ul>
 					{#if data.prices}<p class="stamp">Diterbitkan {published(data.prices.published_at)}</p>{/if}
 					{#if entries.length > CARD_LIMIT}<a class="more" href="#daftar-harga">Lihat semua {entries.length} harga</a>{/if}
-				{:else}
-					<p class="price-empty">{!data.pricesAvailable ? `Harga ${market.gold || market.antam ? 'Safar ' : ''}tidak dapat dimuat saat ini. Silakan muat ulang halaman beberapa saat lagi.` : market.gold || market.antam ? 'Harga Safar hari ini belum diterbitkan. Tanyakan kepada petugas kami.' : 'Harga hari ini belum diterbitkan. Silakan tanyakan langsung kepada petugas kami.'}</p>
+				{:else if !hasMarket}
+					<p class="price-empty">{data.pricesAvailable ? 'Harga hari ini belum diterbitkan. Silakan tanyakan langsung kepada petugas kami.' : 'Harga tidak dapat dimuat saat ini. Silakan muat ulang halaman beberapa saat lagi.'}</p>
 				{/if}
-				{#if market.gold || market.antam}
-					<section class="market" aria-labelledby="pasar-title">
-						<h3 id="pasar-title">Harga pasar</h3>
+				{#if hasMarket}
+					<section class="market" class:after-prices={entries.length > 0} aria-label="Harga pasar">
+						{#if entries.length}<h3>Harga pasar</h3>{/if}
 						<ul class="price-list">
 							{#if market.gold}
-								<li><span class="price-name">Emas dunia</span><span class="price-value"><strong class="num">{rupiah(market.gold.idr_per_gram)}</strong> per gram</span><span class="market-sub">USD {usd(market.gold.xau_usd_oz)} per troy ounce</span></li>
+								<li><span class="price-name">Emas dunia</span><span class="price-value"><strong class="num">{rupiah(market.gold.idr_per_gram)}</strong><span class="price-unit">{marketUnit()}</span></span></li>
 							{/if}
 							{#if market.antam}
-								<li><span class="price-name">Emas Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.idr_per_gram)}</strong> per gram</span>{#if marketChange(market.antam.change_idr_per_gram)}<span class="market-sub">{marketChange(market.antam.change_idr_per_gram)}</span>{/if}</li>
+								<li><span class="price-name">Emas Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.idr_per_gram)}</strong><span class="price-unit">{marketUnit(market.antam.change_idr_per_gram)}</span></span></li>
 								{#if market.antam.buyback_idr_per_gram}
-									<li><span class="price-name">Buyback Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.buyback_idr_per_gram)}</strong> per gram</span>{#if marketChange(market.antam.buyback_change_idr_per_gram)}<span class="market-sub">{marketChange(market.antam.buyback_change_idr_per_gram)}</span>{/if}</li>
+									<li><span class="price-name">Buyback Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.buyback_idr_per_gram)}</strong><span class="price-unit">{marketUnit(market.antam.buyback_change_idr_per_gram)}</span></span></li>
 								{/if}
 							{/if}
 						</ul>
+						{#if marketTime}<p class="stamp">Diperbarui {shortTime(marketTime)}</p>{/if}
 					</section>
 				{/if}
-				<p class="note">{#if market.gold || market.antam}Harga pasar dari {marketSources}, bukan harga jual beli Safar.{:else}Harga acuan per satuan.{/if} Nilai transaksi ditetapkan setelah barang diperiksa dan Anda setujui.</p>
 			</aside>
 		</div>
 	</section>
@@ -378,7 +377,7 @@
 	<footer class="site-footer">
 		<div class="container footer-grid">
 			<div class="footer-brand">
-				<span class="brand"><img src={logo} alt="" width="34" height="37" /><span class="brand-text"><span class="brand-name">Safar Gold</span><span class="brand-sub">Bagian dari Kotagede Jewellery</span></span></span>
+				<span class="brand"><img src={logo} alt="" width="34" height="37" /><span class="brand-name">Safar Gold</span></span>
 				<p>Jual beli logam mulia dan perhiasan di Banguntapan, Bantul.</p>
 			</div>
 			<nav class="footer-col" aria-label="Navigasi halaman">

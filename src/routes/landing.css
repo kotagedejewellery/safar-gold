@@ -6,6 +6,7 @@
 /* Hallmark · dropped "Empat pengukuran, satu meja", the ruled price ledger, the numbered measure list and the v2 paper palette · the owner judged v2 colder than v1; v3 returns to the v1 atelier look with the login photo in the hero */
 /* Hallmark · answered 11, F5 · the owner approved hover zoom on photographs and gold line icons on navy circles in the v3 proposal */
 /* Hallmark · dropped hero-photo, ledger, ledger-title, measure-list, store-band · replaced by hero-media, price-card, measure-grid and store */
+/* Hallmark · dropped brand-sub, note, market-sub · the owner removed the affiliation line and the card's source note; the price card is one ruled list, name left and price right, closed by its update time */
 
 :root {
 	--space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px;
@@ -96,8 +97,6 @@ main:focus { outline: none; }
 .menu-button { display: none; align-items: center; gap: var(--space-xs); min-height: 44px; padding: 0 var(--space-md); border: 1.5px solid var(--color-ghost-edge); border-radius: var(--radius-control); background: transparent; color: var(--color-band-ink); font: 700 var(--text-sm) / 1 var(--font-body); white-space: nowrap; cursor: pointer; transition: border-color var(--dur-micro) var(--ease-out), background-color var(--dur-micro) var(--ease-out); }
 .menu-button:hover { border-color: var(--color-champagne); background: var(--color-ghost-fill); }
 .brand { display: inline-flex; align-items: center; gap: var(--space-sm); font: 600 1.375rem / 1 var(--font-display); text-decoration: none; }
-.brand-text { display: grid; gap: var(--space-2xs); }
-.brand-sub { font: 500 var(--text-xs) / 1.2 var(--font-body); color: var(--color-champagne); white-space: nowrap; }
 .brand img { width: 38px; height: auto; }
 .header-nav a { position: relative; padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-control); font-weight: 600; text-decoration: none; color: var(--color-band-ink); transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
 .header-nav a:hover { background: var(--color-nav-hover); color: var(--color-champagne); }
@@ -120,19 +119,21 @@ main:focus { outline: none; }
 .price-list, .board-list { list-style: none; margin: 0; padding: 0; }
 .price-list { margin-top: var(--space-md); }
 .price-list li, .board-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-2xs) var(--space-md); padding: var(--space-md) 0; border-bottom: 1px solid var(--color-rule); }
-.price-list li { flex-direction: column; align-items: flex-start; padding: var(--space-sm) 0; }
+.price-list li { flex-wrap: nowrap; padding: var(--space-md) 0; }
+.price-list li:last-child { border-bottom: 0; padding-bottom: 0; }
 .price-name { font-weight: 600; color: var(--color-ink-2); }
+.price-list .price-name { min-width: 0; overflow-wrap: break-word; }
+.price-list .price-value { display: grid; justify-items: end; gap: var(--space-2xs); flex: none; text-align: right; }
+.price-unit { font-size: var(--text-xs); color: var(--color-muted); }
 .price-value { color: var(--color-muted); font-size: var(--text-sm); }
 .price-value strong { font: 700 var(--text-price) / 1.1 var(--font-display); color: var(--color-ink); letter-spacing: 0; }
 .stamp { margin-top: var(--space-md); font-size: var(--text-xs); color: var(--color-muted); }
 .more { display: inline-block; margin-top: var(--space-sm); font-weight: 700; color: var(--color-accent-text); text-underline-offset: 3px; }
 .more:hover { color: var(--color-ink); }
 .price-empty { margin-top: var(--space-md); padding: var(--space-md); border-radius: var(--radius-control); background: var(--color-paper); color: var(--color-ink-2); }
-.market { margin-top: var(--space-lg); }
-.market h3 { font-size: var(--text-lg); }
-.market .price-list { margin-top: var(--space-xs); }
-.market-sub { font-size: var(--text-xs); color: var(--color-muted); }
-.note { margin-top: var(--space-md); padding-top: var(--space-md); border-top: 1px solid var(--color-rule); font-size: var(--text-xs); color: var(--color-muted); }
+.market.after-prices { margin-top: var(--space-lg); padding-top: var(--space-md); border-top: 1px solid var(--color-rule); }
+.market h3 { font: 600 var(--text-sm) / 1.4 var(--font-body); letter-spacing: 0; color: var(--color-muted); }
+.market h3 + .price-list { margin-top: var(--space-2xs); }
 
 @media (prefers-reduced-motion: no-preference) {
 	.hero-copy, .price-card { animation: hero-rise 640ms var(--ease-out) both; }
@@ -291,7 +292,6 @@ main h2 { font-size: var(--text-section); }
 	:root { --section-gap: 72px; }
 	:root { --header-h: 72px; --header-h-compact: 60px; }
 	.header-cta { display: none; }
-	.site-header .brand-sub { display: none; }
 	.action-bar { position: fixed; z-index: 45; left: var(--space-sm); right: var(--space-sm); bottom: calc(var(--space-sm) + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xs); padding: var(--space-xs); border: 1px solid var(--color-header-rule); border-radius: var(--radius-card); background: var(--color-header); box-shadow: var(--shadow-lift); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out); }
 	.landing:not([data-js]) .action-bar { display: none; }
 	.landing[data-js] .action-bar:not(.shown) { opacity: 0; transform: translateY(calc(100% + var(--space-md))); }

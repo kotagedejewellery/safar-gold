@@ -6,9 +6,9 @@
     "semantic_hash": ""
   },
   "DESIGN.md": {
-    "mtime": 1796805195.7828362,
-    "seen": 1796805212.9749668,
-    "ast_hash": "3915f02c832c2fbadaae39fdbaccfb3c",
+    "mtime": 1796807801.5726357,
+    "seen": 1796807818.1257691,
+    "ast_hash": "75cee479f1a90057d96196f2295b9cf4",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260903_045738_analisa_codegraph_dan_graphify_untuk_project_ini_d.md": {
@@ -234,9 +234,9 @@
     "semantic_hash": ""
   },
   "src/routes/+page.svelte": {
-    "mtime": 1796804981.4258564,
-    "seen": 1796805212.9746997,
-    "ast_hash": "312784776cb982f95ccdbfaf2ac8cfa4",
+    "mtime": 1796807583.390449,
+    "seen": 1796807818.1253963,
+    "ast_hash": "9839f4f8c58d529cd3a953fc0805e829",
     "semantic_hash": ""
   },
   "src/routes/api/graphql/+server.ts": {
@@ -252,9 +252,9 @@
     "semantic_hash": ""
   },
   "SAFAR-STATUS.md": {
-    "mtime": 1796805195.7828362,
-    "seen": 1796805212.974974,
-    "ast_hash": "8dbf411bfc4f6a3d1f965edb0a97b4c9",
+    "mtime": 1796807801.5731258,
+    "seen": 1796807818.1257794,
+    "ast_hash": "4ee0c43a21847084ddf20383392e9dc6",
     "semantic_hash": ""
   },
   "compose.local.yml": {
@@ -1866,9 +1866,9 @@
     "semantic_hash": ""
   },
   "scripts/test-landing-ui.mjs": {
-    "mtime": 1796804993.494542,
-    "seen": 1796805212.974489,
-    "ast_hash": "3e93ee52f5b089cf42ab891a103ce3f6",
+    "mtime": 1796807591.810046,
+    "seen": 1796807818.1250527,
+    "ast_hash": "44c4b9e1f69c761c1fe4738e5bd53162",
     "semantic_hash": ""
   },
   "src/routes/+error.svelte": {
@@ -1908,15 +1908,15 @@
     "semantic_hash": ""
   },
   "src/lib/server/market-prices.test.ts": {
-    "mtime": 1796804981.4315171,
-    "seen": 1796805212.9745982,
-    "ast_hash": "d18b5f833ab7063803083c47ee5e0d1b",
+    "mtime": 1796806578.3548942,
+    "seen": 1796806928.2048547,
+    "ast_hash": "fe2a9cfdfab18ac38ed3d3761e54eb43",
     "semantic_hash": ""
   },
   "src/lib/server/market-prices.ts": {
-    "mtime": 1796804981.4315171,
-    "seen": 1796805212.9746,
-    "ast_hash": "f4e5413106c64deb84a4480849ac1506",
+    "mtime": 1796806578.3548942,
+    "seen": 1796806928.2048573,
+    "ast_hash": "2309ad13a9dae5d1df9a3dcf61156453",
     "semantic_hash": ""
   },
   "src/lib/server/market-runner.ts": {

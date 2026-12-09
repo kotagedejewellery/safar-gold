@@ -289,14 +289,13 @@ export async function publicMarketPrices(pool: Pool, now = new Date()) {
 	const goldRow = gold.rows[0], antamRow = antam.rows[0];
 	const goldData = goldRow?.data as Partial<GoldData> | undefined, antamData = antamRow?.data as Partial<AntamData> | undefined;
 	return {
-		gold: goldRow && goldData?.idr_per_gram && goldData.xau_usd_oz ? { fetched_at: goldRow.fetched_at.toISOString(), idr_per_gram: goldData.idr_per_gram, xau_usd_oz: goldData.xau_usd_oz, usd_idr_source: goldData.usd_idr_source === 'frankfurter' ? 'frankfurter' as const : 'metalpriceapi' as const } : null,
+		gold: goldRow && goldData?.idr_per_gram ? { fetched_at: goldRow.fetched_at.toISOString(), idr_per_gram: goldData.idr_per_gram } : null,
 		antam: antamRow && antamData?.idr_per_gram ? {
 			fetched_at: antamRow.fetched_at.toISOString(),
 			idr_per_gram: antamData.idr_per_gram,
 			buyback_idr_per_gram: antamData.buyback_idr_per_gram ?? null,
 			change_idr_per_gram: antamData.change_idr_per_gram ?? null,
-			buyback_change_idr_per_gram: antamData.buyback_change_idr_per_gram ?? null,
-			source_updated_at: antamData.source_updated_at ?? null
+			buyback_change_idr_per_gram: antamData.buyback_change_idr_per_gram ?? null
 		} : null
 	};
 }

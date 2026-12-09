@@ -206,8 +206,8 @@ describe.skipIf(!local)('market price storage', () => {
 			const shown = await publicMarketPrices(authPool, new Date('2031-02-03T05:00:00Z'));
 			// A later failure does not hide the last good value, and nothing about it is shown.
 			expect(shown).toEqual({
-				gold: { fetched_at: '2031-02-03T03:00:00.000Z', idr_per_gram: '2121951', xau_usd_oz: '4000.00', usd_idr_source: 'metalpriceapi' },
-				antam: { fetched_at: '2031-02-03T01:30:00.000Z', idr_per_gram: '2510000', buyback_idr_per_gram: '2235000', change_idr_per_gram: '-15000', buyback_change_idr_per_gram: null, source_updated_at: '2031-02-02T23:02:00.000Z' }
+				gold: { fetched_at: '2031-02-03T03:00:00.000Z', idr_per_gram: '2121951' },
+				antam: { fetched_at: '2031-02-03T01:30:00.000Z', idr_per_gram: '2510000', buyback_idr_per_gram: '2235000', change_idr_per_gram: '-15000', buyback_change_idr_per_gram: null }
 			});
 			// Three days after the last good value, a source is no longer shown.
 			expect(await publicMarketPrices(authPool, new Date('2031-02-06T02:00:00Z'))).toEqual({ gold: expect.objectContaining({ idr_per_gram: '2121951' }), antam: null });

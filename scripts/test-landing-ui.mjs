@@ -84,11 +84,11 @@ try {
 	assert(page.infoBar === 0, 'The bar above the header is back');
 	assert(page.heroInfo === 0, 'The hero visit strip is back; the footer carries the contact details');
 	// The footer is the contact hub: brand, sections, address with directions, hours, WhatsApp, telephone and Instagram.
-	for (const text of ['Bagian dari Kotagede Jewellery', 'Navigasi', 'Kunjungi', 'Jl. Gedongkuning Selatan No. 97', 'Jam buka', 'Senin–Sabtu', '09.00–17.00 WIB', 'Minggu', 'Tutup', 'Hubungi', '© ']) assert(page.footer?.includes(text), `Footer is missing "${text}"`);
+	for (const text of ['Navigasi', 'Kunjungi', 'Jl. Gedongkuning Selatan No. 97', 'Jam buka', 'Senin–Sabtu', '09.00–17.00 WIB', 'Minggu', 'Tutup', 'Hubungi', '© ']) assert(page.footer?.includes(text), `Footer is missing "${text}"`);
 	const fl = page.footerLinks;
 	assert(fl.Harga === '#harga' && fl.Layanan === '#layanan' && fl.Pemeriksaan === '#pemeriksaan' && fl.Lokasi === '#lokasi', `Footer navigation wrong: ${JSON.stringify(fl)}`);
 	assert(fl['Petunjuk arah']?.startsWith('https://www.google.com/maps/') && fl['WhatsApp 0852-8100-8200'] === 'https://wa.me/6285281008200' && fl['Telepon 0852-8100-8200'] === 'tel:085281008200' && fl['Instagram @safargold.id'] === 'https://instagram.com/safargold.id' && fl['Kembali ke atas'] === '#top', `Footer contact links wrong: ${JSON.stringify(fl)}`);
-	assert(page.brand === 'Safar Gold Bagian dari Kotagede Jewellery', `Header brand wrong: ${page.brand}`);
+	assert(page.brand === 'Safar Gold' && !/Kotagede Jewellery/.test(page.footer ?? ''), `Brand wrong: ${page.brand}`);
 	// Today's row in WIB is marked once (0 = Minggu).
 	const wibDay = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jakarta', weekday: 'short' }).format(new Date()));
 	assert(page.todayTags === 1 && page.today === (wibDay === 0 ? 'Minggu' : 'Senin–Sabtu'), `Today's opening row wrong: ${page.today} (${page.todayTags})`);
@@ -108,7 +108,8 @@ try {
 	// Price list: a fresh publication is "hari ini" and amounts use Indonesian grouping.
 	const admin = await pool.query('SELECT id FROM "user" WHERE lower(email) = lower($1)', [process.env.SAFAR_UI_ADMIN_EMAIL]);
 	assert(admin.rowCount === 1, 'Synthetic admin account missing; run npm run seed:local-accounts');
-	await pool.query('INSERT INTO reference_price_publications (id, published_by, entries) VALUES ($1, $2, $3::jsonb)', [publicationId, admin.rows[0].id, JSON.stringify([{ name: 'Uji landing 1 gram', unit: 'gram', amount: '1985000' }, { name: 'Uji landing pecahan', unit: 'gram', amount: '1720000.5' }, ...[3, 4, 5, 6].map((n) => ({ name: `Uji landing ${n}`, unit: 'gram', amount: `${n}000000` }))])]);
+	const publish = () => pool.query('INSERT INTO reference_price_publications (id, published_by, entries) VALUES ($1, $2, $3::jsonb)', [publicationId, admin.rows[0].id, JSON.stringify([{ name: 'Uji landing 1 gram', unit: 'gram', amount: '1985000' }, { name: 'Uji landing pecahan', unit: 'gram', amount: '1720000.5' }, ...[3, 4, 5, 6].map((n) => ({ name: `Uji landing ${n}`, unit: 'gram', amount: `${n}000000` }))])]);
+	await publish();
 	open('/');
 	let prices = value(`({ title: document.querySelector('#harga-title')?.textContent, rows: [...document.querySelectorAll('.price-list li')].map((li) => li.innerText.replace(/\\s+/g, ' ').trim()), stamp: document.querySelector('.stamp')?.textContent ?? '', more: document.querySelector('.price-card .more')?.textContent, board: document.querySelectorAll('#daftar-harga .board-list li').length })`);
 	assert(prices.title === 'Harga acuan hari ini', `Fresh price title wrong: ${prices.title}`);
@@ -125,21 +126,39 @@ try {
 	}
 	console.log('Price list: ok');
 
-	// Market prices: the latest good world gold and Antam values with their sources, apart from Safar's prices.
+	// Market prices: the latest good world gold and Antam values, as plain rows closed by their update time.
 	await pool.query(`INSERT INTO market_price_snapshots (id, source, trigger, fetched_at, status, data) VALUES
 		($1, 'metalpriceapi', 'schedule', now() - interval '10 minutes', 'ok', $3), ($2, 'antam', 'schedule', now() - interval '10 minutes', 'ok', $4)`,
 		[...marketIds, JSON.stringify({ xau_usd_oz: '4000.00', xag_usd_oz: null, xpd_usd_oz: null, usd_idr: '16500.00', usd_idr_source: 'frankfurter', idr_per_gram: '2121951' }),
 			JSON.stringify({ idr_per_gram: '2510000', buyback_idr_per_gram: '2235000', source_updated_at: null, change_idr_per_gram: '-15000', buyback_change_idr_per_gram: null })]);
+	const card = () => value(`({
+		title: document.querySelector('#harga-title')?.textContent,
+		text: document.querySelector('.price-card')?.innerText.replace(/\\s+/g, ' ') ?? '',
+		rows: [...document.querySelectorAll('.price-card .market li')].map((li) => li.innerText.replace(/\\s+/g, ' ').trim()),
+		label: document.querySelector('.price-card .market h3')?.textContent ?? null,
+		empty: document.querySelectorAll('.price-card .price-empty').length
+	})`);
+	const marketRows = ['Emas dunia Rp 2.121.951 per gram', 'Emas Antam Rp 2.510.000 per gram, turun Rp 15.000', 'Buyback Antam Rp 2.235.000 per gram'];
+	// Customers see no sources, rate notes or disclaimers in the card.
+	const quiet = (text) => !/MetalpriceAPI|logammulia|ECB|USD|bukan harga|Nilai transaksi|belum diterbitkan/i.test(text);
 	open('/');
-	const market = value(`document.querySelector('.price-card .market')?.innerText.replace(/\\s+/g, ' ') ?? ''`);
-	for (const text of ['Harga pasar', 'Emas dunia', 'Rp 2.121.951 per gram', 'USD 4.000,00 per troy ounce', 'Emas Antam', 'Rp 2.510.000 per gram', 'Turun Rp 15.000 dari harga sebelumnya', 'Buyback Antam', 'Rp 2.235.000 per gram']) {
-		assert(market.includes(text), `Market prices lack "${text}": ${market}`);
+	let shown = card();
+	assert(JSON.stringify(shown.rows) === JSON.stringify(marketRows) && shown.label === 'Harga pasar' && /Diperbarui .+ WIB/.test(shown.text) && quiet(shown.text), `Market prices under Safar prices wrong: ${JSON.stringify(shown)}`);
+	// Without a Safar publication the market rows stand alone under "Harga emas hari ini", with no "not published" note.
+	await pool.query('DELETE FROM reference_price_publications WHERE id = $1', [publicationId]);
+	if ((await pool.query('SELECT 1 FROM reference_price_publications LIMIT 1')).rowCount === 0) {
+		open('/');
+		shown = card();
+		assert(shown.title === 'Harga emas hari ini' && JSON.stringify(shown.rows) === JSON.stringify(marketRows) && shown.label === null && shown.empty === 0 && quiet(shown.text), `Market prices alone wrong: ${JSON.stringify(shown)}`);
+		// Antam two days old beside today's world gold: not "hari ini", and the update line carries Antam's older time.
+		await pool.query(`UPDATE market_price_snapshots SET fetched_at = now() - interval '2 days' WHERE id = $1`, [marketIds[1]]);
+		const older = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long' });
+		open('/');
+		shown = card();
+		assert(shown.title === 'Harga emas terbaru' && shown.text.includes(`Diperbarui ${older},`), `Stale Antam hidden behind a fresh time: ${JSON.stringify(shown)}`);
+		await pool.query(`UPDATE market_price_snapshots SET fetched_at = now() - interval '10 minutes' WHERE id = $1`, [marketIds[1]]);
 	}
-	assert((market.match(/dari harga sebelumnya/g) ?? []).length === 1, `Only the stated Antam change is shown: ${market}`);
-	// One closing note names the sources (the ECB rate when the rupiah used it) and what the figures are not.
-	const note = value(`document.querySelector('.price-card .note')?.innerText.replace(/\\s+/g, ' ') ?? ''`);
-	assert(/^Harga pasar dari MetalpriceAPI dengan kurs acuan ECB \(.+ WIB\) dan logammulia\.com \(.+ WIB\), bukan harga jual beli Safar\. Nilai transaksi ditetapkan setelah barang diperiksa dan Anda setujui\.$/.test(note), `Closing note wrong: ${note}`);
-	assert(value(`document.querySelectorAll('.price-card .market .stamp').length`) === 0, 'Market sources repeated above the note');
+	await publish();
 	console.log('Market prices: ok');
 
 	// Layout at six widths, and the phone navigation keeps Harga and Lokasi.
