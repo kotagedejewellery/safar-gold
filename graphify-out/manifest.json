@@ -6,9 +6,9 @@
     "semantic_hash": ""
   },
   "DESIGN.md": {
-    "mtime": 1796807801.5726357,
-    "seen": 1796807818.1257691,
-    "ast_hash": "75cee479f1a90057d96196f2295b9cf4",
+    "mtime": 1796809686.982653,
+    "seen": 1796809707.7291968,
+    "ast_hash": "bc8285da4d70fb3eb18528cbdb5e3e13",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260903_045738_analisa_codegraph_dan_graphify_untuk_project_ini_d.md": {
@@ -234,9 +234,9 @@
     "semantic_hash": ""
   },
   "src/routes/+page.svelte": {
-    "mtime": 1796807583.390449,
-    "seen": 1796807818.1253963,
-    "ast_hash": "9839f4f8c58d529cd3a953fc0805e829",
+    "mtime": 1796809098.3245425,
+    "seen": 1796809707.7289405,
+    "ast_hash": "334fd11bf0fafdef3dd4cc62daafb2af",
     "semantic_hash": ""
   },
   "src/routes/api/graphql/+server.ts": {
@@ -252,9 +252,9 @@
     "semantic_hash": ""
   },
   "SAFAR-STATUS.md": {
-    "mtime": 1796807801.5731258,
-    "seen": 1796807818.1257794,
-    "ast_hash": "4ee0c43a21847084ddf20383392e9dc6",
+    "mtime": 1796809686.9846537,
+    "seen": 1796809707.729204,
+    "ast_hash": "241c326ea8dd8687f346d6bf40ea5446",
     "semantic_hash": ""
   },
   "compose.local.yml": {
@@ -1866,9 +1866,9 @@
     "semantic_hash": ""
   },
   "scripts/test-landing-ui.mjs": {
-    "mtime": 1796807591.810046,
-    "seen": 1796807818.1250527,
-    "ast_hash": "44c4b9e1f69c761c1fe4738e5bd53162",
+    "mtime": 1796809249.6928828,
+    "seen": 1796809707.728711,
+    "ast_hash": "ec00ade67bcc13b5b8a3164010b035bd",
     "semantic_hash": ""
   },
   "src/routes/+error.svelte": {
@@ -1935,6 +1935,18 @@
     "mtime": 1796799053.999971,
     "seen": 1796799293.3254867,
     "ast_hash": "a1b1177e3607700382c74ad06d00134d",
+    "semantic_hash": ""
+  },
+  "src/lib/assets/landing/alat-timbangan-air.webp": {
+    "mtime": 1796809034.9848962,
+    "seen": 1796809707.7293231,
+    "ast_hash": "e2618d9b4c42528adaa72ba9d8b94403",
+    "semantic_hash": ""
+  },
+  "src/lib/assets/landing/mesin-penghitung-uang.webp": {
+    "mtime": 1796809035.0906138,
+    "seen": 1796809707.7293308,
+    "ast_hash": "4568708c13128e8db8579f5aaf5aac61",
     "semantic_hash": ""
   }
 }

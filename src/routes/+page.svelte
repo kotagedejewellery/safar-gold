@@ -10,6 +10,8 @@
 	import interior from '#lib/assets/landing/toko-interior.webp';
 	import etalase from '#lib/assets/landing/toko-etalase.webp';
 	import xrf from '#lib/assets/landing/alat-xrf.webp';
+	import timbanganAir from '#lib/assets/landing/alat-timbangan-air.webp';
+	import penghitungUang from '#lib/assets/landing/mesin-penghitung-uang.webp';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -95,6 +97,8 @@
 	let active = $state('');
 	let heroActions: HTMLElement | undefined = $state();
 	let showBar = $derived(pastHero && !reachedLocation);
+	// The floating "Kembali ke atas" appears once the reader is well past the first screen.
+	let pastFold = $state(false);
 	let menu: HTMLDialogElement | undefined = $state();
 	let menuOpen = $state(false);
 	// Today's weekday in WIB (0 = Minggu), set in the browser only so server and client markup agree.
@@ -116,6 +120,7 @@
 			scrolled = window.scrollY > 8;
 			pastHero = heroActions ? heroActions.getBoundingClientRect().bottom < 0 : false;
 			reachedLocation = location ? location.getBoundingClientRect().top < window.innerHeight : false;
+			pastFold = window.scrollY > window.innerHeight * 1.5;
 		};
 		onScroll();
 		window.addEventListener('scroll', onScroll, { passive: true });
@@ -186,6 +191,7 @@
 		{:else if name === 'close'}<path d="M6 6l12 12M18 6 6 18" />
 		{:else if name === 'phone'}<path d="M5.5 4h3.2l1.6 4.2-2.1 1.3a10.5 10.5 0 0 0 6.3 6.3l1.3-2.1 4.2 1.6v3.2a1.8 1.8 0 0 1-1.9 1.8A15.5 15.5 0 0 1 3.7 5.9 1.8 1.8 0 0 1 5.5 4Z" />
 		{:else if name === 'instagram'}<rect x="3.5" y="3.5" width="17" height="17" rx="5" /><circle cx="12" cy="12" r="4" /><path d="M17.2 6.8h.01" />
+		{:else if name === 'arrow-up'}<path d="M12 19V5M6 11l6-6 6 6" />
 		{:else if name === 'pin'}<path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21Z" /><circle cx="12" cy="9.5" r="2.5" />{/if}
 	</svg>
 {/snippet}
@@ -322,7 +328,10 @@
 					<p class="section-lead">Setiap barang diperiksa di meja, di depan Anda, sebelum nilai transaksi dijelaskan.</p>
 				</div>
 				<div class="inspection-grid">
-					<figure class="tool"><img src={xrf} alt="Alat XRF untuk membaca kandungan logam" width="559" height="446" loading="lazy" /></figure>
+					<div class="tools">
+						<figure class="tool"><img src={xrf} alt="Alat XRF untuk membaca kandungan logam" width="559" height="446" loading="lazy" /><figcaption>XRF</figcaption></figure>
+						<figure class="tool"><img src={timbanganAir} alt="Gold and Platinum Tester untuk menimbang di udara dan di dalam air" width="500" height="500" loading="lazy" /><figcaption>Timbangan air dan berat</figcaption></figure>
+					</div>
 					<ul class="measure-grid">
 						{#each measures as measure (measure.name)}
 							<li><span class="measure-icon">{@render icon(measure.icon)}</span><h3>{measure.name}</h3><p>{measure.body}</p></li>
@@ -342,6 +351,7 @@
 					<span class="rule" aria-hidden="true"></span>
 					<p>Ambil nomor antrean di kios, lalu Anda dilayani CS di meja. Tablet di meja menampilkan data Anda dan hasil pemeriksaan setiap barang.</p>
 					<p>Pembayaran tunai atau transfer dikonfirmasi oleh petugas Finance.</p>
+					<figure class="counter"><img src={penghitungUang} alt="Mesin penghitung uang" width="500" height="500" loading="lazy" /><figcaption>Uang tunai dihitung dengan mesin penghitung uang.</figcaption></figure>
 				</div>
 			</div>
 		</section>
@@ -408,7 +418,7 @@
 				</div>
 			{/if}
 		</div>
-		<div class="container footer-base"><div><span>© {year} Safar Gold</span><a href="#top">Kembali ke atas</a></div></div>
+		<div class="container footer-base"><div><span>© {year} Safar Gold</span></div></div>
 	</footer>
 
 	{#if hasVisit && (contact.mapsUrl || whatsappUrl)}
@@ -417,4 +427,6 @@
 			{#if whatsappUrl}<a class="button ghost" href={whatsappUrl} target="_blank" rel="noopener">{@render icon('whatsapp')}WhatsApp</a>{/if}
 		</div>
 	{/if}
+	<!-- Without the script it is always there; with it, it waits until the reader is past the first screen and rises above the phone action bar. -->
+	<a class="to-top" class:shown={pastFold} class:raised={showBar} href="#top" aria-label="Kembali ke atas" inert={enhanced && !pastFold}>{@render icon('arrow-up')}</a>
 </div>

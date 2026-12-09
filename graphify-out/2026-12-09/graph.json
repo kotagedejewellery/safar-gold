@@ -3997,7 +3997,7 @@
       "file_type": "code",
       "norm_label": "openmenu()",
       "source_file": "src/routes/+page.svelte",
-      "source_location": "L102"
+      "source_location": "L103"
     },
     {
       "id": "src_routes_page_published",
@@ -4009,7 +4009,7 @@
       "file_type": "code",
       "norm_label": "published()",
       "source_file": "src/routes/+page.svelte",
-      "source_location": "L52"
+      "source_location": "L53"
     },
     {
       "id": "src_routes_page_rupiah",
@@ -4021,7 +4021,7 @@
       "file_type": "code",
       "norm_label": "rupiah()",
       "source_file": "src/routes/+page.svelte",
-      "source_location": "L48"
+      "source_location": "L49"
     },
     {
       "id": "src_routes_page_shorttime",
@@ -4033,7 +4033,7 @@
       "file_type": "code",
       "norm_label": "shorttime()",
       "source_file": "src/routes/+page.svelte",
-      "source_location": "L58"
+      "source_location": "L59"
     },
     {
       "id": "src_lib_server_temporary_signed_notes_getnote",
@@ -47477,7 +47477,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/routes/+page.svelte",
-      "source_location": "L48",
+      "source_location": "L49",
       "weight": 1.0
     },
     {
@@ -47488,7 +47488,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/routes/+page.svelte",
-      "source_location": "L52",
+      "source_location": "L53",
       "weight": 1.0
     },
     {
@@ -47499,7 +47499,7 @@
       "confidence": "EXTRACTED",
       "confidence_score": 1.0,
       "source_file": "src/routes/+page.svelte",
-      "source_location": "L58",
+      "source_location": "L59",
       "weight": 1.0
     },
     {
@@ -51423,7 +51423,7 @@
       "confidence_score": 0.85,
       "context": "argument",
       "source_file": "scripts/test-landing-ui.mjs",
-      "source_location": "L230",
+      "source_location": "L237",
       "weight": 1.0
     },
     {
@@ -51435,7 +51435,7 @@
       "confidence_score": 0.85,
       "context": "argument",
       "source_file": "scripts/test-landing-ui.mjs",
-      "source_location": "L263",
+      "source_location": "L270",
       "weight": 1.0
     },
     {
@@ -51627,7 +51627,7 @@
       "confidence_score": 0.85,
       "context": "argument",
       "source_file": "src/routes/+page.svelte",
-      "source_location": "L67",
+      "source_location": "L68",
       "weight": 1.0
     },
     {
@@ -52107,7 +52107,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "src/routes/+page.svelte",
-      "source_location": "L205",
+      "source_location": "L206",
       "weight": 1.0
     },
     {
@@ -52119,7 +52119,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "src/routes/+page.svelte",
-      "source_location": "L218",
+      "source_location": "L219",
       "weight": 1.0
     },
     {
@@ -52131,7 +52131,7 @@
       "confidence_score": 0.85,
       "context": "collection",
       "source_file": "src/routes/+page.svelte",
-      "source_location": "L266",
+      "source_location": "L267",
       "weight": 1.0
     },
     {

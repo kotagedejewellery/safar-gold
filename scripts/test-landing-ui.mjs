@@ -87,7 +87,7 @@ try {
 	for (const text of ['Navigasi', 'Kunjungi', 'Jl. Gedongkuning Selatan No. 97', 'Jam buka', 'Senin–Sabtu', '09.00–17.00 WIB', 'Minggu', 'Tutup', 'Hubungi', '© ']) assert(page.footer?.includes(text), `Footer is missing "${text}"`);
 	const fl = page.footerLinks;
 	assert(fl.Harga === '#harga' && fl.Layanan === '#layanan' && fl.Pemeriksaan === '#pemeriksaan' && fl.Lokasi === '#lokasi', `Footer navigation wrong: ${JSON.stringify(fl)}`);
-	assert(fl['Petunjuk arah']?.startsWith('https://www.google.com/maps/') && fl['WhatsApp 0852-8100-8200'] === 'https://wa.me/6285281008200' && fl['Telepon 0852-8100-8200'] === 'tel:085281008200' && fl['Instagram @safargold.id'] === 'https://instagram.com/safargold.id' && fl['Kembali ke atas'] === '#top', `Footer contact links wrong: ${JSON.stringify(fl)}`);
+	assert(fl['Petunjuk arah']?.startsWith('https://www.google.com/maps/') && fl['WhatsApp 0852-8100-8200'] === 'https://wa.me/6285281008200' && fl['Telepon 0852-8100-8200'] === 'tel:085281008200' && fl['Instagram @safargold.id'] === 'https://instagram.com/safargold.id' && !('Kembali ke atas' in fl), `Footer contact links wrong: ${JSON.stringify(fl)}`);
 	assert(page.brand === 'Safar Gold' && !/Kotagede Jewellery/.test(page.footer ?? ''), `Brand wrong: ${page.brand}`);
 	// Today's row in WIB is marked once (0 = Minggu).
 	const wibDay = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jakarta', weekday: 'short' }).format(new Date()));
@@ -189,16 +189,19 @@ try {
 		scrolled: document.querySelector('.site-header').hasAttribute('data-scrolled'),
 		current: document.querySelector('.header-nav a[aria-current]')?.textContent ?? null,
 		cta: !!document.querySelector('.header-cta')?.offsetParent,
-		bar: document.querySelector('.action-bar').classList.contains('shown')
+		bar: document.querySelector('.action-bar').classList.contains('shown'),
+		toTop: (() => { const a = document.querySelector('.to-top'); const r = a.getBoundingClientRect(); const b = document.querySelector('.action-bar').getBoundingClientRect(); return { shown: a.classList.contains('shown') && getComputedStyle(a).opacity === '1', inert: a.inert, bottom: Math.round(r.bottom), barTop: Math.round(b.top), right: Math.round(innerWidth - r.right), size: Math.round(r.width) }; })()
 	})`);
 	open('/', 1440);
 	run('eval', `scrollTo({ top: 0, behavior: 'instant' })`);
 	run('wait', '500');
 	let state = header();
 	assert(!state.scrolled && state.current === null && state.cta, `Header at the top wrong: ${JSON.stringify(state)}`);
+	assert(!state.toTop.shown && state.toTop.inert, `Kembali ke atas shown at the top: ${JSON.stringify(state.toTop)}`);
 	jump(`document.getElementById('pemeriksaan')`);
 	state = header();
 	assert(state.top === 0 && state.scrolled && state.current === 'Pemeriksaan' && state.cta, `Sticky header wrong: ${JSON.stringify(state)}`);
+	assert(state.toTop.shown && !state.toTop.inert && state.toTop.size >= 44, `Kembali ke atas missing past the first screen: ${JSON.stringify(state.toTop)}`);
 	run('eval', `document.querySelector('.header-nav a[href="#lokasi"]').click()`);
 	run('wait', '1500');
 	const lokasiTop = value(`document.getElementById('lokasi-title').getBoundingClientRect().top`);
@@ -211,6 +214,7 @@ try {
 	jump(`document.getElementById('layanan')`);
 	state = header();
 	assert(state.bar && state.top === 0, `Phone action bar or header missing after the hero: ${JSON.stringify(state)}`);
+	assert(state.toTop.shown && state.toTop.bottom < state.toTop.barTop, `Kembali ke atas overlaps the phone action bar: ${JSON.stringify(state.toTop)}`);
 	jump(`document.getElementById('lokasi')`);
 	assert(!header().bar, 'Phone action bar still shown at the location section');
 	// A jump straight to the bottom never intersects the location section; the bar must still stay away from the footer.
@@ -220,10 +224,31 @@ try {
 	run('eval', `scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })`);
 	run('wait', '600');
 	assert(!header().bar, 'Phone action bar covers the footer after a jump to the bottom');
-	run('click', '.footer-base a[href="#top"]');
+	assert(!value(`!!document.querySelector('.footer-base a[href="#top"]')`), 'The footer still carries its own Kembali ke atas link');
+	state = header();
+	assert(state.toTop.shown && state.toTop.bottom <= value('innerHeight'), `Kembali ke atas missing at the bottom: ${JSON.stringify(state.toTop)}`);
+	run('click', '.to-top');
 	run('wait', '1500');
 	assert(value('scrollY') < 5, 'Kembali ke atas did not return to the top');
+	assert(!header().toTop.shown, 'Kembali ke atas still shown back at the top');
 	console.log('Sticky header and action bar: ok');
+
+	// Inspection tools side by side with captions, and the money counter beside the payment line.
+	for (const width of [1440, 390]) {
+		open('/', width);
+		jump(`document.getElementById('pemeriksaan')`);
+		run('eval', `document.querySelector('.store').scrollIntoView({ behavior: 'instant' })`);
+		run('wait', '800');
+		run('eval', `document.getElementById('pemeriksaan').scrollIntoView({ behavior: 'instant' })`);
+		run('wait', '800');
+		const media = value(`({
+			tools: [...document.querySelectorAll('.tools .tool')].map((f) => ({ caption: f.querySelector('figcaption')?.textContent, alt: f.querySelector('img').alt, loaded: f.querySelector('img').naturalWidth > 0, top: Math.round(f.getBoundingClientRect().top), width: Math.round(f.getBoundingClientRect().width) })),
+			counter: (() => { const f = document.querySelector('.store .counter'); return f && { caption: f.querySelector('figcaption').textContent, alt: f.querySelector('img').alt, loaded: f.querySelector('img').naturalWidth > 0 }; })()
+		})`);
+		assert(JSON.stringify(media.tools.map((t) => t.caption)) === '["XRF","Timbangan air dan berat"]' && media.tools.every((t) => t.alt && t.loaded && t.width > 100) && media.tools[0].top === media.tools[1].top, `Inspection tools wrong at ${width}: ${JSON.stringify(media.tools)}`);
+		assert(media.counter?.caption === 'Uang tunai dihitung dengan mesin penghitung uang.' && media.counter.alt === 'Mesin penghitung uang' && media.counter.loaded, `Money counter wrong at ${width}: ${JSON.stringify(media.counter)}`);
+	}
+	console.log('Tool photos: ok');
 
 	// Phone menu: a modal dialog that Esc closes and whose links close it and scroll to their section.
 	open('/', 390);
