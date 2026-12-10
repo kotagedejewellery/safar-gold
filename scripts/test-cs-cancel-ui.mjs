@@ -53,23 +53,24 @@ try {
 	// Payout account: shown for a customer who sells; partial input is refused, a full account is saved as digits.
 	run('open', new URL(`/admin/antrean?sesi=${id}`, origin).href);
 	run('wait', '.payout form');
-	run('fill', '.payout input[maxlength="100"]', 'BCA');
+	run('select', '.payout select', 'BCA');
 	run('fill', '.payout input[inputmode="numeric"]', '1234 5678-90');
-	snapshot = run('snapshot', '-i');
-	run('click', ref(snapshot, 'button "Simpan rekening"'));
+	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan').click()`);
 	run('wait', '--text', 'atau kosongkan ketiganya');
 	run('fill', '.payout input[maxlength="200"]', 'Pelanggan Batal Uji');
-	run('click', ref(snapshot, 'button "Simpan rekening"'));
-	run('wait', '--text', 'Data rekening tersimpan');
+	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan').click()`);
+	run('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan:') && document.querySelector('.save-bar p').textContent.includes('rekening')`);
 	if (value('document.querySelector(".payout input[inputmode=\\"numeric\\"]").value') !== '1234567890') throw new Error('Account number was not normalised to digits');
 	run('set', 'viewport', '390', '844');
 	run('wait', '500');
 	if (value('document.documentElement.scrollWidth') > 390) throw new Error('Session page overflows at 390px');
 	run('set', 'viewport', '1440', '1000');
 	// Changing the intent away from "menjual" keeps the stored account visible with a note, so it can be cleared.
-	run('eval', `(() => { const form = [...document.querySelectorAll('form.intake')].find((f) => f.querySelector('h2')?.textContent.startsWith('Jenis transaksi')); const select = form.querySelector('select'); select.value = 'customer_buys'; select.dispatchEvent(new Event('change', { bubbles: true })); form.requestSubmit(); return true; })()`);
+	run('eval', `(() => { const form = [...document.querySelectorAll('form.intake')].find((f) => f.querySelector('h2')?.textContent.startsWith('Jenis transaksi')); const select = form.querySelector('select'); select.value = 'customer_buys'; select.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan').click()`);
+	run('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan:') && document.querySelector('.save-bar p').textContent.includes('jenis transaksi')`);
 	run('wait', '--text', 'bukan pelanggan menjual');
-	if (value('document.querySelector(".payout input[maxlength=\\"100\\"]").value') !== 'BCA') throw new Error('Stored account hidden after intent change');
+	if (value('document.querySelector(".payout select").value') !== 'BCA') throw new Error('Stored account hidden after intent change');
 
 	// Cancellation: a reason is required, then a confirmation; the session becomes read-only.
 	snapshot = run('snapshot', '-i');
@@ -89,7 +90,7 @@ try {
 	const banner = value('document.querySelector(".cancelled-banner").textContent');
 	if (!banner.includes('Pelayanan dibatalkan') || !banner.includes('Pelanggan tidak jadi menjual (uji)')) throw new Error(`Unexpected banner: ${banner}`);
 	// Only saving controls are disabled; reload and navigation stay usable.
-	const controls = value(`JSON.stringify({ name: document.querySelector('.identity input[maxlength="200"]').disabled, save: [...document.querySelectorAll('.identity button')].find((b) => b.textContent.includes('Simpan identitas')).disabled, reload: [...document.querySelectorAll('.identity button')].find((b) => b.textContent.trim() === 'Muat ulang').disabled, item: [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Tambah barang')).disabled, itemReload: [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Muat ulang barang')).disabled })`);
+	const controls = value(`JSON.stringify({ name: document.querySelector('.identity input[maxlength="200"]').disabled, save: [...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan').disabled, reload: [...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Muat ulang').disabled, item: [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Tambah barang')).disabled, itemReload: [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Muat ulang barang')).disabled })`);
 	if (JSON.stringify(JSON.parse(controls)) !== JSON.stringify({ name: true, save: true, reload: false, item: true, itemReload: false })) throw new Error(`Unexpected read-only controls: ${controls}`);
 	// The ticket of a cancelled service is marked and cannot be called again.
 	run('wait', '--fn', `[...document.querySelectorAll('#nomor-hari-ini tr')].some((row) => row.textContent.includes('${label}') && row.textContent.includes('Pelayanan dibatalkan'))`);
