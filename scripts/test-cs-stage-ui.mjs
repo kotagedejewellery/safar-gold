@@ -85,8 +85,8 @@ try {
 	// Declaring one more item than recorded steps the automatic review back at once, without waiting for the poll.
 	run('click', '#tab-customer');
 	run('eval', `(() => { const input = [...document.querySelectorAll('#panel-customer form.intake label')].find((l) => l.textContent.includes('Jumlah barang yang dibawa')).querySelector('input'); input.value = '${itemTotal + 1}'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-	run('eval', '[...document.querySelectorAll("#panel-customer form.intake button")].find((b) => b.textContent.trim() === "Simpan data awal").click()');
-	run('wait', '--text', 'Data awal berhasil disimpan.');
+	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan').click()`);
+	run('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan:') && document.querySelector('.save-bar p').textContent.includes('data awal')`);
 	waitFor('Validasi ulang', 4000, 'Stepper did not follow the changed "Barang dibawa" at once');
 	console.log(`CS stage UI passed: read-only stepper, correction to ${label} saved and kept as manual after a reload; a recorded item moved the stage to Pemeriksaan at once, marked otomatis; validated items reached Tinjau informasi and a higher "Barang dibawa" stepped it back to Validasi ulang at once.`);
 } finally {

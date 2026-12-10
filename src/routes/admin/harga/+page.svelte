@@ -72,6 +72,23 @@
 		finally { refreshing = null; }
 	}
 	const key = 'safar-reference-prices-pending';
+	// Fills the draft from the latest Antam data. Matching rows get the new amount, other rows stay; nothing is published:
+	// the admin adjusts the rows to Safar's own prices, then reviews and publishes as usual.
+	const antamRows = ['Harga beli emas Antam', 'Buyback emas Antam'];
+	let antamNote = $state('');
+	function fillFromAntam() {
+		const antam = market?.antam;
+		if (!antam) return;
+		const rows = [{ name: antamRows[0], unit: 'gram', amount: antam.idr_per_gram }, ...(antam.buyback_idr_per_gram ? [{ name: antamRows[1], unit: 'gram', amount: antam.buyback_idr_per_gram }] : [])];
+		const next = entries.filter((entry) => entry.name || entry.unit || entry.amount);
+		for (const row of rows) {
+			const index = next.findIndex((entry) => entry.name.trim() === row.name);
+			if (index >= 0) next[index] = { ...next[index], amount: row.amount };
+			else if (next.length < 20) next.push(row);
+		}
+		entries = next;
+		antamNote = `Diisi dari data Antam yang diambil ${wib(antam.fetched_at)}. Sesuaikan nama dan harga dengan harga Safar sebelum meninjau.`;
+	}
 	const valid = (entry: Entry) => typeof entry.name === 'string' && !!entry.name.trim() && entry.name.trim().length <= 100 && typeof entry.unit === 'string' && !!entry.unit.trim() && entry.unit.trim().length <= 40 && typeof entry.amount === 'string' && entry.amount.trim().length <= 30 && /^\d+(?:[.,]\d+)?$/.test(entry.amount.trim()) && /[1-9]/.test(entry.amount);
 	async function graphql(query: string, variables: Record<string, unknown> = {}) {
 		const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
@@ -204,7 +221,8 @@
 					<fieldset><legend>Harga {index + 1}</legend><label>Nama<input required maxlength="100" bind:value={entry.name} /></label><label>Satuan<input required maxlength="40" bind:value={entry.unit} placeholder="Contoh: gram" /></label><label>Harga rupiah<input required maxlength="30" inputmode="decimal" bind:value={entry.amount} aria-describedby="amount-help" /></label>{#if entries.length > 1}<button type="button" class="secondary" onclick={() => entries = entries.filter((_, i) => i !== index)}>Hapus baris {index + 1}</button>{/if}</fieldset>
 				{/each}
 				<p id="amount-help">Gunakan angka dan titik atau koma desimal, tanpa pemisah ribuan. Nilai tidak dibulatkan.</p>
-				<div class="actions"><button type="button" class="secondary" disabled={entries.length >= 20} onclick={() => entries = [...entries, { name: '', unit: '', amount: '' }]}>Tambah harga</button><button disabled={loading || storageError || !currentReady}>Tinjau harga</button></div>
+				{#if antamNote}<p role="status" class="market-notice">{antamNote}</p>{/if}
+				<div class="actions"><button type="button" class="secondary" disabled={!market?.antam} onclick={fillFromAntam}>Isi dari harga Antam terbaru</button><button type="button" class="secondary" disabled={entries.length >= 20} onclick={() => entries = [...entries, { name: '', unit: '', amount: '' }]}>Tambah harga</button><button disabled={loading || storageError || !currentReady}>Tinjau harga</button></div>
 			</form>
 		{/if}
 		</div></div><div class="page-panel history-panel"><div class="panel-heading"><div><h2>Riwayat publikasi</h2>

@@ -76,6 +76,15 @@ try {
 		assert(panel.outside === 0, `Elements outside the viewport at ${width}px`);
 		if (process.env.SAFAR_UI_SCREENSHOT_DIR) run('screenshot', `${process.env.SAFAR_UI_SCREENSHOT_DIR}/market-${width}.png`);
 	}
+	// The draft can be filled from the latest Antam data; filling twice updates the same rows. Nothing is published.
+	run('set', 'viewport', '1440', '900');
+	const fill = () => run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Isi dari harga Antam terbaru').click()`);
+	const rows = () => value(`[...document.querySelectorAll('form fieldset')].filter((f) => f.querySelector('legend')?.textContent.startsWith('Harga ')).map((f) => [...f.querySelectorAll('input')].map((i) => i.value).join('|'))`);
+	fill();
+	run('wait', '--text', 'Sesuaikan nama dan harga dengan harga Safar');
+	assert(JSON.stringify(rows()) === JSON.stringify(['Harga beli emas Antam|gram|2510000', 'Buyback emas Antam|gram|2235000']), `Antam fill wrong: ${JSON.stringify(rows())}`);
+	fill();
+	assert(rows().length === 2, `Filling twice duplicated rows: ${JSON.stringify(rows())}`);
 	console.log('Market data panel: ok');
 } finally {
 	await pool.query('DELETE FROM market_price_snapshots WHERE id = ANY($1::uuid[])', [ids]);

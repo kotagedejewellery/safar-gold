@@ -32,7 +32,7 @@ try {
 	let snap = runCs('snapshot', '-i');
 	check(snap.split('\n').some((x) => x.includes('button "Minta konfirmasi di tablet"') && x.includes('disabled')), 'request disabled before identity is saved');
 	runCs('fill', ref(snap, 'textbox "Nama'), 'Budi Pelanggan Uji'); runCs('fill', ref(snap, 'textbox "Nomor HP'), '0812 3456 7890'); runCs('fill', ref(snap, 'textbox "NIK"'), '3401234567890012');
-	runCs('click', ref(snap, 'button "Simpan identitas"')); runCs('wait', '--text', 'Data pelanggan tersimpan.');
+	runCs('click', ref(runCs('snapshot', '-i'), 'button "Simpan"')); runCs('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan: profil pelanggan')`);
 	snap = runCs('snapshot', '-i'); runCs('click', ref(snap, 'button "Minta konfirmasi di tablet"')); runCs('wait', '--text', 'Menunggu jawaban pelanggan di tablet.');
 	check(true, 'CS sent the request');
 	runTb('set', 'viewport', '1280', '800'); runTb('wait', '--text', 'Periksa data Anda');
@@ -51,7 +51,7 @@ try {
 	check(!parse(runTb('eval', 'JSON.stringify(document.querySelector(".asks")?.textContent ?? "")')).includes('Terima kasih') && parse(runTb('eval', 'JSON.stringify(document.querySelector(".answers")?.textContent ?? "")')).includes('WhatsApp: Bersedia'), 'answer shown as a compact line, not a card at the top');
 	// The CS changes the phone number: the tablet stops claiming the old confirmation.
 	snap = runCs('snapshot', '-i'); runCs('fill', ref(snap, 'textbox "Nomor HP'), '0812 9999 0000');
-	runCs('click', ref(snap, 'button "Simpan identitas"')); runCs('wait', '--text', 'Data pelanggan tersimpan.');
+	runCs('click', ref(runCs('snapshot', '-i'), 'button "Simpan"')); runCs('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan: profil pelanggan')`);
 	runTb('wait', '--fn', '!document.querySelector(".answers")', '--timeout', '15000');
 	check(!parse(runTb('eval', 'JSON.stringify(document.querySelector("section").textContent)')).includes('sudah dikonfirmasi'), 'tablet drops the confirmation after the CS changes the data');
 	console.log('Customer confirmation UI passed: request needs a saved identity, tablet shows it with a masked NIK, confirmation and WhatsApp answer, identity cleared from the tablet, CS form updated, answer dropped from the tablet after the CS changes the data, 390px layout.');

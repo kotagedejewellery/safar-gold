@@ -4,7 +4,7 @@ import ts from 'typescript';
 import { nextPriceIndex } from './price-rotation';
 
 describe('TV price timing', () => {
-	it('shows the first price for ten seconds after a new publication and recovery', async () => {
+	it('shows the first page of prices for ten seconds after a new publication and recovery', async () => {
 		vi.useFakeTimers();
 		try {
 			let publication: { published_at: string; entries: { name: string; unit: string; amount: string }[] } | null = null;
@@ -22,7 +22,8 @@ describe('TV price timing', () => {
 			) as () => number;
 			const cleanup = mounted();
 			await vi.advanceTimersByTimeAsync(14000);
-			publication = { published_at: 'new', entries: [{ name: 'A', unit: 'g', amount: '1' }, { name: 'B', unit: 'g', amount: '2' }] };
+			// Seven prices make two pages of six; the index counts pages.
+			publication = { published_at: 'new', entries: Array.from({ length: 7 }, (_, i) => ({ name: `P${i}`, unit: 'g', amount: String(i + 1) })) };
 			await vi.advanceTimersByTimeAsync(1000);
 			expect(getIndex()).toBe(0);
 			await vi.advanceTimersByTimeAsync(9000);

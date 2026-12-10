@@ -28,9 +28,22 @@ try {
 	for (const [width, height] of [[1280, 720], [1920, 1080], [1024, 576]]) {
 		run('set', 'viewport', String(width), String(height));
 		if (width === 1280 && process.env.SAFAR_UI_SCREENSHOT_DIR) run('screenshot', `${process.env.SAFAR_UI_SCREENSHOT_DIR}/safar-tv-reference.png`);
-		const result = evaluate(`(() => { const elements = [...document.querySelectorAll('.lane h1, .label, .number, .desk, .waiting, .waiting span, .price-heading, .price-entry span, .price-entry strong, .price-count, .audio-control button')]; return { overflow: document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight, outside: elements.filter(el => { const r = el.getBoundingClientRect(), p = el.closest('.lane, .prices, header').getBoundingClientRect(); return r.left < p.left || r.right > p.right || r.top < p.top || r.bottom > p.bottom || r.bottom > innerHeight; }).map(el => el.className || el.tagName), separator: document.querySelector('.waiting').textContent, price: document.querySelector('.price-entry span').textContent }; })()`);
-		if (result.overflow || result.outside.length || !result.separator.includes('LM-002') || result.separator.includes('?') || result.price !== 'W'.repeat(100)) throw new Error(`TV layout failed at ${width}x${height}: ${JSON.stringify(result)}`);
+		const result = evaluate(`(() => { const elements = [...document.querySelectorAll('.lane h1, .label, .number, .desk, .waiting, .waiting span, .price-heading, .price-entry, .price-name, .price-amount, .price-unit, .price-count, .audio-control button')]; return { overflow: document.documentElement.scrollWidth > innerWidth || document.documentElement.scrollHeight > innerHeight, outside: elements.filter(el => { const r = el.getBoundingClientRect(), p = el.closest('.lane, .prices, header').getBoundingClientRect(); return r.left < p.left || r.right > p.right || r.top < p.top || r.bottom > p.bottom || r.bottom > innerHeight; }).map(el => el.className || el.tagName), separator: document.querySelector('.waiting').textContent, price: document.querySelector('.price-name').textContent, cards: document.querySelectorAll('.price-entry').length, page: document.querySelector('.price-count')?.textContent }; })()`);
+		if (result.overflow || result.outside.length || !result.separator.includes('LM-002') || result.separator.includes('?') || result.price !== 'W'.repeat(100) || result.cards !== 6 || result.page !== 'Halaman 1 dari 4') throw new Error(`TV layout failed at ${width}x${height}: ${JSON.stringify(result)}`);
 	}
+	// A realistic board: four prices on one page, digits grouped, no page counter.
+	run('network', 'unroute', '**/api/reference-prices');
+	run('network', 'route', '**/api/reference-prices', '--body', JSON.stringify({ published_at: '2026-12-10T02:00:00Z', entries: [{ name: 'Logam mulia Antam 1 gram', unit: 'gram', amount: '2650000' }, { name: 'Logam mulia Antam 5 gram', unit: 'keping', amount: '12950000' }, { name: 'Perhiasan emas 24 karat', unit: 'gram', amount: '2310000' }, { name: 'Perhiasan emas 17 karat', unit: 'gram', amount: '1580000.5' }] }));
+	run('network', 'unroute', '**/api/queue-display');
+	run('network', 'route', '**/api/queue-display', '--body', JSON.stringify(tickets.map((ticket) => ticket.desk ? { ...ticket, desk: 'Meja 2' } : ticket)));
+	run('reload'); run('wait', '--text', 'Logam mulia Antam 5 gram');
+	for (const [width, height] of [[1920, 1080], [1280, 720]]) {
+		run('set', 'viewport', String(width), String(height));
+		if (process.env.SAFAR_UI_SCREENSHOT_DIR) run('screenshot', `${process.env.SAFAR_UI_SCREENSHOT_DIR}/safar-tv-board-${width}.png`);
+		const board = evaluate(`(() => ({ amounts: [...document.querySelectorAll('.price-amount')].map((el) => el.textContent), lines: [...document.querySelectorAll('.price-amount')].map((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))), page: !!document.querySelector('.price-count'), overflow: document.documentElement.scrollHeight > innerHeight, crowded: [...document.querySelectorAll('.lane')].some((lane) => { const parts = [...lane.querySelectorAll('h1, .call > *, .next')].map((el) => el.getBoundingClientRect()); return parts.some((r, i) => i > 0 && r.top < parts[i - 1].bottom - 1) || parts[parts.length - 1].bottom > lane.getBoundingClientRect().bottom; }) }))()`);
+		if (board.amounts.join('|') !== 'Rp 2.650.000|Rp 12.950.000|Rp 2.310.000|Rp 1.580.000,5' || board.page || board.overflow || board.crowded || board.lines.some((n) => n !== 1)) throw new Error(`TV price board failed at ${width}x${height}: ${JSON.stringify(board)}`);
+	}
+	run('set', 'viewport', '1280', '720');
 	run('press', 'Tab');
 	if (!evaluate('document.activeElement?.tagName === "BUTTON"')) throw new Error('Audio control is not keyboard reachable');
 	run('network', 'route', '**/api/queue-audio*', '--body', JSON.stringify({ cursor: '0', calls: [] }));
@@ -52,5 +65,5 @@ try {
 	run('network', 'unroute', '**/api/queue-display'); run('network', 'route', '**/api/queue-display', '--abort');
 	run('wait', '--text', 'Antrean belum dapat diperbarui'); run('snapshot', '-i');
 	if (evaluate('document.querySelector(".lane") !== null')) throw new Error('Stale queue remains visible');
-	console.log('TV UI passed: 720p, 1080p, compact viewport, long prices, full queue, keyboard audio control and offline states.');
+	console.log('TV UI passed: 720p, 1080p, compact viewport, long prices on pages of six, realistic price board on one line per amount, full queue, keyboard audio control and offline states.');
 } finally { try { run('close'); } catch {} }

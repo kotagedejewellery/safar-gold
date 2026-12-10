@@ -3,6 +3,7 @@
 	import QueueAudio from './QueueAudio.svelte';
 	import QueueIcon from '#lib/QueueIcon.svelte';
 	import { nextPriceIndex } from './price-rotation';
+	import { formatAmount } from './price-format';
 	import { detectNewCalls, serviceDay, type SeenCalls } from './call-highlight';
 	import logo from '#lib/assets/safar-logo.webp';
 	type Ticket = { lane: 'lm' | 'perhiasan'; number: number; status: 'waiting' | 'called'; desk?: string };
@@ -12,8 +13,11 @@
 	let connectionState = $state<'loading' | 'ready' | 'offline'>('loading');
 	let prices = $state<{ published_at: string; entries: { name: string; unit: string; amount: string }[] } | null>(null);
 	let priceState = $state<'loading' | 'ready' | 'offline'>('loading');
+	// The price board shows up to six published prices at once; a longer list turns over page by page every ten seconds.
+	const pageSize = 6;
 	let priceIndex = $state(0);
-	let currentPrice = $derived(prices?.entries[priceIndex % prices.entries.length]);
+	let pageCount = $derived(prices ? Math.ceil(prices.entries.length / pageSize) : 0);
+	let pricePage = $derived(prices ? prices.entries.slice((priceIndex % Math.max(pageCount, 1)) * pageSize, (priceIndex % Math.max(pageCount, 1)) * pageSize + pageSize) : []);
 	let lanes = [{ id: 'lm', name: 'Logam mulia', prefix: 'LM' }, { id: 'perhiasan', name: 'Perhiasan', prefix: 'P' }] as const;
 	const format = (prefix: string, number: number) => `${prefix}-${String(number).padStart(3, '0')}`;
 	onMount(() => {
@@ -42,7 +46,7 @@
 				if (!stopped) {
 					if (prices?.published_at !== next?.published_at || priceState !== 'ready') {
 						clearInterval(rotation); priceIndex = 0;
-						if (next?.entries.length) rotation = setInterval(() => { priceIndex = nextPriceIndex(priceIndex, prices?.entries.length ?? 0); }, 10000);
+						if (next && next.entries.length > pageSize) rotation = setInterval(() => { priceIndex = nextPriceIndex(priceIndex, Math.ceil((prices?.entries.length ?? 0) / pageSize)); }, 10000);
 					}
 					prices = next; priceState = 'ready';
 				}
@@ -88,16 +92,17 @@
 				{/each}
 			</div>
 		{/if}
-		<section class="prices" class:compact={priceState !== 'ready' || !currentPrice} aria-label="Harga acuan">
+		<section class="prices" class:compact={priceState !== 'ready' || !pricePage.length} aria-label="Harga acuan">
 			<div class="price-heading"><h2>Harga acuan</h2>
-				{#if prices && priceState === 'ready'}<p>Diperbarui {new Date(prices.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p>{/if}
+				{#if prices && priceState === 'ready' && pricePage.length}<p>Diperbarui {new Date(prices.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'long', timeStyle: 'short' })} WIB{#if pageCount > 1}<span class="price-count">Halaman {priceIndex % pageCount + 1} dari {pageCount}</span>{/if}</p>{/if}
 			</div>
 			{#if priceState === 'loading'}<p class="price-message">Memuat harga...</p>
 			{:else if priceState === 'offline'}<p class="price-message" role="alert"><QueueIcon name="wifi-off" /> Harga belum dapat diperbarui. Periksa koneksi.</p>
-			{:else if !prices || !currentPrice}<p class="price-message">Harga acuan belum dipublikasikan.</p>
+			{:else if !prices || !pricePage.length}<p class="price-message">Harga acuan belum dipublikasikan.</p>
 			{:else}
-				<div class="price-entry"><span>{currentPrice.name}</span><strong>Rp {currentPrice.amount} / {currentPrice.unit}</strong></div>
-				{#if prices.entries.length > 1}<p class="price-count">{priceIndex % prices.entries.length + 1} / {prices.entries.length}</p>{/if}
+				<ul class="price-board" style:--columns={pricePage.length}>
+					{#each pricePage as entry, index (`${priceIndex}-${index}`)}<li class="price-entry"><span class="price-name">{entry.name}</span><strong class="price-amount">Rp {formatAmount(entry.amount)}</strong><span class="price-unit">per {entry.unit}</span></li>{/each}
+				</ul>
 			{/if}
 		</section>
 	</div>
@@ -124,7 +129,7 @@
 	.prefix { margin-left: auto; padding: .15em .5em; border-radius: 6px; background: var(--lane-band-text); color: var(--lane-band); font-family: 'Safar Manrope', system-ui, sans-serif; font-size: .55em; font-weight: 700; line-height: 1.2; }
 	.call { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 var(--pad); text-align: center; }
 	.label { margin: 0 0 8px; color: var(--lane-muted); font-size: clamp(1.1rem, 1.6vw, 2rem); }
-	.number { margin: 0; color: #182332; font-size: clamp(3rem, min(10vw, 20vh), 12rem); line-height: 1.08; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+	.number { margin: 0; color: #182332; font-size: clamp(2.6rem, min(10vw, 17vh), 12rem); line-height: 1.08; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 	.number.empty { display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 1.5vh, 16px); color: var(--lane-muted); font-size: clamp(1.2rem, 2.1vw, 2.4rem); font-weight: 650; } .number.empty :global(svg) { width: clamp(56px, 6vw, 100px); height: clamp(56px, 6vw, 100px); }
 	.desk { margin: clamp(8px, 1.6vh, 20px) 0 0; color: var(--lane-muted); font-size: clamp(1.2rem, 2.2vw, 2.6rem); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 	.desk strong { display: inline-block; padding: .05em .45em; border-radius: 8px; background: var(--lane-band); color: var(--lane-band-text); font-weight: 750; }
@@ -138,13 +143,20 @@
 	.next { margin: 0 var(--pad); padding: clamp(10px, 2vh, 20px) 0 var(--pad); border-top: 1px solid var(--lane-line); }
 	.waiting { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0; font-size: clamp(.9rem, 1.55vw, 1.6rem); line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; } .waiting span { min-width: 0; padding: clamp(8px, 1.2vh, 14px) 3px; border: 1px solid var(--lane-line); border-radius: 6px; background: var(--lane-chip); text-align: center; overflow-wrap: anywhere; } .waiting .no-waiting { grid-column: 1 / -1; border: 0; background: none; padding-left: 0; text-align: left; font-weight: 400; }
 	.notice { align-self: center; margin: 0; padding: 24px; color: #8e1e1e; font-size: clamp(1.25rem, 2vw, 2rem); }
-	.prices.compact { min-height: 0; padding-block: clamp(8px, .8vw, 12px); } .prices.compact .price-message { margin: 0; }
-	.prices { min-height: 100px; min-width: 0; display: grid; grid-template-columns: minmax(150px, 24%) minmax(0, 1fr) auto; align-items: center; gap: 20px; padding: clamp(10px, 1.2vw, 18px) clamp(12px, 2vw, 24px); border: 1px solid #ded6c8; border-radius: 12px; background: #fffcf6; }
-	.price-heading h2 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.15rem, 1.8vw, 1.8rem); }
-	.price-heading p { margin: 6px 0 0; color: #606060; font-size: clamp(.75rem, 1vw, 1rem); }
-	.price-entry { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 16px; font-size: clamp(.85rem, 1.3vw, 1.25rem); line-height: 1.25; overflow-wrap: anywhere; }
-	.price-entry strong { color: #765713; font-variant-numeric: tabular-nums; }
-	.price-message { color: #606060; font-size: clamp(1rem, 1.4vw, 1.4rem); }
-	.price-count { color: #606060; font-variant-numeric: tabular-nums; white-space: nowrap; }
-	@media (max-width: 700px) { header { gap: 8px; padding-inline: 12px; } .brand span:not(.divider), .divider { display: none; } .content { padding-inline: 12px; } .lane { --pad: 12px; } .prefix { display: none; } .number { font-size: 9vw; white-space: nowrap; overflow-wrap: normal; } .waiting { grid-template-columns: repeat(auto-fill, minmax(4.6em, 1fr)); font-size: .85rem; } .waiting span { white-space: nowrap; overflow-wrap: normal; } .prices { grid-template-columns: minmax(0, 1fr) auto; gap: 6px; } .price-heading { grid-column: 1 / -1; } .price-heading p { display: inline; } .price-entry { font-size: .85rem; } }
+	/* The price board: a navy band under the lanes with one card per price, read from across the room. */
+	.prices { min-width: 0; display: grid; gap: clamp(8px, 1.2vh, 14px); padding: clamp(10px, 1.6vh, 20px) clamp(14px, 2vw, 28px); border: 1px solid #a78a4d; border-radius: 12px; background: #152534; color: #fff9ef; }
+	.prices.compact { grid-template-columns: minmax(150px, 24%) minmax(0, 1fr); align-items: center; gap: 20px; padding-block: clamp(8px, .8vw, 12px); border-color: #ded6c8; background: #fffcf6; color: #202b3a; }
+	.price-heading { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; }
+	.price-heading h2 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.15rem, 1.8vw, 1.9rem); }
+	.price-heading p { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; color: #c9d1db; font-size: clamp(.8rem, 1vw, 1.1rem); }
+	.price-count { color: #f0d79c; font-variant-numeric: tabular-nums; white-space: nowrap; }
+	.price-message { margin: 0; color: #606060; font-size: clamp(1rem, 1.4vw, 1.4rem); }
+	.price-board { min-width: 0; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: clamp(8px, 1vw, 14px); margin: 0; padding: 0; list-style: none; }
+	.price-entry { container-type: inline-size; min-width: 0; display: grid; align-content: start; gap: 4px; padding: clamp(8px, 1.4vh, 16px) clamp(10px, 1.2vw, 18px); border: 1px solid #3d5266; border-radius: 10px; background: #1f3346; }
+	.price-name { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; color: #e5d7bf; font-size: clamp(.85rem, 1.2vw, 1.35rem); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
+	.price-amount { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; color: #f0d79c; font-size: clamp(1rem, 9.5cqi, 2.8rem); font-weight: 750; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+	.price-unit { overflow: hidden; color: #b9c2cc; font-size: clamp(.75rem, 1vw, 1.1rem); white-space: nowrap; text-overflow: ellipsis; }
+	/* On short screens a price name keeps one line so the lanes keep their room. */
+	@media (max-height: 800px) { .price-name { -webkit-line-clamp: 1; line-clamp: 1; } .price-entry { gap: 2px; } }
+	@media (max-width: 700px) { header { gap: 8px; padding-inline: 12px; } .brand span:not(.divider), .divider { display: none; } .content { padding-inline: 12px; } .lane { --pad: 12px; } .prefix { display: none; } .number { font-size: 9vw; white-space: nowrap; overflow-wrap: normal; } .waiting { grid-template-columns: repeat(auto-fill, minmax(4.6em, 1fr)); font-size: .85rem; } .waiting span { white-space: nowrap; overflow-wrap: normal; } .prices.compact { grid-template-columns: minmax(0, 1fr); gap: 6px; } .price-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

@@ -21,7 +21,7 @@
 	$effect(() => { onDirtyChange(version !== null && changed()); });
 	$effect(() => { onNameChange?.(saved.name); });
 
-	async function load(confirmDiscard = false) {
+	export async function load(confirmDiscard = false) {
 		if (busy) return;
 		if (confirmDiscard && changed() && !(await confirmAction('Isian belum disimpan. Muat ulang data dan buang perubahan?'))) return;
 		busy = true; message = '';
@@ -36,10 +36,13 @@
 		} catch { version = null; name = ''; phone = ''; nik = ''; message = 'Data pelanggan tidak dapat dimuat. Periksa koneksi atau akses sesi, lalu coba lagi.'; }
 		finally { busy = false; }
 	}
-	async function save() {
-		if (busy || version === null) return;
-		if (!name.trim() || !phone.trim()) { message = 'Nama dan nomor HP wajib diisi.'; return; }
-		if (!/^\d{9,15}$/.test(phoneDigits(phone))) { message = 'Periksa nomor HP. Contoh: 0812 3456 7890 atau +62 812 3456 7890.'; return; }
+	// Saved from the tab's save bar: 'skipped' when nothing changed, 'failed' with the reason shown in this section.
+	export async function save(): Promise<'saved' | 'skipped' | 'failed'> {
+		if (busy) return 'failed';
+		if (version === null || !changed()) return 'skipped';
+		if (!name.trim() || !phone.trim()) { message = 'Nama dan nomor HP wajib diisi.'; return 'failed'; }
+		if (!/^\d{9,15}$/.test(phoneDigits(phone))) { message = 'Periksa nomor HP. Contoh: 0812 3456 7890 atau +62 812 3456 7890.'; return 'failed'; }
+		if (nik && !/^[0-9]{16}$/.test(nik)) { message = 'NIK harus 16 digit angka, atau kosongkan.'; return 'failed'; }
 		busy = true; message = '';
 		try {
 			const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, phone, nik, version, whatsapp_consent: consent === 'yes' ? true : consent === 'no' ? false : null }) });
@@ -47,9 +50,9 @@
 			version = (await response.json()).version;
 			if (consent !== saved.consent) consentAt = consent ? new Date().toISOString() : null;
 			name = name.trim(); phone = phone.trim(); saved = { name, phone, nik, consent };
-			message = 'Data pelanggan tersimpan.';
 			void loadVisits();
-		} catch { message = 'Hasil belum dapat dipastikan atau data telah berubah. Muat ulang dan periksa sebelum menyimpan kembali.'; }
+			return 'saved';
+		} catch { message = 'Profil pelanggan belum dapat dipastikan tersimpan atau data telah berubah. Muat ulang dan periksa sebelum menyimpan kembali.'; return 'failed'; }
 		finally { busy = false; }
 	}
 	// Earlier sessions of this customer (same NIK or phone) that the same CS handled.
@@ -80,7 +83,7 @@
 	}
 	async function requestConfirmation() {
 		if (confirmBusy || version === null) return;
-		if (changed()) { confirmMessage = 'Simpan perubahan identitas terlebih dahulu, lalu minta konfirmasi.'; return; }
+		if (changed()) { confirmMessage = 'Simpan perubahan profil pelanggan terlebih dahulu, lalu minta konfirmasi.'; return; }
 		confirmBusy = true; confirmMessage = '';
 		try {
 			const response = await fetch(confirmUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: crypto.randomUUID(), version }) });
@@ -114,7 +117,7 @@
 	{/if}
 	{#if message}<p role="status">{message}</p>{/if}
 	{#if version !== null}
-	<form onsubmit={(event) => { event.preventDefault(); void save(); }}>
+	<form onsubmit={(event) => event.preventDefault()}>
 		<div class="fields">
 			<label><span>Nama <span class="req">(wajib)</span></span><input bind:value={name} required maxlength="200" autocomplete="off" disabled={busy || readonly()} /></label>
 			<label><span>Nomor HP <span class="req">(wajib)</span></span><input bind:value={phone} required type="tel" maxlength="32" autocomplete="off" disabled={busy || readonly()} /></label>
@@ -129,7 +132,6 @@
 			{#if previousWhatsapp}<p class="previous">Jawaban pada kunjungan sebelumnya ({previousWhatsapp.service_date}): <strong>{previousWhatsapp.consent ? 'Bersedia' : 'Tidak bersedia'}</strong>. Tetap tanyakan dan catat jawaban untuk kunjungan ini.</p>{/if}
 			{#if consentAt && consent === saved.consent && consent}<p class="recorded">Dicatat {recordedAt(consentAt)}</p>{/if}
 		</fieldset>
-		<div class="actions"><button disabled={busy || readonly()}>Simpan identitas</button><button type="button" class="secondary" disabled={busy} onclick={() => load(true)}>Muat ulang</button></div>
 	</form>
 		<div class="tablet-confirm" aria-live="polite">
 			<div><strong>Konfirmasi pelanggan di tablet</strong>
@@ -165,7 +167,6 @@
 	form, label { display: grid; gap: 12px; }
 	label { gap: 6px; font-weight: 600; }
 	input { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; }
-	.actions { display: flex; flex-wrap: wrap; gap: 12px; }
 	button { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }
 	button:disabled { opacity: .55; cursor: not-allowed; }
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }
