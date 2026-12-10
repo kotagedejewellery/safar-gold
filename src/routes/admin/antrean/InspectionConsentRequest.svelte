@@ -1,10 +1,11 @@
 <script lang="ts">
+	import SignatureImage from '#lib/SignatureImage.svelte';
 	import { sessionReadonly } from '../../../lib/session-readonly';
 	const readonly = sessionReadonly();
 	import { onMount } from 'svelte';
 	import InspectionConsentHistory from './InspectionConsentHistory.svelte';
 	let { ticketId, items, graphql }: { ticketId: string; items: { id: string; description: string }[]; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
-	type Context = { lane: string; publication: { id: string; body: string } | null; request: { item_description: string; action_description: string; connected: boolean | null; decision: 'agree' | 'decline' | null; decided_at: string | null } | null };
+	type Context = { lane: string; publication: { id: string; body: string } | null; request: { item_description: string; action_description: string; connected: boolean | null; decision: 'agree' | 'decline' | null; decided_at: string | null; signature: string | null } | null };
 	type Pending = { id: string; itemId: string; publicationId: string; action: string };
 	let context = $state<Context | null>(null), pending = $state<Pending | null>(null), itemId = $state(''), action = $state('');
 	let loading = $state(true), busy = $state(false), storageError = $state(false), problem = $state(''), message = $state('');
@@ -13,7 +14,7 @@
 	async function load(quiet = false) {
 		if (!quiet) loading = true;
 		if (!storageError) problem = '';
-		try { context = (await graphql('query($ticketId: ID!) { inspectionConsentContext(ticketId: $ticketId) { lane publication { id body } request { id item_description action_description created_at connected decision decided_at } } }', { ticketId })).inspectionConsentContext; }
+		try { context = (await graphql('query($ticketId: ID!) { inspectionConsentContext(ticketId: $ticketId) { lane publication { id body } request { id item_description action_description created_at connected decision decided_at signature } } }', { ticketId })).inspectionConsentContext; }
 		catch { context = null; problem = 'Informasi permintaan tidak dapat dimuat. Periksa koneksi dan muat ulang.'; }
 		finally { loading = false; }
 	}
@@ -65,7 +66,7 @@
 		<p>Siapkan informasi untuk tablet yang terhubung. Pastikan penjelasan telah dibacakan kepada pelanggan.</p>
 		{#if problem}<p class="error" role="alert">{problem}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
 		{#if loading}<p>Memuat informasi…</p>{:else if context?.request}<p>Permintaan terakhir: {context.request.item_description} — {context.request.action_description}. {context.request.connected ? 'Tablet yang sama masih terhubung.' : 'Tablet terkait tidak lagi terhubung.'}</p>{/if}
-		{#if context?.request}<p role="status">Keputusan pelanggan: {context.request.decision === 'agree' ? 'Setuju' : context.request.decision === 'decline' ? 'Tidak setuju' : 'Belum ada keputusan'}.{#if context.request.decided_at} Dicatat: {context.request.decided_at}.{/if} Muat ulang untuk melihat perubahan.</p>{/if}
+		{#if context?.request}<p role="status">Keputusan pelanggan: {context.request.decision === 'agree' ? 'Setuju' : context.request.decision === 'decline' ? 'Tidak setuju' : 'Belum ada keputusan'}.{#if context.request.decided_at} Dicatat: {context.request.decided_at}.{/if} Muat ulang untuk melihat perubahan.</p>{#if context.request.decision === 'agree' && context.request.signature}<SignatureImage value={context.request.signature} label="Tanda tangan pelanggan untuk {context.request.action_description}" />{/if}{/if}
 		{#if !pending && context && !context.publication}<p>Admin belum menetapkan naskah untuk ditinjau.</p>{/if}
 		{#if context?.publication || pending}
 			{#if !pending && context?.publication}<p>Naskah yang akan ditampilkan:</p><p class="text">{context.publication.body}</p>{/if}

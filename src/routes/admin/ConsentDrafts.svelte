@@ -9,8 +9,15 @@
 	let loading = $state(true), busy = $state(false), storageError = $state(false), problem = $state(''), message = $state('');
 	let current = $state<Publication | null>(null), currentReady = $state(false), review = $state<{ draft: Draft; expectedId: string | null } | null>(null);
 	let pendingPublication = $state<PendingPublication | null>(null), publicationStorageError = $state(false);
-	const key = 'safar-inspection-consent-draft-pending';
-	const publicationKey = 'safar-inspection-consent-publication-pending';
+	// One component per kind of text; the inspection text keeps its original storage keys.
+	let { kind = 'inspection' }: { kind?: 'inspection' | 'akad' | 'declaration' } = $props();
+	const copy = $derived({
+		inspection: { intro: 'Siapkan dan tinjau redaksi Safar. Penetapan naskah tidak mencatat persetujuan pelanggan atau memberi izin memotong barang.', published: 'Naskah ditetapkan. CS dapat menyiapkan penjelasan pemeriksaan pada sesi yang memenuhi syarat.' },
+		akad: { intro: 'Redaksi akad jual beli yang dibacakan CS dan tampil di tablet pelanggan bersama rincian transaksi. Penetapan naskah tidak mencatat persetujuan pelanggan.', published: 'Naskah ditetapkan. Permintaan tanda tangan berikutnya memakai naskah ini; persetujuan yang sudah ada tetap merujuk naskah lamanya.' },
+		declaration: { intro: 'Pernyataan asal barang yang wajib dicentang pelanggan sebelum menandatangani penjualan barangnya kepada Safar. Penetapan naskah tidak mencatat pernyataan pelanggan.', published: 'Naskah ditetapkan. Permintaan tanda tangan penjualan berikutnya memakai pernyataan ini.' }
+	}[kind]);
+	const key = $derived(kind === 'inspection' ? 'safar-inspection-consent-draft-pending' : `safar-consent-${kind}-draft-pending`);
+	const publicationKey = $derived(kind === 'inspection' ? 'safar-inspection-consent-publication-pending' : `safar-consent-${kind}-publication-pending`);
 	const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 	async function graphql(query: string, variables: Record<string, unknown> = {}) {
 		const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
@@ -20,13 +27,13 @@
 	}
 	async function load() {
 		loading = true;
-		try { drafts = (await graphql('{ adminInspectionConsentDrafts { id body created_at author } }')).adminInspectionConsentDrafts; }
+		try { drafts = (await graphql('query($kind: String) { adminInspectionConsentDrafts(kind: $kind) { id body created_at author } }', { kind })).adminInspectionConsentDrafts; }
 		catch { drafts = []; problem = 'Daftar draf belum dapat dimuat. Periksa koneksi dan muat ulang.'; }
 		finally { loading = false; }
 	}
 	async function loadCurrent() {
 		currentReady = false;
-		try { current = (await graphql('{ adminInspectionConsentPublication { id draft_id body published_at publisher } }')).adminInspectionConsentPublication; currentReady = true; }
+		try { current = (await graphql('query($kind: String) { adminInspectionConsentPublication(kind: $kind) { id draft_id body published_at publisher } }', { kind })).adminInspectionConsentPublication; currentReady = true; }
 		catch { current = null; problem = 'Naskah aktif belum dapat dipastikan. Periksa koneksi dan muat ulang.'; }
 	}
 	async function publish() {
@@ -40,11 +47,11 @@
 		} catch { publicationStorageError = true; problem = 'Penyimpanan browser tidak tersedia; penetapan belum dikirim.'; return; }
 		busy = true;
 		try {
-			const result = (await graphql('mutation($id: ID!, $draftId: ID!, $expectedId: ID) { publishInspectionConsentDraft(id: $id, draftId: $draftId, expectedId: $expectedId) }', pendingPublication ?? {})).publishInspectionConsentDraft;
+			const result = (await graphql('mutation($id: ID!, $draftId: ID!, $expectedId: ID, $kind: String) { publishInspectionConsentDraft(id: $id, draftId: $draftId, expectedId: $expectedId, kind: $kind) }', { ...pendingPublication, kind })).publishInspectionConsentDraft;
 			if (result !== 'published' && result !== 'conflict') throw new Error('Unavailable');
 			sessionStorage.removeItem(publicationKey); pendingPublication = null; review = null;
 			await loadCurrent();
-			message = result === 'published' ? 'Naskah ditetapkan. CS dapat menyiapkan penjelasan pemeriksaan pada sesi yang memenuhi syarat.' : 'Naskah aktif berubah. Tinjau kembali sebelum menetapkan.';
+			message = result === 'published' ? copy.published : 'Naskah aktif berubah. Tinjau kembali sebelum menetapkan.';
 		} catch { problem = 'Hasil penetapan belum dapat dipastikan. Coba lagi pada tab ini.'; }
 		finally { busy = false; }
 	}
@@ -57,7 +64,7 @@
 		} catch { storageError = true; problem = 'Penyimpanan browser tidak tersedia; draf belum dikirim.'; return; }
 		busy = true;
 		try {
-			await graphql('mutation($id: ID!, $body: String!) { saveInspectionConsentDraft(id: $id, body: $body) { id } }', pending);
+			await graphql('mutation($id: ID!, $body: String!, $kind: String) { saveInspectionConsentDraft(id: $id, body: $body, kind: $kind) { id } }', { ...pending, kind });
 			sessionStorage.removeItem(key); pending = null; body = ''; message = 'Draf tersimpan untuk peninjauan.'; await load();
 		} catch { problem = 'Hasil penyimpanan belum dapat dipastikan. Coba lagi pada tab ini.'; }
 		finally { busy = false; }
@@ -86,7 +93,7 @@
 
 <div class="dashboard-tool" data-unsaved={Boolean(body || pending || pendingPublication)}>
 	<div class="tool-body">
-	<p>Siapkan dan tinjau redaksi Safar. Penetapan naskah tidak mencatat persetujuan pelanggan atau memberi izin memotong barang.</p>
+	<p>{copy.intro}</p>
 	<h3>Naskah yang ditetapkan</h3>
 	{#if !currentReady}<p>Naskah aktif belum dapat dipastikan.</p>{:else if !current}<p>Belum ada naskah yang ditetapkan.</p>{:else}
 		<p>Oleh {current.publisher} pada {new Date(current.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p><p class="text">{current.body}</p>
@@ -102,8 +109,8 @@
 		<button type="button" onclick={() => review = null} disabled={busy}>Kembali</button>
 	{/if}
 	<form onsubmit={save}>
-		<label for="consent-draft">Naskah draf</label>
-		<textarea id="consent-draft" bind:value={body} maxlength="6000" required disabled={busy || !!pending || storageError} rows="8"></textarea>
+		<label for="consent-draft-{kind}">Naskah draf</label>
+		<textarea id="consent-draft-{kind}" bind:value={body} maxlength="6000" required disabled={busy || !!pending || storageError} rows="8"></textarea>
 		{#if pending}<p>Hasil sebelumnya belum dipastikan. Coba simpan kembali pada tab ini.</p>{/if}
 		<button type="submit" disabled={busy || storageError}>{pending ? 'Coba simpan lagi' : 'Simpan draf'}</button>
 	</form>

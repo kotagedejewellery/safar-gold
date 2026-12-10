@@ -16,7 +16,7 @@ describe.skipIf(!local)('inspection consent request', () => {
 		const draft = randomUUID(), publication = randomUUID(), id = randomUUID(), raceId = randomUUID(), nextId = randomUUID(), simultaneousId = randomUUID(), transferRequestId = randomUUID(), transferId = randomUUID(), afterTransferId = randomUUID(), replacementId = randomUUID();
 		const historyIds: string[] = [];
 		try {
-			if ((await authPool.query('SELECT 1 FROM inspection_consent_publications LIMIT 1')).rowCount) skip();
+			if ((await authPool.query("SELECT 1 FROM inspection_consent_publications WHERE kind = 'inspection' LIMIT 1")).rowCount) skip();
 			const cookies: string[] = [];
 			for (const role of ['cs', 'cs', 'finance', 'admin', 'customer_tablet', 'customer_tablet'] as const) {
 				const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
@@ -38,6 +38,7 @@ describe.skipIf(!local)('inspection consent request', () => {
 			await connectTablet(authPool, desks[0], token, accounts[0]);
 			const otherToken = tabletToken(accounts[5]);
 			await connectTablet(authPool, desks[1], otherToken, accounts[1]);
+			const signature = JSON.stringify([[[100, 200], [300, 220], [500, 180]]]);
 			const input = { id, ticketId: tickets[0], itemId: items[0], publicationId: publication, action: 'Pengujian contoh' };
 			expect(await inspectionConsentContext(authPool, tickets[0], accounts[1])).toBeNull();
 			await expect(createInspectionConsentRequest(authPool, accounts[1], input)).rejects.toThrow();
@@ -51,7 +52,7 @@ describe.skipIf(!local)('inspection consent request', () => {
 			await expect(createInspectionConsentRequest(authPool, accounts[0], { ...input, action: 'Berbeda' })).rejects.toThrow();
 			expect((await customerView(authPool, token)).inspection_consent_request).toEqual({ id, item_description: 'Barang contoh 0', action_description: 'Pengujian contoh', body: 'Naskah contoh, bukan persetujuan.', decision: null });
 			expect((await customerView(authPool, otherToken)).inspection_consent_request).toBeNull();
-			await expect(decideInspectionConsent(authPool, otherToken, id, 'agree')).rejects.toThrow();
+			await expect(decideInspectionConsent(authPool, otherToken, id, 'agree', signature)).rejects.toThrow();
 			await expect(decideInspectionConsent(authPool, token, id, 'invalid')).rejects.toThrow();
 			const submit = (device: string | undefined, requestId: string, decision: string) => {
 				const body = new URLSearchParams({ requestId, decision });
@@ -64,7 +65,7 @@ describe.skipIf(!local)('inspection consent request', () => {
 			await expect(submit(token, id, 'decline')).rejects.toMatchObject({ status: 303, location: '/pelanggan' });
 			expect(await submit(token, id, 'agree')).toMatchObject({ status: 400 });
 			await decideInspectionConsent(authPool, token, id, 'decline');
-			await expect(decideInspectionConsent(authPool, token, id, 'agree')).rejects.toThrow();
+			await expect(decideInspectionConsent(authPool, token, id, 'agree', signature)).rejects.toThrow();
 			expect((await customerView(authPool, token)).inspection_consent_request.decision).toBe('decline');
 			expect((await inspectionConsentContext(authPool, tickets[0], accounts[0])).request.decision).toBe('decline');
 			expect(await resolveInspectionConsentRequest(authPool, accounts[0], id, tickets[0])).toBe('saved');
@@ -73,7 +74,13 @@ describe.skipIf(!local)('inspection consent request', () => {
 			expect(race[1].value).toBe(race[0].status === 'fulfilled' ? 'saved' : 'cancelled');
 			await createInspectionConsentRequest(authPool, accounts[0], { ...input, id: nextId });
 			await expect(decideInspectionConsent(authPool, token, id, 'decline')).rejects.toThrow();
-			await decideInspectionConsent(authPool, token, nextId, 'agree');
+			// Agreeing needs a real signature, on the tablet form as well.
+			await expect(decideInspectionConsent(authPool, token, nextId, 'agree')).rejects.toThrow('Signature required');
+			await expect(decideInspectionConsent(authPool, token, nextId, 'agree', '[[[0,0],[10,0]]]')).rejects.toThrow('Signature required');
+			expect(await submit(token, nextId, 'agree')).toMatchObject({ status: 400, data: { message: expect.stringContaining('Bubuhkan tanda tangan') } });
+			await decideInspectionConsent(authPool, token, nextId, 'agree', signature);
+			expect(JSON.parse((await inspectionConsentContext(authPool, tickets[0], accounts[0])).request.signature)).toEqual(JSON.parse(signature));
+			expect(JSON.parse((await inspectionConsentHistory(authPool, tickets[0], accounts[0], null)).entries[0].signature)).toEqual(JSON.parse(signature));
 			expect((await customerView(authPool, token)).inspection_consent_request.decision).toBe('agree');
 			for (let i = 0; i < 10; i++) { const historyId = randomUUID(); historyIds.push(historyId); await createInspectionConsentRequest(authPool, accounts[0], { ...input, id: historyId }); }
 			const page = await inspectionConsentHistory(authPool, tickets[0], accounts[0], null);
@@ -100,18 +107,18 @@ describe.skipIf(!local)('inspection consent request', () => {
 			expect(await customerView(authPool, token)).toBeNull();
 			expect((await customerView(authPool, freshToken)).inspection_consent_request).toBeNull();
 			await createInspectionConsentRequest(authPool, accounts[0], { ...input, id: simultaneousId });
-			const competing = await Promise.allSettled([decideInspectionConsent(authPool, freshToken, simultaneousId, 'agree'), decideInspectionConsent(authPool, freshToken, simultaneousId, 'decline')]);
+			const competing = await Promise.allSettled([decideInspectionConsent(authPool, freshToken, simultaneousId, 'agree', signature), decideInspectionConsent(authPool, freshToken, simultaneousId, 'decline')]);
 			expect(competing.filter(result => result.status === 'fulfilled')).toHaveLength(1);
 			const chosen = (await customerView(authPool, freshToken)).inspection_consent_request.decision;
 			expect(chosen).toBe(competing[0].status === 'fulfilled' ? 'agree' : 'decline');
 			await createInspectionConsentRequest(authPool, accounts[0], { ...input, id: transferRequestId });
 			const transferQuery = 'mutation($id: ID!, $ticketId: ID!, $previousOwnerId: ID!, $newOwnerId: ID!, $expectedVersion: Int!) { transferServiceSession(id: $id, ticketId: $ticketId, previousOwnerId: $previousOwnerId, newOwnerId: $newOwnerId, expectedVersion: $expectedVersion) { id } }';
 			const transfer = async () => (await yoga.fetch('http://localhost:5173/api/graphql', { method: 'POST', headers: { cookie: cookies[3], 'content-type': 'application/json' }, body: JSON.stringify({ query: transferQuery, variables: { id: transferId, ticketId: tickets[0], previousOwnerId: accounts[0], newOwnerId: accounts[1], expectedVersion: 0 } }) })).json();
-			const concurrent = await Promise.allSettled([decideInspectionConsent(authPool, freshToken, transferRequestId, 'agree'), transfer()]);
+			const concurrent = await Promise.allSettled([decideInspectionConsent(authPool, freshToken, transferRequestId, 'agree', signature), transfer()]);
 			if (concurrent[1].status !== 'fulfilled') throw concurrent[1].reason;
 			expect(concurrent[1].value.data.transferServiceSession.id).toBe(transferId);
 			expect(await customerView(authPool, freshToken)).toBeNull();
-			await expect(decideInspectionConsent(authPool, freshToken, transferRequestId, 'agree')).rejects.toThrow();
+			await expect(decideInspectionConsent(authPool, freshToken, transferRequestId, 'agree', signature)).rejects.toThrow();
 			expect((await inspectionConsentHistory(authPool, tickets[0], accounts[0], null)).entries).toEqual([]);
 			const transferredHistory = await inspectionConsentHistory(authPool, tickets[0], accounts[1], null);
 			expect(transferredHistory.entries.find((entry: { id: string }) => entry.id === transferRequestId).decision).toBe(concurrent[0].status === 'fulfilled' ? 'agree' : null);

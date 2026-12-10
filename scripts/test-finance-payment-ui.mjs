@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { join } from 'node:path';
+import pg from 'pg';
 import { waitForLoginHydration } from './ui-login-hydration.mjs';
 
 // CS submits the saved transaction to Finance; Finance sees the waiting count in the menu, finds the invoice by search,
@@ -19,6 +20,10 @@ const closeDate = env.SAFAR_UI_CLOSE_DATE;
 if (closeDate && (!/^\d{4}-\d{2}-\d{2}$/.test(closeDate) || closeDate === new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }))) throw new Error('SAFAR_UI_CLOSE_DATE must be a past date, never today');
 const id = randomUUID();
 const sessions = { cs: `safar-finance-cs-${id}`, finance: `safar-finance-fin-${id}`, admin: `safar-finance-adm-${id}` };
+if (!env.DATABASE_URL) throw new Error('Provide DATABASE_URL for the customer agreement set up below');
+const pool = new pg.Pool({ connectionString: env.DATABASE_URL });
+// The customer's signed agreement is set up directly: the tablet flow itself is checked by test-sale-agreement-ui.mjs.
+const agreement = { draft: randomUUID(), publication: randomUUID(), assignment: randomUUID(), request: randomUUID() };
 
 function browser(who, ...args) {
 	const result = spawnSync(env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', sessions[who], ...args], { encoding: 'utf8', windowsHide: true });
@@ -73,7 +78,16 @@ try {
 		const saved = await call('mutation($ticketId: ID!, $id: ID!, $amounts: [TransactionAmountInput!]!) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: 0, amounts: $amounts) { status } }', { ticketId, id: crypto.randomUUID(), amounts: [{ itemId, amount: '4250000' }] });
 		if (saved.saveTransactionVersion.status !== 'saved') throw new Error('Version not saved: ' + saved.saveTransactionVersion.status);`);
 
-	// CS submits version 1 and waits for Finance.
+	// The customer agreed to version 1 on the tablet (set up), so CS submits it and waits for Finance.
+	const setup = (await pool.query(`SELECT s.ticket_id, s.owner_id, v.id AS version_id FROM queue_tickets t JOIN service_sessions s ON s.ticket_id = t.id
+		JOIN transaction_versions v ON v.ticket_id = s.ticket_id WHERE t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date AND t.lane = $1 AND t.number = $2 ORDER BY v.version DESC LIMIT 1`,
+		[ticket.startsWith('LM') ? 'lm' : 'perhiasan', Number(ticket.replace(/\D/g, ''))])).rows[0];
+	if (!setup) throw new Error(`No saved version found for ${ticket}`);
+	await pool.query("INSERT INTO inspection_consent_drafts (id,body,created_by,kind) VALUES ($1,'Akad uji otomatis pembayaran',$2,'akad')", [agreement.draft, setup.owner_id]);
+	await pool.query("INSERT INTO inspection_consent_publications (id,draft_id,body,published_by,kind) VALUES ($1,$2,'Akad uji otomatis pembayaran',$3,'akad')", [agreement.publication, agreement.draft, setup.owner_id]);
+	await pool.query("INSERT INTO service_desk_assignments (id,ticket_id,desk_label,assigned_by,released_at) VALUES ($1,$2,'Uji pembayaran',$3,now())", [agreement.assignment, setup.ticket_id, setup.owner_id]);
+	await pool.query("INSERT INTO sale_agreement_requests (id,ticket_id,version_id,akad_publication_id,assignment_id,device_hash,created_by) VALUES ($1,$2,$3,$4,$5,'uji',$6)", [agreement.request, setup.ticket_id, setup.version_id, agreement.publication, agreement.assignment, setup.owner_id]);
+	await pool.query(`INSERT INTO sale_agreement_decisions (request_id,decision,signature) VALUES ($1,'agree','[[[100,200],[500,200]]]')`, [agreement.request]);
 	openDraft();
 	cs('wait', '--text', 'Ajukan ke Finance (versi 1)');
 	// The sticky session header may cover the button at this viewport, so it is pressed from the DOM.
@@ -217,4 +231,10 @@ try {
 	throw error;
 } finally {
 	for (const who of Object.keys(sessions)) browser(who, 'close');
+	await pool.query('DELETE FROM sale_agreement_decisions WHERE request_id = $1', [agreement.request]);
+	await pool.query('DELETE FROM sale_agreement_requests WHERE id = $1', [agreement.request]);
+	await pool.query('DELETE FROM service_desk_assignments WHERE id = $1', [agreement.assignment]);
+	await pool.query('DELETE FROM inspection_consent_publications WHERE id = $1', [agreement.publication]);
+	await pool.query('DELETE FROM inspection_consent_drafts WHERE id = $1', [agreement.draft]);
+	await pool.end();
 }

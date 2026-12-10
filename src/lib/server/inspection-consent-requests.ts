@@ -6,7 +6,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export async function inspectionConsentHistory(pool: Pool, ticketId: string, actor: string, after: string | null) {
 	if (!uuid.test(ticketId) || (after !== null && !uuid.test(after))) throw new Error('Invalid session or cursor');
 	const result = await pool.query(`SELECT r.id, r.item_description, r.action_description, r.created_at::text,
-		p.body, u.name AS actor_name, decision.decision, decision.created_at::text AS decided_at
+		p.body, u.name AS actor_name, decision.decision, decision.created_at::text AS decided_at, decision.signature::text AS signature
 		FROM inspection_consent_requests r JOIN service_sessions s ON s.ticket_id = r.ticket_id AND s.owner_id = $2
 		JOIN inspection_consent_publications p ON p.id = r.publication_id JOIN "user" u ON u.id = r.created_by
 		LEFT JOIN inspection_consent_decisions decision ON decision.request_id = r.id
@@ -19,9 +19,9 @@ export async function inspectionConsentHistory(pool: Pool, ticketId: string, act
 export async function inspectionConsentContext(pool: Pool, ticketId: string, actor: string) {
 	if (!uuid.test(ticketId)) throw new Error('Invalid session');
 	const result = await pool.query(`SELECT t.lane,
-		(SELECT jsonb_build_object('id', p.id, 'body', p.body) FROM inspection_consent_publications p ORDER BY p.sequence DESC LIMIT 1) AS publication,
+		(SELECT jsonb_build_object('id', p.id, 'body', p.body) FROM inspection_consent_publications p WHERE p.kind = 'inspection' ORDER BY p.sequence DESC LIMIT 1) AS publication,
 		(SELECT jsonb_build_object('id', r.id, 'item_description', r.item_description, 'action_description', r.action_description,
-		  'created_at', r.created_at, 'decision', decision.decision, 'decided_at', decision.created_at, 'connected', (${placedToday('d')} AND cp.device_hash = r.device_hash AND cp.device_expires_at > now() AND s.owner_id = r.created_by))
+		  'created_at', r.created_at, 'decision', decision.decision, 'decided_at', decision.created_at, 'signature', decision.signature::text, 'connected', (${placedToday('d')} AND cp.device_hash = r.device_hash AND cp.device_expires_at > now() AND s.owner_id = r.created_by))
 		 FROM inspection_consent_requests r JOIN service_desk_assignments d ON d.id = r.assignment_id
 		 LEFT JOIN inspection_consent_decisions decision ON decision.request_id = r.id
 		 LEFT JOIN customer_pairings cp ON cp.desk_assignment_id = d.id WHERE r.ticket_id = s.ticket_id ORDER BY r.sequence DESC LIMIT 1) AS request
@@ -47,7 +47,7 @@ export async function createInspectionConsentRequest(pool: Pool, actor: string, 
 			await client.query('COMMIT'); return { id };
 		}
 		await client.query("SELECT pg_advisory_xact_lock(hashtextextended('safar-inspection-consent-publication', 0))");
-		const current = await client.query('SELECT id FROM inspection_consent_publications ORDER BY sequence DESC LIMIT 1');
+		const current = await client.query("SELECT id FROM inspection_consent_publications WHERE kind = 'inspection' ORDER BY sequence DESC LIMIT 1");
 		if (current.rows[0]?.id !== publicationId) throw new Error('Publication changed');
 		const item = await client.query('SELECT description FROM service_items WHERE id = $1 AND ticket_id = $2', [itemId, ticketId]);
 		if (!item.rowCount) throw new Error('Item unavailable');

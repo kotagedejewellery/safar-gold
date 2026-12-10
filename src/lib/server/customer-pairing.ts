@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { placedToday } from './desk-day';
 import { confirmationViewSql, tabletConfirmation } from './customer-confirmations';
+import { saleAgreementViewSql } from './sale-agreements';
+import { parseSignature } from '../signature';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -47,6 +49,7 @@ export async function customerView(pool: Pool, token: string) {
 		  LEFT JOIN inspection_consent_decisions decision ON decision.request_id = r.id
 		  WHERE r.assignment_id = d.id AND r.device_hash = p.device_hash AND r.created_by = s.owner_id) AS inspection_consent_request,
 		 ${confirmationViewSql('d', 'p', 's')} AS customer_confirmation,
+		 ${saleAgreementViewSql('d', 'p', 's')} AS sale_agreement,
 		 CASE WHEN EXISTS (SELECT 1 FROM order_drafts o WHERE o.ticket_id = d.ticket_id)
 		 THEN jsonb_build_object('intent', s.transaction_intent) ELSE NULL END AS draft_order,
 		 COALESCE((SELECT jsonb_agg(jsonb_build_object('description', i.description, 'inspections',
@@ -65,8 +68,11 @@ export async function customerView(pool: Pool, token: string) {
 	return row ? { ...row, customer_confirmation: tabletConfirmation(row.customer_confirmation) } : null;
 }
 
-export async function decideInspectionConsent(pool: Pool, token: string, requestId: string, decision: string) {
+// Agreeing to an inspection action needs the customer's drawn signature; declining does not.
+export async function decideInspectionConsent(pool: Pool, token: string, requestId: string, decision: string, signatureInput?: unknown) {
 	if (!/^[A-Za-z0-9_-]{43}$/.test(token) || !uuid.test(requestId) || !['agree', 'decline'].includes(decision)) throw new Error('Request unavailable');
+	const signature = decision === 'agree' ? parseSignature(signatureInput) : null;
+	if (decision === 'agree' && !signature) throw new Error('Signature required');
 	const client = await pool.connect();
 	try {
 		await client.query('BEGIN');
@@ -81,9 +87,9 @@ export async function decideInspectionConsent(pool: Pool, token: string, request
 			AND r.id = (SELECT latest.id FROM inspection_consent_requests latest WHERE latest.ticket_id = r.ticket_id ORDER BY latest.sequence DESC LIMIT 1)
 			FOR SHARE OF d, p`, [requestId, session.rows[0].ticket_id, digest(token)]);
 		if (!current.rowCount) throw new Error('Request unavailable');
-		const result = await client.query(`INSERT INTO inspection_consent_decisions (request_id, decision) VALUES ($1, $2)
+		const result = await client.query(`INSERT INTO inspection_consent_decisions (request_id, decision, signature) VALUES ($1, $2, $3)
 			ON CONFLICT (request_id) DO UPDATE SET decision = inspection_consent_decisions.decision
-			WHERE inspection_consent_decisions.decision = EXCLUDED.decision RETURNING decision`, [requestId, decision]);
+			WHERE inspection_consent_decisions.decision = EXCLUDED.decision RETURNING decision`, [requestId, decision, signature && JSON.stringify(signature)]);
 		if (!result.rowCount) throw new Error('Already decided');
 		await client.query('COMMIT');
 	} catch (error) { await client.query('ROLLBACK'); throw error; }

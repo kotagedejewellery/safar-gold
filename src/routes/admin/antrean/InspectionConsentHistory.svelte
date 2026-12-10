@@ -1,12 +1,13 @@
 <script lang="ts">
+	import SignatureImage from '#lib/SignatureImage.svelte';
 	import { onMount } from 'svelte';
 	let { ticketId, graphql }: { ticketId: string; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
-	type Entry = { id: string; item_description: string; action_description: string; created_at: string; actor_name: string; body: string; decision: 'agree' | 'decline' | null; decided_at: string | null };
+	type Entry = { id: string; item_description: string; action_description: string; created_at: string; actor_name: string; body: string; decision: 'agree' | 'decline' | null; decided_at: string | null; signature: string | null };
 	let entries = $state<Entry[]>([]), cursors = $state<(string | null)[]>([null]), nextCursor = $state<string | null>(null), loading = $state(true), error = $state('');
 	async function load(next: (string | null)[]) {
 		loading = true; error = '';
 		try {
-			const result = await graphql('query($ticketId: ID!, $after: ID) { inspectionConsentHistory(ticketId: $ticketId, after: $after) { entries { id item_description action_description created_at actor_name body decision decided_at } nextCursor } }', { ticketId, after: next[next.length - 1] });
+			const result = await graphql('query($ticketId: ID!, $after: ID) { inspectionConsentHistory(ticketId: $ticketId, after: $after) { entries { id item_description action_description created_at actor_name body decision decided_at signature } nextCursor } }', { ticketId, after: next[next.length - 1] });
 			entries = result.inspectionConsentHistory.entries; nextCursor = result.inspectionConsentHistory.nextCursor; cursors = next;
 		} catch { entries = []; nextCursor = null; error = 'Riwayat tidak dapat dimuat. Periksa koneksi dan coba lagi.'; }
 		finally { loading = false; }
@@ -22,7 +23,8 @@
 		<ol>{#each entries as entry (entry.id)}<li>
 			<strong>{entry.item_description}</strong><p>Tindakan: {entry.action_description}</p>
 			<p>Disiapkan {date(entry.created_at)} oleh {entry.actor_name}.</p>
-			<p>Keputusan: {entry.decision === 'agree' ? 'Setuju' : entry.decision === 'decline' ? 'Tidak setuju' : 'Belum ada keputusan'}{entry.decided_at ? ` · ${date(entry.decided_at)}` : ''}.</p>
+			<p>Keputusan: {entry.decision === 'agree' ? 'Setuju' : entry.decision === 'decline' ? 'Tidak setuju' : 'Belum ada keputusan'}{entry.decided_at ? ` · ${date(entry.decided_at)}` : ''}{entry.decision === 'agree' ? (entry.signature ? ' · ditandatangani' : ' · tanpa tanda tangan (sebelum tanda tangan tablet berlaku)') : ''}.</p>
+			{#if entry.decision === 'agree' && entry.signature}<SignatureImage value={entry.signature} label="Tanda tangan pelanggan untuk {entry.action_description}" />{/if}
 			<details><summary>Lihat naskah yang ditampilkan</summary><p class="body">{entry.body}</p></details>
 		</li>{/each}</ol>
 	{/if}

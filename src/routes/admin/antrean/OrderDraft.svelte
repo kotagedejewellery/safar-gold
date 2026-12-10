@@ -33,7 +33,7 @@
 
 <div class="order">
 	<h2>Draf order</h2>
-	<p>Satu draf untuk sesi ini. Nominal disimpan pada rincian transaksi di bawah; persetujuan pelanggan dan pembayaran belum tersedia.</p>
+	<p>Satu draf untuk sesi ini. Nominal disimpan pada rincian transaksi di bawah; persetujuan pelanggan diminta di tablet sebelum diajukan ke Finance.</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if loading}<p>Memuat draf order…</p>
 	{:else if !error && draft}<p role="status">Draf order tersedia. Jenis transaksi dan daftar barang mengikuti data sesi yang tersimpan.</p>

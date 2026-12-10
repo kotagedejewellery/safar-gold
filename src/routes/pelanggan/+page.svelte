@@ -3,6 +3,7 @@
 	import logo from '#lib/assets/safar-logo.webp';
 	import QueueIcon from '#lib/QueueIcon.svelte';
 	import PasswordInput from '#lib/PasswordInput.svelte';
+	import SignaturePad from '#lib/SignaturePad.svelte';
 	import { inspectionComparison, inspectionValue, type CustomerInspection } from '../../lib/customer-inspection';
 	import { serviceStages, type ServiceStage } from '../../lib/service-stage';
 	import { watchCustomerSession } from '../../lib/customer-session-refresh';
@@ -10,9 +11,17 @@
 	import type { ActionData, PageData } from './$types';
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 	type Item = { description: string; inspections: CustomerInspection[] };
-	type View = { desk_label: string; lane: string; number: number; service_date: string; service_stage: ServiceStage | null; transaction_intent: 'customer_buys' | 'customer_sells' | null; item_count: number | null; items: Item[]; draft_order: { intent: 'customer_buys' | 'customer_sells' | null } | null; inspection_consent_request: { id: string; item_description: string; action_description: string; body: string; decision: 'agree' | 'decline' | null } | null; customer_confirmation: Confirmation };
+	type View = { desk_label: string; lane: string; number: number; service_date: string; service_stage: ServiceStage | null; transaction_intent: 'customer_buys' | 'customer_sells' | null; item_count: number | null; items: Item[]; draft_order: { intent: 'customer_buys' | 'customer_sells' | null } | null; inspection_consent_request: { id: string; item_description: string; action_description: string; body: string; decision: 'agree' | 'decline' | null } | null; customer_confirmation: Confirmation; sale_agreement: Agreement | null };
+	type Agreement = { id: string; intent: 'customer_buys' | 'customer_sells'; version: number; total_rupiah: string; items: { description: string; amount_rupiah: string; inspections: CustomerInspection[] }[]; akad: string; declaration: string | null; decision: 'agree' | 'decline' | null };
 	type Confirmation = { id: string; status: 'open'; name: string; phone: string; nik_masked: string | null; wording: string } | { id: string; status: 'answered'; identity_correct: boolean; whatsapp_consent: boolean | null } | null;
-	let view = $state<View | null>(untrack(() => data.view));
+	type Review = { ticket_id: string; lane: string; number: number; cs_name: string; reviewed: boolean };
+	// The tablet shows the service placed at its desk; with none, the review request for the service just completed there.
+	let latest = $state<View | { review: Review } | null>(untrack(() => data.view as View | { review: Review } | null));
+	const view = $derived(latest && !('review' in latest) ? latest : null);
+	const review = $derived(latest && 'review' in latest ? latest.review : null);
+	const ratings = [[1, 'Sangat kurang'], [2, 'Kurang'], [3, 'Cukup'], [4, 'Baik'], [5, 'Sangat baik']] as const;
+	let rating = $state(''), comment = $state(''), reviewFor = $state('');
+	$effect(() => { const id = review?.ticket_id ?? ''; if (id !== reviewFor) { reviewFor = id; rating = ''; comment = ''; } });
 	let offline = $state(false);
 	let verifying = $state(false);
 	let reconnecting = $state(false);
@@ -34,9 +43,25 @@
 	const openConsent = $derived(view?.inspection_consent_request && !view.inspection_consent_request.decision ? view.inspection_consent_request : null);
 	const answeredConfirmation = $derived(view?.customer_confirmation?.status === 'answered' ? view.customer_confirmation : null);
 	const decidedConsent = $derived(view?.inspection_consent_request?.decision ? view.inspection_consent_request : null);
+	const openAgreement = $derived(view?.sale_agreement && !view.sale_agreement.decision ? view.sale_agreement : null);
+	const decidedAgreement = $derived(view?.sale_agreement?.decision ? view.sale_agreement : null);
+	// The customer's signature and declaration reset when the CS sends a new request.
+	let signature = $state(''), declared = $state(false), agreementFor = $state('');
+	$effect(() => { const id = openAgreement?.id ?? ''; if (id !== agreementFor) { agreementFor = id; signature = ''; declared = false; } });
+	// Agreeing to an inspection action is signed too; the signature resets with each new request.
+	let consentSignature = $state(''), consentFor = $state('');
+	$effect(() => { const id = openConsent?.id ?? ''; if (id !== consentFor) { consentFor = id; consentSignature = ''; } });
+	const rupiah = (digits: string) => `Rp ${BigInt(digits).toLocaleString('id-ID')}`;
+	// What an amount rests on: the latest validated weight and purity, otherwise the first check's.
+	function basisOf(inspections: CustomerInspection[]) {
+		const pick = (kind: string, field: 'weight_grams' | 'purity_percent') => (['validation', 'initial'] as const)
+			.map((phase) => inspections.find((entry) => entry.phase === phase && entry.kind === kind && entry.status === 'recorded')?.[field]).find((value) => value != null);
+		const weight = pick('weight', 'weight_grams'), purity = pick('xrf', 'purity_percent');
+		return [weight && `${weight.replace('.', ',')} gram`, purity && `kadar ${purity.replace('.', ',')}%`].filter(Boolean).join(', ');
+	}
 	// Questions carry personal data and need the server: they wait while the tablet reconnects.
-	const waiting = $derived(Boolean(openConfirmation || openConsent) && !reconnecting);
-	const now = $derived(view ? customerNow(view.service_stage, view.items.length, Boolean(openConfirmation || openConsent)) : '');
+	const waiting = $derived(Boolean(openConfirmation || openConsent || openAgreement) && !reconnecting);
+	const now = $derived(view ? customerNow(view.service_stage, view.items.length, Boolean(openConfirmation || openConsent || openAgreement)) : '');
 	const showService = $derived(!verifying && !offline && Boolean(view));
 	function countNote(recorded: number, declared: number) { return recorded === 0 ? 'Belum ada yang dicatat CS' : recorded === declared ? 'Semua sudah dicatat CS' : `${recorded} sudah dicatat CS`; }
 	// A result reads as one line: the first check, then the re-check when there is one.
@@ -67,7 +92,7 @@
 	}
 	// The desk tablet always follows its desk: an idle screen picks up the next service by itself.
 	onMount(() => {
-		return watchCustomerSession<View>((state) => { view = state.view; offline = state.offline; verifying = state.verifying; reconnecting = state.reconnecting; });
+		return watchCustomerSession<View | { review: Review }>((state) => { latest = state.view; offline = state.offline; verifying = state.verifying; reconnecting = state.reconnecting; });
 	});
 </script>
 
@@ -145,9 +170,44 @@
 								<div><dt>Tindakan</dt><dd>{request.action_description}</dd></div>
 							</dl>
 							<p class="consent-text">{request.body}</p>
-							<p>Silakan diskusikan penjelasan ini dengan CS, lalu pilih keputusan Anda.</p>
+							<p>Silakan diskusikan penjelasan ini dengan CS. Bila setuju, bubuhkan tanda tangan Anda lalu pilih Saya setuju.</p>
 							{#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
-							<form method="POST" action="?/decide"><input type="hidden" name="requestId" value={request.id} /><div class="decisions"><button name="decision" value="agree">Saya setuju</button><button class="secondary" name="decision" value="decline">Saya tidak setuju</button></div></form>
+							<form method="POST" action="?/decide"><input type="hidden" name="requestId" value={request.id} /><input type="hidden" name="signature" value={consentSignature} />
+								<h4 class="sign-title">Tanda tangan Anda</h4>
+								<SignaturePad id="consent-signature-{request.id}" bind:value={consentSignature} />
+								<div class="decisions"><button name="decision" value="agree" disabled={!consentSignature}>Saya setuju</button><button class="secondary" name="decision" value="decline">Saya tidak setuju</button></div>
+							</form>
+						</article>
+					{/if}
+					{#if openAgreement}
+						{@const agreement = openAgreement}
+						{@const sells = agreement.intent === 'customer_sells'}
+						<article class="consent agreement">
+							<h3>Persetujuan transaksi</h3>
+							<p>{sells ? 'Anda menjual barang berikut kepada Safar.' : 'Anda membeli barang berikut dari Safar.'} Periksa rinciannya bersama CS.</p>
+							<ul class="lines">
+								{#each agreement.items as line}
+									{@const basis = sells ? basisOf(line.inspections) : ''}
+									<li><span class="line-name">{line.description}{#if basis}<span class="sub">{basis}</span>{/if}</span><span class="amount">{rupiah(line.amount_rupiah)}</span></li>
+								{/each}
+							</ul>
+							<p class="grand"><span>{sells ? 'Total yang Safar bayarkan kepada Anda' : 'Total yang Anda bayar'}</span><strong>{rupiah(agreement.total_rupiah)}</strong></p>
+							<h4>Akad jual beli</h4>
+							<p class="consent-text">{agreement.akad}</p>
+							{#if form?.agreementMessage}<p class="error" role="alert">{form.agreementMessage}</p>{/if}
+							<form method="POST" action="?/agree">
+								<input type="hidden" name="requestId" value={agreement.id} />
+								<input type="hidden" name="signature" value={signature} />
+								{#if agreement.declaration}
+									<label class="declare" class:chosen={declared}><input type="checkbox" name="declared" value="yes" bind:checked={declared} /><span>{agreement.declaration}</span></label>
+								{/if}
+								<h4>Tanda tangan Anda</h4>
+								<SignaturePad id="signature-{agreement.id}" bind:value={signature} />
+								<div class="decisions">
+									<button name="decision" value="agree" disabled={!signature || (Boolean(agreement.declaration) && !declared)}>Setuju dan tanda tangani</button>
+									<button class="secondary" name="decision" value="decline">Tidak setuju</button>
+								</div>
+							</form>
 						</article>
 					{/if}
 					</div>
@@ -159,11 +219,12 @@
 						<div><dt>Barang dibawa</dt><dd>{view.item_count === null ? 'Belum dicatat' : `${view.item_count} barang`}{#if view.item_count !== null}<span class="sub">{countNote(view.items.length, view.item_count)}</span>{/if}</dd></div>
 					</dl>
 					{#if view.draft_order}<p class="hint">Harga dan persetujuan pesanan dibahas bersama CS.</p>{/if}
-					{#if answeredConfirmation || decidedConsent}
+					{#if answeredConfirmation || decidedConsent || decidedAgreement}
 						<div class="answers" role="status">
 							<h3>Jawaban Anda</h3>
 							<ul>
 								{#if answeredConfirmation}<li><QueueIcon name="check" /><span>{answeredConfirmation.identity_correct ? `Data Anda sudah dikonfirmasi · WhatsApp: ${answeredConfirmation.whatsapp_consent ? 'Bersedia' : 'Tidak bersedia'}` : 'Data perlu diperbaiki · CS akan memperbaikinya bersama Anda'}</span></li>{/if}
+								{#if decidedAgreement}<li><QueueIcon name="check" /><span>Rincian transaksi {rupiah(decidedAgreement.total_rupiah)}: <strong>{decidedAgreement.decision === 'agree' ? 'Disetujui dan ditandatangani' : 'Tidak disetujui'}</strong></span></li>{/if}
 								{#if decidedConsent}<li><QueueIcon name="check" /><span>{decidedConsent.action_description} · {decidedConsent.item_description}: <strong>{decidedConsent.decision === 'agree' ? 'Setuju' : 'Tidak setuju'}</strong></span></li>{/if}
 							</ul>
 						</div>
@@ -190,6 +251,33 @@
 				</div>
 				<p class="follow">Silakan ikuti arahan CS selama pelayanan.</p>
 			</div>
+		{:else if review?.reviewed}
+			<div class="notice">
+				<h1>Terima kasih</h1>
+				<p role="status">Penilaian Anda sudah kami terima. Terima kasih telah berkunjung ke Safar Gold.</p>
+			</div>
+		{:else if review}
+			<article class="consent review">
+				<h1>Bagaimana pelayanan kami hari ini?</h1>
+				<p>Pelayanan nomor {ticketNumber(review.lane, review.number)} oleh {review.cs_name} sudah selesai. Penilaian Anda membantu kami memperbaiki pelayanan.</p>
+				{#if form?.reviewMessage}<p class="error" role="alert">{form.reviewMessage}</p>{/if}
+				<form method="POST" action="?/review">
+					<input type="hidden" name="ticketId" value={review.ticket_id} />
+					<fieldset><legend>Nilai pelayanan</legend>
+						<div class="ratings">
+							{#each ratings as [value, label] (value)}
+								<label class:chosen={rating === String(value)}><input type="radio" name="rating" value={String(value)} bind:group={rating} /><strong>{value}</strong><span>{label}</span></label>
+							{/each}
+						</div>
+					</fieldset>
+					<label class="comment-label" for="review-comment">Komentar (tidak wajib)</label>
+					<textarea id="review-comment" name="comment" rows="3" maxlength="500" bind:value={comment}></textarea>
+					<div class="decisions">
+						<button disabled={!rating}>Kirim penilaian</button>
+						<button class="secondary" name="skip" value="yes" formnovalidate>Lewati</button>
+					</div>
+				</form>
+			</article>
 		{:else if data.desk}
 			<div class="idle notice">
 				<h1>Selamat datang di Safar Gold</h1>
@@ -266,6 +354,22 @@
 	.choices label:has(input:focus-visible) { outline: 3px solid #9b7110; outline-offset: 3px; }
 	.send { width: 100%; margin-top: 20px; }
 	.send:disabled { opacity: .5; cursor: not-allowed; }
+	.agreement h4, .sign-title { margin: 22px 0 8px; color: #202b3a; font-size: 1.2rem; }
+	.consent form .decisions { margin-top: 20px; }
+	.lines { display: grid; margin: 16px 0 0; padding: 0; list-style: none; border-top: 1px solid #ebe5d8; }
+	.lines li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 0; border-bottom: 1px solid #ebe5d8; }
+	.line-name { color: #202b3a; font-size: 1.15rem; font-weight: 700; overflow-wrap: anywhere; }
+	.line-name .sub { display: block; color: #475467; font-size: 1rem; font-weight: 600; }
+	.amount { flex: none; color: #202b3a; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+	.grand { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px; max-width: none; padding: 14px 0 0; color: #202b3a; font-weight: 700; }
+	.grand strong { font-size: clamp(1.5rem, 2.4vw, 1.9rem); font-variant-numeric: tabular-nums; }
+	.declare { display: flex; align-items: flex-start; gap: 14px; margin: 6px 0 0; padding: 16px 18px; border: 1px solid #b9ad94; border-radius: 12px; background: #fff; color: #1a1a1a; font-size: 1.1rem; line-height: 1.5; cursor: pointer; }
+	.declare span { white-space: pre-wrap; overflow-wrap: anywhere; }
+	.declare.chosen { border-color: #182332; box-shadow: inset 0 0 0 1px #182332; }
+	.declare input { flex: none; width: 26px; height: 26px; margin: 2px 0 0; accent-color: #c89116; }
+	.declare:has(input:focus-visible) { outline: 3px solid #9b7110; outline-offset: 3px; }
+	.agreement .decisions { margin-top: 20px; }
+	.decisions button:disabled { opacity: .5; cursor: not-allowed; }
 	.decision { margin-top: 4px; padding: 12px 16px; border-radius: 10px; background: #f3eee3; color: #202b3a; }
 	form { margin-top: 18px; }
 	.decisions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
@@ -273,6 +377,18 @@
 	button:hover { background: #b78310; } button:active { transform: scale(.99); }
 	.secondary { border: 1px solid #8f8778; background: #fff; color: #202b3a; } .secondary:hover { background: #f3eee3; }
 	button:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; }
+	.review { width: 100%; max-width: 900px; margin: 0; }
+	.review h1 { margin-bottom: 12px; font-size: clamp(1.9rem, 3.6vw, 3rem); }
+	.ratings { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+	.ratings label { position: relative; display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 104px; padding: 12px 8px; border: 1px solid #b9ad94; border-radius: 12px; background: #fff; color: #202b3a; text-align: center; cursor: pointer; }
+	.ratings label strong { font-size: clamp(1.8rem, 3vw, 2.4rem); line-height: 1; font-variant-numeric: tabular-nums; }
+	.ratings label span { font-size: 1rem; font-weight: 600; }
+	.ratings label.chosen { border-color: #182332; background: #182332; color: #fff9ef; }
+	.ratings input { position: absolute; opacity: 0; pointer-events: none; }
+	.ratings label:has(input:focus-visible) { outline: 3px solid #9b7110; outline-offset: 3px; }
+	.comment-label { display: block; margin: 20px 0 8px; color: #202b3a; font-size: 1.2rem; font-weight: 700; }
+	textarea { box-sizing: border-box; width: 100%; padding: 14px 16px; border: 1px solid #b9ad94; border-radius: 12px; background: #fff; color: #1a1a1a; font: inherit; font-size: 1.1rem; line-height: 1.5; resize: vertical; }
+	textarea:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; }
 	.error { margin-top: 12px; padding: 12px 16px; border: 1px solid #dca8a8; border-radius: 10px; color: #8e1e1e; background: #fff7f7; }
 
 	.where { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; min-width: 0; margin: 0 0 0 clamp(0px, 2vw, 24px); padding-left: clamp(0px, 2vw, 24px); border-left: 1px solid #3d4f60; color: #e5d7bf; font-size: 1.05rem; }
@@ -340,6 +456,7 @@
 		.bar { flex-wrap: wrap; }
 	}
 	@media (max-width: 600px) {
+		.ratings { gap: 8px; } .ratings label { min-height: 88px; } .ratings label span { font-size: .85rem; }
 		.choices { grid-template-columns: 1fr; }
 		.watermark { display: none; }
 		header { padding: 10px 14px; } .brand img { width: 36px; height: 36px; }

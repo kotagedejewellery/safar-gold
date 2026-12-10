@@ -34,6 +34,7 @@
 		"dataloader": "^2.2.3",
 		"graphql": "^17.1.0",
 		"graphql-yoga": "^6.1.1",
+		"pdf-lib": "^1.17.1",
 		"pg": "^8.23.1"
 	}
 }

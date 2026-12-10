@@ -1,0 +1,117 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, describe, expect, it } from 'vitest';
+import { auth, authPool } from './auth';
+import { connectTablet, customerView, tabletToken } from './customer-pairing';
+import { serviceReviewPrompt, serviceReviewRecap, submitServiceReview } from './service-reviews';
+import { actions } from '../../routes/pelanggan/+page.server';
+import { load as recapLoad } from '../../routes/admin/penilaian-cs/+page.server';
+
+const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
+
+// Completion releases the desk in the same transaction, as completeServiceSession does after a confirmed payment.
+async function complete(ticketId: string, ownerId: string) {
+	const client = await authPool.connect();
+	try {
+		await client.query('BEGIN');
+		await client.query('UPDATE service_sessions SET completed_at = now(), completed_by = $2 WHERE ticket_id = $1', [ticketId, ownerId]);
+		await client.query('UPDATE service_desk_assignments SET released_at = now() WHERE ticket_id = $1 AND released_at IS NULL', [ticketId]);
+		await client.query('COMMIT');
+	} finally { client.release(); }
+}
+
+describe.skipIf(!local)('service reviews', () => {
+	afterAll(async () => { await authPool.end(); });
+	it('asks the tablet of a completed service once for a review that only admins read', async () => {
+		const accounts: string[] = [], cookies: string[] = [];
+		const tickets = [randomUUID(), randomUUID(), randomUUID()], desks = [randomUUID(), randomUUID(), randomUUID()];
+		try {
+			for (const role of ['cs', 'cs', 'admin', 'customer_tablet', 'customer_tablet'] as const) {
+				const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
+				const account = await auth.api.createUser({ body: { email, password, name: `Penilaian ${role} ${accounts.length}`, role } }); accounts.push(account.user.id);
+				const response = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
+				cookies.push(response.headers.getSetCookie().map((value) => value.split(';')[0]).join('; '));
+			}
+			const [cs, otherCs, , tabletUser, otherTabletUser] = accounts;
+			const number = Math.floor(Math.random() * 1000000000) + 1;
+			for (let i = 0; i < 3; i++) {
+				const owner = i === 1 ? otherCs : cs;
+				await authPool.query("INSERT INTO queue_tickets (id,service_date,lane,number) VALUES ($1,'1900-01-01','lm',$2)", [tickets[i], number + i]);
+				await authPool.query('INSERT INTO service_sessions (ticket_id,owner_id) VALUES ($1,$2)', [tickets[i], owner]);
+				await authPool.query('INSERT INTO service_desk_assignments (id,ticket_id,desk_label,assigned_by) VALUES ($1,$2,$3,$4)', [desks[i], tickets[i], `Uji ${desks[i]}`, owner]);
+			}
+			const token = tabletToken(tabletUser), otherToken = tabletToken(otherTabletUser);
+			await connectTablet(authPool, desks[0], token, cs);
+			await connectTablet(authPool, desks[1], otherToken, otherCs);
+
+			// During the service the tablet shows the service, not a review request.
+			expect(await customerView(authPool, token)).not.toBeNull();
+			expect(await serviceReviewPrompt(authPool, token)).toBeNull();
+			await expect(submitServiceReview(authPool, token, tickets[0], '5', '')).rejects.toThrow('Review unavailable');
+
+			// After completion the desk is free and only the tablet that served the customer asks for a review.
+			await complete(tickets[0], cs);
+			expect(await customerView(authPool, token)).toBeNull();
+			expect(await serviceReviewPrompt(authPool, token)).toEqual({ review: { ticket_id: tickets[0], lane: 'lm', number, cs_name: 'Penilaian cs 0', reviewed: false } });
+			expect(await serviceReviewPrompt(authPool, otherToken)).toBeNull();
+			await expect(submitServiceReview(authPool, otherToken, tickets[0], '5', '')).rejects.toThrow('Review unavailable');
+			await expect(submitServiceReview(authPool, token, tickets[0], '6', '')).rejects.toThrow('Rating required');
+			await expect(submitServiceReview(authPool, token, tickets[0], '', 'Bagus')).rejects.toThrow('Rating required');
+			await expect(submitServiceReview(authPool, token, tickets[0], '4', 'x'.repeat(501))).rejects.toThrow('Comment too long');
+
+			// The tablet form: only the desk tablet's own account, a score is needed, and the review is accepted once.
+			const send = (cookie: string, fields: Record<string, string>) => actions.review!({ request: new Request('http://localhost/pelanggan?/review', { method: 'POST', body: new URLSearchParams(fields), headers: { cookie } }) } as any);
+			expect(await send('', { ticketId: tickets[0], rating: '4' })).toMatchObject({ status: 400 });
+			expect(await send(cookies[4], { ticketId: tickets[0], rating: '4' })).toMatchObject({ status: 400 });
+			expect(await send(cookies[3], { ticketId: tickets[0], comment: 'Ramah' })).toMatchObject({ status: 400, data: { reviewMessage: expect.stringContaining('Pilih nilai') } });
+			await expect(send(cookies[3], { ticketId: tickets[0], rating: '4', comment: '  Ramah dan jelas.  ' })).rejects.toMatchObject({ status: 303, location: '/pelanggan' });
+			expect(await send(cookies[3], { ticketId: tickets[0], rating: '5' })).toMatchObject({ status: 400 });
+			await expect(submitServiceReview(authPool, token, tickets[0], '', '')).rejects.toThrow('Rating required');
+			await expect(submitServiceReview(authPool, token, tickets[0], 'skip', '')).rejects.toThrow('Already reviewed');
+			expect((await authPool.query('SELECT cs_id, rating, comment FROM service_reviews WHERE ticket_id = $1', [tickets[0]])).rows).toEqual([{ cs_id: cs, rating: 4, comment: 'Ramah dan jelas.' }]);
+
+			// A short thank-you follows, then the idle screen.
+			expect((await serviceReviewPrompt(authPool, token))!.review.reviewed).toBe(true);
+			await authPool.query("UPDATE service_reviews SET created_at = now() - interval '3 minutes' WHERE ticket_id = $1", [tickets[0]]);
+			expect(await serviceReviewPrompt(authPool, token)).toBeNull();
+
+			// The request lasts 15 minutes after completion; a skipped review ends it without a score.
+			await complete(tickets[1], otherCs);
+			await authPool.query("UPDATE service_sessions SET completed_at = completed_at - interval '16 minutes' WHERE ticket_id = $1", [tickets[1]]);
+			await authPool.query("UPDATE service_desk_assignments SET released_at = released_at - interval '16 minutes' WHERE id = $1", [desks[1]]);
+			expect(await serviceReviewPrompt(authPool, otherToken)).toBeNull();
+			await expect(submitServiceReview(authPool, otherToken, tickets[1], '3', '')).rejects.toThrow('Review unavailable');
+			await authPool.query("UPDATE service_sessions SET completed_at = completed_at + interval '16 minutes' WHERE ticket_id = $1", [tickets[1]]);
+			await authPool.query("UPDATE service_desk_assignments SET released_at = released_at + interval '16 minutes' WHERE id = $1", [desks[1]]);
+			expect(await serviceReviewPrompt(authPool, otherToken)).not.toBeNull();
+			await expect(send(cookies[4], { ticketId: tickets[1], rating: '2', comment: 'Tidak dihitung', skip: 'yes' })).rejects.toMatchObject({ status: 303 });
+			expect((await authPool.query('SELECT rating, comment FROM service_reviews WHERE ticket_id = $1', [tickets[1]])).rows).toEqual([{ rating: null, comment: null }]);
+			expect(await serviceReviewPrompt(authPool, otherToken)).toBeNull();
+
+			// A desk released without completion (e.g. moved or cancelled) asks for nothing.
+			await connectTablet(authPool, desks[2], token, cs);
+			await authPool.query('UPDATE service_desk_assignments SET released_at = now() WHERE id = $1', [desks[2]]);
+			expect(await serviceReviewPrompt(authPool, token)).toBeNull();
+			await expect(submitServiceReview(authPool, token, tickets[2], '5', '')).rejects.toThrow('Review unavailable');
+
+			// The recap: per CS and the latest scored reviews; admins only.
+			const recap = await serviceReviewRecap(authPool);
+			expect(recap.people.find((person) => person.id === cs)).toMatchObject({ recent_count: 1, recent_average: '4.0', total_count: 1, total_average: '4.0', skipped_count: 0, low_count: 0 });
+			expect(recap.people.find((person) => person.id === otherCs)).toMatchObject({ recent_count: 0, recent_average: null, total_count: 0, skipped_count: 1 });
+			expect(recap.latest.find((entry) => entry.ticket_id === tickets[0])).toMatchObject({ cs_name: 'Penilaian cs 0', rating: 4, comment: 'Ramah dan jelas.' });
+			expect(recap.latest.some((entry) => entry.ticket_id === tickets[1])).toBe(false);
+			const page = (cookie: string) => recapLoad({ request: new Request('http://localhost/admin/penilaian-cs', { headers: { cookie } }), setHeaders: () => {} } as any);
+			await expect(page(cookies[0])).rejects.toMatchObject({ status: 403 });
+			await expect(page('')).rejects.toMatchObject({ status: 303, location: '/login' });
+			expect(((await page(cookies[2])) as Awaited<ReturnType<typeof serviceReviewRecap>>).latest.some((entry) => entry.ticket_id === tickets[0])).toBe(true);
+		} finally {
+			for (let i = 0; i < 3; i++) {
+				await authPool.query('DELETE FROM service_reviews WHERE ticket_id = $1', [tickets[i]]);
+				await authPool.query('DELETE FROM customer_pairings WHERE desk_assignment_id = $1', [desks[i]]);
+				await authPool.query('DELETE FROM service_desk_assignments WHERE id = $1 AND ticket_id = $2', [desks[i], tickets[i]]);
+				await authPool.query('DELETE FROM service_sessions WHERE ticket_id = $1 AND owner_id = ANY($2::text[])', [tickets[i], accounts]);
+				await authPool.query('DELETE FROM queue_tickets WHERE id = $1', [tickets[i]]);
+			}
+			for (const account of accounts) await authPool.query('DELETE FROM "user" WHERE id = $1', [account]);
+		}
+	}, 30000);
+});

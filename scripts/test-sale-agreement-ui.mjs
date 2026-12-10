@@ -1,0 +1,250 @@
+// Browser check of the customer's signatures on the desk tablet. First the cutting consent: the CS asks about one item
+// and the customer can only agree after signing. Then the agreement: an administrator publishes an akad and a declaration
+// on Naskah persetujuan; the CS sends the saved transaction to the tablet; the customer first declines, the CS sends
+// it again, the customer ticks the declaration, draws a signature and agrees; the CS then sees the signature and may
+// submit to Finance (not pressed, so no invoice number is used). Uses the fixed local accounts, desk and tablet from
+// `npm run seed:local-accounts`, issues one queue number and cancels that session at the end. The texts it
+// publishes and the agreement rows of its own session are removed by id afterwards.
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import pg from 'pg';
+import { waitForLoginHydration } from './ui-login-hydration.mjs';
+
+const origin = new URL(process.env.SAFAR_UI_TEST_URL ?? 'http://127.0.0.1:4178');
+if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(origin.hostname)) throw new Error('Loopback test server required');
+const env = process.env;
+const accounts = { admin: [env.SAFAR_UI_ADMIN_EMAIL, env.SAFAR_UI_ADMIN_PASSWORD], cs: [env.SAFAR_UI_CS_EMAIL, env.SAFAR_UI_CS_PASSWORD], tablet: [env.SAFAR_UI_TABLET_EMAIL, env.SAFAR_UI_TABLET_PASSWORD] };
+if (Object.values(accounts).flat().some((value) => !value) || !env.DATABASE_URL) throw new Error('Provide the fixed local accounts (SAFAR_UI_{ADMIN,CS,TABLET}_{EMAIL,PASSWORD}) and DATABASE_URL (npm run seed:local-accounts)');
+const desk = env.SAFAR_UI_DESK_LABEL ?? 'Meja 1';
+const shots = env.SAFAR_UI_SCREENSHOT_DIR;
+const run = randomUUID();
+const marker = `uji otomatis ${run}`;
+const sessions = { admin: `safar-akad-admin-${run}`, cs: `safar-akad-cs-${run}`, tablet: `safar-akad-tablet-${run}` };
+const pool = new pg.Pool({ connectionString: env.DATABASE_URL });
+
+function browser(session, ...args) {
+	const result = spawnSync(env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', session, ...args], { encoding: 'utf8', windowsHide: true });
+	if (result.error) throw result.error;
+	return { status: result.status, output: (result.stdout ?? '') + (result.stderr ?? '') };
+}
+const as = (who) => (...args) => {
+	const result = browser(sessions[who], ...args);
+	if (result.status !== 0) throw new Error(`Browser command failed (${who}): ${args.join(' ').slice(0, 120)}: ${result.output}`);
+	return result.output;
+};
+const admin = as('admin'), cs = as('cs'), tablet = as('tablet');
+const read = (runner, js) => { let value = JSON.parse(runner('eval', `JSON.stringify(${js})`).trim()); if (typeof value === 'string') { try { value = JSON.parse(value); } catch { /* plain text */ } } return value; };
+function ref(snapshot, label) {
+	const match = snapshot.split('\n').find((line) => line.includes(label))?.match(/\bref=(e\d+)\]/);
+	if (!match) throw new Error(`Element not found: ${label}`);
+	return `@${match[1]}`;
+}
+function login(runner, [email, password], landing) {
+	runner('open', new URL('/login', origin).href);
+	waitForLoginHydration(runner);
+	const snapshot = runner('snapshot', '-i');
+	runner('fill', ref(snapshot, 'textbox "Email"'), email);
+	runner('fill', ref(snapshot, 'textbox "Kata sandi"'), password);
+	runner('click', ref(snapshot, 'button "Masuk"'));
+	runner('wait', '--url', `**${landing}`);
+}
+function graphql(query, variables = {}) {
+	const output = cs('eval', `fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(${JSON.stringify({ query, variables })}) }).then((r) => r.json()).then((r) => JSON.stringify(r))`);
+	const first = JSON.parse(output.trim()), body = typeof first === 'string' ? JSON.parse(first) : first;
+	if (body.errors) throw new Error(`GraphQL failed: ${JSON.stringify(body.errors)}`);
+	return body.data;
+}
+// Clicks a button by its text inside the admin section of one kind of text.
+const inSection = (kind, text) => admin('eval', `(() => { const tool = document.querySelector('#consent-draft-${kind}').closest('.dashboard-tool'); const button = [...tool.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)} && !b.disabled); if (!button) throw new Error('Button not found: ${text}'); button.click(); return true; })()`);
+function publish(kind, body) {
+	admin('fill', `#consent-draft-${kind}`, body);
+	inSection(kind, 'Simpan draf');
+	admin('wait', '--text', 'Draf tersimpan untuk peninjauan.');
+	admin('eval', `(() => { const tool = document.querySelector('#consent-draft-${kind}').closest('.dashboard-tool'); const article = [...tool.querySelectorAll('article')].find((a) => a.textContent.includes(${JSON.stringify(body)})); article.querySelector('button').click(); return true; })()`);
+	inSection(kind, 'Saya sudah meninjau, tetapkan naskah');
+	admin('wait', '--fn', `document.querySelector('#consent-draft-${kind}').closest('.dashboard-tool').textContent.includes('Naskah ditetapkan.')`);
+}
+const openDraft = () => { cs('reload'); cs('wait', '#tab-draft'); cs('click', '#tab-draft'); cs('wait', '--text', 'Persetujuan pelanggan'); };
+const csAgreement = () => read(cs, 'document.querySelector(".detail .agreement")?.innerText ?? ""');
+const tabletText = () => read(tablet, 'document.querySelector("main").innerText');
+// Draws a short signature with the mouse inside one of the tablet's signature pads.
+function sign(pad = '.signature svg') {
+	tablet('eval', `document.querySelector(${JSON.stringify(pad)}).scrollIntoView({ block: 'center' })`);
+	tablet('wait', '300');
+	const box = read(tablet, `(() => { const r = document.querySelector(${JSON.stringify(pad)}).getBoundingClientRect(); return { x: r.x, y: r.y, w: r.width, h: r.height }; })()`);
+	const at = (fx, fy) => [String(Math.round(box.x + box.w * fx)), String(Math.round(box.y + box.h * fy))];
+	tablet('mouse', 'move', ...at(0.15, 0.6));
+	tablet('mouse', 'down');
+	for (const [fx, fy] of [[0.25, 0.35], [0.35, 0.7], [0.45, 0.4], [0.55, 0.65], [0.7, 0.45], [0.85, 0.55]]) tablet('mouse', 'move', ...at(fx, fy));
+	tablet('mouse', 'up');
+}
+let ticketId = null;
+
+try {
+	// Administrator: three texts, each with its own section; publishes an akad and a declaration.
+	login(admin, accounts.admin, '/admin');
+	admin('open', new URL('/admin/naskah-persetujuan', origin).href);
+	admin('wait', '#consent-draft-declaration');
+	const headings = read(admin, '[...document.querySelectorAll("main h2")].map((h) => h.textContent.trim())');
+	if (JSON.stringify(headings) !== JSON.stringify(['Persetujuan pemeriksaan barang', 'Akad jual beli', 'Pernyataan asal barang'])) throw new Error(`Unexpected sections: ${JSON.stringify(headings)}`);
+	admin('wait', '--fn', '[...document.querySelectorAll(".dashboard-tool")].every((t) => !t.textContent.includes("Memuat draf"))');
+	publish('inspection', `Persetujuan pemeriksaan ${marker}. Bukan redaksi resmi Safar.`);
+	publish('akad', `Akad ${marker}. Bukan redaksi resmi Safar.`);
+	publish('declaration', `Pernyataan ${marker}. Bukan redaksi resmi Safar.`);
+	if (shots) admin('screenshot', '--full', join(shots, 'naskah-persetujuan-1440.png'));
+
+	// Tablet waits at the desk; CS works at that desk and starts a service where the customer sells a ring.
+	login(tablet, accounts.tablet, '/pelanggan');
+	tablet('set', 'viewport', '1280', '800');
+	tablet('wait', '.idle');
+	login(cs, accounts.cs, '/admin');
+	cs('set', 'viewport', '1440', '1000');
+	cs('wait', '#my-desk');
+	cs('eval', `(() => { const s = document.querySelector('#my-desk'); const o = [...s.options].find((x) => x.textContent.trim().startsWith(${JSON.stringify(desk)})); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+	cs('click', '.mydesk button');
+	cs('wait', '--text', `Anda bekerja di ${desk}.`);
+	ticketId = randomUUID();
+	const number = graphql('mutation($id: ID!) { issueTicket(id: $id, lane: perhiasan) { number } }', { id: ticketId }).issueTicket.number;
+	const label = `P-${String(number).padStart(3, '0')}`;
+	graphql('mutation($id: ID!) { callTicket(id: $id) { id } }', { id: ticketId });
+	graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id } }', { ticketId });
+	const intake = graphql('query($ticketId: ID!) { serviceIntake(ticketId: $ticketId) { intake_version } }', { ticketId }).serviceIntake;
+	graphql('mutation($ticketId: ID!, $intent: TransactionIntent, $version: Int!) { saveTransactionIntent(ticketId: $ticketId, intent: $intent, version: $version) { intake_version } }', { ticketId, intent: 'customer_sells', version: intake.intake_version });
+	const itemId = randomUUID();
+	graphql('mutation($ticketId: ID!, $id: ID!, $description: String!) { addServiceItem(ticketId: $ticketId, id: $id, description: $description) { id } }', { ticketId, id: itemId, description: 'Cincin uji akad' });
+	graphql('mutation($ticketId: ID!) { openDraftOrder(ticketId: $ticketId) { id } }', { ticketId });
+	graphql('mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id } }', { ticketId, input: { id: randomUUID(), itemId, phase: 'validation', kind: 'magnet', status: 'recorded', note: 'Uji akad' } });
+	const saved = graphql('mutation($ticketId: ID!, $id: ID!, $amounts: [TransactionAmountInput!]!) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: 0, amounts: $amounts) { status } }', { ticketId, id: randomUUID(), amounts: [{ itemId, amount: '3125000' }] });
+	if (saved.saveTransactionVersion.status !== 'saved') throw new Error(`Version not saved: ${saved.saveTransactionVersion.status}`);
+	tablet('wait', '--text', label);
+
+	// Cutting consent: the customer can only agree after signing; the CS sees the signature.
+	const consentText = graphql('query($ticketId: ID!) { inspectionConsentContext(ticketId: $ticketId) { publication { id body } } }', { ticketId }).inspectionConsentContext.publication;
+	if (!consentText?.body.includes(marker)) throw new Error('The published inspection text is not the current one');
+	graphql('mutation($id: ID!, $ticketId: ID!, $itemId: ID!, $publicationId: ID!, $action: String!) { createInspectionConsentRequest(id: $id, ticketId: $ticketId, itemId: $itemId, publicationId: $publicationId, action: $action) { id } }',
+		{ id: randomUUID(), ticketId, itemId, publicationId: consentText.id, action: 'Pemotongan kecil untuk uji kadar' });
+	tablet('wait', '--text', 'Mohon persetujuan Anda');
+	const consentAgree = '[...document.querySelectorAll(".consent:not(.agreement) button")].find((b) => b.textContent.trim() === "Saya setuju")';
+	if (!read(tablet, `${consentAgree}.disabled`)) throw new Error('Consent agree enabled before signing');
+	sign('.consent:not(.agreement) .signature svg');
+	tablet('wait', '--fn', `!${consentAgree}.disabled`);
+	if (shots) tablet('screenshot', join(shots, 'tablet-consent-signed-1280.png'));
+	tablet('eval', `${consentAgree}.click()`);
+	tablet('wait', '--text', 'Pemotongan kecil untuk uji kadar · Cincin uji akad');
+	if (tabletText().includes('Mohon persetujuan Anda')) throw new Error('The answered consent still asks the customer');
+	const consent = graphql('query($ticketId: ID!) { inspectionConsentContext(ticketId: $ticketId) { request { decision signature } } }', { ticketId }).inspectionConsentContext.request;
+	if (consent.decision !== 'agree' || !consent.signature || JSON.parse(consent.signature).length < 1) throw new Error(`Consent signature not stored: ${JSON.stringify(consent)}`);
+
+	// CS: reads the akad, cannot submit to Finance yet, sends the version to the tablet.
+	cs('open', new URL(`/admin/antrean?sesi=${ticketId}`, origin).href);
+	openDraft();
+	let panel = csAgreement();
+	if (!panel.includes(`Akad ${marker}`) || !panel.includes(`Pernyataan ${marker}`)) throw new Error(`CS does not see the texts to read: ${panel}`);
+	if (!read(cs, 'document.querySelector(".payment button.submit")?.disabled')) throw new Error('Finance submission offered before the customer signed');
+	if (!read(cs, 'document.querySelector(".payment").innerText').includes('Dapat diajukan setelah pelanggan menyetujui dan menandatangani versi 1')) throw new Error('Submission hint missing');
+	cs('eval', '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.startsWith("Kirim ke tablet")).click()');
+	cs('wait', '--text', 'Menunggu jawaban pelanggan di tablet');
+	if (shots) cs('screenshot', join(shots, 'cs-agreement-waiting-1440.png'));
+
+	// Tablet: lines, total, akad and declaration; agreeing needs the tick and a signature. The customer declines first.
+	tablet('wait', '--text', 'Persetujuan transaksi');
+	let text = tabletText();
+	for (const expected of ['Anda menjual barang berikut kepada Safar.', 'Cincin uji akad', 'Total yang Safar bayarkan kepada Anda', 'Rp 3.125.000', `Akad ${marker}`, `Pernyataan ${marker}`]) if (!text.includes(expected)) throw new Error(`Tablet misses "${expected}": ${text}`);
+	if (!read(tablet, '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Setuju dan tanda tangani").disabled')) throw new Error('Agree enabled before signing');
+	tablet('click', 'button[value="decline"]');
+	tablet('wait', '--text', 'Tidak disetujui');
+	cs('wait', '--text', 'Pelanggan tidak setuju');
+
+	// CS sends again; the customer ticks the declaration, signs and agrees.
+	cs('eval', '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.startsWith("Kirim ulang ke tablet")).click()');
+	cs('wait', '--text', 'Menunggu jawaban pelanggan di tablet');
+	tablet('wait', '--text', 'Persetujuan transaksi');
+	sign();
+	tablet('wait', '--text', 'Tanda tangan siap dikirim.');
+	if (!read(tablet, '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Setuju dan tanda tangani").disabled')) throw new Error('Agree enabled without the declaration');
+	tablet('eval', 'document.querySelector(".declare").scrollIntoView({ block: "center" })');
+	tablet('wait', '300');
+	tablet('check', '.declare input');
+	tablet('wait', '--fn', '![...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Setuju dan tanda tangani").disabled');
+	if (shots) tablet('screenshot', '--full', join(shots, 'tablet-agreement-1280.png'));
+	tablet('set', 'viewport', '390', '844');
+	tablet('wait', '400');
+	const narrow = Number(tablet('eval', 'document.documentElement.scrollWidth').trim());
+	if (narrow > 390) throw new Error(`Tablet agreement overflows at 390px: ${narrow}`);
+	if (shots) tablet('screenshot', '--full', join(shots, 'tablet-agreement-390.png'));
+	tablet('set', 'viewport', '1280', '800');
+	tablet('wait', '300');
+	tablet('eval', '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Setuju dan tanda tangani").click()');
+	tablet('wait', '--text', 'Disetujui dan ditandatangani');
+	text = tabletText();
+	if (text.includes('Persetujuan transaksi')) throw new Error('The answered agreement still asks the customer');
+
+	// CS: the signature is shown and Finance submission is open.
+	cs('wait', '--text', 'Disetujui dan ditandatangani');
+	panel = csAgreement();
+	if (!panel.includes('pernyataan asal barang dicentang')) throw new Error(`Declaration not reported to CS: ${panel}`);
+	if (panel.includes('tunggu pelanggan menandatangani')) throw new Error('The waiting message stays after the customer signed');
+	if (!read(cs, 'Boolean(document.querySelector(".agreement svg path")?.getAttribute("d")?.length > 10)')) throw new Error('Signature not shown to CS');
+	if (read(cs, 'document.querySelector(".payment button.submit")?.disabled')) throw new Error('Finance submission still blocked after signing');
+	cs('eval', 'document.querySelector(".detail .agreement").scrollIntoView({ block: "center" })');
+	cs('wait', '300');
+	if (shots) cs('screenshot', join(shots, 'cs-agreement-signed-1440.png'));
+	// The signed agreement opens as a PDF from the CS page; another visitor without a session gets nothing.
+	const link = read(cs, 'document.querySelector(".agreement a.doc")?.getAttribute("href") ?? ""');
+	if (!/^\/api\/documents\/agreement\/[0-9a-f-]{36}$/.test(link)) throw new Error(`No PDF link for the signed agreement: ${link}`);
+	const fetched = JSON.parse(cs('eval', `fetch(${JSON.stringify(link)}).then(async (r) => JSON.stringify({ status: r.status, type: r.headers.get('content-type'), base64: btoa(Array.from(new Uint8Array(await r.arrayBuffer()), (c) => String.fromCharCode(c)).join('')) }))`).trim());
+	const pdf = typeof fetched === 'string' ? JSON.parse(fetched) : fetched;
+	if (pdf.status !== 200 || pdf.type !== 'application/pdf' || !Buffer.from(pdf.base64, 'base64').subarray(0, 5).equals(Buffer.from('%PDF-'))) throw new Error(`Agreement PDF not served: ${pdf.status} ${pdf.type}`);
+	if (shots) writeFileSync(join(shots, 'persetujuan.pdf'), Buffer.from(pdf.base64, 'base64'));
+	const anonymous = await fetch(new URL(link, origin));
+	if (anonymous.status !== 401) throw new Error(`Agreement PDF without a session answered ${anonymous.status}`);
+
+	// WhatsApp: without the customer's consent there is no button; with it, the CS opens wa.me with a private link.
+	if (!csAgreement().includes('belum mengizinkan dihubungi lewat WhatsApp')) throw new Error('Missing note when WhatsApp is not allowed');
+	await pool.query("UPDATE service_sessions SET customer_name = 'Pelanggan Uji', customer_phone = '0812-0000-1111', whatsapp_consent = true, whatsapp_consent_at = now(), whatsapp_consent_by = owner_id WHERE ticket_id = $1", [ticketId]);
+	openDraft();
+	cs('wait', '--text', 'Kirim lewat WhatsApp');
+	// The page's new tab is replaced by a stand-in that records the address, so the test never leaves this machine.
+	cs('eval', 'window.__opened = []; window.open = () => { const tab = { opener: 1, close() {}, location: {} }; window.__opened.push(tab); return tab; }; true');
+	cs('eval', '[...document.querySelectorAll(".agreement .share button")].find((b) => b.textContent.trim() === "Kirim lewat WhatsApp").click()');
+	cs('wait', '--text', 'WhatsApp dibuka oleh');
+	const wa = read(cs, 'window.__opened[0]?.location.href ?? ""');
+	if (!wa.startsWith('https://wa.me/6281200001111?text=')) throw new Error(`Unexpected WhatsApp address: ${wa}`);
+	const message = decodeURIComponent(wa.split('?text=')[1]);
+	const shareUrl = message.match(/https?:\/\/\S+\/dokumen\/[A-Za-z0-9_-]{43}/)?.[0];
+	if (!message.startsWith('Halo Pelanggan Uji, berikut persetujuan transaksi Safar Gold') || !shareUrl) throw new Error(`Unexpected message: ${message}`);
+	const shared = await fetch(shareUrl);
+	if (shared.status !== 200 || shared.headers.get('content-type') !== 'application/pdf') throw new Error(`Shared link answered ${shared.status}`);
+	openDraft();
+	cs('wait', '--text', 'Tautan diakses 1 kali');
+	if (!csAgreement().includes('Pastikan pesan terkirim di WhatsApp')) throw new Error('The CS is not reminded that sending is not confirmed');
+	cs('eval', 'document.querySelector(".detail .agreement .share").scrollIntoView({ block: "center" })');
+	cs('wait', '300');
+	if (shots) cs('screenshot', join(shots, 'cs-agreement-whatsapp-1440.png'));
+	if ((await fetch(shareUrl.replace(/[A-Za-z0-9_-]{43}$/, 'x'.repeat(43)))).status !== 404) throw new Error('An unknown link is served');
+	const stored = (await pool.query(`SELECT d.decision, d.declared, jsonb_array_length(d.signature) AS strokes FROM sale_agreement_requests r JOIN sale_agreement_decisions d ON d.request_id = r.id
+		WHERE r.ticket_id = $1 ORDER BY r.sequence`, [ticketId])).rows;
+	if (JSON.stringify(stored) !== JSON.stringify([{ decision: 'decline', declared: false, strokes: null }, { decision: 'agree', declared: true, strokes: 1 }])) throw new Error(`Unexpected stored answers: ${JSON.stringify(stored)}`);
+	console.log('Sale agreement UI passed: the cutting consent is agreed only after a drawn signature and the CS sees it stored, admin publishes akad and declaration in their own sections, CS reads them and cannot submit before signing, tablet shows lines, total, akad and declaration, decline is reported, a resent request needs the tick and a drawn signature, 390px fits, CS sees the signature, opens the agreement PDF (refused without a session), sends it on WhatsApp only with consent through a private link that opens without signing in and may submit to Finance.');
+} finally {
+	try { if (ticketId) graphql('mutation($ticketId: ID!, $reason: String!) { cancelServiceSession(ticketId: $ticketId, reason: $reason) { cancelled_at } }', { ticketId, reason: 'Uji otomatis persetujuan transaksi' }); } catch { /* the session may not exist */ }
+	try { graphql('mutation { selectMyDesk(deskId: null) { desk { id } } }'); } catch { /* the CS may not be signed in */ }
+	if (ticketId) {
+		await pool.query('DELETE FROM document_share_links WHERE ticket_id = $1', [ticketId]);
+		await pool.query('DELETE FROM inspection_consent_decisions WHERE request_id IN (SELECT id FROM inspection_consent_requests WHERE ticket_id = $1)', [ticketId]);
+		await pool.query('DELETE FROM inspection_consent_requests WHERE ticket_id = $1', [ticketId]);
+		await pool.query('DELETE FROM sale_agreement_decisions WHERE request_id IN (SELECT id FROM sale_agreement_requests WHERE ticket_id = $1)', [ticketId]);
+		await pool.query('DELETE FROM sale_agreement_requests WHERE ticket_id = $1', [ticketId]);
+	}
+	// Only the texts this run published, newest first, and only while no other request refers to them.
+	await pool.query(`DELETE FROM inspection_consent_publications p WHERE p.body LIKE $1 AND p.kind IN ('inspection', 'akad', 'declaration')
+		AND NOT EXISTS (SELECT 1 FROM sale_agreement_requests r WHERE r.akad_publication_id = p.id OR r.declaration_publication_id = p.id)
+		AND NOT EXISTS (SELECT 1 FROM inspection_consent_requests r WHERE r.publication_id = p.id)
+		AND NOT EXISTS (SELECT 1 FROM inspection_consent_publications n WHERE n.previous_id = p.id)`, [`%${marker}%`]);
+	await pool.query(`DELETE FROM inspection_consent_drafts d WHERE d.body LIKE $1 AND d.kind IN ('inspection', 'akad', 'declaration')
+		AND NOT EXISTS (SELECT 1 FROM inspection_consent_publications p WHERE p.draft_id = d.id)`, [`%${marker}%`]);
+	await pool.end();
+	for (const session of Object.values(sessions)) browser(session, 'close');
+}

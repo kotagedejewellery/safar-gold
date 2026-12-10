@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import { basisSql, transactionReadySql } from './transaction-versions';
 import { isSessionPaid } from './payment-lock';
+import { versionAgreed } from './sale-agreements';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const date = /^\d{4}-\d{2}-\d{2}$/;
@@ -94,8 +95,9 @@ export async function sessionPayment(pool: Pool | PoolClient, ticketId: string) 
 	return result.rows.length ? present(result.rows[0], 'admin') : null;
 }
 
-// The session's CS submits its current transaction version to Finance. A replayed request (same id) returns the
-// same invoice; a version already submitted returns its existing request.
+// The session's CS submits its current transaction version, once the customer agreed to it and signed it on the
+// desk tablet, to Finance. A replayed request (same id) returns the same invoice; a version already submitted
+// returns its existing request.
 export async function submitPayment(pool: Pool, ticketId: string, ownerId: string, id: string, versionId: string) {
 	if (!uuid.test(ticketId) || !uuid.test(id) || !uuid.test(versionId)) throw new Error('Invalid payment request');
 	const client = await pool.connect();
@@ -118,6 +120,7 @@ export async function submitPayment(pool: Pool, ticketId: string, ownerId: strin
 		if (!version.rows.length || !version.rows[0].current) { await client.query('COMMIT'); return { status: 'outdated', request_id: null, invoice_number: null }; }
 		const same = await client.query('SELECT id, invoice_number FROM payment_requests WHERE version_id = $1', [versionId]);
 		if (same.rows.length) { await client.query('COMMIT'); return { status: 'submitted', request_id: same.rows[0].id, invoice_number: same.rows[0].invoice_number }; }
+		if (!(await versionAgreed(client, ticketId, versionId))) { await client.query('COMMIT'); return { status: 'agreement_required', request_id: null, invoice_number: null }; }
 		const buys = version.rows[0].intent === 'customer_buys';
 		const prefix = buys ? 'J' : 'BB';
 		const counter = await client.query(`INSERT INTO invoice_counters (prefix, invoice_date, last_number) VALUES ($1, ${jakartaDate}, 1)

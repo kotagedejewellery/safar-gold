@@ -18,6 +18,11 @@ const latestInspectionsSql = (item: string) => `COALESCE((SELECT jsonb_agg(jsonb
 export const transactionReadySql = (s: string) => `((${s}.transaction_intent = 'customer_buys' AND EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id))
 	OR (${s}.transaction_intent = 'customer_sells' AND ${reviewReadySql(s)}))`;
 
+// A saved version is still the session's current one: the newest, saved from the session's present items, checks
+// and intent, while the session is ready.
+export const versionCurrentSql = (v: string, s: string) => `(${v}.version = (SELECT max(x.version) FROM transaction_versions x WHERE x.ticket_id = ${s}.ticket_id)
+	AND ${v}.basis = ${basisSql(`${s}.ticket_id`)} AND ${v}.intent = ${s}.transaction_intent AND ${transactionReadySql(s)})`;
+
 // The session's versions, newest first. A version is "current" only while it is the newest one, the session's
 // items, inspection notes and intent are still those it was saved from and the session is still ready; otherwise
 // "stale" (newest) or "superseded".

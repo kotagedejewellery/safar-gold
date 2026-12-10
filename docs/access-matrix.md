@@ -17,7 +17,14 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Minta pelanggan memeriksa identitas dan menjawab izin WhatsApp di tablet; lihat hasilnya | Tidak | CS pemilik sesi, setelah identitas disimpan dan sesi tampil di tablet meja | Tidak | Tidak | Tablet yang terpasang: nama, nomor HP dan NIK tersamar selama permintaan terbuka dan masih sesuai data tersimpan | Tidak |
 | Rekening pelanggan untuk pembayaran (bank, nomor, nama pemilik) | Tidak | CS pemilik sesi | Ya, hanya pada pengajuan pembayaran kepada pelanggan (halaman Pembayaran) | Tidak | Tidak | Tidak |
 | Rincian transaksi: nominal manual per barang disimpan sebagai versi, dengan riwayat versi | Sesi sendiri | Sesi sendiri | Versi yang diajukan, di halaman Pembayaran | Tidak | Tidak | Tidak |
-| Ajukan rincian versi terbaru ke Finance (membuat invoice internal J-/BB-YYYYMMDD-NNN) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
+| Kirim rincian versi terbaru beserta akad (dan pernyataan asal barang bila pelanggan menjual) ke tablet untuk disetujui dan ditandatangani; lihat jawaban dan tanda tangannya | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
+| Setujui atau tolak rincian transaksi, centang pernyataan asal barang, dan bubuhkan tanda tangan | Tidak | Tidak | Tidak | Tidak | Tablet yang terpasang, hanya permintaan terbaru sesi untuk versi yang masih berlaku | Tidak |
+| Ajukan rincian versi terbaru ke Finance (membuat invoice internal J-/BB-YYYYMMDD-NNN), hanya setelah pelanggan menyetujui dan menandatangani versi itu | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
+| Buka PDF persetujuan transaksi bertanda tangan dan PDF invoice pelanggan (invoice hanya setelah dikonfirmasi Finance) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
+| Kirim PDF persetujuan atau invoice lewat WhatsApp (membuat tautan privat 24 jam; hanya bila pelanggan mengizinkan WhatsApp dan nomor HP tercatat; tidak untuk sesi yang dibatalkan) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
+| Buka PDF melalui tautan WhatsApp `/dokumen/<token>` tanpa masuk, selama tautan berlaku (24 jam) dan dokumennya masih ada | Pemegang tautan | Pemegang tautan | Pemegang tautan | Pemegang tautan | Pemegang tautan | Pemegang tautan |
+| Beri penilaian pelayanan (nilai 1–5, komentar opsional, atau lewati) setelah CS menyelesaikan pelayanan, dari tablet meja yang melayani, satu kali dalam 15 menit | Tidak | Tidak | Tidak | Tidak | Ya, di tablet meja | Tidak |
+| Lihat rekap dan komentar penilaian CS (halaman Penilaian CS) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Konfirmasi pembayaran (tunai, atau transfer dengan referensi/keterangan) dan batalkan konfirmasi dengan alasan | Tidak | Tidak | Ya | Tidak | Tidak | Tidak |
 | Lihat daftar, ringkasan dan invoice internal pembayaran; cari menurut nomor invoice atau antrean | Hanya-baca, tanpa nama dan rekening pelanggan | Status pembayaran sesi sendiri | Ya, dengan nama pelanggan; rekening hanya untuk pembayaran kepada pelanggan | Tidak | Tidak | Tidak |
 | Selesaikan pelayanan yang sudah dibayar (sesi menjadi hanya-baca, meja dilepas, konfirmasi tidak dapat dibatalkan lagi) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
@@ -38,11 +45,11 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Pelayanan berjalan semua CS (nomor, nama CS, meja, tablet, tahap, durasi; tanpa identitas pelanggan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Meja kerja dashboard: nomor berikutnya per jalur dan pelayanan aktif | Ya, melalui GraphQL (dashboard admin tidak menampilkannya) | Ya; pelayanan aktif hanya milik sendiri | Tidak | Tidak | Tidak | Tidak |
 | Kelola stok manual dan lihat riwayat | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
-| Simpan, lihat, dan tetapkan naskah persetujuan pemeriksaan (halaman Naskah persetujuan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Simpan, lihat, dan tetapkan naskah persetujuan pemeriksaan, akad jual beli dan pernyataan asal barang (halaman Naskah persetujuan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Siapkan penjelasan pemeriksaan untuk tablet | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tidak | Tidak |
-| Lihat keputusan pemeriksaan | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tablet yang terpasang | Tidak |
+| Lihat keputusan pemeriksaan dan tanda tangan pelanggan | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tablet yang terpasang (tanpa tanda tangan) | Tidak |
 | Lihat riwayat permintaan dan naskah pemeriksaan | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tidak | Tidak |
-| Berikan keputusan pemeriksaan | Tidak | Tidak | Tidak | Tidak | Tablet yang terpasang | Tidak |
+| Berikan keputusan pemeriksaan (setuju hanya dengan tanda tangan di tablet) | Tidak | Tidak | Tidak | Tidak | Tablet yang terpasang | Tidak |
 | Unggah dan unduh salinan nota sementara | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tidak | Tidak |
 | Unggah dan terbitkan video TV | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Lihat video TV yang diterbitkan | Ya | Ya | Ya | Ya | Ya | Ya |

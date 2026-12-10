@@ -16,8 +16,40 @@ export const actions: Actions = {
 		const [{ tabletState }, { decideInspectionConsent }, { authPool }] = await Promise.all([import('../../lib/server/customer-tablet'), import('../../lib/server/customer-pairing'), import('../../lib/server/auth')]);
 		const state = await tabletState(request.headers);
 		if (state.status !== 'ready') return fail(400, { message: 'Tablet belum terhubung. Minta bantuan CS.' });
-		try { await decideInspectionConsent(authPool, state.token, String(form.get('requestId') ?? ''), String(form.get('decision') ?? '')); }
-		catch { return fail(400, { message: 'Keputusan belum dapat dipastikan. Periksa kembali informasi bersama CS dan coba lagi.' }); }
+		try { await decideInspectionConsent(authPool, state.token, String(form.get('requestId') ?? ''), String(form.get('decision') ?? ''), String(form.get('signature') ?? '')); }
+		catch (error) {
+			return fail(400, { message: error instanceof Error && error.message === 'Signature required' ? 'Bubuhkan tanda tangan Anda pada kotak tanda tangan, lalu pilih Saya setuju lagi.'
+				: 'Keputusan belum dapat dipastikan. Periksa kembali informasi bersama CS dan coba lagi.' });
+		}
+		redirect(303, '/pelanggan');
+	},
+	agree: async ({ request }) => {
+		const form = await request.formData();
+		const [{ tabletState }, { decideSaleAgreement }, { authPool }] = await Promise.all([import('../../lib/server/customer-tablet'), import('../../lib/server/sale-agreements'), import('../../lib/server/auth')]);
+		const state = await tabletState(request.headers);
+		if (state.status !== 'ready') return fail(400, { agreementMessage: 'Tablet belum terhubung. Minta bantuan CS.' });
+		const decision = String(form.get('decision') ?? '');
+		try { await decideSaleAgreement(authPool, state.token, String(form.get('requestId') ?? ''), decision, form.get('declared') === 'yes', String(form.get('signature') ?? '')); }
+		catch (error) {
+			const reason = error instanceof Error ? error.message : '';
+			return fail(400, { agreementMessage: reason === 'Signature required' ? 'Bubuhkan tanda tangan Anda pada kotak tanda tangan, lalu kirim lagi.'
+				: reason === 'Declaration required' ? 'Centang pernyataan asal barang sebelum menandatangani.'
+				: 'Jawaban belum dapat dipastikan. Rincian mungkin sudah berubah; minta CS mengirim ulang rincian terbaru.' });
+		}
+		redirect(303, '/pelanggan');
+	},
+	review: async ({ request }) => {
+		const form = await request.formData();
+		const [{ tabletState }, { submitServiceReview }, { authPool }] = await Promise.all([import('../../lib/server/customer-tablet'), import('../../lib/server/service-reviews'), import('../../lib/server/auth')]);
+		const state = await tabletState(request.headers);
+		if (state.status !== 'ready') return fail(400, { reviewMessage: 'Tablet belum terhubung. Minta bantuan CS.' });
+		try { await submitServiceReview(authPool, state.token, String(form.get('ticketId') ?? ''), form.get('skip') === 'yes' ? 'skip' : String(form.get('rating') ?? ''), String(form.get('comment') ?? '')); }
+		catch (error) {
+			const reason = error instanceof Error ? error.message : '';
+			return fail(400, { reviewMessage: reason === 'Rating required' ? 'Pilih nilai 1 sampai 5, lalu kirim lagi.'
+				: reason === 'Comment too long' ? 'Komentar paling banyak 500 karakter.'
+				: 'Penilaian sudah tidak dapat dikirim untuk pelayanan ini. Terima kasih atas kunjungan Anda.' });
+		}
 		redirect(303, '/pelanggan');
 	},
 	confirm: async ({ request }) => {

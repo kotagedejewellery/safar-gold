@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { getContext, onMount } from 'svelte';
 	import { sessionCompleted, sessionReadonly } from '../../../lib/session-readonly';
+	import SignatureImage from '#lib/SignatureImage.svelte';
 	const readonly = sessionReadonly();
 	const onCompleted = sessionCompleted();
 	const confirmAction = getContext<((message: string) => Promise<boolean>) | undefined>('safar-admin-confirm') ?? (async (message: string) => confirm(message));
@@ -10,11 +11,14 @@
 		items: { item_id: string; description: string; amount_rupiah: string; inspections: Inspection[] }[] };
 	type PaymentEvent = { action: 'confirmed' | 'cancelled'; method: 'cash' | 'transfer' | null; reference: string | null; note: string | null; reason: string | null; actor_name: string; created_at: string };
 	type Payment = { id: string; invoice_number: string; version: number; status: 'pending' | 'paid' | 'outdated' | 'replaced'; submitted_at: string; completed_at: string | null; last_event: PaymentEvent | null };
-	type Detail = { ready: boolean; latest_version: number; versions: Version[]; payment: Payment | null };
+	type AgreementRequest = { id: string; version_id: string; version: number; created_at: string; with_declaration: boolean; decision: 'agree' | 'decline' | null; declared: boolean | null; decided_at: string | null; signature: string | null; connected: boolean };
+	type Agreement = { akad: { id: string; body: string } | null; declaration: { id: string; body: string } | null; request: AgreementRequest | null };
+	type ShareLink = { id: string; kind: 'agreement' | 'invoice'; document_id: string; created_at: string; expires_at: string; expired: boolean; access_count: number; last_accessed_at: string | null; created_by_name: string };
+	type Detail = { ready: boolean; latest_version: number; versions: Version[]; payment: Payment | null; agreement: Agreement | null; sharing: { whatsapp_ready: boolean; links: ShareLink[] } | null };
 	type Pending = { id: string; expectedVersion: number; amounts: { itemId: string; amount: string }[] };
 	let { ticketId, intent, items, revision, graphql }: { ticketId: string; intent: 'customer_buys' | 'customer_sells' | null; items: Item[]; revision: number; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
 
-	const query = 'query($ticketId: ID!) { transactionDetail(ticketId: $ticketId) { ready latest_version versions { id version intent total_rupiah created_at author status items { item_id description amount_rupiah inspections { phase kind status weight_grams purity_percent } } } payment { id invoice_number version status submitted_at completed_at last_event { action method reference note reason actor_name created_at } } } }';
+	const query = 'query($ticketId: ID!) { transactionDetail(ticketId: $ticketId) { ready latest_version versions { id version intent total_rupiah created_at author status items { item_id description amount_rupiah inspections { phase kind status weight_grams purity_percent } } } payment { id invoice_number version status submitted_at completed_at last_event { action method reference note reason actor_name created_at } } agreement { akad { id body } declaration { id body } request { id version_id version created_at with_declaration decision declared decided_at signature connected } } sharing { whatsapp_ready links { id kind document_id created_at expires_at expired access_count last_accessed_at created_by_name } } } }';
 	const submitMutation = 'mutation($ticketId: ID!, $id: ID!, $versionId: ID!) { submitPayment(ticketId: $ticketId, id: $id, versionId: $versionId) { status invoice_number } }';
 	const when = (value: string) => new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }) + ' WIB';
 	const method = (value: string | null) => value === 'transfer' ? 'transfer' : 'tunai';
@@ -39,6 +43,60 @@
 	let current = $derived(detail?.versions[0]?.status === 'current' ? detail.versions[0] : null);
 	let submittedCurrent = $derived(Boolean(current && detail?.payment && detail.payment.version === current.version && detail.payment.status === 'pending'));
 	let submitId: string | null = null, submitting = $state(false), paymentMessage = $state(''), paymentError = $state('');
+	// The customer agrees to and signs the current version on the desk tablet before it goes to Finance.
+	let agreement = $derived(detail?.agreement ?? null);
+	let agreementRequest = $derived(agreement?.request && current && agreement.request.version_id === current.id ? agreement.request : null);
+	let agreedCurrent = $derived(agreementRequest?.decision === 'agree');
+	let needsDeclaration = $derived(current?.intent === 'customer_sells');
+	let textsReady = $derived(Boolean(agreement?.akad && (!needsDeclaration || agreement.declaration)));
+	let sendId: string | null = null, sending = $state(false), agreementMessage = $state(''), agreementError = $state('');
+	async function sendAgreement() {
+		if (!current || !agreement?.akad || sending || readonly()) return;
+		sending = true; agreementMessage = ''; agreementError = '';
+		sendId ??= crypto.randomUUID();
+		try {
+			const result = (await graphql('mutation($id: ID!, $ticketId: ID!, $versionId: ID!, $akad: ID!, $declaration: ID) { createSaleAgreementRequest(id: $id, ticketId: $ticketId, versionId: $versionId, akadPublicationId: $akad, declarationPublicationId: $declaration) { status } }',
+				{ id: sendId, ticketId, versionId: current.id, akad: agreement.akad.id, declaration: needsDeclaration ? agreement.declaration?.id ?? null : null })).createSaleAgreementRequest as { status: string };
+			sendId = null;
+			await refresh();
+			const messages: Record<string, string> = {
+				sent: `Rincian versi ${current?.version ?? ''} tampil di tablet pelanggan. Bacakan akad, lalu tunggu pelanggan menandatangani.`,
+				outdated: 'Rincian berubah sebelum dikirim. Simpan rincian terbaru, lalu kirim lagi.',
+				text_changed: 'Admin baru saja menetapkan naskah baru. Baca naskah yang tampil sekarang, lalu kirim lagi.',
+				no_text: 'Naskah belum ditetapkan admin, jadi persetujuan belum dapat diminta.',
+				no_device: 'Tablet pelanggan belum terhubung ke meja ini. Tempatkan sesi di meja yang memiliki tablet, lalu kirim lagi.',
+				paid: 'Pembayaran sudah dikonfirmasi Finance.'
+			};
+			if (result.status === 'sent') agreementMessage = messages.sent; else agreementError = messages[result.status] ?? 'Permintaan belum dapat dipastikan. Coba lagi.';
+		} catch { agreementError = 'Permintaan belum dapat dipastikan. Coba lagi; sistem tidak akan membuat permintaan ganda.'; }
+		finally { sending = false; }
+	}
+	// WhatsApp: the server makes a private 24-hour link and the wa.me address. The tab is opened on the click itself so
+	// the browser does not block it; WhatsApp then sends nothing by itself, so the record only says the CS opened it.
+	let sharing = $state(''), shareError = $state<{ kind: string; message: string } | null>(null), shareFallback = $state<{ kind: string; url: string } | null>(null);
+	const lastLink = (kind: 'agreement' | 'invoice', documentId: string) => detail?.sharing?.links.find((link) => link.kind === kind && link.document_id === documentId) ?? null;
+	async function share(kind: 'agreement' | 'invoice', documentId: string) {
+		if (sharing) return;
+		sharing = kind; shareError = null; shareFallback = null;
+		const tab = window.open('', '_blank');
+		try {
+			const result = (await graphql('mutation($ticketId: ID!, $kind: String!, $documentId: ID!) { createDocumentLink(ticketId: $ticketId, kind: $kind, documentId: $documentId) { status whatsapp_url expires_at } }', { ticketId, kind, documentId })).createDocumentLink as { status: string; whatsapp_url: string | null };
+			if (result.status === 'created' && result.whatsapp_url) {
+				if (tab) { tab.opener = null; tab.location.href = result.whatsapp_url; } else shareFallback = { kind, url: result.whatsapp_url };
+			} else {
+				tab?.close();
+				shareError = { kind, message: result.status === 'no_consent' ? 'Pelanggan belum mengizinkan dihubungi lewat WhatsApp atau nomor HP belum dicatat.' : 'Dokumen belum tersedia untuk dikirim.' };
+			}
+			await refresh();
+		} catch { tab?.close(); shareError = { kind, message: 'Tautan belum dapat dibuat. Coba lagi.' }; }
+		finally { sharing = ''; }
+	}
+	// While the customer still has to answer on the tablet, the status refreshes by itself.
+	$effect(() => {
+		if (!agreementRequest || agreementRequest.decision) return;
+		const timer = setInterval(() => { void refresh(); }, 5000);
+		return () => clearInterval(timer);
+	});
 	async function submit() {
 		if (!current || submitting || readonly()) return;
 		submitting = true; paymentMessage = ''; paymentError = '';
@@ -48,7 +106,8 @@
 			const result = (await graphql(submitMutation, { ticketId, id: submitId, versionId: current.id })).submitPayment as { status: string; invoice_number: string | null };
 			submitId = null;
 			await refresh();
-			paymentMessage = result.status === 'submitted' ? `Diajukan ke Finance dengan invoice ${result.invoice_number}.` : result.status === 'paid' ? 'Pembayaran sudah dikonfirmasi Finance.' : 'Rincian berubah sebelum diajukan. Simpan rincian terbaru, lalu ajukan lagi.';
+			paymentMessage = result.status === 'submitted' ? `Diajukan ke Finance dengan invoice ${result.invoice_number}.` : result.status === 'paid' ? 'Pembayaran sudah dikonfirmasi Finance.'
+				: result.status === 'agreement_required' ? 'Pelanggan belum menyetujui dan menandatangani rincian ini di tablet.' : 'Rincian berubah sebelum diajukan. Simpan rincian terbaru, lalu ajukan lagi.';
 		} catch { paymentError = 'Pengajuan belum dapat dipastikan. Coba lagi; sistem tidak akan membuat pengajuan ganda.'; }
 		finally { submitting = false; }
 	}
@@ -146,6 +205,18 @@
 	});
 </script>
 
+{#snippet whatsapp(kind: 'agreement' | 'invoice', documentId: string)}
+	{@const link = lastLink(kind, documentId)}
+	<div class="share">
+		{#if detail?.sharing?.whatsapp_ready}
+			<button type="button" class="secondary secondary-action" disabled={!!sharing} onclick={() => share(kind, documentId)}>{sharing === kind ? 'Menyiapkan…' : link ? 'Kirim ulang lewat WhatsApp' : 'Kirim lewat WhatsApp'}</button>
+		{:else}<p class="hint">Pelanggan belum mengizinkan dihubungi lewat WhatsApp atau nomor HP belum dicatat; serahkan PDF dengan cara lain.</p>{/if}
+		{#if shareFallback?.kind === kind}<a class="doc" href={shareFallback.url} target="_blank" rel="noopener noreferrer">Browser menahan jendela baru. Buka WhatsApp di sini</a>{/if}
+		{#if link}<p class="share-status">WhatsApp dibuka oleh {link.created_by_name}, {when(link.created_at)}. Pastikan pesan terkirim di WhatsApp. {link.expired ? 'Tautan sudah tidak berlaku.' : `Tautan berlaku sampai ${when(link.expires_at)}.`} {link.access_count ? `Tautan diakses ${link.access_count} kali, terakhir ${when(link.last_accessed_at!)}.` : 'Tautan belum diakses.'}</p>{/if}
+		{#if shareError?.kind === kind}<p class="error" role="alert">{shareError.message}</p>{/if}
+	</div>
+{/snippet}
+
 <section class="detail" aria-labelledby="detail-title-{ticketId}">
 	<div class="head">
 		<h3 id="detail-title-{ticketId}">Rincian transaksi</h3>
@@ -172,11 +243,44 @@
 		{#if error}<p class="error" role="alert">{error}{#if pending && !busy} <button type="button" class="secondary" disabled={storageError || readonly()} onclick={save}>Coba lagi</button>{/if}</p>{/if}
 		{#if !readonly() && !paid}<button type="button" disabled={busy || !!pending || !detail.ready || !complete || unchanged} onclick={save}>{busy ? 'Menyimpan…' : `Simpan rincian (versi ${detail.latest_version + 1})`}</button>{#if unchanged && !busy}<span class="saved">Nominal sama dengan versi {detail.latest_version}.</span>{/if}{/if}
 
+		{#if current && !paid}
+			<div class="agreement" aria-live="polite">
+				<h4>Persetujuan pelanggan</h4>
+				{#if !agreement?.akad}<p class="hint">Naskah akad jual beli belum ditetapkan admin, jadi persetujuan pelanggan belum dapat diminta.</p>
+				{:else}
+					<details open={!agreementRequest}>
+						<summary>Naskah akad untuk dibacakan</summary>
+						<p class="text">{agreement.akad.body}</p>
+						{#if needsDeclaration && agreement.declaration}<p class="label">Pernyataan asal barang yang dicentang pelanggan</p><p class="text">{agreement.declaration.body}</p>{/if}
+					</details>
+					{#if needsDeclaration && !agreement.declaration}<p class="hint">Pernyataan asal barang belum ditetapkan admin. Penjualan barang pelanggan kepada Safar belum dapat ditandatangani.</p>{/if}
+				{/if}
+				{#if agreementRequest?.decision === 'agree'}
+					<p class="pay-status paid"><strong>Disetujui dan ditandatangani</strong> · versi {agreementRequest.version}{agreementRequest.decided_at ? ` · ${when(agreementRequest.decided_at)}` : ''}{agreementRequest.declared ? ' · pernyataan asal barang dicentang' : ''}</p>
+					<SignatureImage value={agreementRequest.signature} label="Tanda tangan pelanggan untuk versi {agreementRequest.version}" />
+					<a class="doc" href="/api/documents/agreement/{agreementRequest.id}" target="_blank" rel="noopener">Buka PDF persetujuan versi {agreementRequest.version}</a>
+					{@render whatsapp('agreement', agreementRequest.id)}
+				{:else if agreementRequest?.decision === 'decline'}
+					<p class="pay-status declined"><strong>Pelanggan tidak setuju</strong> · versi {agreementRequest.version}. Bahas kembali bersama pelanggan; bila rincian diubah, simpan versi baru lalu kirim lagi.</p>
+				{:else if agreementRequest}
+					<p class="pay-status waiting"><strong>Menunggu jawaban pelanggan di tablet</strong> · versi {agreementRequest.version} · dikirim {when(agreementRequest.created_at)}</p>
+					{#if !agreementRequest.connected}<p class="hint">Tablet yang menerima permintaan ini tidak lagi terhubung ke sesi. Kirim ulang setelah tablet terhubung.</p>{/if}
+				{:else if agreement?.request}<p>Persetujuan sebelumnya untuk versi {agreement.request.version} tidak berlaku untuk rincian terbaru.</p>{/if}
+				{#if !readonly() && !agreedCurrent && textsReady}
+					<button type="button" class="submit" disabled={sending || busy || !!pending} onclick={sendAgreement}>{sending ? 'Mengirim…' : agreementRequest ? `Kirim ulang ke tablet (versi ${current.version})` : `Kirim ke tablet untuk ditandatangani (versi ${current.version})`}</button>
+				{/if}
+				{#if agreementMessage && agreementRequest && !agreementRequest.decision}<p class="message" role="status">{agreementMessage}</p>{/if}
+				{#if agreementError}<p class="error" role="alert">{agreementError}</p>{/if}
+			</div>
+		{/if}
+
 		{@const payment = detail.payment}
 		<div class="payment" aria-live="polite">
 			<h4>Pembayaran</h4>
 			{#if payment?.status === 'paid' && payment.last_event}
 				<p class="pay-status paid"><strong>Dibayar {method(payment.last_event.method)}</strong> · {payment.invoice_number} · dikonfirmasi {payment.last_event.actor_name}, {when(payment.last_event.created_at)}{#if payment.last_event.reference}{' · '}Ref. {payment.last_event.reference}{/if}</p>
+				<a class="doc" href="/api/documents/invoice/{payment.id}" target="_blank" rel="noopener">Buka invoice pelanggan (PDF)</a>
+				{@render whatsapp('invoice', payment.id)}
 				{#if payment.completed_at}<p class="pay-status done"><strong>Pelayanan selesai</strong> · {when(payment.completed_at)}</p>
 				{:else}
 					<p>Nominal, barang, keperluan dan rekening terkunci. Bila perlu diubah, minta Finance membatalkan konfirmasinya terlebih dahulu.</p>
@@ -188,8 +292,8 @@
 			{:else}
 				{#if payment && (payment.status === 'outdated' || payment.status === 'replaced')}<p>Pengajuan {payment.invoice_number} (versi {payment.version}) tidak berlaku lagi karena rincian berubah.</p>{/if}
 				{#if current}
-					{#if !readonly()}<button type="button" class="submit" disabled={submitting || busy || !!pending} onclick={submit}>{submitting ? 'Mengajukan…' : `Ajukan ke Finance (versi ${current.version})`}</button>{/if}
-					<p>Ajukan setelah pelanggan setuju. Finance mencatat pembayaran {intent === 'customer_sells' ? 'kepada pelanggan' : 'dari pelanggan'} sebesar {rupiah(current.total_rupiah)}.</p>
+					{#if !readonly()}<button type="button" class="submit" disabled={submitting || busy || !!pending || !agreedCurrent} onclick={submit}>{submitting ? 'Mengajukan…' : `Ajukan ke Finance (versi ${current.version})`}</button>{/if}
+					<p>{agreedCurrent ? 'Pelanggan sudah menandatangani versi ini.' : `Dapat diajukan setelah pelanggan menyetujui dan menandatangani versi ${current.version} di tablet.`} Finance mencatat pembayaran {intent === 'customer_sells' ? 'kepada pelanggan' : 'dari pelanggan'} sebesar {rupiah(current.total_rupiah)}.</p>
 				{:else}<p>Simpan rincian terbaru untuk mengajukannya ke Finance.</p>{/if}
 			{/if}
 			{#if paymentMessage}<p class="message" role="status">{paymentMessage}</p>{/if}
@@ -256,6 +360,20 @@
 	.pay-status.paid { background: #dcefe2; }
 	.pay-status.waiting { background: #f6ecd0; }
 	.pay-status.done { background: #e7ecf3; }
+	.pay-status.declined { background: #fbe9e7; }
+	.doc { display: inline-flex; align-items: center; min-height: 44px; color: #6b4e0b; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+	.doc:hover { color: #182332; }
+	.share { display: grid; gap: 6px; justify-items: start; }
+	.share > * { margin: 0; }
+	.secondary-action { margin: 0; min-height: 48px; padding: 10px 18px; background: #fff; border: 1px solid #c9c5bb; }
+	.share-status { color: #4a4f57; font-size: .9rem; }
+	.doc:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; border-radius: 4px; }
+	.agreement { margin-top: 20px; display: grid; gap: 10px; justify-items: start; }
+	.agreement > * { margin-top: 0; }
+	.agreement details { justify-self: stretch; }
+	.agreement details .text, .agreement details .label { margin: 0; padding: 0 14px 12px; }
+	.agreement .label { color: #182332; font-weight: 650; }
+	.text { white-space: pre-wrap; overflow-wrap: anywhere; color: #1a1a1a; }
 	.saved { display: block; margin-top: 6px; color: #5d6470; font-size: .9rem; }
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 	@media (max-width: 600px) {
