@@ -151,7 +151,8 @@ try {
 	tv('wait', '--fn', `document.querySelector(".lane-perhiasan .desk")?.innerText.includes(${JSON.stringify(desk)})`, '--timeout', '15000');
 	shot(tv, 'journey-tv-desk.png');
 	tablet('wait', '--text', label);
-	tablet('wait', '--text', 'Selamat datang di layanan perhiasan.');
+	tablet('wait', '--text', 'CS sedang mencatat keperluan dan barang Anda.');
+	tablet('wait', '--text', 'Dilayani ');
 	shot(tablet, 'journey-tablet-welcome.png');
 
 	// 5. Pelanggan tab: the customer sells; identity with WhatsApp consent; the payout account; one save bar.
@@ -251,7 +252,7 @@ try {
 	const stored = (await pool.query(`SELECT s.completed_at IS NOT NULL AS completed, p.invoice_number, r.rating FROM service_sessions s
 		JOIN payment_requests p ON p.ticket_id = s.ticket_id JOIN service_reviews r ON r.ticket_id = s.ticket_id WHERE s.ticket_id = $1`, [ticketId])).rows;
 	expect(stored.length === 1 && stored[0].completed && stored[0].invoice_number === invoice && stored[0].rating === 5, `Unexpected stored journey: ${JSON.stringify(stored)}`);
-	console.log(`Full journey UI passed: the kiosk issued ${label}, the TV listed it waiting, the CS called it at ${desk} and the TV showed it called to that desk at once and kept it when the session started, the tablet welcomed the customer for the jewellery service, the CS saved the customer, sale, WhatsApp consent (shown in the session history) and payout account with one save bar, the customer signed the agreement on the tablet, Finance confirmed ${invoice} by transfer, the CS completed the service, the header showed Selesai and the handover record (BAST) opened as a PDF, and the customer's review reached the administrator.`);
+	console.log(`Full journey UI passed: the kiosk issued ${label}, the TV listed it waiting, the CS called it at ${desk} and the TV showed it called to that desk at once and kept it when the session started, the tablet showed what the CS was doing and who served the customer, the CS saved the customer, sale, WhatsApp consent (shown in the session history) and payout account with one save bar, the customer signed the agreement on the tablet, Finance confirmed ${invoice} by transfer, the CS completed the service, the header showed Selesai and the handover record (BAST) opened as a PDF, and the customer's review reached the administrator.`);
 } catch (error) {
 	for (const who of ['cs', 'tablet', 'finance']) console.error(`${who}:`, browser(sessions[who], 'eval', 'document.querySelector("main")?.innerText.slice(0, 1500) ?? ""').output);
 	throw error;

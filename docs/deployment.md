@@ -2,7 +2,7 @@
 
 Pemeriksaan berjalan pada push ke `main` dan pull request. Push ke `main` memulai deployment setelah job check berhasil; workflow juga dapat dijalankan secara manual dari `main`. Jika GitHub environment `production` memiliki aturan reviewer, deployment tetap menunggu persetujuan tersebut. Sistem belum siap untuk transaksi produksi sampai fitur dan aturan Safar disetujui.
 
-Tinjau [peta akses saat ini](access-matrix.md), putuskan akses data sensitif dan selesaikan implementasi pengalihan CS yang telah disetujui sebelum penggunaan produksi.
+Tinjau [peta akses saat ini](access-matrix.md) dan putuskan akses data sensitif sebelum penggunaan produksi.
 Jalankan dan catat hasil [uji perangkat toko](device-acceptance.md) setelah perangkat dipilih.
 
 ## Kebutuhan VPS
@@ -13,7 +13,7 @@ Jalankan dan catat hasil [uji perangkat toko](device-acceptance.md) setelah pera
 - Pada deployment pertama, script membuat `.env.production` jika belum ada menggunakan `openssl`, izin privat dan tiga secret acak yang berbeda. File yang sudah ada tidak ditimpa; pastikan berisi `SAFAR_HOST=safargold.com`, `ORIGIN`, `BETTER_AUTH_URL`, `BETTER_AUTH_SECRET`, `SAFAR_POSTGRES_PASSWORD` dan `SAFAR_APP_PASSWORD`. Kedua password PostgreSQL wajib 32–128 karakter huruf ASCII, angka, `_` atau `-`. Jangan commit atau mencatat nilai rahasia di log. `DATABASE_URL` dibentuk oleh Compose dan menunjuk database Safar internal.
 - Postgres hanya memakai `POSTGRES_PASSWORD` saat volume baru diinisialisasi; mengubah nilai di file setelah database dibuat tidak mengubah password yang tersimpan. Perubahan password memerlukan prosedur rotasi database tersendiri.
 - Backup database dan file di luar VPS, dengan uji restore, serta prosedur rollback sebelum cutover. Ikuti dan lengkapi [panduan backup dan restore](backup-restore.md) untuk lingkungan produksi.
-- `node scripts/backup-restore-drill.mjs` dapat menguji skema, data, dan arsip video sintetis di container terisolasi; hasilnya tidak menggantikan uji backup produksi atau volume video sebenarnya.
+- `node scripts/backup-restore-drill.mjs` menguji backup dan restore di container terisolasi dengan data sintetis: seluruh migrasi dan skema, berat dan stok, foto, nota, arsip video, serta setiap baris data transaksi dan bukti (pembayaran beserta riwayatnya, persetujuan dan akad beserta tanda tangan, riwayat izin WhatsApp, foto bukti pemeriksaan, pemakaian alat). Hasilnya tidak menggantikan uji backup produksi atau volume video sebenarnya.
 - Foto barang disimpan di PostgreSQL dan termasuk dalam backup database. Pastikan kapasitas, retensi, perlindungan metadata foto, dan restore telah ditetapkan sebelum penggunaan produksi. Aplikasi membatasi foto JPEG/PNG hingga 1 MiB.
 - Salinan nota sementara juga disimpan dalam PostgreSQL dan termasuk backup database; tentukan hak akses, retensi, perlindungan metadata, kapasitas dan uji restore sebelum produksi. Berkas JPEG/PNG/PDF dibatasi 1 MiB; pemeriksaan tanda awal tidak memindai malware.
 - Video TV disimpan dalam volume `safar_video_data` dan metadata/publikasi dalam PostgreSQL. Backup dan restore keduanya secara terkoordinasi ke lingkungan terisolasi; volume bukan backup. Siapkan pemantauan ruang, retensi dan penanganan file yatim sebelum produksi. Batas unggahan MP4 saat ini 50 MiB, dan `BODY_SIZE_LIMIT=51M` berlaku untuk aplikasi secara keseluruhan; tinjau perlindungan request serta kapasitas server/reverse proxy sebelum deploy.
@@ -44,6 +44,19 @@ unset SAFAR_ADMIN_PASSWORD
 ```
 
 Ganti nama dan email dengan identitas admin yang benar. Perintah memerlukan akses ke terminal VPS dan konfigurasi runtime yang sudah siap; akun belum dibuat otomatis.
+
+## Setelah deploy pertama
+
+Urutan menyiapkan toko setelah admin pertama dapat masuk. Semua langkah dilakukan admin dari aplikasi kecuali yang disebut lain; daftar hal yang masih ditunggu dari Safar ada di [daftar periksa grand opening](daftar-periksa-grand-opening.md).
+
+1. **Akun.** Di Administrasi → Pengguna, buat akun CS dan Finance untuk setiap petugas, satu akun Kios untuk tablet kios, dan satu akun Tablet pelanggan untuk setiap meja.
+2. **Naskah persetujuan.** Di Pengelolaan → Naskah persetujuan, tetapkan tiga naskah resmi dari Safar: persetujuan pemeriksaan barang, akad jual beli, dan pernyataan asal barang. Tanpa akad (dan pernyataan asal barang untuk pelanggan yang menjual), pengajuan rincian ke Finance tertahan.
+3. **Meja dan tablet.** Di Administrasi → Meja & tablet, daftarkan setiap meja pelayanan dan pasang akun Tablet pelanggan di mejanya. Tablet masuk sekali dengan akunnya, lalu menunggu di meja tersebut. Setiap CS memilih mejanya di dashboard.
+4. **Alat uji dan kamera.** Di Meja & tablet → Alat uji, daftarkan timbangan, timbangan air dan XRF. Alamat server dan nama kamera diisi hanya untuk alat yang berkamera, setelah mini PC kamera dipasang menurut [`deploy/kamera/README.md`](../deploy/kamera/README.md) dan DNS `kamera.safargold.com` disiapkan. Uji tayangan lebih dulu di `/uji-kamera` sesuai [panduan uji coba kamera](uji-coba-kamera-alat.md).
+5. **Harga.** Isi `METALPRICE_API_KEY` dan `FIRECRAWL_API_KEY` di `.env.production` di VPS (lihat Kebutuhan VPS di atas), lalu buat ulang container `app`. Harga acuan Safar tetap diterbitkan manual oleh admin di Pengelolaan → Harga acuan.
+6. **TV dan video.** Buka `/tv` di browser TV antrean dan aktifkan suara. Unggah dan terbitkan video di Media → Video TV; TV portrait membuka `/tv/video`.
+7. **Kios.** Di tablet kios, masuk di `/login` dengan akun Kios; kios terbuka di `/kios`.
+8. **Uji perangkat.** Jalankan dan catat [uji perangkat toko](device-acceptance.md) dengan data contoh sebelum melayani pelanggan.
 
 ## Rollback
 

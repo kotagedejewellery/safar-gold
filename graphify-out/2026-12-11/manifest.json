@@ -210,9 +210,9 @@
     "semantic_hash": ""
   },
   "src/lib/server/graphql.ts": {
-    "mtime": 1796963943.4173458,
-    "seen": 1796964536.7786403,
-    "ast_hash": "239edc43ffa6973524ebfaf024a86989",
+    "mtime": 1796972035.352372,
+    "seen": 1796972671.5320294,
+    "ast_hash": "47fedde54f423fb3977d4c8c236e634d",
     "semantic_hash": ""
   },
   "src/lib/server/queue.test.ts": {
@@ -222,9 +222,9 @@
     "semantic_hash": ""
   },
   "src/lib/server/queue.ts": {
-    "mtime": 1796963947.5112522,
-    "seen": 1796964536.7787552,
-    "ast_hash": "afb13a5c3995c0bb2a341363e03a6fa6",
+    "mtime": 1796971585.428779,
+    "seen": 1796972671.5320857,
+    "ast_hash": "4cb80b877b157a4db193740d2d449415",
     "semantic_hash": ""
   },
   "src/routes/+layout.svelte": {
@@ -252,9 +252,9 @@
     "semantic_hash": ""
   },
   "SAFAR-STATUS.md": {
-    "mtime": 1796964548.5378916,
-    "seen": 1796971376.5086303,
-    "ast_hash": "2dfea0bfd50fa190747fedc39478e5c4",
+    "mtime": 1796973560.6088316,
+    "seen": 1796973584.6414843,
+    "ast_hash": "7ac58b0c7b0089483ae218770df4cbba",
     "semantic_hash": ""
   },
   "compose.local.yml": {
@@ -300,9 +300,9 @@
     "semantic_hash": ""
   },
   "docs/deployment.md": {
-    "mtime": 1796866855.8030624,
-    "seen": 1796866876.1101022,
-    "ast_hash": "fa6a85f2c4fc275609cedede648f0780",
+    "mtime": 1796973511.930662,
+    "seen": 1796973584.6415288,
+    "ast_hash": "fc995e0e92b52f622f4165485ad898d7",
     "semantic_hash": ""
   },
   "src/routes/admin/+layout.server.ts": {
@@ -342,9 +342,9 @@
     "semantic_hash": ""
   },
   "src/lib/server/graphql.queue.test.ts": {
-    "mtime": 1796964016.3422053,
-    "seen": 1796964536.7786322,
-    "ast_hash": "87ad9cdd89fcd4cf322a1830deb9f573",
+    "mtime": 1796972035.4843853,
+    "seen": 1796972671.5320237,
+    "ast_hash": "5804c7540e576e998d05ababc92fc4d0",
     "semantic_hash": ""
   },
   "src/routes/admin/antrean/+page.server.ts": {
@@ -354,9 +354,9 @@
     "semantic_hash": ""
   },
   "src/routes/admin/antrean/+page.svelte": {
-    "mtime": 1796962488.2787888,
-    "seen": 1796963158.9812233,
-    "ast_hash": "ad88283a5f5efddf1e9a69f71cfcc70e",
+    "mtime": 1796971627.5404983,
+    "seen": 1796972671.5321648,
+    "ast_hash": "9816facd6bdfdd3963df85fc2923ad3c",
     "semantic_hash": ""
   },
   "migrations/003_queue_calls.sql": {
@@ -462,9 +462,9 @@
     "semantic_hash": ""
   },
   "src/lib/server/service-desks.ts": {
-    "mtime": 1796963943.4173458,
-    "seen": 1796964536.7787943,
-    "ast_hash": "d4edd05ffa426a34d46967e2e3ab32af",
+    "mtime": 1796971585.428779,
+    "seen": 1796972671.5320938,
+    "ast_hash": "a51b4d5b4df112b48aad107f5f79804d",
     "semantic_hash": ""
   },
   "src/routes/admin/antrean/DeskAssignment.svelte": {
@@ -1032,9 +1032,9 @@
     "semantic_hash": ""
   },
   "scripts/backup-restore-drill.mjs": {
-    "mtime": 1796790772.0187416,
-    "seen": 1796791020.486111,
-    "ast_hash": "2e3a507a49ef1c6c154ace5c4a3ce2b7",
+    "mtime": 1796973195.5054462,
+    "seen": 1796973584.6405962,
+    "ast_hash": "93b768e6962cb584c844c8919c2bfbc7",
     "semantic_hash": ""
   },
   "specs/transaction-foundation-v1.md": {
@@ -1410,21 +1410,21 @@
     "semantic_hash": ""
   },
   "scripts/test-cs-desk-ui.mjs": {
-    "mtime": 1796963992.6642911,
-    "seen": 1796964536.7783706,
-    "ast_hash": "71ae0d922da1f39588f180dc128ad760",
+    "mtime": 1796972340.2498267,
+    "seen": 1796972671.5318725,
+    "ast_hash": "fe597c69e484b6b2e1b9845b01f225cc",
     "semantic_hash": ""
   },
   "src/lib/server/queue-desk.test.ts": {
-    "mtime": 1796952109.1982286,
-    "seen": 1796952863.38926,
-    "ast_hash": "135e206e3c62d0ca41fb15472718ae6c",
+    "mtime": 1796972222.5022812,
+    "seen": 1796972671.532078,
+    "ast_hash": "962229d30f53d45fffed033232828960",
     "semantic_hash": ""
   },
   "src/routes/admin/CSDesk.svelte": {
-    "mtime": 1796963976.8457196,
-    "seen": 1796964536.7789016,
-    "ast_hash": "37cf3782ffa611e77423d4f60fe1502c",
+    "mtime": 1796971617.7318137,
+    "seen": 1796972671.532146,
+    "ast_hash": "343e288c8b2e4fb07ec09790ca5032c7",
     "semantic_hash": ""
   },
   "src/lib/customer-format.ts": {
@@ -2241,6 +2241,12 @@
     "mtime": 1796963917.2412004,
     "seen": 1796964536.778312,
     "ast_hash": "9274d13c092ab4491af4bee30d272b65",
+    "semantic_hash": ""
+  },
+  "docs/daftar-periksa-grand-opening.md": {
+    "mtime": 1796973550.821529,
+    "seen": 1796973584.641525,
+    "ast_hash": "752f1f4e6edb7e1455ca1e3fe5453996",
     "semantic_hash": ""
   }
 }

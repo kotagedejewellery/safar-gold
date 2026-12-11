@@ -84,8 +84,9 @@ try {
 	runTablet('wait', '--text', label);
 	text = tabletText();
 	if (!text.includes(desk) || !text.includes('Tahap pelayanan')) throw new Error(`Tablet does not show the service: ${text}`);
-	// The service is the first thing the customer reads: the stage sentence for a fresh session.
-	if (!text.includes('Selamat datang di layanan perhiasan')) throw new Error(`Tablet stage sentence missing: ${text}`);
+	// The service is the first thing the customer reads: what happens now (no repeated welcome) and who serves them.
+	if (!text.includes('CS sedang mencatat keperluan dan barang Anda.') || !text.includes('Hasil pemeriksaan tampil di sini setelah dicatat.')) throw new Error(`Tablet status lines missing: ${text}`);
+	if (/selamat datang di layanan/i.test(text) || !text.includes('Dilayani ')) throw new Error(`Tablet must name the CS and not repeat the welcome: ${text}`);
 
 	// A short network drop keeps the service with a reconnecting mark; a long one hides it; it comes back by itself.
 	runTablet('set', 'offline', 'on');

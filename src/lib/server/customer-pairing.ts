@@ -44,6 +44,8 @@ export async function customerView(pool: Pool, token: string) {
 	if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
 	const result = await pool.query(
 		`SELECT d.ticket_id, d.desk_label, t.lane, t.number, t.service_date::text AS service_date, s.service_stage, ${agreedSql('s')} AS agreed, s.transaction_intent, s.item_count,
+		 -- The CS responsible for the service, named as on the review screen and the signed documents.
+		 (SELECT u.name FROM "user" u WHERE u.id = s.owner_id) AS cs_name,
 		 (SELECT jsonb_build_object('id', r.id, 'item_description', r.item_description, 'action_description', r.action_description, 'body', pub.body, 'decision', decision.decision)
 		  FROM (SELECT * FROM inspection_consent_requests WHERE ticket_id = d.ticket_id ORDER BY sequence DESC LIMIT 1) r
 		  JOIN inspection_consent_publications pub ON pub.id = r.publication_id

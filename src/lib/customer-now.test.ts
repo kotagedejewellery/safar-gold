@@ -1,18 +1,22 @@
 import { expect, it } from 'vitest';
 import { customerNow } from './customer-now';
 
-it('puts a waiting question first and matches the sentence to what is recorded', () => {
-	expect(customerNow('inspection', 2, true, 'perhiasan')).toBe('Mohon jawab pertanyaan di bawah. CS menunggu jawaban Anda.');
-	expect(customerNow(null, 0, false, 'perhiasan')).toBe('CS akan memulai pelayanan sebentar lagi.');
-	expect(customerNow('inspection', 0, false, 'perhiasan')).toBe('CS sedang menyiapkan pemeriksaan barang Anda.');
-	expect(customerNow('inspection', 1, false, 'perhiasan')).toBe('CS sedang memeriksa barang Anda. Hasilnya tampil di bawah setelah dicatat.');
-	expect(customerNow('welcome', 0, false, 'perhiasan')).toBe('Selamat datang di layanan perhiasan. CS sedang mencatat keperluan Anda dan barang yang dibawa; hasil pemeriksaan tampil di layar ini setelah dicatat.');
-	expect(customerNow('welcome', 0, false, 'lm')).toBe('Selamat datang di layanan logam mulia. CS sedang mencatat keperluan Anda; rincian dan nilainya tampil di layar ini untuk Anda setujui.');
-	expect(customerNow('welcome', 0, true, 'lm')).toBe('Mohon jawab pertanyaan di bawah. CS menunggu jawaban Anda.');
-	expect(customerNow('validation', 1, false, 'perhiasan')).toBe('CS sedang memeriksa ulang barang untuk memastikan hasilnya.');
-	expect(customerNow('review', 1, false, 'perhiasan')).toBe('Silakan tinjau informasi di layar ini bersama CS sebelum melanjutkan.');
-	expect(customerNow('agreement', 1, false, 'perhiasan')).toBe('Persetujuan Anda sudah tercatat. Mohon tunggu, CS sedang memproses pembayaran.');
-	expect(customerNow('done', 1, false, 'perhiasan')).toBe('Pelayanan selesai. Terima kasih.');
+it('puts a waiting question first and matches the lines to what is recorded, without a welcome', () => {
+	const ask = { title: 'Mohon jawab pertanyaan di bawah.', detail: 'CS menunggu jawaban Anda.', ask: true };
+	const say = (title: string, detail: string | null = null) => ({ title, detail, ask: false });
+	expect(customerNow('inspection', 2, true, 'perhiasan')).toEqual(ask);
+	expect(customerNow('welcome', 0, true, 'lm')).toEqual(ask);
+	expect(customerNow(null, 0, false, 'perhiasan')).toEqual(say('CS akan memulai pelayanan sebentar lagi.'));
+	expect(customerNow('welcome', 0, false, 'lm')).toEqual(say('CS sedang mencatat keperluan Anda.', 'Rincian dan nilainya tampil di sini untuk Anda setujui.'));
+	expect(customerNow('welcome', 0, false, 'perhiasan')).toEqual(say('CS sedang mencatat keperluan dan barang Anda.', 'Hasil pemeriksaan tampil di sini setelah dicatat.'));
+	expect(customerNow('inspection', 0, false, 'perhiasan')).toEqual(say('CS sedang menyiapkan pemeriksaan barang Anda.'));
+	expect(customerNow('inspection', 1, false, 'perhiasan')).toEqual(say('CS sedang memeriksa barang Anda.', 'Hasilnya tampil di bawah setelah dicatat.'));
+	expect(customerNow('validation', 1, false, 'perhiasan')).toEqual(say('CS sedang memeriksa ulang barang Anda.', 'Untuk memastikan hasilnya.'));
+	expect(customerNow('review', 1, false, 'perhiasan')).toEqual(say('Silakan tinjau informasi di layar ini bersama CS.', 'Sebelum melanjutkan.'));
+	expect(customerNow('agreement', 1, false, 'perhiasan')).toEqual(say('Persetujuan Anda sudah tercatat.', 'Mohon tunggu, CS sedang memproses pembayaran.'));
+	expect(customerNow('done', 1, false, 'perhiasan')).toEqual(say('Pelayanan selesai.', 'Terima kasih.'));
+	for (const stage of ['welcome', 'inspection', 'validation', 'review', 'agreement', 'done'] as const)
+		for (const lane of ['lm', 'perhiasan']) expect(customerNow(stage, 1, false, lane).title).not.toMatch(/selamat datang/i);
 });
 
 it('shows Persetujuan and Selesai over the stored stage', async () => {

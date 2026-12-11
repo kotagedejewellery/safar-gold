@@ -53,6 +53,12 @@ describe.skipIf(!local)('customer confirmation on the desk tablet', () => {
 			expect(view.customer_confirmation.nik_masked).not.toContain('3401234567890012');
 			expect(JSON.stringify(view)).not.toContain('3401234567890012');
 			expect((await customerView(authPool, otherToken)).customer_confirmation).toBeNull();
+			// The tablet names the CS responsible for the session (as on the review screen and the signed documents).
+			expect(view.cs_name).toBe('Confirmation Test');
+			await authPool.query('UPDATE service_sessions SET owner_id = $2 WHERE ticket_id = $1', [tickets[1], other]);
+			expect((await customerView(authPool, otherToken)).cs_name).toBe('Confirmation Test');
+			await authPool.query('UPDATE "user" SET name = $2 WHERE id = $1', [other, 'Confirmation Other']);
+			expect((await customerView(authPool, otherToken)).cs_name).toBe('Confirmation Other');
 
 			// Only the tablet showing the request may answer, and only with a valid combination.
 			await expect(answerCustomerConfirmation(authPool, otherToken, otherTablet, requests[0], 'correct', 'yes')).rejects.toThrow();
