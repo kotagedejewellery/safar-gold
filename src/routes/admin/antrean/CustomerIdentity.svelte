@@ -10,6 +10,8 @@
 	let { ticketId, onDirtyChange, onNameChange, open, onConfirmationRequested }: { ticketId: string; onDirtyChange: (dirty: boolean) => void; onNameChange?: (name: string) => void; open: (ticketId: string) => void; onConfirmationRequested?: () => void } = $props();
 	let visits = $state<Visit[] | null>(null), moreVisits = $state(false);
 	let previousWhatsapp = $state<{ consent: boolean; recorded_at: string; service_date: string } | null>(null);
+	type ConsentEntry = { consent: boolean | null; recorded_at: string; recorded_by: string; wording_version: string | null; on_tablet: boolean };
+	let history = $state<ConsentEntry[]>([]);
 	// consent: 'yes' | 'no' | '' (not asked yet). Name and phone are mandatory when saving.
 	let name = $state(''), phone = $state(''), nik = $state(''), consent = $state(''), consentAt = $state<string | null>(null);
 	let version = $state<number | null>(null), busy = $state(false), message = $state('');
@@ -31,11 +33,19 @@
 			const data = await response.json();
 			name = data.name ?? ''; phone = data.phone ?? ''; nik = data.nik ?? ''; version = data.version;
 			consent = data.whatsapp_consent === true ? 'yes' : data.whatsapp_consent === false ? 'no' : ''; consentAt = data.whatsapp_consent_at;
-			saved = { name, phone, nik, consent };
+			saved = { name, phone, nik, consent }; history = data.whatsapp_history ?? [];
 			void loadVisits();
 		} catch { version = null; name = ''; phone = ''; nik = ''; message = 'Data pelanggan tidak dapat dimuat. Periksa koneksi atau akses sesi, lalu coba lagi.'; }
 		finally { busy = false; }
 	}
+	// Only the consent history is refreshed (after a save, or when the CS opens it), so unsaved input is kept.
+	async function loadHistory() {
+		try {
+			const response = await fetch(url, { cache: 'no-store' });
+			if (response.ok) history = (await response.json()).whatsapp_history ?? [];
+		} catch { /* the last loaded history stays on screen */ }
+	}
+	const answerLabel = (value: boolean | null) => value === true ? 'Bersedia' : value === false ? 'Tidak bersedia' : 'Kembali ke belum ditanyakan';
 	// Saved from the tab's save bar: 'skipped' when nothing changed, 'failed' with the reason shown in this section.
 	export async function save(): Promise<'saved' | 'skipped' | 'failed'> {
 		if (busy) return 'failed';
@@ -50,7 +60,7 @@
 			version = (await response.json()).version;
 			if (consent !== saved.consent) consentAt = consent ? new Date().toISOString() : null;
 			name = name.trim(); phone = phone.trim(); saved = { name, phone, nik, consent };
-			void loadVisits();
+			void loadVisits(); void loadHistory();
 			return 'saved';
 		} catch { message = 'Profil pelanggan belum dapat dipastikan tersimpan atau data telah berubah. Muat ulang dan periksa sebelum menyimpan kembali.'; return 'failed'; }
 		finally { busy = false; }
@@ -131,6 +141,12 @@
 			<div class="choices"><label><input type="radio" bind:group={consent} value="yes" /> Bersedia</label><label><input type="radio" bind:group={consent} value="no" /> Tidak bersedia</label><label><input type="radio" bind:group={consent} value="" /> Belum ditanyakan</label></div>
 			{#if previousWhatsapp}<p class="previous">Jawaban pada kunjungan sebelumnya ({previousWhatsapp.service_date}): <strong>{previousWhatsapp.consent ? 'Bersedia' : 'Tidak bersedia'}</strong>. Tetap tanyakan dan catat jawaban untuk kunjungan ini.</p>{/if}
 			{#if consentAt && consent === saved.consent && consent}<p class="recorded">Dicatat {recordedAt(consentAt)}</p>{/if}
+			{#if history.length}
+				<details class="history" ontoggle={(event) => { if ((event.currentTarget as HTMLDetailsElement).open) void loadHistory(); }}>
+					<summary>Riwayat jawaban sesi ini ({history.length}{history.length === 20 ? ' terbaru' : ''})</summary>
+					<ol>{#each history as entry, index (index)}<li><strong>{answerLabel(entry.consent)}</strong><span>{recordedAt(entry.recorded_at)}</span><span>{entry.on_tablet ? 'Dijawab pelanggan di tablet' : `Dicatat ${entry.recorded_by}`}{entry.wording_version ? `, kalimat versi ${entry.wording_version}` : ''}</span></li>{/each}</ol>
+				</details>
+			{/if}
 		</fieldset>
 	</form>
 		<div class="tablet-confirm" aria-live="polite">
@@ -155,6 +171,12 @@
 	.badge.warn { background: #f8e2c2; color: #7a4b06; } .req { color: #7a4b06; font-size: .8rem; font-weight: 600; }
 	.consent { display: grid; gap: 8px; margin: 0; padding: 14px 16px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; } .consent legend { padding: 0 4px; font-weight: 700; } .consent p { margin: 0; font-size: .875rem; }
 	.choices { display: flex; flex-wrap: wrap; gap: 8px 20px; } .choices label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; } .choices input { width: 20px; min-height: 0; height: 20px; accent-color: #c89116; } .recorded { color: #526070; } .consent .previous { color: #3f4b5a; }
+	.history summary { min-height: 44px; padding: 12px 0; box-sizing: border-box; color: #182332; font-size: .875rem; font-weight: 650; cursor: pointer; }
+	.history summary:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; border-radius: 4px; }
+	.history ol { margin: 0; padding: 0; list-style: none; }
+	.history li { display: grid; grid-template-columns: minmax(8rem, auto) minmax(9rem, auto) minmax(0, 1fr); gap: 4px 12px; padding: 6px 0; border-top: 1px dashed #e9e1d2; color: #526070; font-size: .85rem; }
+	.history li strong { color: #182332; }
+	@media (max-width: 600px) { .history li { grid-template-columns: 1fr; } }
 	.consent blockquote { margin: 0; padding: 10px 14px; border-radius: 8px; background: #f7f1e3; color: #182332; font-size: .95rem; line-height: 1.5; }
 	.cancelled { color: #8e1e1e; font-weight: 700; }
 	.badge { padding: 3px 10px; border-radius: 99px; background: #f6e7b4; color: #5c4208; font-size: .78rem; font-weight: 700; }

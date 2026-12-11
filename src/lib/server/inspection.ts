@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 import { advanceStage } from './service-stage';
 import { validPurity } from '../purity';
 import { refuseWhenPaid } from './payment-lock';
+import { releaseOnRecord } from './inspection-devices';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export type InspectionInput = { id: string; itemId: string; phase: string; kind: string; status: string; note: string; weight_grams?: string | null; customer_result?: string | null; purity_percent?: string | null };
@@ -88,6 +89,8 @@ export async function addInspectionNote(pool: Pool, ticketId: string, actorId: s
 	if (!result.rows.length) throw new Error('Inspection unavailable');
 	const { created, ...saved } = result.rows[0];
 	if (created) await advanceStage(client, ticketId, actorId, phase === 'validation' ? 'validation' : 'inspection');
+	// A recorded result frees the shared device this CS reserved for the same item, phase and kind.
+	if (status === 'recorded') await releaseOnRecord(client, actorId, ticketId, itemId, phase, kind);
 	await client.query('COMMIT');
 	return saved;
 	} catch (error) { await client.query('ROLLBACK'); throw error; }

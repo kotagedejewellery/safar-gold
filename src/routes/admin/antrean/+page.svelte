@@ -113,6 +113,7 @@
 	provideSessionReadonly(() => Boolean(selected?.cancelled_at || selected?.completed_at));
 	provideSessionCompleted((completedAt) => {
 		if (selected) selected = { ...selected, completed_at: completedAt };
+		stageRevision++; // the stage strip shows Selesai at once
 		void loadSessions(sessionCursors); void refresh();
 	});
 	const cancelledAt = (value: string) => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));

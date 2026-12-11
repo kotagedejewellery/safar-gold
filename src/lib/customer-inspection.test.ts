@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { inspectionComparison, inspectionValue, type CustomerInspection } from './customer-inspection';
+import { checkStatus, inspectionComparison, inspectionValue, type CustomerInspection } from './customer-inspection';
 
 describe('customer inspection comparison', () => {
 	it('pairs the recorded phases by kind and distinguishes missing and pending results', () => {
@@ -17,5 +17,23 @@ describe('customer inspection comparison', () => {
 		expect(rows[1].initial?.customer_result).toBe('Hasil awal');
 		expect(inspectionValue(rows[1].validation)).toBe('Tertunda');
 		expect(inspectionComparison([])).toEqual([]);
+	});
+});
+
+describe('check status for the tablet cards', () => {
+	it('follows the latest step of each check', () => {
+		const base = { weight_grams: null, purity_percent: null, customer_result: null };
+		const inspections: CustomerInspection[] = [
+			{ ...base, phase: 'initial', kind: 'weight', status: 'recorded' },
+			{ ...base, phase: 'initial', kind: 'xrf', status: 'recorded' },
+			{ ...base, phase: 'validation', kind: 'xrf', status: 'pending' },
+			{ ...base, phase: 'initial', kind: 'water', status: 'recorded' },
+			{ ...base, phase: 'validation', kind: 'water', status: 'recorded' }
+		];
+		expect(checkStatus(inspections, 'magnet')).toBe('none');
+		expect(checkStatus(inspections, 'weight')).toBe('recorded');
+		expect(checkStatus(inspections, 'xrf')).toBe('active');
+		expect(checkStatus(inspections, 'water')).toBe('validated');
+		expect(checkStatus([{ ...base, phase: 'initial', kind: 'magnet', status: 'pending' }], 'magnet')).toBe('active');
 	});
 });

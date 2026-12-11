@@ -814,10 +814,10 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect((await graphql(pendingQuery, {}, owner)).data.myPendingInspections.inspections).toContainEqual({ id: pendingId, ticket_id: ticketId, phase: 'validation', kind: 'xrf' });
 		const view = await customerView(authPool, token);
 		expect(await (await state(tablet)).json()).toEqual(view);
-		expect(view.items).toEqual([{ description: 'Cincin pelanggan', inspections: [
-			{ phase: 'initial', kind: 'weight', status: 'recorded', weight_grams: '1.1234567890123456789', purity_percent: null, customer_result: null },
-			{ phase: 'initial', kind: 'xrf', status: 'recorded', weight_grams: null, purity_percent: '75.1234567890123456789', customer_result: 'Hasil XRF' },
-			{ phase: 'validation', kind: 'xrf', status: 'pending', weight_grams: null, purity_percent: null, customer_result: null }
+		expect(view.items).toEqual([{ description: 'Cincin pelanggan', photos: [], inspections: [
+			{ phase: 'initial', kind: 'weight', status: 'recorded', weight_grams: '1.1234567890123456789', purity_percent: null, customer_result: null, photo_id: null, photo_source: null },
+			{ phase: 'initial', kind: 'xrf', status: 'recorded', weight_grams: null, purity_percent: '75.1234567890123456789', customer_result: 'Hasil XRF', photo_id: null, photo_source: null },
+			{ phase: 'validation', kind: 'xrf', status: 'pending', weight_grams: null, purity_percent: null, customer_result: null, photo_id: null, photo_source: null }
 		] }]);
 		expect(JSON.stringify(view)).not.toContain('rahasia');
 		expect(Object.keys(view.draft_order)).toEqual(['intent']);
@@ -838,7 +838,7 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		await callTicket(authPool, nextTicket, ownerId);
 		await graphql(open, { ticketId: nextTicket }, owner);
 		await addServiceItem(authPool, nextTicket, ownerId, randomUUID(), 'Barang pelanggan berikutnya');
-		expect((await customerView(authPool, token)).items).toEqual([{ description: 'Barang pelanggan berikutnya', inspections: [] }]);
+		expect((await customerView(authPool, token)).items).toEqual([{ description: 'Barang pelanggan berikutnya', photos: [], inspections: [] }]);
 		expect((await graphql(deskOf, { ticketId }, owner)).data.activeDesk).toBeNull();
 		// Reopening the earlier session does not move the desk; placing it explicitly does.
 		await graphql(open, { ticketId }, owner);

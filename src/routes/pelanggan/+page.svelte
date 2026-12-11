@@ -4,15 +4,18 @@
 	import QueueIcon from '#lib/QueueIcon.svelte';
 	import PasswordInput from '#lib/PasswordInput.svelte';
 	import SignaturePad from '#lib/SignaturePad.svelte';
-	import { inspectionComparison, inspectionValue, type CustomerInspection } from '../../lib/customer-inspection';
-	import { serviceStages, type ServiceStage } from '../../lib/service-stage';
+	import CameraStream from '#lib/CameraStream.svelte';
+	import { checkKinds, checkStatus, inspectionComparison, inspectionValue, type CheckStatus, type CustomerInspection } from '../../lib/customer-inspection';
+	import { displayStage, displayStages, type DisplayStage, type ServiceStage } from '../../lib/service-stage';
 	import { watchCustomerSession } from '../../lib/customer-session-refresh';
 	import { customerNow } from '../../lib/customer-now';
 	import type { ActionData, PageData } from './$types';
 	let { data, form }: { data: PageData; form: ActionData } = $props();
-	type Item = { description: string; inspections: CustomerInspection[] };
-	type View = { desk_label: string; lane: string; number: number; service_date: string; service_stage: ServiceStage | null; transaction_intent: 'customer_buys' | 'customer_sells' | null; item_count: number | null; items: Item[]; draft_order: { intent: 'customer_buys' | 'customer_sells' | null } | null; inspection_consent_request: { id: string; item_description: string; action_description: string; body: string; decision: 'agree' | 'decline' | null } | null; customer_confirmation: Confirmation; sale_agreement: Agreement | null };
-	type Agreement = { id: string; intent: 'customer_buys' | 'customer_sells'; version: number; total_rupiah: string; items: { description: string; amount_rupiah: string; inspections: CustomerInspection[] }[]; akad: string; declaration: string | null; decision: 'agree' | 'decline' | null };
+	type Item = { description: string; photos: string[]; inspections: CustomerInspection[] };
+	type View = { desk_label: string; lane: string; number: number; service_date: string; service_stage: ServiceStage | null; agreed: boolean; transaction_intent: 'customer_buys' | 'customer_sells' | null; item_count: number | null; items: Item[]; draft_order: { intent: 'customer_buys' | 'customer_sells' | null } | null; inspection_consent_request: { id: string; item_description: string; action_description: string; body: string; decision: 'agree' | 'decline' | null } | null; customer_confirmation: Confirmation; sale_agreement: Agreement | null; device: Device | null };
+	// The shared device in use for this service: which item and check, and its live camera while the camera is ready.
+	type Device = { item_index: number; phase: string; kind: 'weight' | 'water' | 'xrf'; label: string; camera: 'off' | 'checking' | 'ready' | 'none'; stream: { url: string; name: string; token: string } | null };
+	type Agreement = { id: string; intent: 'customer_buys' | 'customer_sells'; version: number; total_rupiah: string; items: { description: string; amount_rupiah: string; inspections: CustomerInspection[] }[]; akad: string; declaration: string | null; decision: 'agree' | 'decline' | null; payout: { bank: string; account: string; name: string } | null };
 	type Confirmation = { id: string; status: 'open'; name: string; phone: string; nik_masked: string | null; wording: string } | { id: string; status: 'answered'; identity_correct: boolean; whatsapp_consent: boolean | null } | null;
 	type Review = { ticket_id: string; lane: string; number: number; cs_name: string; reviewed: boolean };
 	// The tablet shows the service placed at its desk; with none, the review request for the service just completed there.
@@ -27,7 +30,7 @@
 	let reconnecting = $state(false);
 	function ticketNumber(lane: string, number: number) { return `${lane === 'lm' ? 'LM' : 'P'}-${String(number).padStart(3, '0')}`; }
 	const kind = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
-	const stageKeys = Object.keys(serviceStages) as ServiceStage[];
+	const stageKeys = Object.keys(displayStages) as DisplayStage[];
 	const dateFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 	function longDate(value: string) {
 		const date = new Date(`${String(value).slice(0, 10)}T00:00:00Z`);
@@ -36,7 +39,9 @@
 	// The customer's choices on the identity card; they reset when the CS sends a new request.
 	let identityChoice = $state(''), whatsappChoice = $state(''), choiceFor = $state('');
 	$effect(() => { const id = view?.customer_confirmation?.id ?? ''; if (id !== choiceFor) { choiceFor = id; identityChoice = ''; whatsappChoice = ''; } });
-	const stageIndex = $derived(view?.service_stage ? stageKeys.indexOf(view.service_stage) : -1);
+	// The tablet shows an active service only, so Selesai never lights here: completing it opens the review screen.
+	const stage = $derived(view ? displayStage(view.service_stage, view.agreed, false) : null);
+	const stageIndex = $derived(stage ? stageKeys.indexOf(stage) : -1);
 	const centered = $derived(verifying || offline || !view);
 	// Only what still waits for the customer sits at the top; answers already given become one compact line further down.
 	const openConfirmation = $derived(view?.customer_confirmation?.status === 'open' ? view.customer_confirmation : null);
@@ -61,7 +66,7 @@
 	}
 	// Questions carry personal data and need the server: they wait while the tablet reconnects.
 	const waiting = $derived(Boolean(openConfirmation || openConsent || openAgreement) && !reconnecting);
-	const now = $derived(view ? customerNow(view.service_stage, view.items.length, Boolean(openConfirmation || openConsent || openAgreement)) : '');
+	const now = $derived(view ? customerNow(stage, view.items.length, Boolean(openConfirmation || openConsent || openAgreement), view.lane) : '');
 	const showService = $derived(!verifying && !offline && Boolean(view));
 	function countNote(recorded: number, declared: number) { return recorded === 0 ? 'Belum ada yang dicatat CS' : recorded === declared ? 'Semua sudah dicatat CS' : `${recorded} sudah dicatat CS`; }
 	// A result reads as one line: the first check, then the re-check when there is one.
@@ -71,6 +76,27 @@
 		const value = inspectionValue(inspection);
 		return value === 'Dicatat' ? (inspection.customer_result ?? value) : value;
 	}
+	const statusText: Record<CheckStatus, string> = { none: 'Belum', active: 'Sedang diperiksa', recorded: 'Tercatat', validated: 'Divalidasi' };
+	// A check is under way while a pending note is open or the CS holds a shared device for it.
+	const device = $derived(view?.device ?? null);
+	const deviceItem = $derived(device ? view?.items[device.item_index] ?? null : null);
+	function statusOf(item: Item, index: number, k: CustomerInspection['kind']): CheckStatus {
+		return device && device.item_index === index && device.kind === k ? 'active' : checkStatus(item.inspections, k);
+	}
+	// The check under way, if any, named in one line above the items.
+	const active = $derived(device && deviceItem ? `${kind[device.kind]} · ${deviceItem.description}`
+		: view?.items.flatMap((item) => checkKinds.filter((k) => checkStatus(item.inspections, k) === 'active').map((k) => `${kind[k]} · ${item.description}`))[0] ?? null);
+	// Selling shows all four checks with their status; buying (no checks required) shows only what was recorded.
+	const allChecks = $derived(view?.transaction_intent !== 'customer_buys');
+	// The evidence photo of a check: the re-check's when there is one, otherwise the first check's.
+	function evidenceOf(inspections: CustomerInspection[], k: CustomerInspection['kind']) {
+		const entry = (['validation', 'initial'] as const).map((phase) => inspections.find((check) => check.kind === k && check.phase === phase)).find((check) => check?.photo_id);
+		return entry?.photo_id ? { id: entry.photo_id, label: entry.photo_source === 'camera' ? 'Foto kamera alat' : 'Foto unggahan CS' } : null;
+	}
+	// Photos open large in a dialog; the tablet fetches them only for the service placed at its desk.
+	let photoDialog: HTMLDialogElement;
+	let shown = $state<{ id: string; label: string } | null>(null);
+	function openPhoto(id: string, label: string) { shown = { id, label }; photoDialog.showModal(); }
 	function notes(inspection: CustomerInspection | undefined) { return inspection?.status === 'recorded' && inspectionValue(inspection) !== 'Dicatat' ? inspection.customer_result : null; }
 	// Staff sign the tablet out on the device with the tablet account password; customers cannot by a tap.
 	let staffDialog: HTMLDialogElement;
@@ -113,10 +139,12 @@
 				{#each stageKeys as key, index (key)}
 					<li class:done={index < stageIndex} class:current={index === stageIndex} aria-current={index === stageIndex ? 'step' : undefined}>
 						<span class="marker" aria-hidden="true">{#if index < stageIndex}<svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 7" /></svg>{:else}{index + 1}{/if}</span>
-						<span class="stage-name">{serviceStages[key]}{#if index < stageIndex}<span class="visually-hidden"> (selesai)</span>{:else if index === stageIndex}<span class="visually-hidden"> (tahap saat ini)</span>{/if}</span>
+						<span class="stage-name">{displayStages[key]}{#if index < stageIndex}<span class="visually-hidden"> (selesai)</span>{:else if index === stageIndex}<span class="visually-hidden"> (tahap saat ini)</span>{/if}</span>
 					</li>
 				{/each}
 			</ol>
+			<!-- Phones: six names do not fit under the markers, so one line names the current step (the list above keeps them for screen readers). -->
+			{#if stage}<p class="stage-caption" aria-hidden="true">Tahap {stageIndex + 1} dari {stageKeys.length}: {displayStages[stage]}</p>{/if}
 			<p class="now"><span class="visually-hidden">Saat ini: </span><span role="status">{now}</span>{#if reconnecting}<span class="reconnecting" role="status">Menyambung ulang…</span>{/if}</p>
 		{/if}
 	</header>
@@ -192,6 +220,7 @@
 								{/each}
 							</ul>
 							<p class="grand"><span>{sells ? 'Total yang Safar bayarkan kepada Anda' : 'Total yang Anda bayar'}</span><strong>{rupiah(agreement.total_rupiah)}</strong></p>
+							{#if sells && agreement.payout}<p class="payout"><span>Dibayarkan ke rekening</span><strong>{agreement.payout.bank} {agreement.payout.account}</strong><span class="sub">atas nama {agreement.payout.name}</span></p>{/if}
 							<h4>Akad jual beli</h4>
 							<p class="consent-text">{agreement.akad}</p>
 							{#if form?.agreementMessage}<p class="error" role="alert">{form.agreementMessage}</p>{/if}
@@ -232,11 +261,41 @@
 				</aside>
 				<div class="items">
 					<h2>Barang dan hasil pemeriksaan</h2>
+					{#if active}<p class="active-check"><span class="pulse" aria-hidden="true"></span>Sedang berlangsung: {active}</p>{/if}
+					{#if device && deviceItem && device.camera !== 'off'}
+						<section class="live" aria-label="Siaran langsung alat uji">
+							<h3>{device.camera === 'ready' ? 'Siaran langsung' : 'Kamera alat'}: {device.label} · {deviceItem.description}</h3>
+							{#if device.camera === 'ready' && device.stream}
+								<CameraStream address={{ base: device.stream.url, name: device.stream.name, token: device.stream.token }} label={`Siaran langsung ${device.label}`} />
+								<p>Anda melihat layar alat secara langsung selama CS memeriksa barang Anda.</p>
+							{:else if device.camera === 'checking'}<p>Menyiapkan kamera alat…</p>
+							{:else}<p>Pemeriksaan ini berjalan tanpa kamera. Hasilnya tetap dicatat CS dan tampil di bawah.</p>{/if}
+						</section>
+					{/if}
 					{#if view.items.length === 0}<p class="empty">Belum ada barang yang dicatat. Barang Anda tampil di sini setelah dicatat CS.</p>{:else}
 						<ul class="item-list">
-							{#each view.items as item}
+							{#each view.items as item, index}
 								<li><h3>{item.description}</h3>
-									{#if item.inspections.length === 0}<p class="pending">Belum ada hasil pemeriksaan.</p>{:else}
+									{#if item.photos.length}
+										<div class="thumbs">
+											{#each item.photos as id, index (id)}<button type="button" class="thumb" onclick={() => openPhoto(id, `Foto ${item.description} ${index + 1}`)} aria-label={`Perbesar foto ${item.description} ${index + 1}`}><img src="/pelanggan/foto/{id}" alt="" loading="lazy" /></button>{/each}
+										</div>
+									{/if}
+									{#if allChecks}
+										<ul class="checks">
+											{#each checkKinds as k (k)}
+												{@const status = statusOf(item, index, k)}{@const row = inspectionComparison(item.inspections).find((entry) => entry.kind === k)}{@const photo = evidenceOf(item.inspections, k)}
+												<li class="check {status}">
+													<span class="check-head"><span class="check-name">{kind[k]}</span><span class="check-status">{statusText[status]}</span></span>
+													{#if row && status !== 'active' && status !== 'none'}
+														<span class="value">{#if row.initial}{phaseText(row.initial)}{#if row.validation} <span class="arrow" aria-hidden="true">→</span> <span class="recheck">divalidasi {phaseText(row.validation)}</span>{/if}{:else}<span class="recheck">Divalidasi {phaseText(row.validation)}</span>{/if}</span>
+														{#if notes(row.initial)}<span class="result">{notes(row.initial)}</span>{/if}{#if notes(row.validation)}<span class="result">Validasi: {notes(row.validation)}</span>{/if}
+													{/if}
+													{#if photo}<button type="button" class="evidence" onclick={() => openPhoto(photo.id, `${photo.label}: ${kind[k]}, ${item.description}`)}><img src="/pelanggan/foto/{photo.id}" alt="" loading="lazy" /><span>{photo.label}</span></button>{/if}
+												</li>
+											{/each}
+										</ul>
+									{:else if item.inspections.length === 0}<p class="pending">Belum ada hasil pemeriksaan.</p>{:else}
 										<dl class="results">
 											{#each inspectionComparison(item.inspections) as row (row.kind)}
 												{@const note = notes(row.initial)}{@const recheck = notes(row.validation)}
@@ -293,6 +352,10 @@
 	</section>
 </main>
 
+<dialog class="photo-view" bind:this={photoDialog} onclose={() => { shown = null; }} aria-label={shown?.label ?? 'Foto'}>
+	{#if shown}<img src="/pelanggan/foto/{shown.id}" alt={shown.label} />{/if}
+	<form method="dialog"><button>Tutup</button></form>
+</dialog>
 <dialog bind:this={staffDialog} oncancel={(event) => { event.preventDefault(); closeStaff(); }} aria-labelledby="staff-title">
 	<form onsubmit={(event) => { event.preventDefault(); void signOut(); }}>
 		<h2 id="staff-title">Keluar dari tablet</h2>
@@ -429,6 +492,37 @@
 	.item-list > li { padding: 20px 24px; border: 1px solid #e3dccd; border-radius: 14px; background: #fff; }
 	.item-list h3 { margin-bottom: 10px; }
 	.pending { color: #5b6472; }
+	/* The check under way, the item photos and one card per check with its status and evidence photo. */
+	/* Live picture of the device screen while the CS uses it for this service. */
+	.live { margin: 0 0 16px; padding: 16px; border: 1px solid #e0d5c1; border-radius: 16px; background: #fffcf6; }
+	.live h3 { margin: 0 0 12px; }
+	.live p { margin-top: 10px; font-size: 1rem; }
+	.active-check { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 12px 16px; border: 1px solid #e7c77f; border-radius: 12px; background: #fdf6e3; color: #5b430f; font-size: 1.1rem; font-weight: 700; }
+	.pulse { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #c89116; animation: pulse 1.6s ease-in-out infinite; }
+	@keyframes pulse { 50% { opacity: .35; } }
+	.thumbs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
+	button.thumb { min-height: 0; width: 96px; height: 96px; padding: 0; overflow: hidden; border: 1px solid #e3dccd; border-radius: 10px; background: #f6f1e6; }
+	button.thumb:hover { background: #f6f1e6; }
+	.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
+	.checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+	.check { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 14px 16px; border: 1px solid #e3dccd; border-radius: 12px; background: #fffcf6; }
+	.check-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 10px; }
+	.check-name { color: #5b6472; font-size: 1.05rem; font-weight: 700; }
+	.check-status { padding: 2px 10px; border-radius: 999px; background: #eceef1; color: #475467; font-size: .9rem; font-weight: 700; }
+	.check.active { border-color: #e7c77f; } .check.active .check-status { background: #f1e3bd; color: #5b430f; }
+	.check.recorded .check-status { background: #e6ebf2; color: #1f3a5c; }
+	.check.validated .check-status { background: #e2f0e5; color: #1d5b2c; }
+	.check .value { color: #202b3a; font-size: 1.15rem; }
+	button.evidence { display: flex; align-items: center; gap: 10px; justify-self: start; min-height: 0; margin-top: 4px; padding: 6px 12px 6px 6px; border: 1px solid #e3dccd; border-radius: 10px; background: #fff; color: #202b3a; font-size: .95rem; font-weight: 650; }
+	button.evidence:hover { background: #f6f1e6; }
+	.evidence img { width: 64px; height: 48px; border-radius: 6px; object-fit: cover; }
+	.payout { display: grid; gap: 2px; margin: 0; padding: 12px 0 0; color: #202b3a; }
+	.payout strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; } .payout .sub { color: #475467; font-weight: 600; }
+	dialog.photo-view { width: min(960px, calc(100% - 32px)); padding: 16px; }
+	.photo-view img { display: block; width: 100%; max-height: 72vh; object-fit: contain; border-radius: 10px; background: #f6f1e6; }
+	.photo-view form { display: flex; justify-content: flex-end; margin-top: 12px; }
+	.photo-view button { min-height: 56px; }
+	@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
 	.results { display: grid; margin: 0; }
 	.results div { display: grid; grid-template-columns: minmax(110px, 160px) minmax(0, 1fr); gap: 4px 16px; padding: 12px 0; border-top: 1px solid #ebe5d8; }
 	.results dt { color: #5b6472; font-size: 1.05rem; font-weight: 600; }
@@ -447,11 +541,19 @@
 	@keyframes arrive { from { transform: translateY(10px); box-shadow: 0 0 0 rgb(32 43 58 / 0); } }
 	@media (prefers-reduced-motion: reduce) { .consent { animation: none; } }
 	@media (min-width: 1000px) { .service { grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); } }
-	/* Narrow screens: the steps stack their names under the markers so all four fit. */
-	@media (max-width: 760px) {
-		.stages li { flex-direction: column; align-items: center; position: relative; gap: 6px; padding: 0 2px; font-size: .8rem; line-height: 1.25; white-space: normal; text-align: center; }
+	.stage-caption { display: none; }
+	/* Narrower screens: the steps stack their names under the markers so all six fit; phones keep only the markers
+	   and name the current step on one line. */
+	@media (max-width: 1100px) {
+		.stages li { flex-direction: column; align-items: center; position: relative; gap: 6px; padding: 0 2px; font-size: .85rem; line-height: 1.25; white-space: normal; text-align: center; }
 		.stages li:last-child { flex: 1 1 0; }
 		.stages li:not(:last-child)::after { position: absolute; z-index: -1; top: 15px; left: calc(50% + 20px); right: calc(-50% + 20px); margin: 0; min-width: 0; }
+	}
+	@media (max-width: 520px) {
+		.stage-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+		.stage-caption { display: block; max-width: 1180px; margin: 10px auto 0; color: #e7c77f; font-size: .95rem; font-weight: 700; }
+	}
+	@media (max-width: 760px) {
 		.where { flex-basis: 100%; order: 3; margin: 6px 0 0; padding: 0; border: 0; font-size: .95rem; }
 		.bar { flex-wrap: wrap; }
 	}
@@ -464,5 +566,6 @@
 		.item-list > li { padding: 18px 16px; }
 		.facts div { grid-template-columns: 1fr; }
 		.results div { grid-template-columns: 1fr; }
+		.checks { grid-template-columns: 1fr; }
 	}
 </style>

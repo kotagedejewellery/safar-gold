@@ -10,12 +10,18 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 const latestText = (kind: 'akad' | 'declaration') => `(SELECT jsonb_build_object('id', p.id, 'body', p.body) FROM inspection_consent_publications p WHERE p.kind = '${kind}' ORDER BY p.sequence DESC LIMIT 1)`;
 
+// A request to sell carries the payout account the customer saw; it counts only while the session's account is still
+// that one (a changed account must be sent and signed again). Buying has no account.
+export const payoutMatchSql = (r: string, s: string, v: string) => `(${v}.intent <> 'customer_sells' OR (${r}.payout_bank IS NOT DISTINCT FROM ${s}.payout_bank
+	AND ${r}.payout_account_number IS NOT DISTINCT FROM ${s}.payout_account_number AND ${r}.payout_account_name IS NOT DISTINCT FROM ${s}.payout_account_name))`;
+
 // The customer's agreement for the session's CS: the texts in force now and the newest request with its answer.
 export async function saleAgreementState(pool: Pool, ticketId: string, ownerId: string) {
 	if (!uuid.test(ticketId)) throw new Error('Invalid session');
 	const result = await pool.query(`SELECT ${latestText('akad')} AS akad, ${latestText('declaration')} AS declaration,
 		(SELECT jsonb_build_object('id', r.id, 'version_id', r.version_id, 'version', v.version, 'created_at', r.created_at, 'with_declaration', r.declaration_publication_id IS NOT NULL,
 		  'decision', dec.decision, 'declared', dec.declared, 'decided_at', dec.created_at, 'signature', dec.signature,
+		  'payout_bank', r.payout_bank, 'payout_account_number', r.payout_account_number, 'payout_account_name', r.payout_account_name, 'payout_current', ${payoutMatchSql('r', 's', 'v')},
 		  'connected', (${placedToday('d')} AND cp.device_hash = r.device_hash AND cp.device_expires_at > now() AND s.owner_id = r.created_by))
 		 FROM sale_agreement_requests r JOIN transaction_versions v ON v.id = r.version_id JOIN service_desk_assignments d ON d.id = r.assignment_id
 		 LEFT JOIN sale_agreement_decisions dec ON dec.request_id = r.id LEFT JOIN customer_pairings cp ON cp.desk_assignment_id = d.id
@@ -63,8 +69,10 @@ export async function createSaleAgreementRequest(pool: Pool, actor: string, inpu
 		const device = await client.query(`SELECT d.id, p.device_hash FROM service_desk_assignments d JOIN customer_pairings p ON p.desk_assignment_id = d.id
 			WHERE d.ticket_id = $1 AND ${placedToday('d')} AND p.device_hash IS NOT NULL AND p.device_expires_at > now() FOR SHARE OF d, p`, [ticketId]);
 		if (!device.rowCount) return done('no_device');
-		await client.query(`INSERT INTO sale_agreement_requests (id, ticket_id, version_id, akad_publication_id, declaration_publication_id, assignment_id, device_hash, created_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [id, ticketId, versionId, akadId, declarationId, device.rows[0].id, device.rows[0].device_hash, actor]);
+		await client.query(`INSERT INTO sale_agreement_requests (id, ticket_id, version_id, akad_publication_id, declaration_publication_id, assignment_id, device_hash, created_by,
+			payout_bank, payout_account_number, payout_account_name)
+			SELECT $1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $9 THEN payout_bank END, CASE WHEN $9 THEN payout_account_number END, CASE WHEN $9 THEN payout_account_name END
+			FROM service_sessions WHERE ticket_id = $2`, [id, ticketId, versionId, akadId, declarationId, device.rows[0].id, device.rows[0].device_hash, actor, sells]);
 		return done('sent');
 	} catch (error) { await client.query('ROLLBACK'); throw error; }
 	finally { client.release(); }
@@ -74,14 +82,15 @@ export async function createSaleAgreementRequest(pool: Pool, actor: string, inpu
 // current or once it has been answered.
 export const saleAgreementViewSql = (d: string, p: string, s: string) => `(SELECT jsonb_build_object('id', r.id, 'intent', v.intent, 'version', v.version, 'total_rupiah', v.total_rupiah::text,
 	'items', (SELECT jsonb_agg(jsonb_build_object('description', t.description, 'amount_rupiah', t.amount_rupiah::text, 'inspections', t.inspections) ORDER BY t.position) FROM transaction_version_items t WHERE t.version_id = v.id),
-	'akad', akad.body, 'declaration', decl.body, 'decision', dec.decision)
+	'akad', akad.body, 'declaration', decl.body, 'decision', dec.decision,
+	'payout', CASE WHEN r.payout_account_number IS NOT NULL THEN jsonb_build_object('bank', r.payout_bank, 'account', '•••• ' || right(r.payout_account_number, 4), 'name', r.payout_account_name) END)
 	FROM (SELECT * FROM sale_agreement_requests WHERE ticket_id = ${d}.ticket_id ORDER BY sequence DESC LIMIT 1) r
 	JOIN transaction_versions v ON v.id = r.version_id
 	JOIN inspection_consent_publications akad ON akad.id = r.akad_publication_id
 	LEFT JOIN inspection_consent_publications decl ON decl.id = r.declaration_publication_id
 	LEFT JOIN sale_agreement_decisions dec ON dec.request_id = r.id
 	WHERE r.assignment_id = ${d}.id AND r.device_hash = ${p}.device_hash AND r.created_by = ${s}.owner_id
-	AND (dec.decision IS NOT NULL OR ${versionCurrentSql('v', s)}))`;
+	AND (dec.decision IS NOT NULL OR (${versionCurrentSql('v', s)} AND ${payoutMatchSql('r', s, 'v')})))`;
 
 // The customer answers on the desk tablet. Agreeing needs a drawn signature and, for a sale to Safar, the
 // declaration ticked. Only the session's newest request, sent to this tablet, for a version still current.
@@ -94,7 +103,7 @@ export async function decideSaleAgreement(pool: Pool, token: string, requestId: 
 		await client.query('BEGIN');
 		const session = await client.query('SELECT s.ticket_id FROM service_sessions s JOIN sale_agreement_requests r ON r.ticket_id = s.ticket_id WHERE r.id = $1 FOR NO KEY UPDATE OF s', [requestId]);
 		if (!session.rowCount) throw new Error('Request unavailable');
-		const current = await client.query(`SELECT r.declaration_publication_id IS NOT NULL AS with_declaration, ${versionCurrentSql('v', 's')} AS current
+		const current = await client.query(`SELECT r.declaration_publication_id IS NOT NULL AS with_declaration, ${versionCurrentSql('v', 's')} AND ${payoutMatchSql('r', 's', 'v')} AS current
 			FROM sale_agreement_requests r JOIN service_sessions s ON s.ticket_id = r.ticket_id JOIN transaction_versions v ON v.id = r.version_id
 			JOIN service_desk_assignments d ON d.id = r.assignment_id JOIN customer_pairings p ON p.desk_assignment_id = d.id
 			WHERE r.id = $1 AND r.ticket_id = $2 AND r.created_by = s.owner_id AND s.cancelled_at IS NULL AND s.completed_at IS NULL
@@ -116,9 +125,17 @@ export async function decideSaleAgreement(pool: Pool, token: string, requestId: 
 	finally { client.release(); }
 }
 
-// Finance receives only a version the customer agreed to and signed on the tablet (the session's newest request).
+// Persetujuan in the stepper: the session's newest request was agreed and signed, and its version and payout account
+// are still current.
+export const agreedSql = (s: string) => `COALESCE((SELECT dec.decision = 'agree' AND ${versionCurrentSql('v', s)} AND ${payoutMatchSql('r', s, 'v')}
+	FROM sale_agreement_requests r JOIN transaction_versions v ON v.id = r.version_id LEFT JOIN sale_agreement_decisions dec ON dec.request_id = r.id
+	WHERE r.ticket_id = ${s}.ticket_id ORDER BY r.sequence DESC LIMIT 1), false)`;
+
+// Finance receives only a version the customer agreed to and signed on the tablet (the session's newest request),
+// with the payout account they saw.
 export async function versionAgreed(client: Pool | PoolClient, ticketId: string, versionId: string) {
-	const result = await client.query(`SELECT 1 FROM (SELECT id, version_id FROM sale_agreement_requests WHERE ticket_id = $1 ORDER BY sequence DESC LIMIT 1) r
-		JOIN sale_agreement_decisions d ON d.request_id = r.id WHERE r.version_id = $2 AND d.decision = 'agree'`, [ticketId, versionId]);
+	const result = await client.query(`SELECT 1 FROM (SELECT * FROM sale_agreement_requests WHERE ticket_id = $1 ORDER BY sequence DESC LIMIT 1) r
+		JOIN sale_agreement_decisions d ON d.request_id = r.id JOIN transaction_versions v ON v.id = r.version_id JOIN service_sessions s ON s.ticket_id = r.ticket_id
+		WHERE r.version_id = $2 AND d.decision = 'agree' AND ${payoutMatchSql('r', 's', 'v')}`, [ticketId, versionId]);
 	return Boolean(result.rowCount);
 }

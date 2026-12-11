@@ -6,6 +6,9 @@
 	import { onMount } from 'svelte';
 	import { latestInspectionNotes, type InspectionNote } from '../../../lib/inspection-summary';
 	import { validPurity } from '../../../lib/purity';
+	import { preparePhoto, type PreparedPhoto } from '../../../lib/photo-shrink';
+	import { takeFrame } from '../../../lib/camera-pilot';
+	import InspectionDevices, { type Held } from './InspectionDevices.svelte';
 	type Item = { id: string; description: string };
 	type Pending = { id: string; itemId: string; phase: string; kind: string; status: string; note: string; weight_grams?: string | null; customer_result?: string | null; purity_percent?: string | null };
 	let { ticketId, items, graphql, onInspectionChanged }: { ticketId: string; items: Item[]; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>; onInspectionChanged: () => void } = $props();
@@ -29,6 +32,47 @@
 	let key = $derived(`safar-inspection-pending-${ticketId}`);
 	let itemSelect: HTMLSelectElement;
 	const kinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
+	// Evidence photos ("foto saat ditetapkan") of recorded weight, water-scale and XRF notes; the customer tablet shows
+	// the latest one beside the result. A failed upload is retried with the same id and bytes from this tab.
+	const evidenceKinds = ['weight', 'water', 'xrf'];
+	let evidence = $state<Record<string, string[]>>({});
+	let evidenceBusy = $state(''), evidenceMessage = $state(''), evidenceError = $state('');
+	let evidencePending: { id: string; noteId: string; itemId: string; photo: PreparedPhoto; source?: 'camera' } | null = $state(null);
+	// The shared device this CS holds for this session; its camera gives the evidence photo when the result is saved.
+	let held = $state<Held | null>(null);
+	let devicePanel: ReturnType<typeof InspectionDevices> | undefined = $state();
+	const photoBase = $derived(`/api/item-photos?ticketId=${encodeURIComponent(ticketId)}`);
+	async function loadEvidence() {
+		try {
+			const response = await fetch(photoBase, { cache: 'no-store' });
+			if (!response.ok) throw new Error('Unavailable');
+			const next: Record<string, string[]> = {};
+			for (const photo of (await response.json()) as { id: string; note_id: string | null }[]) if (photo.note_id) (next[photo.note_id] ??= []).push(photo.id);
+			evidence = next;
+		} catch { evidenceError = 'Foto bukti tidak dapat dimuat. Muat ulang pemeriksaan.'; }
+	}
+	async function addEvidence(entry: InspectionNote, file: File | undefined) {
+		if (!file || evidenceBusy || readonly()) return;
+		evidenceMessage = ''; evidenceError = ''; evidenceBusy = entry.id;
+		try {
+			const photo = await preparePhoto(file);
+			if (!photo) { evidenceError = 'Foto tidak dapat dibaca. Gunakan foto dari kamera, JPEG atau PNG.'; return; }
+			evidencePending = { id: crypto.randomUUID(), noteId: entry.id, itemId: entry.item_id, photo };
+			await sendEvidence();
+		} finally { evidenceBusy = ''; }
+	}
+	async function sendEvidence() {
+		if (!evidencePending) return;
+		const { id, noteId, itemId, photo, source } = evidencePending;
+		evidenceBusy = noteId; evidenceError = '';
+		try {
+			const response = await fetch(`${photoBase}&itemId=${encodeURIComponent(itemId)}&noteId=${noteId}&id=${id}${source ? `&source=${source}` : ''}`, { method: 'POST', headers: { 'content-type': photo.type }, body: photo.bytes });
+			if (!response.ok) throw new Error('Unavailable');
+			evidencePending = null; evidenceMessage = source === 'camera' ? 'Foto kamera alat tersimpan sebagai foto bukti dan tampil di tablet pelanggan.' : 'Foto bukti tersimpan dan tampil di tablet pelanggan.';
+			await loadEvidence();
+		} catch { evidenceError = 'Foto bukti belum dapat dipastikan tersimpan. Gunakan Coba lagi.'; }
+		finally { evidenceBusy = ''; }
+	}
 
 	async function continueInspection(entry: InspectionNote) {
 		if (busy || storageError || pending) return;
@@ -41,6 +85,7 @@
 	async function refresh() {
 		loading = true;
 		listError = '';
+		void loadEvidence();
 		try { notes = (await graphql('query($ticketId: ID!) { inspectionNotes(ticketId: $ticketId) { id item_id phase kind status note weight_grams customer_result purity_percent created_at } }', { ticketId })).inspectionNotes; }
 		catch { listError = 'Riwayat pemeriksaan tidak dapat dimuat. Periksa koneksi dan muat ulang.'; }
 		finally { loading = false; }
@@ -49,6 +94,7 @@
 	async function save() {
 		if (busy || storageError) return;
 		error = ''; notice = '';
+		let shot: PreparedPhoto | null = null, shotFailed = false;
 		try {
 			if (!pending) {
 				if (!itemId || (status === 'recorded' && !note.trim())) { error = 'Pilih barang dan isi keterangan untuk hasil yang dicatat.'; return; }
@@ -62,11 +108,28 @@
 			}
 		} catch { error = 'Penyimpanan browser tidak tersedia. Catatan belum dikirim.'; return; }
 		busy = true;
+		// A result for the device this CS holds: take the camera's still frame first, while the reservation still opens
+		// the camera (saving the result releases it).
+		const camera = held?.address && pending && pending.status === 'recorded' && held.itemId === pending.itemId && held.phase === pending.phase && held.kind === pending.kind ? held.address : null;
+		if (camera) {
+			try {
+				const blob = await takeFrame(camera, AbortSignal.timeout(5000));
+				shot = await preparePhoto(new File([blob], 'kamera-alat.jpg', { type: blob.type }));
+				if (!shot) shotFailed = true;
+			} catch { shotFailed = true; }
+		}
 		try {
 			await graphql('mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id } }', { ticketId, input: pending });
 			onInspectionChanged();
-			sessionStorage.removeItem(key); pending = null; note = ''; weight = ''; purity = ''; customerResult = ''; notice = 'Catatan pemeriksaan tersimpan.';
+			const withEvidence = pending!.status === 'recorded' && evidenceKinds.includes(pending!.kind);
+			const saved = pending!;
+			sessionStorage.removeItem(key); pending = null; note = ''; weight = ''; purity = ''; customerResult = '';
+			notice = shot ? 'Catatan pemeriksaan tersimpan dan alat dilepas.'
+				: shotFailed ? 'Catatan pemeriksaan tersimpan dan alat dilepas. Foto kamera alat tidak dapat diambil; tambahkan foto bukti secara manual.'
+				: withEvidence ? 'Catatan pemeriksaan tersimpan. Tambahkan foto bukti pada catatan terakhir barang ini.' : 'Catatan pemeriksaan tersimpan.';
+			void devicePanel?.load();
 			await refresh();
+			if (shot) { evidencePending = { id: crypto.randomUUID(), noteId: saved.id, itemId: saved.itemId, photo: shot, source: 'camera' }; await sendEvidence(); }
 		} catch { error = 'Hasil belum dapat dipastikan. Gunakan Coba lagi pada tab ini untuk mengirim catatan yang sama.'; }
 		finally { busy = false; }
 	}
@@ -92,6 +155,8 @@
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if listError}<p class="error" role="alert">{listError}</p>{/if}
 	{#if notice}<p role="status">{notice}</p>{/if}
+	{#if evidenceMessage}<p role="status">{evidenceMessage}</p>{/if}
+	{#if evidenceError}<p class="error" role="alert">{evidenceError}</p>{/if}
 	{#if !loading && !listError && items.length}
 		<h4>Catatan terakhir per barang</h4>
 		<p>Menampilkan catatan terbaru untuk setiap tahap dan jenis, bukan penilaian kelulusan pemeriksaan.</p>
@@ -99,12 +164,21 @@
 			<div class="item-summary">
 				<strong>{item.description}</strong>
 				{#if !latest.has(item.id)}<p>Belum ada catatan pemeriksaan.</p>
-				{:else}<ul>{#each latest.get(item.id) ?? [] as entry (entry.id)}<li>{entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · <strong>{entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}</strong>{#if entry.weight_grams != null} · {entry.weight_grams} gram{/if}{#if entry.purity_percent != null} · {entry.purity_percent}%{/if}{#if entry.customer_result} · Hasil untuk pelanggan: {entry.customer_result}{/if}{#if entry.note} · Internal: {entry.note}{/if}{#if entry.status === 'pending'} <button type="button" class="secondary" disabled={busy || storageError || pending !== null} onclick={() => continueInspection(entry)} aria-label={`Lanjutkan ${kinds[entry.kind]} ${entry.phase === 'initial' ? 'pemeriksaan awal' : 'validasi ulang'} untuk ${item.description}`}>Lanjutkan pemeriksaan</button>{/if}</li>{/each}</ul>{/if}
+				{:else}<ul>{#each latest.get(item.id) ?? [] as entry (entry.id)}<li>{entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · <strong>{entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}</strong>{#if entry.weight_grams != null} · {entry.weight_grams} gram{/if}{#if entry.purity_percent != null} · {entry.purity_percent}%{/if}{#if entry.customer_result} · Hasil untuk pelanggan: {entry.customer_result}{/if}{#if entry.note} · Internal: {entry.note}{/if}{#if entry.status === 'pending'} <button type="button" class="secondary" disabled={busy || storageError || pending !== null} onclick={() => continueInspection(entry)} aria-label={`Lanjutkan ${kinds[entry.kind]} ${entry.phase === 'initial' ? 'pemeriksaan awal' : 'validasi ulang'} untuk ${item.description}`}>Lanjutkan pemeriksaan</button>{/if}
+					{#if entry.status === 'recorded' && evidenceKinds.includes(entry.kind)}
+						<span class="evidence">
+							{#each evidence[entry.id] ?? [] as photoId, index (photoId)}<a href={`${photoBase}&id=${photoId}`} target="_blank" rel="noopener">Foto bukti {index + 1}</a>{/each}
+							{#if !readonly()}<label class="evidence-add" class:disabled={!!evidenceBusy || !!evidencePending}>{evidenceBusy === entry.id ? 'Mengunggah…' : (evidence[entry.id]?.length ? 'Ganti foto bukti' : 'Tambah foto bukti')}<input type="file" accept="image/*" class="visually-hidden" disabled={!!evidenceBusy || !!evidencePending} aria-label={`Foto bukti ${kinds[entry.kind]} ${entry.phase === 'initial' ? 'pemeriksaan awal' : 'validasi ulang'} untuk ${item.description}`} onchange={(event) => { const input = event.currentTarget; void addEvidence(entry, input.files?.[0]).finally(() => { input.value = ''; }); }} /></label>{/if}
+							{#if evidencePending?.noteId === entry.id && !evidenceBusy}<button type="button" class="secondary" onclick={sendEvidence}>Coba lagi</button>{/if}
+						</span>
+					{/if}</li>{/each}</ul>{/if}
 			</div>
 		{/each}
 	{/if}
 	<h4>Riwayat catatan</h4>
 	{#if loading}<p>Memuat pemeriksaan…</p>{:else if !listError && notes.length === 0}<p>Belum ada catatan pemeriksaan.</p>{:else if !listError}<ul>{#each notes as entry (entry.id)}<li><strong>{items.find((item) => item.id === entry.item_id)?.description ?? 'Barang'}</strong> · {entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · {entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}{#if entry.weight_grams != null} · {entry.weight_grams} gram{/if}{#if entry.purity_percent != null} · {entry.purity_percent}%{/if}{#if entry.customer_result} · Hasil untuk pelanggan: {entry.customer_result}{/if}{#if entry.note} · Internal: {entry.note}{/if} <span>({new Date(entry.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB)</span></li>{/each}</ul>{/if}
+	<InspectionDevices bind:this={devicePanel} bind:held {ticketId} {items} {graphql} {itemId} {phase} readonly={readonly()}
+		onreserved={(use) => { if (pending) return; itemId = use.itemId; phase = use.phase; kind = use.kind; status = 'recorded'; notice = 'Alat dipesan. Isi hasil pemeriksaan, lalu simpan catatan.'; }} />
 	<form onsubmit={(event) => { event.preventDefault(); void save(); }}>
 		<fieldset disabled={busy || storageError || pending !== null || readonly()}>
 			<label>Barang<select bind:this={itemSelect} bind:value={itemId} required><option value="">Pilih barang</option>{#each items as item (item.id)}<option value={item.id}>{item.description}</option>{/each}</select></label>
@@ -137,5 +211,12 @@
 	button:disabled { opacity: .55; cursor: not-allowed; }
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }
 	button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	/* Evidence photo links and the file picker dressed as a small button, on their own line under the result. */
+	.evidence { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 6px; }
+	.evidence a { color: #71520b; font-weight: 650; text-underline-offset: 3px; }
+	.evidence-add { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 14px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; color: #1a1a1a; font-weight: 650; cursor: pointer; }
+	.evidence-add.disabled { opacity: .55; cursor: not-allowed; }
+	.evidence-add:focus-within { outline: 3px solid #9b7110; outline-offset: 2px; }
+	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 	.error { padding: 12px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }
 </style>

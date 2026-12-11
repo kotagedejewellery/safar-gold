@@ -2,24 +2,27 @@
 	import { sessionReadonly } from '../../../lib/session-readonly';
 	const readonly = sessionReadonly();
 	import { onMount, untrack } from 'svelte';
-	import { serviceStages, type ServiceStage } from '../../../lib/service-stage';
+	import { displayStage, displayStages, serviceStages, type DisplayStage, type ServiceStage } from '../../../lib/service-stage';
 	let { ticketId, graphql, revision = 0 }: { ticketId: string; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>; revision?: number } = $props();
 	type Pending = { id: string; stage: ServiceStage; version: number };
 	let stage = $state<ServiceStage | null>(null);
 	let version = $state(0), ready = $state(false), loading = $state(true), busy = $state(false), storageError = $state(false);
-	let auto = $state(false), correcting = $state(false);
+	let auto = $state(false), agreed = $state(false), completed = $state(false), correcting = $state(false);
 	let pending = $state<Pending | null>(null), message = $state(''), error = $state(''), loadFailed = $state(false);
 	let key = $derived(`safar-service-stage-${ticketId}`);
 	const stageKeys = Object.keys(serviceStages) as ServiceStage[];
-	const stageIndex = $derived(stage ? stageKeys.indexOf(stage) : -1);
+	// The track shows six steps; Persetujuan and Selesai come from the signed agreement and completion, never from Koreksi.
+	const trackKeys = Object.keys(displayStages) as DisplayStage[];
+	const shown = $derived(displayStage(stage, agreed, completed));
+	const stageIndex = $derived(shown ? trackKeys.indexOf(shown) : -1);
 	// The stage follows saves from other tabs and automatic advances (desk tablet, items, inspections) by itself; a failed load is the only time a manual reload is offered.
 	async function refresh(quiet = false) {
 		if (!quiet) loading = true;
 		try {
-			const state = (await graphql('query($ticketId: ID!) { serviceStage(ticketId: $ticketId) { stage version auto } }', { ticketId })).serviceStage;
+			const state = (await graphql('query($ticketId: ID!) { serviceStage(ticketId: $ticketId) { stage version auto agreed completed } }', { ticketId })).serviceStage;
 			if (!state) throw new Error('Unavailable');
 			if (ready && state.version !== version && !busy) message = '';
-			stage = state.stage; version = state.version; auto = state.auto; ready = true;
+			stage = state.stage; version = state.version; auto = state.auto; agreed = state.agreed; completed = state.completed; ready = true;
 			if (loadFailed) { loadFailed = false; error = ''; }
 		} catch { if (!quiet || !ready) { ready = false; loadFailed = true; error = 'Tahap tidak dapat dimuat. Periksa koneksi atau sesi Anda, lalu muat ulang.'; } }
 		finally { loading = false; }
@@ -67,16 +70,17 @@
 <div class="stage" data-unsaved={Boolean(pending)}>
 	<span class="title" id="stage-title-{ticketId}">Tahap pelayanan</span>
 	<ol class="track" aria-labelledby="stage-title-{ticketId}">
-		{#each stageKeys as value, index (value)}
+		{#each trackKeys as value, index (value)}
 			<li class:done={index < stageIndex} class:current={index === stageIndex} aria-current={index === stageIndex ? 'step' : undefined}>
 				<span class="marker" aria-hidden="true">{#if index < stageIndex}<svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 7" /></svg>{:else}{index + 1}{/if}</span>
-				<span class="name">{serviceStages[value]}</span>{#if index < stageIndex}<span class="visually-hidden"> (selesai)</span>{:else if index === stageIndex}<span class="visually-hidden"> (tahap saat ini)</span>{/if}
+				<span class="name">{displayStages[value]}</span>{#if index < stageIndex}<span class="visually-hidden"> (selesai)</span>{:else if index === stageIndex}<span class="visually-hidden"> (tahap saat ini)</span>{/if}
 			</li>
 		{/each}
 	</ol>
-	<span class="state" role="status">{#if loading}Memuat tahap…{:else if busy}Menyimpan…{:else if message}{message}{:else if ready && !stage}Belum dimulai{:else if ready}<span class="source" class:manual={!auto}>{auto ? 'otomatis' : 'manual'}</span>{/if}</span>
-	{#if ready && !readonly()}<button type="button" class="secondary link" aria-expanded={correcting} aria-controls="stage-fix-{ticketId}" disabled={busy || !!pending || storageError} onclick={() => { correcting = !correcting; message = ''; }}>{correcting ? 'Tutup koreksi' : 'Koreksi'}</button>{/if}
-	{#if correcting}
+	{#if shown}<span class="caption" aria-hidden="true">Tahap {stageIndex + 1} dari {trackKeys.length}: {displayStages[shown]}</span>{/if}
+	<span class="state" role="status">{#if loading}Memuat tahap…{:else if busy}Menyimpan…{:else if message}{message}{:else if ready && !shown}Belum dimulai{:else if ready && shown === 'agreement'}dari tanda tangan pelanggan{:else if ready && shown === 'done'}pelayanan diselesaikan{:else if ready}<span class="source" class:manual={!auto}>{auto ? 'otomatis' : 'manual'}</span>{/if}</span>
+	{#if ready && !readonly() && !agreed && !completed}<button type="button" class="secondary link" aria-expanded={correcting} aria-controls="stage-fix-{ticketId}" disabled={busy || !!pending || storageError} onclick={() => { correcting = !correcting; message = ''; }}>{correcting ? 'Tutup koreksi' : 'Koreksi'}</button>{/if}
+	{#if correcting && !agreed && !completed}
 		<div class="steps" id="stage-fix-{ticketId}" role="group" aria-label="Koreksi tahap pelayanan" aria-describedby="stage-hint-{ticketId}">
 			{#each stageKeys as value (value)}
 				<button type="button" class="secondary" aria-pressed={stage === value} class:sending={busy && pending?.stage === value} disabled={busy || loading || !!pending || !ready || storageError || readonly()} onclick={() => save(value)}>{serviceStages[value]}</button>
@@ -92,7 +96,8 @@
 	/* A read-only stepper in the session header; corrections open on demand. */
 	.stage { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #ece4d3; }
 	.title { color: #526070; font-size: .8rem; font-weight: 700; }
-	.track { display: flex; align-items: center; margin: 0; padding: 0; list-style: none; }
+	.track { display: flex; flex-wrap: wrap; align-items: center; row-gap: 8px; margin: 0; padding: 0; list-style: none; }
+	.caption { display: none; }
 	.track li { display: flex; align-items: center; gap: 6px; color: #66707c; font-size: .9rem; font-weight: 600; white-space: nowrap; }
 	.track li:not(:last-child)::after { content: ''; width: 22px; height: 2px; margin: 0 8px; background: #ddd3bf; }
 	.track li.done:not(:last-child)::after { background: #b08a3c; }
@@ -120,7 +125,11 @@
 	@media (max-width: 600px) {
 		.track { flex-basis: 100%; }
 		.track li { flex-direction: column; gap: 4px; flex: 1 1 0; position: relative; font-size: .75rem; white-space: normal; text-align: center; }
+		.track { flex-wrap: nowrap; }
 		.track li:not(:last-child)::after { position: absolute; z-index: 0; top: 11px; left: calc(50% + 16px); right: calc(-50% + 16px); width: auto; margin: 0; }
+		/* Six names do not fit under the markers: one line names the current step (the list keeps them for screen readers). */
+		.track .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+		.caption { display: block; flex-basis: 100%; color: #182332; font-size: .85rem; font-weight: 700; }
 		.steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
 	}
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

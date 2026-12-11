@@ -19,7 +19,12 @@ export const GET: RequestHandler = async ({ request, url }) => {
 	if (!uuid.test(ticket)) error(400, 'Sesi tidak tersedia.');
 	const result = await authPool.query(`SELECT customer_name AS name, customer_phone AS phone, customer_nik AS nik, whatsapp_consent, to_char(whatsapp_consent_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS whatsapp_consent_at, identity_version AS version FROM service_sessions WHERE ticket_id = $1 AND owner_id = $2`, [ticket, owner]);
 	if (!result.rowCount) error(404, 'Sesi tidak tersedia.');
-	return json(result.rows[0], { headers });
+	// The session's WhatsApp consent history, newest first: answer (null = back to "not asked"), when, who recorded
+	// it, the wording read, and whether the customer answered on the desk tablet.
+	const history = await authPool.query(`SELECT e.consent, to_char(e.recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS recorded_at,
+		u.name AS recorded_by, e.wording_version, e.request_id IS NOT NULL AS on_tablet
+		FROM whatsapp_consent_events e JOIN "user" u ON u.id = e.recorded_by WHERE e.ticket_id = $1 ORDER BY e.recorded_at DESC, e.id DESC LIMIT 20`, [ticket]);
+	return json({ ...result.rows[0], whatsapp_history: history.rows }, { headers });
 };
 
 export const POST: RequestHandler = async ({ request, url }) => {

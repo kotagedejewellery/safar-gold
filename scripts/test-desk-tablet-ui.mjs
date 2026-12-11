@@ -85,7 +85,7 @@ try {
 	text = tabletText();
 	if (!text.includes(desk) || !text.includes('Tahap pelayanan')) throw new Error(`Tablet does not show the service: ${text}`);
 	// The service is the first thing the customer reads: the stage sentence for a fresh session.
-	if (!text.includes('CS sedang menyambut Anda')) throw new Error(`Tablet stage sentence missing: ${text}`);
+	if (!text.includes('Selamat datang di layanan perhiasan')) throw new Error(`Tablet stage sentence missing: ${text}`);
 
 	// A short network drop keeps the service with a reconnecting mark; a long one hides it; it comes back by itself.
 	runTablet('set', 'offline', 'on');

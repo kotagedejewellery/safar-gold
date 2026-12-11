@@ -6,6 +6,9 @@
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 	// One desk at a time shows its rename field.
 	let renaming = $state<string | null>(null);
+	// One device at a time shows its edit form.
+	let editingDevice = $state<string | null>(null);
+	const deviceKinds = { weight: 'Timbangan digital (berat)', water: 'Timbangan air', xrf: 'XRF' } as const;
 </script>
 
 <svelte:head><title>Meja & tablet — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
@@ -32,6 +35,41 @@
 				</tr>{/each}</tbody></table></div>
 			{/if}
 			<form method="POST" class="desk-form"><input type="hidden" name="operation" value="create-desk" /><label>Nama meja baru<input name="label" maxlength="40" required placeholder="Contoh: Meja 2" value={form?.deskError ? (form?.label ?? '') : ''} /></label><button type="submit">Tambah meja</button></form>
+		</div>
+		<div class="page-panel">
+			<div class="panel-heading"><div><h2>Alat uji</h2><p>Satu alat dipakai bergantian oleh semua meja. CS memesan alat sebelum memakainya; pemesanan tanpa aktivitas 2 menit dilepas otomatis. Isi alamat server kamera dan nama kamera bila alat memiliki kamera (lihat <code>deploy/kamera/README.md</code>); tanpa keduanya, alat dipakai tanpa kamera.</p></div></div>
+			{#if form?.deviceError}<p class="error" role="alert">{form.deviceError}</p>{/if}
+			{#if form?.deviceMessage}<p class="success" role="status">{form.deviceMessage}</p>{/if}
+			{#if data.devices.length === 0}<p class="empty">Belum ada alat. Selama belum ada alat, CS mencatat pemeriksaan seperti biasa.</p>{:else}
+				<div class="table-wrap"><table><thead><tr><th>Alat</th><th>Jenis</th><th>Kamera</th><th class="actions-head">Tindakan</th></tr></thead><tbody>{#each data.devices as device (device.id)}
+					{#if editingDevice === device.id}
+						<tr><td colspan="4">
+							<form method="POST" class="device-form"><input type="hidden" name="operation" value="save-device" /><input type="hidden" name="deviceId" value={device.id} />
+								<label>Nama alat<input name="label" maxlength="60" required value={device.label} /></label>
+								<label>Jenis<select name="kind" required>{#each Object.entries(deviceKinds) as [value, text] (value)}<option {value} selected={device.kind === value}>{text}</option>{/each}</select></label>
+								<label>Alamat server kamera (opsional)<input name="cameraUrl" type="url" maxlength="200" value={device.camera_url ?? ''} placeholder="https://kamera.safargold.com" /></label>
+								<label>Nama kamera (opsional)<input name="cameraStream" maxlength="40" value={device.camera_stream ?? ''} placeholder="timbangan" /></label>
+								<label class="check"><input type="checkbox" name="active" checked={device.active} /> Aktif (tampil untuk CS)</label>
+								<div class="row-actions"><button>Simpan alat</button><button type="button" class="secondary quiet" onclick={() => editingDevice = null}>Batal</button></div>
+							</form>
+						</td></tr>
+					{:else}
+						<tr>
+							<td><strong>{device.label}</strong>{#if !device.active} <span class="status off">Nonaktif</span>{/if}</td>
+							<td>{deviceKinds[device.kind]}</td>
+							<td>{#if device.camera_stream}{device.camera_stream} <span class="muted">· {device.camera_url}</span>{:else}<span class="muted">Tanpa kamera</span>{/if}</td>
+							<td><div class="row-actions"><button type="button" class="secondary quiet" aria-label={`Ubah ${device.label}`} onclick={() => editingDevice = device.id}>Ubah</button></div></td>
+						</tr>
+					{/if}
+				{/each}</tbody></table></div>
+			{/if}
+			<form method="POST" class="device-form new"><input type="hidden" name="operation" value="save-device" />
+				<label>Nama alat baru<input name="label" maxlength="60" required placeholder="Contoh: Timbangan digital" value={form?.deviceError && !form?.deviceId ? (form?.label ?? '') : ''} /></label>
+				<label>Jenis<select name="kind" required><option value="">Pilih jenis</option>{#each Object.entries(deviceKinds) as [value, text] (value)}<option {value} selected={Boolean(form?.deviceError && !form?.deviceId && form?.kind === value)}>{text}</option>{/each}</select></label>
+				<label>Alamat server kamera (opsional)<input name="cameraUrl" type="url" maxlength="200" placeholder="https://kamera.safargold.com" value={form?.deviceError && !form?.deviceId ? (form?.cameraUrl ?? '') : ''} /></label>
+				<label>Nama kamera (opsional)<input name="cameraStream" maxlength="40" placeholder="timbangan" value={form?.deviceError && !form?.deviceId ? (form?.cameraStream ?? '') : ''} /></label>
+				<button type="submit">Tambah alat</button>
+			</form>
 		</div>
 	</section>
 </main>
@@ -61,4 +99,10 @@
 	.muted { color: #6b6b6b; }
 	.desk-form { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin-top: 20px; }
 	.desk-form label { flex: 0 1 20rem; }
+	.device-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); align-items: end; gap: 12px; }
+	.device-form.new { margin-top: 20px; }
+	.device-form .check { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+	.device-form .check input { width: auto; min-height: 0; }
+	.device-form .row-actions { justify-content: flex-start; }
+	code { font-size: .9em; }
 </style>

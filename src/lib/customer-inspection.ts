@@ -5,6 +5,8 @@ export type CustomerInspection = {
 	weight_grams: string | null;
 	purity_percent: string | null;
 	customer_result: string | null;
+	photo_id?: string | null;
+	photo_source?: 'upload' | 'camera' | null;
 };
 
 export function inspectionComparison(inspections: CustomerInspection[]) {
@@ -21,4 +23,17 @@ export function inspectionValue(inspection: CustomerInspection | undefined) {
 	if (inspection.weight_grams !== null) return `${decimal(inspection.weight_grams)} gram`;
 	if (inspection.purity_percent !== null) return `${decimal(inspection.purity_percent)}%`;
 	return 'Dicatat';
+}
+
+export const checkKinds = ['magnet', 'weight', 'water', 'xrf'] as const;
+export type CheckStatus = 'none' | 'active' | 'recorded' | 'validated';
+// One status per check for the tablet's check cards: a pending note in the latest step means the check is under way;
+// otherwise validated once the re-check is recorded, recorded after the first check, or not started.
+export function checkStatus(inspections: CustomerInspection[], kind: CustomerInspection['kind']): CheckStatus {
+	const initial = inspections.find((item) => item.kind === kind && item.phase === 'initial');
+	const validation = inspections.find((item) => item.kind === kind && item.phase === 'validation');
+	const latest = validation ?? initial;
+	if (!latest) return 'none';
+	if (latest.status === 'pending') return 'active';
+	return validation ? 'validated' : 'recorded';
 }

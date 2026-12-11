@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { serviceStages } from '../service-stage';
+import { agreedSql } from './sale-agreements';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -13,10 +14,12 @@ export const reviewReadySql = (s: string) => `(EXISTS (SELECT 1 FROM service_ite
 	  WHERE i.ticket_id = ${s}.ticket_id ORDER BY n.item_id, n.phase, n.kind, n.created_at DESC, n.id DESC) latest WHERE latest.status = 'pending'))`;
 const latestAutoSql = (s: string) => `COALESCE((SELECT e.source = 'auto' FROM service_stage_events e WHERE e.ticket_id = ${s}.ticket_id ORDER BY e.result_version DESC, e.created_at DESC LIMIT 1), false)`;
 
-// auto: the latest change was made automatically (otherwise the CS corrected it).
+// auto: the latest change was made automatically (otherwise the CS corrected it). agreed and completed add the two
+// steps shown after Tinjau informasi (see displayStage); neither is stored in service_stage.
 export async function getServiceStage(pool: Pool, ticketId: string, actorId: string) {
 	if (!uuid.test(ticketId)) throw new Error('Invalid session');
-	const result = await pool.query(`SELECT s.service_stage AS stage, s.stage_version AS version, ${latestAutoSql('s')} AS auto
+	const result = await pool.query(`SELECT s.service_stage AS stage, s.stage_version AS version, ${latestAutoSql('s')} AS auto,
+		${agreedSql('s')} AS agreed, s.completed_at IS NOT NULL AS completed
 		FROM service_sessions s WHERE s.ticket_id = $1 AND s.owner_id = $2`, [ticketId, actorId]);
 	return result.rows[0] ?? null;
 }

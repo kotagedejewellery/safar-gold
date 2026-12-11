@@ -4,6 +4,7 @@ import { auth, authPool } from './auth';
 import { connectTablet, customerView, tabletToken } from './customer-pairing';
 import { answerCustomerConfirmation, customerConfirmationStatus, requestCustomerConfirmation } from './customer-confirmations';
 import { actions } from '../../routes/pelanggan/+page.server';
+import { GET as getIdentity } from '../../routes/api/customer-identity/+server';
 
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
@@ -69,6 +70,10 @@ describe.skipIf(!local)('customer confirmation on the desk tablet', () => {
 			expect(session.rows[0]).toEqual({ whatsapp_consent: true, whatsapp_consent_by: tablet, identity_version: 4 });
 			const events = await authPool.query('SELECT consent, recorded_by, wording_version FROM whatsapp_consent_events WHERE request_id = $1', [requests[0]]);
 			expect(events.rows).toEqual([{ consent: true, recorded_by: tablet, wording_version: '2026-12-v1' }]);
+			// The owning CS sees that answer in the session's consent history, marked as given on the tablet.
+			const identityUrl = new URL(`http://localhost:5173/api/customer-identity?ticketId=${tickets[0]}`);
+			const identity = await (await getIdentity({ request: new Request(identityUrl, { headers: { cookie: cookies[0] } }), url: identityUrl } as Parameters<typeof getIdentity>[0])).json();
+			expect(identity.whatsapp_history).toMatchObject([{ consent: true, wording_version: '2026-12-v1', on_tablet: true }]);
 			expect((await customerConfirmationStatus(authPool, owner, tickets[0]))).toMatchObject({ version: 4, confirmation: { state: 'confirmed', whatsapp_consent: true } });
 			const answered = await customerView(authPool, token);
 			expect(answered.customer_confirmation).toEqual({ id: requests[0], status: 'answered', identity_correct: true, whatsapp_consent: true });

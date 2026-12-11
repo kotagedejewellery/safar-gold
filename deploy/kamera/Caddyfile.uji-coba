@@ -1,0 +1,26 @@
+# Caddy untuk uji coba kamera (Tahap 2, halaman /uji-kamera): tanpa pemeriksaan token.
+# Setelah uji coba lulus, ganti dengan Caddyfile (dengan pemeriksaan token) sebelum kamera dipakai saat pelayanan.
+# Caddy untuk https://kamera.safargold.com di mini PC toko.
+# Sertifikat dibuat lewat verifikasi DNS karena alamat ini hanya dapat dijangkau dari jaringan toko.
+# Caddy harus diunduh dengan modul DNS penyedia domain safargold.com (lihat README.md), dan token API DNS
+# disimpan di variabel lingkungan DNS_API_TOKEN, tidak di file ini.
+
+kamera.safargold.com {
+	tls {
+		# GANTI "cloudflare" dengan modul penyedia DNS yang dipakai safargold.com.
+		dns cloudflare {env.DNS_API_TOKEN}
+	}
+
+	# Hanya dua jalur yang dibuka: tayangan WebRTC dan foto sesaat. Halaman bawaan go2rtc dan API lain tertutup.
+	@camera path /api/webrtc /api/frame.jpeg
+	handle @camera {
+		header Access-Control-Allow-Origin "https://safargold.com"
+		header Vary Origin
+		header Cache-Control "no-store"
+		header X-Content-Type-Options nosniff
+		reverse_proxy 127.0.0.1:1984
+	}
+	handle {
+		respond 404
+	}
+}

@@ -13,7 +13,9 @@ export const load: PageServerLoad = async ({ request }) => {
 	);
 	// Tablet accounts without a desk, e.g. after a tablet was taken off its desk.
 	const spareTablets = await authPool.query(`SELECT u.id, u.name FROM "user" u WHERE u.role = 'customer_tablet' AND NOT EXISTS (SELECT 1 FROM customer_tablets t WHERE t.user_id = u.id) ORDER BY lower(u.name), u.id`);
-	return { spareTablets: spareTablets.rows as { id: string; name: string }[], desks: desks.rows as { id: string; label: string; tablet: string | null; tablet_disabled: boolean }[] };
+	// Shared inspection devices behind the desks, with their camera (if any).
+	const devices = await authPool.query(`SELECT id, label, kind, camera_url, camera_stream, active FROM inspection_devices ORDER BY active DESC, CASE kind WHEN 'weight' THEN 1 WHEN 'water' THEN 2 ELSE 3 END, lower(label), id`);
+	return { devices: devices.rows as { id: string; label: string; kind: 'weight' | 'water' | 'xrf'; camera_url: string | null; camera_stream: string | null; active: boolean }[], spareTablets: spareTablets.rows as { id: string; name: string }[], desks: desks.rows as { id: string; label: string; tablet: string | null; tablet_disabled: boolean }[] };
 };
 
 export const actions: Actions = {
@@ -22,6 +24,18 @@ export const actions: Actions = {
 		const form = await request.formData();
 		const operation = String(form.get('operation') ?? '');
 		const { authPool } = await import('../../../lib/server/auth');
+		if (operation === 'save-device') {
+			const editing = String(form.get('deviceId') ?? '');
+			const values = { label: String(form.get('label') ?? ''), kind: String(form.get('kind') ?? ''), cameraUrl: String(form.get('cameraUrl') ?? ''), cameraStream: String(form.get('cameraStream') ?? '') };
+			const { saveInspectionDevice } = await import('../../../lib/server/inspection-devices');
+			try {
+				await saveInspectionDevice(authPool, session.user.id, { id: editing || randomUUID(), ...values, active: editing ? form.get('active') === 'on' : true });
+			} catch (cause) {
+				const reason = cause instanceof Error ? cause.message : '';
+				return fail(400, { deviceError: reason === 'Device label taken' ? 'Nama alat sudah terdaftar.' : reason === 'Invalid camera' ? 'Alamat server kamera harus diawali https:// dan nama kamera hanya huruf, angka, - atau _. Isi keduanya, atau kosongkan keduanya untuk alat tanpa kamera.' : 'Isi nama alat (maksimal 60 karakter) dan pilih jenisnya.', deviceId: editing, ...values });
+			}
+			return { deviceMessage: editing ? `${values.label.trim()} diperbarui.` : `${values.label.trim()} ditambahkan.` };
+		}
 		if (operation === 'create-desk') {
 			const label = String(form.get('label') ?? '').trim();
 			if (!label || label.length > 40) return fail(400, { deskError: 'Isi nama meja, maksimal 40 karakter.', label });

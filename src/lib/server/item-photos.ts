@@ -5,14 +5,16 @@ export const photoLimit = 1048576;
 
 export async function listItemPhotos(pool: Pool, ticketId: string, actorId: string) {
 	if (!uuid.test(ticketId)) throw new Error('Invalid ticket');
-	const result = await pool.query(`SELECT p.id, p.item_id, p.created_at::text AS created_at FROM item_photos p
+	const result = await pool.query(`SELECT p.id, p.item_id, p.note_id, p.source, p.created_at::text AS created_at FROM item_photos p
 		JOIN service_items i ON i.id = p.item_id JOIN service_sessions s ON s.ticket_id = i.ticket_id
 		WHERE s.ticket_id = $1 AND s.owner_id = $2 ORDER BY p.created_at, p.id`, [ticketId, actorId]);
 	return result.rows;
 }
 
-export async function saveItemPhoto(pool: Pool, ticketId: string, actorId: string, itemId: string, id: string, type: string, content: Buffer) {
-	if (![ticketId, itemId, id].every((value) => uuid.test(value)) || !content.length || content.length > photoLimit) throw new Error('Invalid photo');
+// noteId: the photo is the evidence of that recorded weight, water-scale or XRF note of the same item.
+// source 'camera' marks an evidence photo the CS screen took from the device camera; it is only accepted for a note.
+export async function saveItemPhoto(pool: Pool, ticketId: string, actorId: string, itemId: string, id: string, type: string, content: Buffer, noteId: string | null = null, source = 'upload') {
+	if (![ticketId, itemId, id].every((value) => uuid.test(value)) || (noteId !== null && !uuid.test(noteId)) || !['upload', 'camera'].includes(source) || (source === 'camera' && noteId === null) || !content.length || content.length > photoLimit) throw new Error('Invalid photo');
 	const jpeg = type === 'image/jpeg' && content.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
 	const png = type === 'image/png' && content.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
 	if (!jpeg && !png) throw new Error('Invalid photo');
@@ -24,12 +26,16 @@ export async function saveItemPhoto(pool: Pool, ticketId: string, actorId: strin
 	if (!owner.rowCount) throw new Error('Photo unavailable');
 	const cancelled = await client.query('SELECT 1 FROM photo_request_cancellations WHERE id = $1', [id]);
 	if (cancelled.rowCount) throw new Error('Photo request cancelled');
-	const result = await client.query(`INSERT INTO item_photos (id, item_id, actor_id, content_type, content)
-		SELECT $1, i.id, $4, $5, $6 FROM service_items i JOIN service_sessions s ON s.ticket_id = i.ticket_id
+	if (noteId !== null) {
+		const note = await client.query(`SELECT 1 FROM inspection_notes WHERE id = $1 AND item_id = $2 AND status = 'recorded' AND kind IN ('weight', 'water', 'xrf')`, [noteId, itemId]);
+		if (!note.rowCount) throw new Error('Photo unavailable');
+	}
+	const result = await client.query(`INSERT INTO item_photos (id, item_id, actor_id, content_type, content, note_id, source)
+		SELECT $1, i.id, $4, $5, $6, $7::uuid, $8 FROM service_items i JOIN service_sessions s ON s.ticket_id = i.ticket_id
 		WHERE i.id = $2 AND s.ticket_id = $3 AND s.owner_id = $4
 		ON CONFLICT (id) DO UPDATE SET id = item_photos.id
-		WHERE item_photos.item_id = $2 AND item_photos.actor_id = $4 AND item_photos.content_type = $5 AND item_photos.content = $6
-		RETURNING id`, [id, itemId, ticketId, actorId, type, content]);
+		WHERE item_photos.item_id = $2 AND item_photos.actor_id = $4 AND item_photos.content_type = $5 AND item_photos.content = $6 AND item_photos.note_id IS NOT DISTINCT FROM $7::uuid AND item_photos.source = $8
+		RETURNING id`, [id, itemId, ticketId, actorId, type, content, noteId, source]);
 	if (!result.rows.length) throw new Error('Photo unavailable');
 	await client.query('COMMIT');
 	return result.rows[0];

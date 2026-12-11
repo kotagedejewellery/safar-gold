@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { placedToday } from './desk-day';
+import { agreedSql } from './sale-agreements';
 
 export type QueueLane = 'lm' | 'perhiasan';
 
@@ -289,7 +290,7 @@ export async function myQueueDesk(pool: Pool, actorId: string) {
 		`SELECT t.id AS ticket_id, t.lane, t.number, t.service_date::text AS service_date,
 		 s.ticket_id IS NOT NULL AS session_started, d.desk_label,
 		 COALESCE(p.device_hash IS NOT NULL AND p.device_expires_at > now(), false) AS tablet_connected,
-		 s.service_stage, (s.customer_name IS NOT NULL AND s.customer_phone IS NOT NULL) AS identity_complete
+		 s.service_stage, ${agreedSql('s')} AS agreed, (s.customer_name IS NOT NULL AND s.customer_phone IS NOT NULL) AS identity_complete
 		 FROM queue_tickets t
 		 LEFT JOIN service_sessions s ON s.ticket_id = t.id
 		 LEFT JOIN service_desk_assignments d ON d.ticket_id = t.id AND ${placedToday('d')}
@@ -309,7 +310,7 @@ export async function adminActiveServices(pool: Pool) {
 	const result = await pool.query(
 		`SELECT t.id AS ticket_id, t.lane, t.number, t.service_date::text AS service_date, u.name AS cs_name,
 		 s.ticket_id IS NOT NULL AS session_started, d.desk_label,
-		 COALESCE(p.device_hash IS NOT NULL AND p.device_expires_at > now(), false) AS tablet_connected, s.service_stage,
+		 COALESCE(p.device_hash IS NOT NULL AND p.device_expires_at > now(), false) AS tablet_connected, s.service_stage, ${agreedSql('s')} AS agreed,
 		 to_char(COALESCE(s.started_at, (SELECT max(e.called_at) FROM queue_call_events e WHERE e.ticket_id = t.id)) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS since
 		 FROM queue_tickets t
 		 LEFT JOIN service_sessions s ON s.ticket_id = t.id

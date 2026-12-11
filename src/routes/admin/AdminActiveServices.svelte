@@ -1,9 +1,11 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
-	import { serviceStages } from '../../lib/service-stage';
+	import DeviceStatus from './DeviceStatus.svelte';
+	import { displayStage, displayStages, serviceStages } from '../../lib/service-stage';
+	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean }) => { const shown = displayStage(service.service_stage, service.agreed, false); return shown ? displayStages[shown].toLowerCase() : 'belum dipilih'; };
 	// Store-wide services in progress: the CS desk's "Pelayanan aktif" for every CS, without customer identity.
 	type Lane = 'lm' | 'perhiasan';
-	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; cs_name: string | null; session_started: boolean; desk_label: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; since: string | null };
+	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; cs_name: string | null; session_started: boolean; desk_label: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; since: string | null };
 	let { onTransfer }: { onTransfer: (request: { date: string; lane: Lane; number: number }) => void } = $props();
 	let services = $state<Service[]>([]), truncated = $state(false), loading = $state(true), error = $state(false), refreshing = false;
 	let now = $state(Date.now()), showAll = $state(false);
@@ -19,7 +21,7 @@
 	async function load(background = false) {
 		if (background) { if (refreshing || loading) return; refreshing = true; } else loading = true;
 		try {
-			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(8000), body: JSON.stringify({ query: '{ adminActiveServices { services { ticket_id lane number service_date cs_name session_started desk_label tablet_connected service_stage since } truncated } }' }) });
+			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(8000), body: JSON.stringify({ query: '{ adminActiveServices { services { ticket_id lane number service_date cs_name session_started desk_label tablet_connected service_stage agreed since } truncated } }' }) });
 			const result = await response.json();
 			if (!response.ok || result.errors || !result.data?.adminActiveServices) throw new Error('Unavailable');
 			({ services, truncated } = result.data.adminActiveServices); error = false; now = Date.now();
@@ -51,7 +53,7 @@
 							{#if !service.session_started}<span class="chip warn">Dipanggil, sesi belum dimulai</span>{:else}
 								<span class="chip">{service.desk_label ?? 'Belum di meja'}</span>
 								{#if service.desk_label}<span class="chip" class:ok={service.tablet_connected} class:warn={!service.tablet_connected}>{service.tablet_connected ? 'Tablet terhubung' : 'Tablet belum terhubung'}</span>{/if}
-								<span class="chip">Tahap: {service.service_stage ? serviceStages[service.service_stage].toLowerCase() : 'belum dipilih'}</span>
+								<span class="chip">Tahap: {stageLabel(service)}</span>
 							{/if}
 							{#if elapsed(service.since)}<span class="chip">{service.session_started ? 'Berjalan' : 'Menunggu'} {elapsed(service.since)}</span>{/if}
 						</div>
@@ -63,6 +65,7 @@
 		{#if services.length > preview}<button class="secondary toggle" aria-expanded={showAll} onclick={() => showAll = !showAll}>{showAll ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${services.length}${truncated ? '+' : ''})`}</button>{/if}
 		{#if showAll && truncated}<p class="more">Menampilkan 50 pelayanan terbaru.</p>{/if}
 	{/if}
+	<DeviceStatus admin />
 </section>
 
 <style>

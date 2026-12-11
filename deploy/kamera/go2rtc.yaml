@@ -1,0 +1,33 @@
+# go2rtc untuk uji coba kamera alat Safar (satu kamera di timbangan digital).
+# Salin ke /etc/go2rtc/go2rtc.yaml di mini PC, lalu ganti tiga nilai bertanda GANTI.
+# Video tidak direkam: go2rtc hanya meneruskan tayangan ke browser dan mengambil foto sesaat bila diminta.
+
+api:
+  # Hanya Caddy di mini PC yang dapat membuka API; dari jaringan toko semua akses lewat https://kamera.safargold.com.
+  listen: "127.0.0.1:1984"
+
+rtsp:
+  # Dipakai go2rtc sendiri untuk membuat foto sesaat lewat ffmpeg, sehingga tidak boleh dimatikan;
+  # hanya mendengarkan di mini PC ini, tidak dapat dibuka dari jaringan toko.
+  listen: "127.0.0.1:8554"
+
+webrtc:
+  # Video WebRTC dikirim langsung dari mini PC ke tablet di jaringan toko.
+  listen: ":8555"
+  candidates:
+    - 192.168.1.50:8555 # GANTI: alamat IP tetap mini PC di jaringan tablet dan perangkat CS
+
+streams:
+  # Nama "timbangan" diisi di kolom Nama kamera pada halaman /uji-kamera.
+  # GANTI: alamat RTSP kamera. Jalur (/Streaming/Channels/101 dan sebagainya) berbeda tiap merek; lihat manual kamera.
+  # Pakai aliran utama 1080p H.264. Kata sandi kamera hanya ditulis di file ini, tidak di aplikasi.
+  timbangan:
+    - rtsp://safar:GANTI_KATA_SANDI@192.168.2.11:554/Streaming/Channels/101
+
+preload:
+  # Menjaga aliran kamera tetap tersambung, sehingga pemeriksaan kamera saat CS memesan alat (batas 3 detik) dan
+  # foto bukti tidak menunggu kamera dinyalakan. Tambahkan setiap kamera alat di sini.
+  timbangan: "video"
+
+log:
+  level: info

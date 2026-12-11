@@ -46,7 +46,7 @@ export const POST: RequestHandler = async ({ request, url }: RequestEvent) => {
 		chunks.push(value);
 	}
 	try {
-		const result = await saveItemPhoto(authPool, url.searchParams.get('ticketId') ?? '', actorId, url.searchParams.get('itemId') ?? '', url.searchParams.get('id') ?? '', request.headers.get('content-type') ?? '', Buffer.concat(chunks));
+		const result = await saveItemPhoto(authPool, url.searchParams.get('ticketId') ?? '', actorId, url.searchParams.get('itemId') ?? '', url.searchParams.get('id') ?? '', request.headers.get('content-type') ?? '', Buffer.concat(chunks), url.searchParams.get('noteId'), url.searchParams.get('source') ?? 'upload');
 		return json(result, { headers });
 	} catch { error(400, 'Foto tidak dapat disimpan.'); }
 };

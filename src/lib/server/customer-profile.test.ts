@@ -169,6 +169,10 @@ describe.skipIf(!local)('customer profile queries', () => {
 			// History: true, false, then reset; unchanged answers and identity-only saves add nothing.
 			const consentEvents = await authPool.query('SELECT consent, recorded_by, wording_version FROM whatsapp_consent_events WHERE ticket_id = $1 ORDER BY id', [tickets[0]]);
 			expect(consentEvents.rows).toEqual([{ consent: true, recorded_by: cs.id, wording_version: '2026-12-v1' }, { consent: false, recorded_by: cs.id, wording_version: '2026-12-v1' }, { consent: null, recorded_by: cs.id, wording_version: null }]);
+			// The owner reads the same history newest first, with the recorder's name and no tablet answers here.
+			const shown = (await read()).whatsapp_history;
+			expect(shown.map((entry: { consent: boolean | null; wording_version: string | null; on_tablet: boolean }) => [entry.consent, entry.wording_version, entry.on_tablet])).toEqual([[null, null, false], [false, '2026-12-v1', false], [true, '2026-12-v1', false]]);
+			expect(shown.every((entry: { recorded_by: string; recorded_at: string }) => entry.recorded_by && entry.recorded_at)).toBe(true);
 			await expect(history(admin.cookie, tickets[0])).rejects.toMatchObject({ status: 403 });
 			expect((await (await history(cs.cookie, tickets[0])).json()).visits.map((visit: { ticket_id: string }) => visit.ticket_id)).toEqual([tickets[1]]);
 			expect((await (await history(other.cookie, tickets[0])).json()).visits).toEqual([]);

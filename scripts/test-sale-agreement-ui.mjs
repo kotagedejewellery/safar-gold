@@ -137,6 +137,9 @@ try {
 	const consent = graphql('query($ticketId: ID!) { inspectionConsentContext(ticketId: $ticketId) { request { decision signature } } }', { ticketId }).inspectionConsentContext.request;
 	if (consent.decision !== 'agree' || !consent.signature || JSON.parse(consent.signature).length < 1) throw new Error(`Consent signature not stored: ${JSON.stringify(consent)}`);
 
+	// The payout account is set before sending, so the request carries it and the tablet shows it masked.
+	await pool.query("UPDATE service_sessions SET payout_bank = 'BCA', payout_account_number = '1234567890', payout_account_name = 'Pelanggan Uji' WHERE ticket_id = $1", [ticketId]);
+
 	// CS: reads the akad, cannot submit to Finance yet, sends the version to the tablet.
 	cs('open', new URL(`/admin/antrean?sesi=${ticketId}`, origin).href);
 	openDraft();
@@ -151,7 +154,8 @@ try {
 	// Tablet: lines, total, akad and declaration; agreeing needs the tick and a signature. The customer declines first.
 	tablet('wait', '--text', 'Persetujuan transaksi');
 	let text = tabletText();
-	for (const expected of ['Anda menjual barang berikut kepada Safar.', 'Cincin uji akad', 'Total yang Safar bayarkan kepada Anda', 'Rp 3.125.000', `Akad ${marker}`, `Pernyataan ${marker}`]) if (!text.includes(expected)) throw new Error(`Tablet misses "${expected}": ${text}`);
+	for (const expected of ['Anda menjual barang berikut kepada Safar.', 'Cincin uji akad', 'Total yang Safar bayarkan kepada Anda', 'Rp 3.125.000', 'Dibayarkan ke rekening', 'BCA •••• 7890', 'atas nama Pelanggan Uji', `Akad ${marker}`, `Pernyataan ${marker}`]) if (!text.includes(expected)) throw new Error(`Tablet misses "${expected}": ${text}`);
+	if (text.includes('1234567890')) throw new Error('The tablet shows the full account number');
 	if (!read(tablet, '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Setuju dan tanda tangani").disabled')) throw new Error('Agree enabled before signing');
 	tablet('click', 'button[value="decline"]');
 	tablet('wait', '--text', 'Tidak disetujui');
@@ -180,14 +184,44 @@ try {
 	tablet('wait', '--text', 'Disetujui dan ditandatangani');
 	text = tabletText();
 	if (text.includes('Persetujuan transaksi')) throw new Error('The answered agreement still asks the customer');
+	// The stepper moves to Persetujuan on the tablet, with the matching sentence, and still fits a phone width.
+	const tabletStep = () => read(tablet, 'document.querySelector(".stages [aria-current=step] .stage-name")?.firstChild?.textContent ?? ""');
+	tablet('wait', '--fn', 'document.querySelector(".stages [aria-current=step] .stage-name")?.firstChild?.textContent === "Persetujuan"');
+	if (read(tablet, 'document.querySelectorAll(".stages li").length') !== 6) throw new Error('The tablet stepper does not show six steps');
+	if (!tabletText().includes('Persetujuan Anda sudah tercatat.')) throw new Error(`Agreement sentence missing on the tablet (step ${tabletStep()})`);
+	if (shots) tablet('screenshot', join(shots, 'tablet-stage-agreement-1280.png'));
+	tablet('set', 'viewport', '390', '844');
+	tablet('wait', '400');
+	const narrowStages = Number(tablet('eval', 'document.documentElement.scrollWidth').trim());
+	if (narrowStages > 390) throw new Error(`Tablet stepper overflows at 390px: ${narrowStages}`);
+	if (shots) tablet('screenshot', join(shots, 'tablet-stage-agreement-390.png'));
+	tablet('set', 'viewport', '900', '700');
+	tablet('wait', '400');
+	if (shots) tablet('screenshot', join(shots, 'tablet-stage-agreement-900.png'));
+	if (read(tablet, '[...document.querySelectorAll(".stages li")].some((li) => li.querySelector(".stage-name").getBoundingClientRect().width > li.getBoundingClientRect().width + 1)')) throw new Error('Tablet step names overflow at 900px');
+	tablet('set', 'viewport', '1280', '800');
 
 	// CS: the signature is shown and Finance submission is open.
 	cs('wait', '--text', 'Disetujui dan ditandatangani');
 	panel = csAgreement();
 	if (!panel.includes('pernyataan asal barang dicentang')) throw new Error(`Declaration not reported to CS: ${panel}`);
+	if (!panel.includes('Rekening yang disetujui: BCA 1234567890 a.n. Pelanggan Uji')) throw new Error(`Agreed account not shown to CS: ${panel}`);
 	if (panel.includes('tunggu pelanggan menandatangani')) throw new Error('The waiting message stays after the customer signed');
 	if (!read(cs, 'Boolean(document.querySelector(".agreement svg path")?.getAttribute("d")?.length > 10)')) throw new Error('Signature not shown to CS');
 	if (read(cs, 'document.querySelector(".payment button.submit")?.disabled')) throw new Error('Finance submission still blocked after signing');
+	// The session header shows Persetujuan from the signature (the strip reads the stage every 10 seconds) and no Koreksi.
+	cs('wait', '--fn', 'document.querySelector(".stage .track [aria-current=step] .name")?.textContent === "Persetujuan"', '--timeout', '15000');
+	if (read(cs, '[...document.querySelectorAll(".stage button")].some((b) => b.textContent.trim() === "Koreksi")')) throw new Error('Koreksi offered while the agreement holds');
+	if (shots) { cs('eval', 'document.querySelector(".stage").scrollIntoView({ block: "center" })'); cs('wait', '300'); cs('screenshot', join(shots, 'cs-stage-agreement-1440.png')); }
+	for (const [width, height] of [['1024', '768'], ['390', '844']]) {
+		cs('set', 'viewport', width, height);
+		cs('wait', '400');
+		const csWidth = Number(cs('eval', 'document.documentElement.scrollWidth').trim());
+		if (csWidth > Number(width)) throw new Error(`CS session header overflows at ${width}px: ${csWidth}`);
+		if (shots) { cs('eval', 'document.querySelector(".stage").scrollIntoView({ block: "center" })'); cs('wait', '300'); cs('screenshot', join(shots, `cs-stage-agreement-${width}.png`)); }
+	}
+	cs('set', 'viewport', '1440', '1000');
+	cs('wait', '300');
 	cs('eval', 'document.querySelector(".detail .agreement").scrollIntoView({ block: "center" })');
 	cs('wait', '300');
 	if (shots) cs('screenshot', join(shots, 'cs-agreement-signed-1440.png'));
@@ -200,6 +234,14 @@ try {
 	if (shots) writeFileSync(join(shots, 'persetujuan.pdf'), Buffer.from(pdf.base64, 'base64'));
 	const anonymous = await fetch(new URL(link, origin));
 	if (anonymous.status !== 401) throw new Error(`Agreement PDF without a session answered ${anonymous.status}`);
+	// The session's test report opens as a PDF from the same page; without a session it is refused as well.
+	const reportLink = read(cs, '[...document.querySelectorAll(".detail .report a.doc")].find((a) => a.textContent.trim() === "Buka laporan hasil uji (PDF)")?.getAttribute("href") ?? ""');
+	if (reportLink !== `/api/documents/report/${ticketId}`) throw new Error(`No report link: ${reportLink}`);
+	const reportFetched = JSON.parse(cs('eval', `fetch(${JSON.stringify(reportLink)}).then(async (r) => JSON.stringify({ status: r.status, type: r.headers.get('content-type'), base64: btoa(Array.from(new Uint8Array(await r.arrayBuffer()), (c) => String.fromCharCode(c)).join('')) }))`).trim());
+	const report = typeof reportFetched === 'string' ? JSON.parse(reportFetched) : reportFetched;
+	if (report.status !== 200 || report.type !== 'application/pdf' || !Buffer.from(report.base64, 'base64').subarray(0, 5).equals(Buffer.from('%PDF-'))) throw new Error(`Report PDF not served: ${report.status} ${report.type}`);
+	if (shots) writeFileSync(join(shots, 'laporan-hasil-uji.pdf'), Buffer.from(report.base64, 'base64'));
+	if ((await fetch(new URL(reportLink, origin))).status !== 401) throw new Error('Report PDF served without a session');
 
 	// WhatsApp: without the customer's consent there is no button; with it, the CS opens wa.me with a private link.
 	if (!csAgreement().includes('belum mengizinkan dihubungi lewat WhatsApp')) throw new Error('Missing note when WhatsApp is not allowed');
@@ -227,7 +269,7 @@ try {
 	const stored = (await pool.query(`SELECT d.decision, d.declared, jsonb_array_length(d.signature) AS strokes FROM sale_agreement_requests r JOIN sale_agreement_decisions d ON d.request_id = r.id
 		WHERE r.ticket_id = $1 ORDER BY r.sequence`, [ticketId])).rows;
 	if (JSON.stringify(stored) !== JSON.stringify([{ decision: 'decline', declared: false, strokes: null }, { decision: 'agree', declared: true, strokes: 1 }])) throw new Error(`Unexpected stored answers: ${JSON.stringify(stored)}`);
-	console.log('Sale agreement UI passed: the cutting consent is agreed only after a drawn signature and the CS sees it stored, admin publishes akad and declaration in their own sections, CS reads them and cannot submit before signing, tablet shows lines, total, akad and declaration, decline is reported, a resent request needs the tick and a drawn signature, 390px fits, CS sees the signature, opens the agreement PDF (refused without a session), sends it on WhatsApp only with consent through a private link that opens without signing in and may submit to Finance.');
+	console.log('Sale agreement UI passed: the cutting consent is agreed only after a drawn signature and the CS sees it stored, admin publishes akad and declaration in their own sections, CS reads them and cannot submit before signing, tablet shows lines, total, akad and declaration, decline is reported, a resent request needs the tick and a drawn signature, 390px fits, CS sees the signature and the agreed account, opens the test report PDF and the agreement PDF (refused without a session), sends it on WhatsApp only with consent through a private link that opens without signing in and may submit to Finance.');
 } finally {
 	try { if (ticketId) graphql('mutation($ticketId: ID!, $reason: String!) { cancelServiceSession(ticketId: $ticketId, reason: $reason) { cancelled_at } }', { ticketId, reason: 'Uji otomatis persetujuan transaksi' }); } catch { /* the session may not exist */ }
 	try { graphql('mutation { selectMyDesk(deskId: null) { desk { id } } }'); } catch { /* the CS may not be signed in */ }

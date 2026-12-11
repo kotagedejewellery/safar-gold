@@ -1,17 +1,19 @@
 <script lang="ts">
 	import { getContext, onMount } from 'svelte';
+	import DeviceStatus from './DeviceStatus.svelte';
 	import { goto } from '$app/navigation';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
-	import { serviceStages } from '../../lib/service-stage';
+	import { displayStage, displayStages, serviceStages } from '../../lib/service-stage';
+	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean }) => { const shown = displayStage(service.service_stage, service.agreed, false); return shown ? displayStages[shown].toLowerCase() : 'belum dipilih'; };
 	type Lane = 'lm' | 'perhiasan';
 	type DeskLane = { lane: Lane; waiting: number; next_id: string | null; next_number: number | null };
-	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; session_started: boolean; desk_label: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; identity_complete: boolean };
+	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; session_started: boolean; desk_label: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; identity_complete: boolean };
 	type Session = { ticket_id: string; lane: Lane; number: number; service_date: string; cancelled: boolean; completed: boolean };
 	type Inspection = { id: string; ticket_id: string; lane: Lane; number: number; service_date: string; description: string; phase: 'initial' | 'revalidation'; kind: string };
 	type Called = { ticket_id: string; label: string };
 	type ServiceDesk = { id: string; label: string; has_tablet: boolean; held_by: string | null; showing: string | null };
 
-	const query = `{ myQueueDesk { lanes { lane waiting next_id next_number } active { ticket_id lane number service_date session_started desk_label tablet_connected service_stage identity_complete } }
+	const query = `{ myQueueDesk { lanes { lane waiting next_id next_number } active { ticket_id lane number service_date session_started desk_label tablet_connected service_stage agreed identity_complete } }
 		myServiceSessions { sessions { ticket_id lane number service_date cancelled completed } nextCursor }
 		myPendingInspections { inspections { id ticket_id lane number service_date description phase kind } nextCursor } }`;
 	const kinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
@@ -174,7 +176,7 @@
 								{#if !service.session_started}<span class="chip warn">Sesi belum dimulai</span>{:else}
 									<span class="chip">{service.desk_label ?? 'Belum di meja'}</span>
 									{#if service.desk_label}<span class="chip" class:ok={service.tablet_connected} class:warn={!service.tablet_connected}>{service.tablet_connected ? 'Tablet terhubung' : 'Tablet belum terhubung'}</span>{/if}
-									<span class="chip">Tahap: {service.service_stage ? serviceStages[service.service_stage].toLowerCase() : 'belum dipilih'}</span>
+									<span class="chip">Tahap: {stageLabel(service)}</span>
 									{#if !service.identity_complete}<span class="chip warn">Identitas belum lengkap</span>{/if}
 								{/if}
 							</div>
@@ -185,6 +187,7 @@
 				</ul>
 			{/if}
 		{/if}
+		<DeviceStatus />
 	</section>
 
 	{#if !loadError && !loading}

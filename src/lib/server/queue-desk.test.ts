@@ -14,7 +14,7 @@ describe.skipIf(!local)('CS queue desk', () => {
 		try {
 			await client.query('BEGIN');
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text, number int, status text, service_date date, called_by text) ON COMMIT DROP');
-			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, service_stage text, customer_name text, customer_phone text, started_at timestamptz DEFAULT now(), cancelled_at timestamptz, completed_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, service_stage text, customer_name text, customer_phone text, started_at timestamptz DEFAULT now(), cancelled_at timestamptz, completed_at timestamptz, transaction_intent text, item_count int, payout_bank text, payout_account_number text, payout_account_name text) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE queue_call_events (ticket_id uuid, called_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE service_desk_assignments (id uuid, ticket_id uuid, desk_label text, released_at timestamptz, assigned_at timestamptz DEFAULT now()) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE customer_pairings (desk_assignment_id uuid, device_hash text, device_expires_at timestamptz) ON COMMIT DROP');
@@ -64,7 +64,7 @@ describe.skipIf(!local)('CS queue desk', () => {
 		try {
 			await client.query('BEGIN');
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text, number int, status text, service_date date, called_by text) ON COMMIT DROP');
-			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, service_stage text, customer_name text, started_at timestamptz DEFAULT now(), cancelled_at timestamptz, completed_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, service_stage text, customer_name text, started_at timestamptz DEFAULT now(), cancelled_at timestamptz, completed_at timestamptz, transaction_intent text, item_count int, payout_bank text, payout_account_number text, payout_account_name text) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE queue_call_events (ticket_id uuid, called_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE service_desk_assignments (id uuid, ticket_id uuid, desk_label text, released_at timestamptz, assigned_at timestamptz DEFAULT now()) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE customer_pairings (desk_assignment_id uuid, device_hash text, device_expires_at timestamptz) ON COMMIT DROP');

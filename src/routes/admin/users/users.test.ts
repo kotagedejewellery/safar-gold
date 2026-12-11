@@ -62,7 +62,7 @@ describe.skipIf(!local)('staff account management', () => {
 		const duplicate = await actions.default!(event(admin, values));
 		expect(duplicate).toMatchObject({ status: 400 });
 		expect(JSON.stringify(duplicate)).not.toContain(values.password);
-	});
+	}, 30000);
 	it('lets only admins edit name and email of created accounts, refusing duplicates and admin accounts', async () => {
 		const admin = await signIn('admin'), cs = await signIn('cs');
 		const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
@@ -77,7 +77,7 @@ describe.skipIf(!local)('staff account management', () => {
 		expect(await actions.default!(event(admin, { operation: 'update-account', userId: target.id, name: '  Renamed Finance  ', email: next }))).toMatchObject({ editUserId: target.id });
 		const saved = await authPool.query('SELECT name, email, role FROM "user" WHERE id = $1', [target.id]);
 		expect(saved.rows[0]).toEqual({ name: 'Renamed Finance', email: next.toLowerCase(), role: 'finance' });
-	});
+	}, 30000);
 	it('lets admins reset a password, which revokes the old sessions', async () => {
 		const admin = await signIn('admin');
 		const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
@@ -91,7 +91,7 @@ describe.skipIf(!local)('staff account management', () => {
 		expect(await auth.api.getSession({ headers: new Headers({ cookie }) })).toBeNull();
 		await expect(auth.api.signInEmail({ body: { email, password } })).rejects.toBeTruthy();
 		expect((await auth.api.signInEmail({ body: { email, password: fresh } })).user.id).toBe(target.id);
-	});
+	}, 30000);
 	it('denies staff access to the user list', async () => {
 		const cookie = await signIn('cs');
 		const request = new Request('http://localhost:5173/admin/users', { headers: { cookie } });

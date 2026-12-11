@@ -2,8 +2,9 @@ import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { placedToday } from './desk-day';
 import { confirmationViewSql, tabletConfirmation } from './customer-confirmations';
-import { saleAgreementViewSql } from './sale-agreements';
+import { agreedSql, saleAgreementViewSql } from './sale-agreements';
 import { parseSignature } from '../signature';
+import { tabletDevice } from './inspection-devices';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -42,7 +43,7 @@ export async function connectDeskTablet(client: PoolClient, assignmentId: string
 export async function customerView(pool: Pool, token: string) {
 	if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
 	const result = await pool.query(
-		`SELECT d.desk_label, t.lane, t.number, t.service_date::text AS service_date, s.service_stage, s.transaction_intent, s.item_count,
+		`SELECT d.ticket_id, d.desk_label, t.lane, t.number, t.service_date::text AS service_date, s.service_stage, ${agreedSql('s')} AS agreed, s.transaction_intent, s.item_count,
 		 (SELECT jsonb_build_object('id', r.id, 'item_description', r.item_description, 'action_description', r.action_description, 'body', pub.body, 'decision', decision.decision)
 		  FROM (SELECT * FROM inspection_consent_requests WHERE ticket_id = d.ticket_id ORDER BY sequence DESC LIMIT 1) r
 		  JOIN inspection_consent_publications pub ON pub.id = r.publication_id
@@ -52,10 +53,14 @@ export async function customerView(pool: Pool, token: string) {
 		 ${saleAgreementViewSql('d', 'p', 's')} AS sale_agreement,
 		 CASE WHEN EXISTS (SELECT 1 FROM order_drafts o WHERE o.ticket_id = d.ticket_id)
 		 THEN jsonb_build_object('intent', s.transaction_intent) ELSE NULL END AS draft_order,
-		 COALESCE((SELECT jsonb_agg(jsonb_build_object('description', i.description, 'inspections',
+		 COALESCE((SELECT jsonb_agg(jsonb_build_object('description', i.description,
+		   'photos', COALESCE((SELECT jsonb_agg(ph.id ORDER BY ph.created_at, ph.id) FROM item_photos ph WHERE ph.item_id = i.id AND ph.note_id IS NULL), '[]'::jsonb),
+		   'inspections',
 		   COALESCE((SELECT jsonb_agg(jsonb_build_object('phase', n.phase, 'kind', n.kind,
-		     'status', n.status, 'weight_grams', n.weight_grams::text, 'customer_result', n.customer_result, 'purity_percent', n.purity_percent::text) ORDER BY n.phase, n.kind)
-		     FROM (SELECT DISTINCT ON (phase, kind) phase, kind, status, weight_grams, customer_result, purity_percent
+		     'status', n.status, 'weight_grams', n.weight_grams::text, 'customer_result', n.customer_result, 'purity_percent', n.purity_percent::text,
+		     'photo_id', (SELECT ph.id FROM item_photos ph WHERE ph.note_id = n.id ORDER BY ph.created_at DESC, ph.id DESC LIMIT 1),
+		     'photo_source', (SELECT ph.source FROM item_photos ph WHERE ph.note_id = n.id ORDER BY ph.created_at DESC, ph.id DESC LIMIT 1)) ORDER BY n.phase, n.kind)
+		     FROM (SELECT DISTINCT ON (phase, kind) id, phase, kind, status, weight_grams, customer_result, purity_percent
 		       FROM inspection_notes WHERE item_id = i.id ORDER BY phase, kind, created_at DESC, id DESC) n), '[]'::jsonb))
 		   ORDER BY i.created_at, i.id) FROM service_items i WHERE i.ticket_id = d.ticket_id), '[]'::jsonb) AS items
 		 FROM customer_pairings p JOIN service_desk_assignments d ON d.id = p.desk_assignment_id
@@ -63,9 +68,21 @@ export async function customerView(pool: Pool, token: string) {
 		 JOIN service_sessions s ON s.ticket_id = d.ticket_id
 		 WHERE p.device_hash = $1 AND p.device_expires_at > now() AND ${placedToday('d')}`, [digest(token)]
 	);
-	const row = result.rows[0];
+	if (!result.rows[0]) return null;
+	const { ticket_id: ticketId, ...row } = result.rows[0];
 	// Identity leaves the server only as the tablet may show it (masked NIK, and only while the request is open).
-	return row ? { ...row, customer_confirmation: tabletConfirmation(row.customer_confirmation) } : null;
+	// The shared device in use for this session, with its live camera only while the camera is ready.
+	return { ...row, customer_confirmation: tabletConfirmation(row.customer_confirmation), device: await tabletDevice(pool, ticketId) };
+}
+
+// A photo of an item of the service placed at this tablet's desk today: the item's own photos and the evidence of
+// its checks. Nothing from other sessions, and nothing once the desk is released.
+export async function tabletPhoto(pool: Pool, token: string, photoId: string) {
+	if (!/^[A-Za-z0-9_-]{43}$/.test(token) || !uuid.test(photoId)) return null;
+	const result = await pool.query(`SELECT ph.content_type, ph.content FROM item_photos ph JOIN service_items i ON i.id = ph.item_id
+		JOIN service_desk_assignments d ON d.ticket_id = i.ticket_id JOIN customer_pairings p ON p.desk_assignment_id = d.id
+		WHERE ph.id = $1 AND p.device_hash = $2 AND p.device_expires_at > now() AND ${placedToday('d')}`, [photoId, digest(token)]);
+	return result.rows[0] ?? null;
 }
 
 // Agreeing to an inspection action needs the customer's drawn signature; declining does not.

@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import type { Pool } from 'pg';
 import { parseSignature, signatureHeight, signatureWidth } from '../signature';
 
@@ -80,6 +80,33 @@ class Writer {
 		for (const line of notes) { this.y -= (size - 1) * 1.4; this.page.drawText(line, { x: this.margin, y: this.y, size: size - 1, font: this.font, color: rgb(0.35, 0.37, 0.4) }); }
 		this.y -= 4;
 	}
+	// Photos side by side, each scaled to the given height (narrower when it would not fit the column), with a caption
+	// under each; a photo that does not fit the row starts the next one.
+	photos(images: { image: PDFImage; caption: string }[], height = 130) {
+		let x = this.margin;
+		this.room(height + 22);
+		for (const { image, caption } of images) {
+			const width = Math.min((image.width / image.height) * height, this.width), drawn = (width * image.height) / image.width;
+			if (x > this.margin && x + width > this.margin + this.width) { x = this.margin; this.y -= height + 22; this.room(height + 22); }
+			this.page.drawImage(image, { x, y: this.y - 4 - drawn, width, height: drawn });
+			this.page.drawText(this.wrap(caption, 8, this.font, width)[0] ?? '', { x, y: this.y - 4 - drawn - 11, size: 8, font: this.font, color: rgb(0.35, 0.37, 0.4) });
+			x += width + 10;
+		}
+		this.y -= height + 22;
+	}
+	// Empty boxes side by side, each with its label above, to be signed by hand on the printed page.
+	signBoxes(labels: string[]) {
+		const gap = 24, width = (this.width - gap * (labels.length - 1)) / labels.length;
+		this.room(110);
+		const top = this.y;
+		labels.forEach((label, index) => {
+			const x = this.margin + index * (width + gap);
+			this.page.drawText(this.clean(label), { x, y: top - 12, size: 9, font: this.font });
+			this.page.drawRectangle({ x, y: top - 92, width, height: 72, borderColor: rgb(0.8, 0.77, 0.7), borderWidth: 0.6 });
+			this.page.drawText('Nama dan tanda tangan', { x: x + 6, y: top - 88, size: 7, font: this.font, color: rgb(0.4, 0.42, 0.45) });
+		});
+		this.y = top - 104;
+	}
 	// The drawn signature, scaled into a 240 x 96 box, as vector lines.
 	signature(strokes: [number, number][][]) {
 		const w = 240, h = (240 * signatureHeight) / signatureWidth;
@@ -111,7 +138,8 @@ async function versionLines(pool: Pool, versionId: string) {
 export async function agreementPdf(pool: Pool, requestId: string, ownerId: string | null) {
 	if (!uuid.test(requestId)) return null;
 	const result = await pool.query(`SELECT r.id, dec.created_at AS signed_at, dec.signature, dec.declared, v.id AS version_id, v.version, v.intent, v.total_rupiah::text AS total_rupiah,
-		akad.body AS akad, decl.body AS declaration, t.lane, t.number, s.customer_name, u.name AS cs_name, d.desk_label
+		akad.body AS akad, decl.body AS declaration, t.lane, t.number, s.customer_name, u.name AS cs_name, d.desk_label,
+		r.payout_bank, r.payout_account_number, r.payout_account_name
 		FROM sale_agreement_requests r JOIN sale_agreement_decisions dec ON dec.request_id = r.id AND dec.decision = 'agree'
 		JOIN transaction_versions v ON v.id = r.version_id JOIN service_sessions s ON s.ticket_id = r.ticket_id JOIN queue_tickets t ON t.id = r.ticket_id
 		JOIN "user" u ON u.id = r.created_by JOIN service_desk_assignments d ON d.id = r.assignment_id
@@ -133,6 +161,7 @@ export async function agreementPdf(pool: Pool, requestId: string, ownerId: strin
 	for (const line of await versionLines(pool, row.version_id)) out.row(line.description, rupiah(line.amount_rupiah), { note: sells ? basis(line.inspections) : '' });
 	out.rule();
 	out.row(sells ? 'Total yang Safar bayarkan kepada pelanggan' : 'Total yang dibayar pelanggan', rupiah(row.total_rupiah), { bold: true, size: 11 });
+	if (sells && row.payout_account_number) out.row('Rekening tujuan pembayaran', `${row.payout_bank} ${row.payout_account_number}`, { note: `Atas nama ${row.payout_account_name}` });
 	out.space(10);
 	out.text('Akad jual beli', { bold: true, size: 11 });
 	out.text(row.akad);
@@ -178,4 +207,102 @@ export async function invoicePdf(pool: Pool, paymentId: string, ownerId: string 
 	out.row('Metode', row.method === 'transfer' ? `Transfer${row.reference ? `, ref. ${row.reference}` : ''}` : 'Tunai');
 	out.row('Dikonfirmasi Finance', wib(row.paid_at));
 	return { bytes: await doc.save(), filename: `invoice-${row.invoice_number}.pdf` };
+}
+
+// The handover record (BAST) of a paid transaction, for the session's CS: who hands the items over to whom, the items
+// of the paid version and the signed agreement it rests on. The customer's drawn signature belongs to that agreement
+// and is not copied here; the record leaves two boxes to be signed by hand when printed. Neutral layout: Safar's
+// official BAST template has not been provided.
+export async function handoverPdf(pool: Pool, paymentId: string, ownerId: string | null) {
+	if (!uuid.test(paymentId)) return null;
+	const result = await pool.query(`SELECT r.id, r.invoice_number, r.direction, r.version_id, v.version, t.lane, t.number, s.customer_name, u.name AS cs_name,
+		le.created_at AS paid_at, ag.signed_at, ag.desk_label
+		FROM payment_requests r JOIN transaction_versions v ON v.id = r.version_id JOIN service_sessions s ON s.ticket_id = r.ticket_id JOIN queue_tickets t ON t.id = r.ticket_id
+		JOIN "user" u ON u.id = s.owner_id
+		JOIN LATERAL (SELECT e.action, e.created_at FROM payment_events e WHERE e.request_id = r.id ORDER BY e.sequence DESC LIMIT 1) le ON le.action = 'confirmed'
+		LEFT JOIN LATERAL (SELECT dec.created_at AS signed_at, d.desk_label FROM sale_agreement_requests a JOIN sale_agreement_decisions dec ON dec.request_id = a.id AND dec.decision = 'agree'
+			JOIN service_desk_assignments d ON d.id = a.assignment_id WHERE a.version_id = r.version_id ORDER BY dec.created_at DESC LIMIT 1) ag ON true
+		WHERE r.id = $1 AND ($2::text IS NULL OR s.owner_id = $2)`, [paymentId, ownerId]);
+	const row = result.rows[0];
+	if (!row) return null;
+	const sells = row.direction === 'pay', ticket = ticketLabel(row.lane, row.number), customer = row.customer_name ?? 'Pelanggan (nama tidak dicatat)';
+	const { doc, out } = await start(`Berita acara serah terima ${ticket}`, `Safar Gold. Berita acara serah terima ${ticket}, ${row.invoice_number}. Ref. ${row.id}`);
+	out.text('Safar Gold', { size: 18, bold: true, gap: 2 });
+	out.text('Berita acara serah terima barang', { size: 13, bold: true, gap: 10 });
+	out.row('Nomor antrean', ticket);
+	out.row('Nomor invoice', row.invoice_number);
+	out.row('Jenis transaksi', sells ? 'Pelanggan menjual kepada Safar' : 'Pelanggan membeli dari Safar');
+	out.row('Yang menyerahkan', sells ? customer : 'Safar Gold');
+	out.row('Yang menerima', sells ? 'Safar Gold' : customer);
+	out.row('CS', row.cs_name);
+	out.rule();
+	out.text('Barang yang diserahkan', { bold: true, size: 11 });
+	for (const line of await versionLines(pool, row.version_id)) out.row(line.description, '', { note: sells ? basis(line.inspections) : '' });
+	out.rule();
+	out.text(`Pembayaran transaksi ini dikonfirmasi Finance pada ${wib(row.paid_at)}. ${row.signed_at
+		? `Rincian ini disetujui dan ditandatangani pelanggan pada persetujuan transaksi versi ${row.version} di tablet ${row.desk_label}, ${wib(row.signed_at)}.`
+		: `Tidak ada persetujuan bertanda tangan di tablet untuk rincian versi ${row.version}.`}`, { size: 10 });
+	out.space(16);
+	out.signBoxes([sells ? 'Yang menyerahkan (pelanggan)' : 'Yang menyerahkan (Safar Gold)', sells ? 'Yang menerima (Safar Gold)' : 'Yang menerima (pelanggan)']);
+	out.text('Tata letak ini belum memakai templat resmi Safar. Dokumen ini belum dibubuhi e-Meterai.', { size: 9 });
+	return { bytes: await doc.save(), filename: `bast-${ticket}-${row.invoice_number}.pdf` };
+}
+
+const kinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
+const decimal = (value: string) => value.replace('.', ',');
+
+// The check report of one session: each item with its photos and, per stage and check, the latest result the CS
+// recorded for the customer, with its evidence photo. Internal CS notes are never included.
+// ownerId null is only for a valid share link, which was checked against the session's owner when it was made.
+export async function reportPdf(pool: Pool, ticketId: string, ownerId: string | null) {
+	if (!uuid.test(ticketId)) return null;
+	const session = await pool.query(`SELECT t.lane, t.number, t.service_date::text AS service_date, s.customer_name, u.name AS cs_name
+		FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id JOIN "user" u ON u.id = s.owner_id
+		WHERE s.ticket_id = $1 AND ($2::text IS NULL OR s.owner_id = $2)`, [ticketId, ownerId]);
+	const row = session.rows[0];
+	if (!row) return null;
+	const items = (await pool.query(`SELECT i.id, i.description,
+		COALESCE((SELECT jsonb_agg(ph.id ORDER BY ph.created_at, ph.id) FROM item_photos ph WHERE ph.item_id = i.id AND ph.note_id IS NULL), '[]'::jsonb) AS photos,
+		COALESCE((SELECT jsonb_agg(jsonb_build_object('phase', n.phase, 'kind', n.kind, 'status', n.status, 'weight_grams', n.weight_grams::text,
+		  'purity_percent', n.purity_percent::text, 'customer_result', n.customer_result, 'created_at', n.created_at, 'actor', a.name,
+		  'photo_id', (SELECT ph.id FROM item_photos ph WHERE ph.note_id = n.id ORDER BY ph.created_at DESC, ph.id DESC LIMIT 1),
+		     'photo_source', (SELECT ph.source FROM item_photos ph WHERE ph.note_id = n.id ORDER BY ph.created_at DESC, ph.id DESC LIMIT 1)) ORDER BY n.phase, n.kind)
+		  FROM (SELECT DISTINCT ON (phase, kind) * FROM inspection_notes WHERE item_id = i.id ORDER BY phase, kind, created_at DESC, id DESC) n
+		  JOIN "user" a ON a.id = n.actor_id), '[]'::jsonb) AS checks
+		FROM service_items i WHERE i.ticket_id = $1 ORDER BY i.created_at, i.id`, [ticketId])).rows;
+	if (!items.length) return null;
+	const ticket = ticketLabel(row.lane, row.number);
+	const { doc, out } = await start(`Laporan hasil uji ${ticket}`, `Safar Gold. Laporan hasil uji ${ticket}, ${row.service_date}. Ref. ${ticketId}`);
+	const embedded = new Map<string, PDFImage>();
+	async function image(id: string) {
+		if (!embedded.has(id)) {
+			const photo = (await pool.query('SELECT content_type, content FROM item_photos WHERE id = $1', [id])).rows[0];
+			embedded.set(id, photo.content_type === 'image/png' ? await doc.embedPng(photo.content) : await doc.embedJpg(photo.content));
+		}
+		return embedded.get(id)!;
+	}
+	out.text('Safar Gold', { size: 18, bold: true, gap: 2 });
+	out.text('Laporan hasil uji', { size: 13, bold: true, gap: 10 });
+	out.row('Nomor antrean', ticket);
+	out.row('Pelanggan', row.customer_name ?? 'Tidak dicatat');
+	out.row('CS', row.cs_name);
+	out.row('Dibuat', wib(new Date()));
+	for (const item of items) {
+		out.rule();
+		out.text(item.description, { bold: true, size: 12, gap: 6 });
+		if (item.photos.length) out.photos(await Promise.all(item.photos.map(async (id: string, index: number) => ({ image: await image(id), caption: `Foto barang ${index + 1}` }))));
+		if (!item.checks.length) { out.text('Belum ada pemeriksaan yang dicatat.', { size: 9 }); continue; }
+		for (const check of item.checks) {
+			const value = check.status === 'pending' ? 'Sedang diperiksa'
+				: check.kind === 'weight' && check.weight_grams ? `${decimal(check.weight_grams)} gram`
+				: check.kind === 'xrf' && check.purity_percent ? `${decimal(check.purity_percent)}%`
+				: 'Dicatat';
+			const note = [check.customer_result, check.status === 'recorded' ? `Dicatat ${check.actor}, ${wib(check.created_at)}` : ''].filter(Boolean).join('. ');
+			out.row(`${check.phase === 'initial' ? 'Pemeriksaan awal' : 'Validasi ulang'}: ${kinds[check.kind]}`, value, { note });
+			if (check.photo_id) out.photos([{ image: await image(check.photo_id), caption: `${check.photo_source === 'camera' ? 'Foto kamera alat' : 'Foto unggahan CS'}: ${kinds[check.kind]}` }], 110);
+		}
+	}
+	out.space(6);
+	out.text('Hasil pada laporan ini dicatat oleh CS saat pelayanan. Foto saat hasil ditetapkan ditampilkan bila diambil: foto kamera alat diambil otomatis dari kamera di atas alat, foto unggahan CS diambil CS secara manual.', { size: 9 });
+	return { bytes: await doc.save(), filename: `laporan-hasil-uji-${ticket}.pdf` };
 }
