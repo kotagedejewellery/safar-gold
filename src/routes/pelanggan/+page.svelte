@@ -84,8 +84,8 @@
 		return device && device.item_index === index && device.kind === k ? 'active' : checkStatus(item.inspections, k);
 	}
 	// The check under way, if any, named in one line above the items.
-	const active = $derived(device && deviceItem ? `${kind[device.kind]} · ${deviceItem.description}`
-		: view?.items.flatMap((item) => checkKinds.filter((k) => checkStatus(item.inspections, k) === 'active').map((k) => `${kind[k]} · ${item.description}`))[0] ?? null);
+	const active = $derived(device && deviceItem ? `${kind[device.kind]} pada ${deviceItem.description}`
+		: view?.items.flatMap((item) => checkKinds.filter((k) => checkStatus(item.inspections, k) === 'active').map((k) => `${kind[k]} pada ${item.description}`))[0] ?? null);
 	// Selling shows all four checks with their status; buying (no checks required) shows only what was recorded.
 	const allChecks = $derived(view?.transaction_intent !== 'customer_buys');
 	// The evidence photo of a check: the re-check's when there is one, otherwise the first check's.
@@ -120,7 +120,13 @@
 	onMount(() => {
 		return watchCustomerSession<View | { review: Review }>((state) => { latest = state.view; offline = state.offline; verifying = state.verifying; reconnecting = state.reconnecting; });
 	});
+	// Once the customer scrolls, the sticky header shrinks to the number, status and segments. Hysteresis (compact past
+	// 200px, full again near the top) keeps the 140px it gives back from flipping it straight back.
+	let compact = $state(false);
+	function onScroll() { compact = compact ? window.scrollY > 8 : window.scrollY > 200; }
 </script>
+
+<svelte:window onscroll={onScroll} />
 
 <svelte:head><title>Pelayanan pelanggan — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main class:centered>
@@ -128,7 +134,7 @@
 	<img class="watermark watermark-top" src={logo} alt="" aria-hidden="true" />
 	<!-- Three tiers during a service: a quiet bar (brand, desk, date), the core (number, lane, CS and what happens now)
 	     and the steps, so the customer's eye lands on the number and the status line first. -->
-	<header class:in-service={showService}>
+	<header class:in-service={showService} class:compact={showService && compact}>
 		<div class="bar">
 			<div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div>
 			{#if showService && view}<p class="where"><span class="desk-name">{view.desk_label}</span><span class="date">{longDate(view.service_date)}</span></p>{/if}
@@ -136,27 +142,28 @@
 		</div>
 		{#if showService && view && now}
 			<div class="status">
-				<div class="ticket">
-					<strong class="number">{ticketNumber(view.lane, view.number)}</strong>
-					<span class="lane" class:lm={view.lane === 'lm'}>{view.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</span>
-					{#if view.cs_name}<span class="cs">Dilayani <strong>{view.cs_name}</strong></span>{/if}
-				</div>
+				<div class="ticket"><strong class="number">{ticketNumber(view.lane, view.number)}</strong></div>
 				<!-- A question waiting for the customer turns the line champagne: the one moment the service waits on them. -->
 				<div class="now" class:ask={now.ask}>
 					<p role="status"><span class="visually-hidden">Saat ini: </span><strong class="now-title">{now.title}</strong>{#if now.detail}<span class="now-detail">{now.detail}</span>{/if}</p>
 					{#if reconnecting}<span class="reconnecting" role="status">Menyambung ulang…</span>{/if}
+				</div>
+				<div class="meta">
+					<span class="lane" class:lm={view.lane === 'lm'}>{view.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</span>
+					{#if view.cs_name}<span class="cs">Dilayani <strong>{view.cs_name}</strong></span>{/if}
 				</div>
 			</div>
 			<h2 class="visually-hidden">Tahap pelayanan</h2>
 			<ol class="stages">
 				{#each stageKeys as key, index (key)}
 					<li class:done={index < stageIndex} class:current={index === stageIndex} aria-current={index === stageIndex ? 'step' : undefined}>
-						<span class="marker" aria-hidden="true">{#if index < stageIndex}<svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 7" /></svg>{:else}{index + 1}{/if}</span>
-						<span class="stage-name">{displayStages[key]}{#if index < stageIndex}<span class="visually-hidden"> (selesai)</span>{:else if index === stageIndex}<span class="visually-hidden"> (tahap saat ini)</span>{/if}</span>
+						<span class="segment" aria-hidden="true"></span>
+						<span class="stage-label"><span class="step-no" aria-hidden="true">{#if index < stageIndex}<svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 7" /></svg>{:else}{index + 1}{/if}</span><span class="stage-name">{displayStages[key]}{#if index < stageIndex}<span class="visually-hidden"> (selesai)</span>{:else if index === stageIndex}<span class="visually-hidden"> (tahap saat ini)</span>{/if}</span></span>
+						{#if index === stageIndex}<span class="stage-now" aria-hidden="true">Sedang berlangsung</span>{/if}
 					</li>
 				{/each}
 			</ol>
-			<!-- Phones: six names do not fit under the markers, so one line names the current step (the list above keeps them for screen readers). -->
+			<!-- Phones: six names do not fit under the segments, so one line names the current step (the list above keeps them for screen readers). -->
 			{#if stage}<p class="stage-caption" aria-hidden="true">Tahap {stageIndex + 1} dari {stageKeys.length}: {displayStages[stage]}</p>{/if}
 		{/if}
 	</header>
@@ -266,9 +273,9 @@
 						<div class="answers" role="status">
 							<h3>Jawaban Anda</h3>
 							<ul>
-								{#if answeredConfirmation}<li><QueueIcon name="check" /><span>{answeredConfirmation.identity_correct ? `Data Anda sudah dikonfirmasi · WhatsApp: ${answeredConfirmation.whatsapp_consent ? 'Bersedia' : 'Tidak bersedia'}` : 'Data perlu diperbaiki · CS akan memperbaikinya bersama Anda'}</span></li>{/if}
+								{#if answeredConfirmation}<li><QueueIcon name="check" /><span>{answeredConfirmation.identity_correct ? `Data Anda sudah dikonfirmasi. WhatsApp: ${answeredConfirmation.whatsapp_consent ? 'Bersedia' : 'Tidak bersedia'}` : 'Data perlu diperbaiki. CS akan memperbaikinya bersama Anda.'}</span></li>{/if}
 								{#if decidedAgreement}<li><QueueIcon name="check" /><span>Rincian transaksi {rupiah(decidedAgreement.total_rupiah)}: <strong>{decidedAgreement.decision === 'agree' ? 'Disetujui dan ditandatangani' : 'Tidak disetujui'}</strong></span></li>{/if}
-								{#if decidedConsent}<li><QueueIcon name="check" /><span>{decidedConsent.action_description} · {decidedConsent.item_description}: <strong>{decidedConsent.decision === 'agree' ? 'Setuju' : 'Tidak setuju'}</strong></span></li>{/if}
+								{#if decidedConsent}<li><QueueIcon name="check" /><span>{decidedConsent.action_description} ({decidedConsent.item_description}): <strong>{decidedConsent.decision === 'agree' ? 'Setuju' : 'Tidak setuju'}</strong></span></li>{/if}
 							</ul>
 						</div>
 					{/if}
@@ -277,7 +284,7 @@
 				</div>
 				<div class="items">
 					<h2>Barang dan hasil pemeriksaan</h2>
-					{#if active}<p class="active-check"><span class="pulse" aria-hidden="true"></span>Sedang berlangsung: {active}</p>{/if}
+					{#if active}<p class="active-check"><span class="pulse" aria-hidden="true"></span>Sedang diperiksa: {active}</p>{/if}
 					{#if device && deviceItem && device.camera !== 'off'}
 						<section class="live" aria-label="Siaran langsung alat uji">
 							<h3>{device.camera === 'ready' ? 'Siaran langsung' : 'Kamera alat'}: {device.label} · {deviceItem.description}</h3>
@@ -394,9 +401,9 @@
 	.watermark-top { right: auto; bottom: auto; left: -35px; top: 105px; width: clamp(150px, 17vw, 225px); opacity: .04; }
 	/* Navy header. Idle: brand and staff button. During a service three tiers: a quiet bar (brand, desk, date),
 	   the core (number, lane, CS beside the status line) and the steps, separated by hairlines. */
-	header { padding: 12px clamp(20px, 4vw, 56px); border-bottom: 1px solid #a78a4d; background: #152534; color: #fff9ef; }
-	header.in-service { position: sticky; top: 0; z-index: 3; padding: 8px clamp(20px, 4vw, 56px) 10px; box-shadow: 0 6px 16px rgb(21 37 52 / .18); }
-	.bar { display: flex; align-items: center; gap: 12px 24px; max-width: 1180px; margin: 0 auto; }
+	header { padding: 12px clamp(20px, 3vw, 40px); border-bottom: 1px solid #a78a4d; background: #152534; color: #fff9ef; }
+	header.in-service { position: sticky; top: 0; z-index: 3; padding: 8px clamp(20px, 3vw, 40px) 0; box-shadow: 0 6px 16px rgb(21 37 52 / .18); }
+	.bar { display: flex; align-items: center; gap: 12px 24px; max-width: 1600px; margin: 0 auto; }
 	/* Staff only: a quiet icon with the full 44px touch area, so it does not read as the customer's account. */
 	.staff-button { display: inline-grid; place-items: center; flex: none; width: 44px; min-height: 44px; margin-left: auto; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #9aa6b2; }
 	.staff-button:hover { background: #2d3c48; color: #e5d7bf; } .staff-button :global(svg) { width: 20px; height: 20px; }
@@ -411,7 +418,7 @@
 	.dialog-actions button:disabled { opacity: .55; cursor: not-allowed; }
 	.brand { display: flex; align-items: center; gap: 14px; min-width: 0; } .brand img { width: 44px; height: 44px; object-fit: contain; }
 	.brand strong { font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.25rem, 1.7vw, 1.55rem); font-weight: 700; white-space: nowrap; }
-	section { max-width: 1320px; margin: 0 auto; padding: clamp(24px, 4vw, 48px) clamp(20px, 4vw, 56px) 48px; }
+	section { max-width: 1680px; margin: 0 auto; padding: clamp(24px, 4vw, 48px) clamp(20px, 3vw, 40px) 48px; }
 	h1 { margin: 0; color: #202b3a; font: 700 clamp(2.2rem, 5vw, 4.25rem)/1.12 'Safar Playfair', Georgia, serif; letter-spacing: -.02em; text-wrap: balance; }
 	h2 { margin: 0 0 14px; color: #202b3a; font: 700 clamp(1.35rem, 2vw, 1.7rem)/1.2 'Safar Playfair', Georgia, serif; }
 	h3 { margin: 0; color: #202b3a; font-size: 1.2rem; overflow-wrap: anywhere; }
@@ -475,35 +482,37 @@
 
 	.where { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; min-width: 0; margin: 0 0 0 auto; color: #b9c2cc; font-size: .95rem; }
 	.desk-name { padding: 4px 14px; border: 1px solid #c7a65d; border-radius: 999px; color: #fff9ef; font-size: 1.05rem; font-weight: 700; }
-	/* The core: the number with its lane and CS on the left, after a rule what is happening now. */
-	.status { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 12px clamp(20px, 3vw, 32px); max-width: 1180px; margin: 8px auto 0; padding: 12px 0; border-top: 1px solid #2c3d4d; border-bottom: 1px solid #2c3d4d; }
-	.ticket { display: grid; justify-items: start; gap: 6px; padding-right: clamp(20px, 3vw, 32px); border-right: 1px solid #3d4f60; }
+	/* The core in three columns: the number, what is happening now, and on the right the lane and the CS serving. */
+	.status { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px clamp(20px, 3vw, 32px); max-width: 1600px; margin: 8px auto 0; padding: 14px 0; border-top: 1px solid #2c3d4d; border-bottom: 1px solid #2c3d4d; }
+	.ticket { padding-right: clamp(20px, 3vw, 32px); border-right: 1px solid #3d4f60; }
+	.meta { display: grid; justify-items: end; gap: 8px; min-width: 0; text-align: right; }
 	.number { color: #fff9ef; font-size: clamp(2.1rem, 3vw, 2.6rem); line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 	.lane { display: inline-flex; align-items: center; gap: 8px; padding: 3px 12px 3px 10px; border-radius: 999px; background: rgb(143 176 238 / .16); color: #c9d7f2; font-size: .95rem; font-weight: 700; }
 	.lane::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #8fb0ee; }
 	.lane.lm { background: rgb(231 199 127 / .16); color: #f0d79c; } .lane.lm::before { background: #e7c77f; }
-	.cs { color: #b9c2cc; font-size: .95rem; } .cs strong { color: #e5d7bf; font-weight: 700; }
+	.cs { color: #b9c2cc; font-size: 1rem; } .cs strong { color: #e5d7bf; font-size: 1.15rem; font-weight: 700; overflow-wrap: anywhere; }
 	.now { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; border-radius: 12px; }
 	.now p { display: grid; gap: 4px; max-width: 48ch; color: #fff9ef; line-height: 1.35; }
 	.now-title { font-size: clamp(1.25rem, 2vw, 1.55rem); font-weight: 700; text-wrap: balance; }
 	.now-detail { color: #c9d0d8; font-size: clamp(1.05rem, 1.5vw, 1.15rem); font-weight: 500; }
 	.now.ask { padding: 14px 18px; background: #f0d79c; } .now.ask p, .now.ask .now-detail { color: #152534; }
 	.now.ask .reconnecting { background: #152534; }
-	/* Steps sit in one row: marker and name side by side, joined by a line that turns gold once passed. */
-	.stages { display: flex; align-items: center; max-width: 1180px; margin: 10px auto 0; padding: 0; list-style: none; isolation: isolate; }
-	.stages li { display: flex; align-items: center; gap: 10px; flex: 1 1 0; min-width: 0; color: #93a0ad; font-size: clamp(.9rem, 1.3vw, 1rem); font-weight: 500; white-space: nowrap; }
-	.stages li:last-child { flex: none; }
-	.stages li:not(:last-child)::after { content: ''; flex: 1; min-width: 16px; height: 2px; margin-right: 10px; background: #3d4f60; }
-	.stages li.done:not(:last-child)::after { background: #c7a65d; }
-	.marker { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border: 2px solid #5a6a79; border-radius: 50%; background: #152534; font-size: .95rem; font-variant-numeric: tabular-nums; }
-	.marker svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
-	.stages li.done { color: #d9cbb1; } .stages li.done .marker { border-color: #c7a65d; background: #c7a65d; color: #152534; }
-	.stages li.current { color: #fff9ef; font-weight: 700; } .stages li.current .marker { border-color: #e7c77f; background: #e7c77f; color: #152534; box-shadow: 0 0 0 4px rgb(231 199 127 / .28); }
+	/* Steps as a segmented bar: one segment per step, gold once passed, champagne with a soft ring for the current one,
+	   the number and name under each segment. Count-agnostic so the bar follows stageKeys. */
+	.stages { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; max-width: 1600px; margin: 0 auto; padding: 18px 0 20px; list-style: none; }
+	.stages li { display: grid; align-content: start; gap: 8px; min-width: 0; color: #93a0ad; font-size: clamp(.9rem, 1.2vw, 1rem); font-weight: 500; line-height: 1.3; }
+	.segment { height: 6px; border-radius: 999px; background: #5f7387; }
+	.stage-label { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+	.step-no { flex: none; font-variant-numeric: tabular-nums; font-weight: 700; }
+	.step-no svg { width: 16px; height: 16px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+	.stages li.done { color: #d9cbb1; } .stages li.done .segment { background: #c7a65d; }
+	.stages li.current { color: #fff9ef; font-weight: 700; } .stages li.current .segment { background: #e7c77f; box-shadow: 0 0 0 3px rgb(231 199 127 / .25); }
+	.stage-now { color: #e7c77f; font-size: .85rem; font-weight: 600; }
 	.reconnecting { padding: 2px 10px; border-radius: 999px; background: #3d4f60; color: #f0d79c; font-size: .9rem; font-weight: 700; }
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 	/* Landscape tablets: summary on the left, items on the right; questions and the closing line span both. */
-	.service { display: grid; gap: clamp(20px, 3vw, 28px); max-width: 1180px; margin: 0 auto; }
+	.service { display: grid; gap: clamp(20px, 3vw, 28px); max-width: 1600px; margin: 0 auto; }
 	.asks { grid-column: 1 / -1; }
 	.asks > h2 { margin-bottom: 12px; }
 	.asks .consent:last-child { margin-bottom: 0; }
@@ -535,7 +544,7 @@
 	button.thumb { min-height: 0; width: 96px; height: 96px; padding: 0; overflow: hidden; border: 1px solid #e3dccd; border-radius: 10px; background: #f6f1e6; }
 	button.thumb:hover { background: #f6f1e6; }
 	.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-	.checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0; padding: 0; list-style: none; }
+	.checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 10px; margin: 0; padding: 0; list-style: none; }
 	.check { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 14px 16px; border: 1px solid #e3dccd; border-radius: 12px; background: #fffcf6; }
 	.check-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 10px; }
 	.check-name { color: #5b6472; font-size: 1.05rem; font-weight: 700; }
@@ -571,25 +580,34 @@
 
 	@keyframes arrive { from { transform: translateY(10px); box-shadow: 0 0 0 rgb(32 43 58 / 0); } }
 	@media (prefers-reduced-motion: reduce) { .consent { animation: none; } }
-	@media (min-width: 1000px) { .service { grid-template-columns: minmax(300px, 360px) minmax(0, 1fr); } }
+	@media (min-width: 1000px) { .service { grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); } }
 	.stage-caption { display: none; }
-	/* Narrower screens: the steps stack their names under the markers so all six fit; phones keep only the markers
-	   and name the current step on one line. */
-	@media (max-width: 1100px) {
-		.stages li { flex-direction: column; align-items: center; position: relative; gap: 6px; padding: 0 2px; font-size: .85rem; line-height: 1.25; white-space: normal; text-align: center; }
-		.stages li:last-child { flex: 1 1 0; }
-		.stages li:not(:last-child)::after { position: absolute; z-index: -1; top: 15px; left: calc(50% + 20px); right: calc(-50% + 20px); margin: 0; min-width: 0; }
+	/* Section headings stop below the compact sticky header when scrolled to. */
+	section h2 { scroll-margin-top: 150px; }
+	/* Scrolled: only the number, the status title, lane and CS, and the bare segments stay (about 110px instead of 250px). */
+	@media (min-width: 761px) {
+		header.in-service.compact .bar, header.in-service.compact .now-detail, header.in-service.compact .stage-now { display: none; }
+		header.in-service.compact .status { margin-top: 0; padding: 10px 0; border-top: 0; }
+		header.in-service.compact .number { font-size: 2rem; }
+		header.in-service.compact .now.ask { padding: 8px 14px; }
+		header.in-service.compact .stages { padding: 10px 0 12px; }
+		header.in-service.compact .stage-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 	}
+	/* Narrower tablets: the bold champagne name already marks the current step, so its note would only wrap. */
+	@media (max-width: 1000px) { .stage-now { display: none; } }
+	/* Phones: the segments stay, the names move into one caption line naming the current step. */
 	@media (max-width: 520px) {
-		.stage-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-		.stage-caption { display: block; max-width: 1180px; margin: 10px auto 0; color: #e7c77f; font-size: .95rem; font-weight: 700; }
+		.stages { gap: 6px; padding: 14px 0; }
+		.stage-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+		.stage-now { display: none; }
+		.stage-caption { display: block; max-width: 1600px; margin: -4px auto 0; padding-bottom: 14px; color: #e7c77f; font-size: .95rem; font-weight: 700; }
 	}
 	@media (max-width: 760px) {
 		.where { flex-basis: 100%; order: 3; margin: 2px 0 0; } .where + .staff-button { margin-left: auto; }
 		.bar { flex-wrap: wrap; }
-		.status { grid-template-columns: minmax(0, 1fr); }
+		.status { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'ticket meta' 'now now'; }
+		.ticket { grid-area: ticket; } .meta { grid-area: meta; justify-items: start; text-align: left; } .now { grid-area: now; }
 		header.in-service { position: static; } /* on phones the tall header scrolls away instead of covering half the screen */
-		.ticket { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; padding: 0; border: 0; }
 	}
 	@media (max-width: 600px) {
 		.ratings { gap: 8px; } .ratings label { min-height: 88px; } .ratings label span { font-size: .85rem; }

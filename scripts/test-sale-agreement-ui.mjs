@@ -132,7 +132,7 @@ try {
 	tablet('wait', '--fn', `!${consentAgree}.disabled`);
 	if (shots) tablet('screenshot', join(shots, 'tablet-consent-signed-1280.png'));
 	tablet('eval', `${consentAgree}.click()`);
-	tablet('wait', '--text', 'Pemotongan kecil untuk uji kadar · Cincin uji akad');
+	tablet('wait', '--text', 'Pemotongan kecil untuk uji kadar (Cincin uji akad)');
 	if (tabletText().includes('Mohon persetujuan Anda')) throw new Error('The answered consent still asks the customer');
 	const consent = graphql('query($ticketId: ID!) { inspectionConsentContext(ticketId: $ticketId) { request { decision signature } } }', { ticketId }).inspectionConsentContext.request;
 	if (consent.decision !== 'agree' || !consent.signature || JSON.parse(consent.signature).length < 1) throw new Error(`Consent signature not stored: ${JSON.stringify(consent)}`);

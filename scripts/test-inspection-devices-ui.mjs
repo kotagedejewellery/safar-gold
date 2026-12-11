@@ -164,7 +164,7 @@ try {
 	// Tablet: the live picture of the scale, the weight card under way.
 	tablet('wait', '.live .camera-stream[data-status=playing]', '--timeout', '30000');
 	expect(read(tablet, 'document.querySelector(".live h3").textContent').startsWith(`Siaran langsung: ${scaleLabel} · Cincin alat`), 'Live panel heading wrong');
-	expect(read(tablet, 'document.querySelector(".active-check").textContent').includes('Berat · Cincin alat'), 'Check under way not named');
+	expect(read(tablet, 'document.querySelector(".active-check").textContent').includes('Sedang diperiksa: Berat pada Cincin alat'), 'Check under way not named');
 	expect(read(tablet, '[...document.querySelectorAll(".check")].find((c) => c.querySelector(".check-name").textContent === "Berat").classList.contains("active")'), 'Weight card not under way');
 	shot(tablet, 'alat-tablet-1280.png');
 	tablet('set', 'viewport', '390', '844');

@@ -135,7 +135,7 @@ try {
 	tablet('wait', '--fn', 'document.querySelector(".thumb img")?.complete && document.querySelector(".thumb img").naturalWidth > 0 && document.querySelector(".evidence img")?.complete && document.querySelector(".evidence img").naturalWidth > 0');
 	const cards = read(tablet, '[...document.querySelectorAll(".checks .check")].map((c) => c.className.replace("check ", "").replace(/ svelte-\\S+/g, "").trim() + ":" + c.querySelector(".check-status").textContent)');
 	expect(JSON.stringify(cards) === JSON.stringify(['none:Belum', 'recorded:Tercatat', 'none:Belum', 'active:Sedang diperiksa']), `Check cards wrong: ${JSON.stringify(cards)}`);
-	expect(read(tablet, 'document.querySelector(".active-check")?.textContent ?? ""').includes('Sedang berlangsung: XRF · Cincin transparansi'), 'Check under way not named');
+	expect(read(tablet, 'document.querySelector(".active-check")?.textContent ?? ""').includes('Sedang diperiksa: XRF pada Cincin transparansi'), 'Check under way not named');
 	expect(read(tablet, 'document.querySelector(".check.recorded .value")?.textContent ?? ""').includes('1,32 gram'), 'Weighing value missing on its card');
 	tablet('eval', 'document.querySelector(".items").scrollIntoView({ block: "start" })');
 	tablet('wait', '300');
