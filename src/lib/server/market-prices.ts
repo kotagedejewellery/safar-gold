@@ -288,8 +288,20 @@ export async function publicMarketPrices(pool: Pool, now = new Date()) {
 	const [gold, antam] = await Promise.all([latest('metalpriceapi'), latest('antam')]);
 	const goldRow = gold.rows[0], antamRow = antam.rows[0];
 	const goldData = goldRow?.data as Partial<GoldData> | undefined, antamData = antamRow?.data as Partial<AntamData> | undefined;
+	// The world gold price is fetched hourly; its change is the day's change: against the last good value of the
+	// calendar day (WIB) before the shown one. With no value from that very day there is no change to show.
+	let goldChange: string | null = null;
+	if (goldRow && goldData?.idr_per_gram && /^\d+$/.test(goldData.idr_per_gram)) {
+		const previous = await pool.query<{ idr: string | null }>(
+			`WITH day AS (SELECT (date_trunc('day', $1::timestamptz AT TIME ZONE 'Asia/Jakarta') AT TIME ZONE 'Asia/Jakarta') AS start)
+			 SELECT s.data->>'idr_per_gram' AS idr FROM market_price_snapshots s, day
+			 WHERE s.source = 'metalpriceapi' AND s.status = 'ok' AND s.fetched_at < day.start AND s.fetched_at >= day.start - interval '1 day'
+			 ORDER BY s.fetched_at DESC, s.id DESC LIMIT 1`, [goldRow.fetched_at]);
+		const before = previous.rows[0]?.idr;
+		if (before && /^\d+$/.test(before)) goldChange = (BigInt(goldData.idr_per_gram) - BigInt(before)).toString();
+	}
 	return {
-		gold: goldRow && goldData?.idr_per_gram ? { fetched_at: goldRow.fetched_at.toISOString(), idr_per_gram: goldData.idr_per_gram } : null,
+		gold: goldRow && goldData?.idr_per_gram ? { fetched_at: goldRow.fetched_at.toISOString(), idr_per_gram: goldData.idr_per_gram, change_idr_per_gram: goldChange } : null,
 		antam: antamRow && antamData?.idr_per_gram ? {
 			fetched_at: antamRow.fetched_at.toISOString(),
 			idr_per_gram: antamData.idr_per_gram,

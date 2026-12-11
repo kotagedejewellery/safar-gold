@@ -37,13 +37,17 @@ function login(run, email, password) {
 	run('click', ref(snapshot, 'button "Masuk"'));
 	run('wait', '--url', '**/admin');
 }
-// Runs a GraphQL request inside the admin's signed-in page and returns the parsed data.
+// Runs a GraphQL request inside a signed-in page and returns the parsed response.
+function pageGraphql(run, query, variables = {}) {
+	const output = run('eval', `fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(${JSON.stringify({ query, variables })}) }).then((r) => r.json()).then((r) => JSON.stringify(r))`);
+	return JSON.parse(JSON.parse(output.trim()));
+}
 function adminGraphql(query, variables = {}) {
-	const output = runAdmin('eval', `fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(${JSON.stringify({ query, variables })}) }).then((r) => r.json()).then((r) => JSON.stringify(r))`);
-	const body = JSON.parse(JSON.parse(output.trim()));
+	const body = pageGraphql(runAdmin, query, variables);
 	if (body.errors) throw new Error(`Admin GraphQL failed: ${JSON.stringify(body.errors)}`);
 	return body.data;
 }
+const selectDesk = (run, deskId) => pageGraphql(run, 'mutation($deskId: ID) { selectMyDesk(deskId: $deskId) { desk { id label } } }', { deskId });
 const issued = [];
 const issueLm = () => { const id = randomUUID(); issued.push(id); return adminGraphql('mutation($id: ID!) { issueTicket(id: $id, lane: lm) { number } }', { id }); };
 // Numbers this script issued and left waiting are cancelled, so they do not pile up in front of real numbers on the TV.
@@ -53,12 +57,21 @@ function cancelLeftovers() {
 	for (const ticket of today.filter((row) => issued.includes(row.id) && row.status === 'waiting'))
 		adminGraphql('mutation($ticketId: ID!, $requestId: ID!) { setCancellation(ticketId: $ticketId, requestId: $requestId, action: cancel) { id } }', { ticketId: ticket.id, requestId: randomUUID() });
 }
+let csDeskBefore; // the CS's desk selection before this script, restored at the end
 const lmButton = () => runCs('eval', 'document.querySelector(".lane-lm .call")?.textContent ?? ""').trim().replace(/^"|"$/g, '');
 
 try {
 	login(runAdmin, adminEmail, adminPassword);
 	issueLm(); issueLm();
 	login(runCs, csEmail, csPassword);
+	// The CS works at a desk, so calls name it.
+	const deskState = pageGraphql(runCs, '{ myDesk { desk { id } desks { id label held_by } } }').data.myDesk;
+	csDeskBefore = deskState.desk?.id ?? null;
+	const desk = deskState.desk ?? deskState.desks.find((entry) => !entry.held_by);
+	if (!desk) throw new Error('A free service desk is needed for this check');
+	if (!deskState.desk && selectDesk(runCs, desk.id).errors) throw new Error('CS could not select a desk');
+	const deskLabel = deskState.desks.find((entry) => entry.id === desk.id).label;
+	runCs('open', new URL('/admin', origin).href);
 	runCs('set', 'viewport', '1440', '1000');
 	runCs('wait', '--text', 'Panggil berikutnya');
 	runCs('wait', '.lane-lm .call:not([disabled])');
@@ -79,16 +92,22 @@ try {
 	if (!conflict) throw new Error('Could not reproduce a number called by another CS');
 	if (runCs('eval', 'Boolean(document.querySelector(".toast"))').includes('true')) throw new Error('Conflict must not show the called toast');
 
-	// Normal call, then start the session from the toast.
+	// Normal call: the toast only reports it; the session starts from the number's row in Pelayanan aktif.
 	issueLm();
 	runCs('wait', '1000');
 	const label = lmButton(), shown = label.replace('Panggil ', '');
 	runCs('click', '.lane-lm .call');
 	runCs('wait', '--text', `${shown} dipanggil`);
 	let snapshot = runCs('snapshot', '-i');
-	if (!snapshot.includes(`button "Mulai sesi ${shown}"`)) throw new Error('Toast must offer to start the session');
+	if (runCs('eval', 'document.querySelectorAll(".toast button").length').trim() !== '0') throw new Error('The called toast must not offer a second start button');
 	if (!runCs('eval', '[...document.querySelectorAll(".service strong")].map((e) => e.textContent).join(",")').includes(shown)) throw new Error('Called number must appear in active services');
-	runCs('click', ref(snapshot, `button "Mulai sesi ${shown}"`));
+	// The row of a number not yet started says where it was called, also after a reload.
+	runCs('open', new URL('/admin', origin).href);
+	runCs('wait', '--fn', `[...document.querySelectorAll('.service')].some((row) => row.querySelector('strong')?.textContent === ${JSON.stringify(shown)} && row.textContent.includes(${JSON.stringify(`Dipanggil ke ${deskLabel}`)}))`);
+	// Another CS cannot take the desk while the called customer is on the way.
+	const takeover = selectDesk(runAdmin, desk.id);
+	if (takeover.errors?.[0]?.extensions?.code !== 'DESK_AWAITING_CUSTOMER' || takeover.errors[0].message !== 'Meja ini masih menunggu pelanggan yang dipanggil CS lain.') throw new Error(`Desk takeover must be refused while a called number waits: ${JSON.stringify(takeover)}`);
+	runCs('eval', `[...document.querySelectorAll('.service')].find((row) => row.querySelector('strong')?.textContent === ${JSON.stringify(shown)}).querySelector('button.go').click()`);
 	runCs('wait', '--url', '**/admin/antrean?sesi=*');
 	runCs('wait', '#pelayanan-aktif');
 
@@ -116,6 +135,16 @@ try {
 	const href = runCs('eval', `[...document.querySelectorAll(".service")].find((e) => e.querySelector("strong")?.textContent === ${JSON.stringify(shown)})?.querySelector("a.go")?.getAttribute("href") ?? ""`);
 	if (!/\/admin\/antrean\?sesi=[0-9a-f-]{36}/.test(href)) throw new Error(`Started session must link to the session, got ${href}`);
 
+	// Calling from the Antrean page says where the TV sends the customer, as the dashboard does.
+	const extra = `LM-${String(issueLm().issueTicket.number).padStart(3, '0')}`;
+	runCs('open', new URL('/admin/antrean', origin).href);
+	runCs('wait', `button[aria-label="Panggil ${extra}"]:not([disabled])`);
+	runCs('click', `button[aria-label="Panggil ${extra}"]`);
+	runCs('wait', '--text', `${extra} dipanggil ke ${deskLabel} dan tampil di TV.`);
+	// Marked absent so this number does not keep holding the CS's desk for the rest of the day.
+	const extraId = issued[issued.length - 1];
+	if (pageGraphql(runCs, 'mutation($ticketId: ID!, $requestId: ID!) { setAbsence(ticketId: $ticketId, requestId: $requestId, action: absent) { id } }', { ticketId: extraId, requestId: randomUUID() }).errors) throw new Error('Could not mark the extra number absent');
+
 	// Small screens do not scroll sideways.
 	runCs('set', 'viewport', '390', '844');
 	runCs('wait', '500');
@@ -131,8 +160,9 @@ try {
 	snapshot = runCs('snapshot', '-i');
 	runCs('click', ref(snapshot, 'button "Coba lagi"'));
 	runCs('wait', '.lane-lm .call');
-	console.log('CS desk UI passed: call conflict, call and start session, deep link, active service link, 390px layout, and load error.');
+	console.log('CS desk UI passed: call conflict, call to the desk and start session, desk kept while called, Antrean call notice, deep link, active service link, 390px layout, and load error.');
 } finally {
+	if (csDeskBefore !== undefined) try { selectDesk(runCs, csDeskBefore); } catch (error) { console.error(`Could not restore the CS desk: ${error.message}`); }
 	try { cancelLeftovers(); } catch (error) { console.error(`Could not cancel leftover test numbers: ${error.message}`); }
 	browser(cs, 'close');
 	browser(admin, 'close');

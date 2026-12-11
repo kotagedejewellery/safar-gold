@@ -8,12 +8,14 @@ import { callTicket, publicQueueDisplay, recallTicket } from './queue';
 // test can become the latest call between an action and its assertion.
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 describe.skipIf(!local)('public queue display', () => {
-	it('shows the latest call per lane with only its active desk, and a recall makes a ticket latest again', async () => {
+	it('shows the latest call per lane with the desk it was called to or its active desk, and a recall makes a ticket latest again', async () => {
 		const client = new Client({ connectionString: process.env.DATABASE_URL });
 		await client.connect();
 		try {
 			await client.query("CREATE TEMP TABLE queue_tickets (id uuid PRIMARY KEY, service_date date, lane text, number int, status text DEFAULT 'waiting', called_by text)");
-			await client.query('CREATE TEMP TABLE queue_call_events (id bigint GENERATED ALWAYS AS IDENTITY, ticket_id uuid UNIQUE, actor_id text, called_at timestamptz DEFAULT clock_timestamp())');
+			await client.query('CREATE TEMP TABLE queue_call_events (id bigint GENERATED ALWAYS AS IDENTITY, ticket_id uuid UNIQUE, actor_id text, called_at timestamptz DEFAULT clock_timestamp(), desk_label text)');
+			await client.query('CREATE TEMP TABLE service_desks (id uuid PRIMARY KEY, label text)');
+			await client.query('CREATE TEMP TABLE cs_desk_selections (user_id text PRIMARY KEY, desk_id uuid)');
 			await client.query('CREATE TEMP TABLE queue_recall_events (id uuid PRIMARY KEY, ticket_id uuid, actor_id text, called_at timestamptz DEFAULT clock_timestamp())');
 			await client.query('CREATE TEMP TABLE queue_audio_events (id bigint GENERATED ALWAYS AS IDENTITY, ticket_id uuid, service_date date, lane text, number int, desk_label text)');
 			await client.query('CREATE TEMP TABLE service_desk_assignments (ticket_id uuid, desk_label text, released_at timestamptz)');
@@ -27,11 +29,18 @@ describe.skipIf(!local)('public queue display', () => {
 			expect(await publicQueueDisplay(pool)).toEqual([{ lane: 'perhiasan', number: 1, status: 'called' }, { lane: 'perhiasan', number: 2, status: 'waiting' }, { lane: 'perhiasan', number: 3, status: 'waiting' }]);
 			await client.query("INSERT INTO service_desk_assignments (ticket_id, desk_label) VALUES ($1, 'Meja 1')", [first]);
 			expect((await publicQueueDisplay(pool))[0]).toEqual({ lane: 'perhiasan', number: 1, status: 'called', desk: 'Meja 1' });
+			// The CS now works at Meja 2: the next call shows that desk at once, before any session is placed.
+			const desk = randomUUID();
+			await client.query("INSERT INTO service_desks (id, label) VALUES ($1, 'Meja 2')", [desk]);
+			await client.query('INSERT INTO cs_desk_selections (user_id, desk_id) VALUES ($1, $2)', [actor, desk]);
 			await callTicket(pool, second, actor);
 			// Only the latest call is shown, so the earlier ticket's desk is not public any more.
-			expect((await publicQueueDisplay(pool)).filter((row) => row.status === 'called')).toEqual([{ lane: 'perhiasan', number: 2, status: 'called' }]);
+			expect((await publicQueueDisplay(pool)).filter((row) => row.status === 'called')).toEqual([{ lane: 'perhiasan', number: 2, status: 'called', desk: 'Meja 2' }]);
+			expect((await client.query('SELECT desk_label FROM queue_audio_events ORDER BY id')).rows.map((row) => row.desk_label)).toEqual([null, 'Meja 2']);
 			await recallTicket(pool, first, randomUUID(), actor);
 			expect((await publicQueueDisplay(pool)).filter((row) => row.status === 'called')).toEqual([{ lane: 'perhiasan', number: 1, status: 'called', desk: 'Meja 1' }]);
+			// The recall names the desk the session is placed at, not the CS's current desk.
+			expect((await client.query('SELECT desk_label FROM queue_audio_events ORDER BY id DESC LIMIT 1')).rows[0].desk_label).toBe('Meja 1');
 			await client.query('UPDATE service_desk_assignments SET released_at = now() WHERE ticket_id = $1', [first]);
 			expect((await publicQueueDisplay(pool)).filter((row) => row.status === 'called')).toEqual([{ lane: 'perhiasan', number: 1, status: 'called' }]);
 		} finally { await client.end(); }

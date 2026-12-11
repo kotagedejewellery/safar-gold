@@ -206,9 +206,19 @@ describe.skipIf(!local)('market price storage', () => {
 			const shown = await publicMarketPrices(authPool, new Date('2031-02-03T05:00:00Z'));
 			// A later failure does not hide the last good value, and nothing about it is shown.
 			expect(shown).toEqual({
-				gold: { fetched_at: '2031-02-03T03:00:00.000Z', idr_per_gram: '2121951' },
+				gold: { fetched_at: '2031-02-03T03:00:00.000Z', idr_per_gram: '2121951', change_idr_per_gram: null },
 				antam: { fetched_at: '2031-02-03T01:30:00.000Z', idr_per_gram: '2510000', buyback_idr_per_gram: '2235000', change_idr_per_gram: '-15000', buyback_change_idr_per_gram: null }
 			});
+			// The world price's change is against the previous WIB day's last good value, never an earlier hour of the
+			// same day or a day further back.
+			await add('metalpriceapi', '2031-02-01T09:00:00Z', 'ok', { idr_per_gram: '2000000' });
+			expect((await publicMarketPrices(authPool, new Date('2031-02-03T05:00:00Z'))).gold?.change_idr_per_gram).toBeNull();
+			await add('metalpriceapi', '2031-02-02T08:00:00Z', 'ok', { idr_per_gram: '2130000' });
+			await add('metalpriceapi', '2031-02-02T10:00:00Z', 'ok', { idr_per_gram: '2125000' });
+			await add('metalpriceapi', '2031-02-02T16:59:00Z', 'ok', { idr_per_gram: '2110000' });
+			await add('metalpriceapi', '2031-02-02T17:30:00Z', 'ok', { idr_per_gram: '2190000' });
+			// 16:59 UTC on 2 Feb is 23:59 WIB, the last value of 2 Feb; 17:30 UTC is already 3 Feb in WIB.
+			expect((await publicMarketPrices(authPool, new Date('2031-02-03T05:00:00Z'))).gold?.change_idr_per_gram).toBe('11951');
 			// Three days after the last good value, a source is no longer shown.
 			expect(await publicMarketPrices(authPool, new Date('2031-02-06T02:00:00Z'))).toEqual({ gold: expect.objectContaining({ idr_per_gram: '2121951' }), antam: null });
 			expect(await publicMarketPrices(authPool, new Date('2031-02-06T04:00:00Z'))).toEqual({ gold: null, antam: null });

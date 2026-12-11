@@ -101,6 +101,15 @@ export async function queueHistory(pool: Pool, ticketId: string, after: string |
 	return { events, nextCursor: result.rows.length > 20 ? events[events.length - 1].event_id : null };
 }
 
+// The desk a called number is sent to: the desk its session is placed at now, otherwise, before the session was
+// ever placed, the desk the calling CS works at now (so a CS who moves desk sends the customer to the new one), or,
+// when that CS has no desk selected, the desk selected when calling. A session released from its desk shows no desk.
+const announcedDesk = (ticket: string) =>
+	`COALESCE((SELECT d.desk_label FROM service_desk_assignments d WHERE d.ticket_id = ${ticket} AND d.released_at IS NULL LIMIT 1),
+	  CASE WHEN NOT EXISTS (SELECT 1 FROM service_desk_assignments d WHERE d.ticket_id = ${ticket})
+	  THEN COALESCE((SELECT k.label FROM queue_call_events c JOIN cs_desk_selections m ON m.user_id = c.actor_id JOIN service_desks k ON k.id = m.desk_id
+	    WHERE c.ticket_id = ${ticket}), (SELECT c.desk_label FROM queue_call_events c WHERE c.ticket_id = ${ticket})) END)`;
+
 export async function publicQueueDisplay(pool: Pool) {
 	const result = await pool.query(
 		`WITH ranked AS (
@@ -112,7 +121,7 @@ export async function publicQueueDisplay(pool: Pool) {
 		 LEFT JOIN LATERAL (SELECT called_at FROM queue_recall_events WHERE ticket_id = t.id ORDER BY called_at DESC LIMIT 1) r ON true
 		 WHERE t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
 		 ) SELECT lane, number, status,
-		 CASE WHEN status = 'called' THEN (SELECT d.desk_label FROM service_desk_assignments d WHERE d.ticket_id = ranked.id AND d.released_at IS NULL) END AS desk
+		 CASE WHEN status = 'called' THEN ${announcedDesk('ranked.id')} END AS desk
 		 FROM ranked
 		 WHERE (status = 'called' AND position = 1) OR (status = 'waiting' AND position <= 5)
 		 ORDER BY lane, status, position`
@@ -129,7 +138,7 @@ export async function publicQueueAudio(pool: Pool, after: string | null) {
 	}
 	const result = await pool.query(`SELECT id::text AS id, lane, number, desk_label FROM queue_audio_events
 		WHERE id > $1::bigint AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date ORDER BY queue_audio_events.id LIMIT 20`, [after]);
-	// Calls and recalls keep the id/lane/number shape; a desk assignment adds the desk to announce.
+	// Calls and recalls name the desk they send the customer to, when known; without one the TV says "petugas".
 	const calls = result.rows.map(({ desk_label, ...call }) => (desk_label ? { ...call, desk: desk_label } : call));
 	return { cursor: result.rows.at(-1)?.id ?? after, calls };
 }
@@ -157,7 +166,8 @@ export async function recallTicket(pool: Pool, ticketId: string, requestId: stri
 		if (!result.rows.length) throw new Error('Ticket unavailable or request identifier already used');
 		if (inserted.rowCount) {
 			await client.query("SELECT pg_advisory_xact_lock(hashtextextended('safar-queue-audio', 0))");
-			await client.query('INSERT INTO queue_audio_events (ticket_id, service_date, lane, number) SELECT id, service_date, lane, number FROM queue_tickets WHERE id = $1', [ticketId]);
+			await client.query(`INSERT INTO queue_audio_events (ticket_id, service_date, lane, number, desk_label)
+				SELECT id, service_date, lane, number, ${announcedDesk('queue_tickets.id')} FROM queue_tickets WHERE id = $1`, [ticketId]);
 		}
 		await client.query('COMMIT');
 		return result.rows[0];
@@ -253,13 +263,17 @@ export async function callTicket(pool: Pool, id: string, actorId: string) {
 			 RETURNING id, lane, number, service_date::text AS service_date, status`, [id, actorId]
 		);
 		if (result.rows.length) {
-			await client.query('INSERT INTO queue_call_events (ticket_id, actor_id) VALUES ($1, $2)', [id, actorId]);
+			// The number is called to the desk this CS works at, so the TV says where to go in one announcement.
+			const desk = await client.query('SELECT k.label FROM cs_desk_selections c JOIN service_desks k ON k.id = c.desk_id WHERE c.user_id = $1', [actorId]);
+			const deskLabel: string | null = desk.rows[0]?.label ?? null;
+			await client.query('INSERT INTO queue_call_events (ticket_id, actor_id, desk_label) VALUES ($1, $2, $3)', [id, actorId, deskLabel]);
 			await client.query("SELECT pg_advisory_xact_lock(hashtextextended('safar-queue-audio', 0))");
-			await client.query('INSERT INTO queue_audio_events (ticket_id, service_date, lane, number) SELECT id, service_date, lane, number FROM queue_tickets WHERE id = $1', [id]);
+			await client.query('INSERT INTO queue_audio_events (ticket_id, service_date, lane, number, desk_label) SELECT id, service_date, lane, number, $2 FROM queue_tickets WHERE id = $1', [id, deskLabel]);
+			result.rows[0].desk_label = deskLabel;
 		} else {
 			const existing = await client.query(
-				`SELECT id, lane, number, service_date::text AS service_date, status FROM queue_tickets
-				 WHERE id = $1 AND status = 'called' AND called_by = $2 AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date`, [id, actorId]
+				`SELECT t.id, t.lane, t.number, t.service_date::text AS service_date, t.status, ${announcedDesk('t.id')} AS desk_label FROM queue_tickets t
+				 WHERE t.id = $1 AND t.status = 'called' AND t.called_by = $2 AND t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date`, [id, actorId]
 			);
 			if (!existing.rows.length) throw new Error('Ticket unavailable');
 			result.rows = existing.rows;
@@ -289,6 +303,8 @@ export async function myQueueDesk(pool: Pool, actorId: string) {
 	const active = await pool.query(
 		`SELECT t.id AS ticket_id, t.lane, t.number, t.service_date::text AS service_date,
 		 s.ticket_id IS NOT NULL AS session_started, d.desk_label,
+		 -- Where a called number not yet started was sent (as on the TV), so the CS can tell after a reload.
+		 CASE WHEN s.ticket_id IS NULL THEN ${announcedDesk('t.id')} END AS called_desk,
 		 COALESCE(p.device_hash IS NOT NULL AND p.device_expires_at > now(), false) AS tablet_connected,
 		 s.service_stage, ${agreedSql('s')} AS agreed, (s.customer_name IS NOT NULL AND s.customer_phone IS NOT NULL) AS identity_complete
 		 FROM queue_tickets t

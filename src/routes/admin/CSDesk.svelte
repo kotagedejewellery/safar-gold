@@ -7,13 +7,13 @@
 	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean }) => { const shown = displayStage(service.service_stage, service.agreed, false); return shown ? displayStages[shown].toLowerCase() : 'belum dipilih'; };
 	type Lane = 'lm' | 'perhiasan';
 	type DeskLane = { lane: Lane; waiting: number; next_id: string | null; next_number: number | null };
-	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; session_started: boolean; desk_label: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; identity_complete: boolean };
+	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; session_started: boolean; desk_label: string | null; called_desk: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; identity_complete: boolean };
 	type Session = { ticket_id: string; lane: Lane; number: number; service_date: string; cancelled: boolean; completed: boolean };
 	type Inspection = { id: string; ticket_id: string; lane: Lane; number: number; service_date: string; description: string; phase: 'initial' | 'revalidation'; kind: string };
-	type Called = { ticket_id: string; label: string };
+	type Called = { ticket_id: string; label: string; desk: string | null };
 	type ServiceDesk = { id: string; label: string; has_tablet: boolean; held_by: string | null; showing: string | null };
 
-	const query = `{ myQueueDesk { lanes { lane waiting next_id next_number } active { ticket_id lane number service_date session_started desk_label tablet_connected service_stage agreed identity_complete } }
+	const query = `{ myQueueDesk { lanes { lane waiting next_id next_number } active { ticket_id lane number service_date session_started desk_label called_desk tablet_connected service_stage agreed identity_complete } }
 		myServiceSessions { sessions { ticket_id lane number service_date cancelled completed } nextCursor }
 		myPendingInspections { inspections { id ticket_id lane number service_date description phase kind } nextCursor } }`;
 	const kinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
@@ -24,6 +24,7 @@
 	let loading = $state(true), loadError = $state(false), inFlight = false;
 	let callingId = $state<string | null>(null), startingId = $state<string | null>(null);
 	let called = $state<Called | null>(null), notice = $state(''), actionError = $state('');
+	let unplaced = $state<{ ticket_id: string; label: string; desk: string } | null>(null);
 	let deskInfo = $state<{ desk: ServiceDesk | null; desks: ServiceDesk[] } | null>(null), deskChoice = $state(''), deskBusy = $state(false), deskError = $state(''), deskSaved = $state('');
 	const deskQuery = 'desk { id label has_tablet held_by showing } desks { id label has_tablet held_by }';
 
@@ -38,7 +39,7 @@
 	async function graphql(source: string, variables: Record<string, unknown> = {}) {
 		const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(8000), body: JSON.stringify({ query: source, variables }) });
 		const result = await response.json();
-		if (!response.ok || result.errors || !result.data) throw new Error('Unavailable');
+		if (!response.ok || result.errors || !result.data) throw new Error(result.errors?.[0]?.extensions?.code ?? 'Unavailable');
 		return result.data;
 	}
 
@@ -73,7 +74,12 @@
 			deskInfo = (await graphql(`mutation($deskId: ID) { selectMyDesk(deskId: $deskId) { ${deskQuery} } }`, { deskId: deskChoice || null })).selectMyDesk;
 			deskChoice = deskInfo?.desk?.id ?? '';
 			deskSaved = deskInfo?.desk ? `Anda bekerja di ${deskInfo.desk.label}.` : 'Meja dilepas.';
-		} catch { deskError = 'Meja ini sedang dipakai CS lain untuk pelayanan. Pilih meja lain atau minta CS tersebut melepasnya.'; await loadDesk(); }
+		} catch (error) {
+			deskError = error instanceof Error && error.message === 'DESK_AWAITING_CUSTOMER'
+				? 'Meja ini masih menunggu pelanggan yang dipanggil CS lain. Pilih meja lain, atau tunggu sampai CS tersebut memulai sesi atau menandai nomornya tidak hadir.'
+				: 'Meja ini sedang dipakai CS lain untuk pelayanan. Pilih meja lain atau minta CS tersebut melepasnya.';
+			await loadDesk();
+		}
 		finally { deskBusy = false; }
 	}
 
@@ -82,13 +88,14 @@
 		const id = lane.next_id, label = number({ lane: lane.lane, number: lane.next_number });
 		callingId = id; notice = ''; actionError = ''; called = null;
 		try {
-			await graphql('mutation($id: ID!) { callTicket(id: $id) { id } }', { id });
-			called = { ticket_id: id, label };
+			const result = await graphql('mutation($id: ID!) { callTicket(id: $id) { id desk_label } }', { id });
+			called = { ticket_id: id, label, desk: result.callTicket.desk_label ?? null };
 			await load();
 		} catch {
 			await load();
 			// The response may have been lost after the call succeeded; the refreshed list tells us which case happened.
-			if (active.some((service) => service.ticket_id === id)) called = { ticket_id: id, label };
+			const mine = active.find((service) => service.ticket_id === id);
+			if (mine) called = { ticket_id: id, label, desk: mine.called_desk };
 			else if (lanes && lanes.find((entry) => entry.lane === lane.lane)?.next_id !== id) {
 				const next = lanes.find((entry) => entry.lane === lane.lane);
 				notice = `${label} sudah dipanggil petugas lain. Daftar diperbarui${next?.next_number != null ? `; nomor berikutnya ${number({ lane: lane.lane, number: next.next_number })}` : ''}.`;
@@ -98,9 +105,11 @@
 
 	async function start(ticketId: string, label: string) {
 		if (startingId) return;
-		startingId = ticketId; actionError = '';
+		startingId = ticketId; actionError = ''; unplaced = null;
 		try {
-			await graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id } }', { ticketId });
+			const result = await graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id unplaced_desk } }', { ticketId });
+			// The session opened but could not be shown at the CS's desk: say so here instead of opening it silently.
+			if (result.openServiceSession.unplaced_desk) { unplaced = { ticket_id: ticketId, label, desk: result.openServiceSession.unplaced_desk }; await load(); return; }
 			await goto(sessionHref(ticketId));
 		} catch {
 			actionError = `Sesi ${label} belum dapat dibuka. Periksa koneksi dan pastikan Anda CS yang memanggil nomor ini, lalu coba lagi.`;
@@ -155,10 +164,13 @@
 				{/each}
 			</div>
 		{/if}
+		{#if !loadError && deskInfo && !deskInfo.desk && deskInfo.desks.length > 0}<p class="state" role="note">Pilih meja Anda di atas agar panggilan di TV menyebut meja. Tanpa meja, TV meminta pelanggan menuju petugas.</p>{/if}
+		<!-- One call announces the number with the CS's desk; the session is started from Pelayanan aktif below. -->
 		{#if called}
-			<div class="toast" role="status"><span><strong>{called.label} dipanggil</strong> dan tampil di TV. Mulai sesi saat pelanggan tiba di meja.</span><button disabled={startingId !== null} onclick={() => called && start(called.ticket_id, called.label)}>{startingId === called.ticket_id ? 'Membuka…' : `Mulai sesi ${called.label}`}</button></div>
+			<div class="toast" role="status"><span><strong>{called.label} dipanggil{called.desk ? ` ke ${called.desk}` : ''}</strong> dan tampil di TV. Mulai sesi dari Pelayanan aktif saat pelanggan tiba di meja.</span></div>
 		{/if}
 		{#if notice}<p class="state" role="status">{notice}</p>{/if}
+		{#if unplaced}<p class="state error" role="alert"><span>Sesi {unplaced.label} sudah dibuka, tetapi belum tampil di tablet {unplaced.desk}. <a href={sessionHref(unplaced.ticket_id)}>Buka sesi {unplaced.label}</a>, lalu tekan "Tampilkan di {unplaced.desk}".</span></p>{/if}
 		{#if actionError}<p class="state error" role="alert">{actionError}</p>{/if}
 	</section>
 
@@ -173,7 +185,7 @@
 						<li class="service">
 							<div class="num"><strong>{number(service)}</strong><small>{laneNames[service.lane]} · {day(service.service_date)}</small></div>
 							<div class="chips">
-								{#if !service.session_started}<span class="chip warn">Sesi belum dimulai</span>{:else}
+								{#if !service.session_started}<span class="chip warn">Sesi belum dimulai</span>{#if service.called_desk}<span class="chip">Dipanggil ke {service.called_desk}</span>{/if}{:else}
 									<span class="chip">{service.desk_label ?? 'Belum di meja'}</span>
 									{#if service.desk_label}<span class="chip" class:ok={service.tablet_connected} class:warn={!service.tablet_connected}>{service.tablet_connected ? 'Tablet terhubung' : 'Tablet belum terhubung'}</span>{/if}
 									<span class="chip">Tahap: {stageLabel(service)}</span>
@@ -233,9 +245,8 @@
 	.lane-perhiasan .call { background: #2f4f8f; color: #fffcf6; } .lane-perhiasan .call:hover:not(:disabled) { background: #3b5ea3; }
 	.call:disabled { cursor: not-allowed; opacity: .6; } .empty .call { opacity: .45; }
 	.toast { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; padding: 14px 18px; border-radius: 12px; background: #182332; color: #fffcf6; }
-	.toast button { min-height: 44px; padding: 10px 16px; border: 0; border-radius: 8px; background: #e7c77f; color: #182332; font: inherit; font-weight: 800; cursor: pointer; } .toast button:hover:not(:disabled) { background: #f0d89b; }
 	.state { margin: 12px 0 0; padding: 14px 16px; border: 1px dashed #d8cbb0; border-radius: 10px; background: rgba(255, 252, 246, .7); color: #526070; line-height: 1.5; }
-	.state.error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #dca8a8; background: #fff7f7; color: #8e1e1e; } .state.error p { margin: 0; }
+	.state.error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #dca8a8; background: #fff7f7; color: #8e1e1e; } .state.error p { margin: 0; } .state.error a { color: inherit; font-weight: 700; text-underline-offset: 3px; }
 	.secondary { min-height: 44px; padding: 10px 16px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fffcf6; color: #182332; font: inherit; font-weight: 650; cursor: pointer; }
 	.active { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 	.service { display: grid; grid-template-columns: minmax(9rem, auto) minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 14px 18px; border: 1px solid #e9e1d2; border-radius: 14px; background: #fffcf6; }

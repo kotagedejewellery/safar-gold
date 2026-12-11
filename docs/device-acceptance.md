@@ -18,7 +18,7 @@ Untuk halaman login pada tablet dan perangkat petugas, catat model dan browser l
 | Pilih masing-masing jalur pada kios touchscreen | Satu nomor pada jalur yang dipilih muncul dan sesuai dengan tiket fisik. | Belum diuji |
 | Cetak gagal atau dibatalkan | Petugas dapat mencetak ulang nomor yang sama; tidak tercipta nomor baru tanpa permintaan baru. Catat apa yang dapat dan tidak dapat dideteksi browser/printer. | Belum diuji |
 | Kios kehilangan koneksi saat permintaan nomor | Kios menampilkan gangguan; setelah pulih, percobaan ulang atas permintaan yang sama tidak menggandakan nomor. | Belum diuji |
-| CS memanggil lalu memanggil ulang nomor | TV menampilkan nomor dan speaker membacakan panggilan sesuai perangkat dan suara yang dipilih. | Belum diuji |
+| CS yang sudah memilih meja memanggil lalu memanggil ulang nomor | TV menampilkan nomor beserta meja CS, dan speaker membacakan satu panggilan "silakan menuju" meja tersebut sesuai perangkat dan suara yang dipilih. Memulai sesi di meja yang sama tidak menambah pengumuman. | Belum diuji |
 | TV/speaker kehilangan koneksi atau direstart | Gangguan terlihat; setelah pemulihan, panggilan ulang oleh CS terlihat dan terdengar. Jangan menganggap panggilan yang terlewat diputar ulang otomatis. | Belum diuji |
 | TV portrait memutar video | Video terbit dimuat otomatis setelah restart, berubah setelah admin menerbitkan video baru, dan gangguan maupun permintaan memulai manual terlihat. Catat dukungan format dan suara perangkat. | Belum diuji |
 | Dua meja dengan tablet CS dan pelanggan | Setiap tablet pelanggan hanya menampilkan nomor dan hasil untuk meja yang dipasangkan; pelepasan meja mengakhiri akses. | Belum diuji |

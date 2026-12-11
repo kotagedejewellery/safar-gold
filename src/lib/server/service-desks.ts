@@ -38,7 +38,8 @@ export async function assignDesk(pool: Pool, ticketId: string, actorId: string, 
 		);
 		if (!result.rows.length) throw new Error('Desk unavailable');
 		const { inserted, ...assignment } = result.rows[0];
-		// A new assignment of a ticket still on call today is announced on the TV; a retried request is not announced twice.
+		// A new assignment of a ticket still on call today is announced on the TV only when it sends the customer to a
+		// desk not yet announced for this number (the call already named the CS's desk); a retry is not announced twice.
 		if (inserted) {
 			// The tablet installed at this desk shows the session without a pairing code.
 			await connectDeskTablet(client, assignment.id, desk, actorId);
@@ -46,7 +47,8 @@ export async function assignDesk(pool: Pool, ticketId: string, actorId: string, 
 			await client.query(
 				`INSERT INTO queue_audio_events (ticket_id, service_date, lane, number, desk_label)
 				 SELECT id, service_date, lane, number, $2 FROM queue_tickets
-				 WHERE id = $1 AND status = 'called' AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date`, [ticketId, desk]
+				 WHERE id = $1 AND status = 'called' AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+				 AND lower(btrim($2)) IS DISTINCT FROM (SELECT lower(btrim(a.desk_label)) FROM queue_audio_events a WHERE a.ticket_id = $1 ORDER BY a.id DESC LIMIT 1)`, [ticketId, desk]
 			);
 		}
 		await client.query('COMMIT');
@@ -128,7 +130,7 @@ export async function myDesk(pool: Pool, actorId: string) {
 }
 
 // Selects the desk this CS works at. Another CS's desk can be taken over only while none of
-// that CS's services is placed at it; the previous selection of this CS is replaced, and a service
+// that CS's services is placed at it and no number that CS called today is still waiting to start; the previous selection of this CS is replaced, and a service
 // still shown at the desk this CS leaves is released so its tablet returns to the welcome screen.
 export async function selectMyDesk(pool: Pool, actorId: string, deskId: string | null) {
 	if (deskId !== null && !uuid.test(deskId)) throw new Error('Invalid desk');
@@ -148,6 +150,13 @@ export async function selectMyDesk(pool: Pool, actorId: string, deskId: string |
 				 WHERE c.desk_id = $1 AND c.user_id <> $3`, [deskId, desk.rows[0].label, actorId]
 			);
 			if (busy.rowCount) throw new Error('Desk in use');
+			// The holder's numbers called today and not yet started are announced at this desk; the customer is on the way.
+			const awaiting = await client.query(
+				`SELECT 1 FROM cs_desk_selections c JOIN queue_tickets t ON t.called_by = c.user_id AND t.status = 'called'
+				 AND t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+				 WHERE c.desk_id = $1 AND c.user_id <> $2 AND NOT EXISTS (SELECT 1 FROM service_sessions s WHERE s.ticket_id = t.id)`, [deskId, actorId]
+			);
+			if (awaiting.rowCount) throw new Error('Desk awaiting customer');
 			await client.query('DELETE FROM cs_desk_selections WHERE desk_id = $1 OR user_id = $2', [deskId, actorId]);
 			await client.query('INSERT INTO cs_desk_selections (user_id, desk_id) VALUES ($1, $2)', [actorId, deskId]);
 		}

@@ -372,9 +372,17 @@
 	async function call(id: string) {
 		if (callingId) return;
 		callingId = id;
-		message = '';
+		message = ''; serviceMessage = '';
 		try {
-			await graphql('mutation($id: ID!) { callTicket(id: $id) { id status } }', { id });
+			const result = await graphql('mutation($id: ID!) { callTicket(id: $id) { id lane number status desk_label } }', { id });
+			const desk: string | null = result.callTicket.desk_label;
+			// Same notice as the dashboard: where the TV sends the customer, and a reminder when no desk is selected.
+			let notice = `${number(result.callTicket)} dipanggil ke ${desk ?? 'petugas'} dan tampil di TV. Mulai sesi saat pelanggan tiba di meja.`;
+			if (!desk) {
+				const desks = await graphql('{ myDesk { desks { id } } }').then((data) => data.myDesk.desks.length).catch(() => 0);
+				if (desks) notice += ' Pilih meja Anda di dashboard agar panggilan di TV menyebut meja.';
+			}
+			serviceMessage = notice;
 			await refresh();
 		} catch {
 			await refresh();
@@ -467,12 +475,14 @@
 		message = '';
 		serviceMessage = '';
 		try {
-			await graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id started_at } }', { ticketId: ticket.id });
+			const opened = await graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id started_at unplaced_desk } }', { ticketId: ticket.id });
+			const unplaced: string | null = opened.openServiceSession.unplaced_desk;
 			tickets = tickets.map((entry) => entry.id === ticket.id ? { ...entry, can_change_absence: false } : entry);
 			void loadSessions([null]);
 			callingId = null;
 			await selectSession(ticket.id);
 			if (selected?.ticket_id !== ticket.id) serviceMessage = `Sesi ${number(ticket)} tersimpan dan menjadi tanggung jawab Anda. Buka dari daftar Sesi saya.`;
+			else if (unplaced) serviceMessage = `Sesi ${number(ticket)} sudah dibuka, tetapi belum tampil di tablet ${unplaced}. Tekan "Tampilkan di ${unplaced}" pada sesi ini.`;
 		} catch {
 			message = 'Sesi belum dapat dibuka. Periksa koneksi dan pastikan Anda CS yang memanggil nomor ini, lalu coba lagi.';
 		} finally {

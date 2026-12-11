@@ -15,6 +15,7 @@ const session = `safar-landing-${randomUUID()}`;
 const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
 const publicationId = randomUUID();
 const marketIds = [randomUUID(), randomUUID()];
+const goldYesterdayId = randomUUID();
 
 function run(...args) {
 	const result = spawnSync(process.env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', session, ...args], { encoding: 'utf8', windowsHide: true });
@@ -49,14 +50,13 @@ try {
 		hours: [...document.querySelectorAll('#lokasi .facts div')].slice(0, 2).map((row) => (row.querySelector('dt .day')?.textContent ?? row.querySelector('dt').textContent) + ' ' + row.querySelector('dd').textContent),
 		today: document.querySelector('#lokasi .facts .today .day')?.textContent ?? null,
 		todayTags: document.querySelectorAll('#lokasi .today-tag').length,
-		heroActions: [...document.querySelectorAll('.hero .actions a')].map((a) => a.textContent.trim()),
+		heroActions: [...document.querySelectorAll('.hero .actions a')].filter((a) => a.checkVisibility()).map((a) => a.textContent.trim()),
 		map: document.querySelector('#lokasi iframe') && { loading: document.querySelector('#lokasi iframe').getAttribute('loading'), title: document.querySelector('#lokasi iframe').title },
 		fontPreloads: document.querySelectorAll('link[rel="preload"][as="font"]').length,
 		infoBar: document.querySelectorAll('.info-bar').length,
 		heroInfo: document.querySelectorAll('.hero-info').length,
 		footer: document.querySelector('.site-footer')?.innerText.replace(/\\s+/g, ' ').trim(),
 		footerLinks: Object.fromEntries([...document.querySelectorAll('.site-footer a')].map((a) => [a.textContent.replace(/\\s+/g, ' ').trim(), a.getAttribute('href')])),
-		footerToday: document.querySelector('.site-footer .today .day')?.firstChild?.textContent ?? null,
 		brand: document.querySelector('.site-header .brand')?.innerText.replace(/\\s+/g, ' ').trim(),
 		staffLinks: [...document.querySelectorAll('a')].filter((a) => a.getAttribute('href')?.startsWith('/login') || /petugas/i.test(a.textContent)).length,
 		ogImage: document.querySelector('meta[property="og:image"]')?.content,
@@ -73,26 +73,26 @@ try {
 	})`);
 	assert(page.h1 === 'Jual beli emas, diperiksa di depan Anda.', 'Hero heading missing');
 	assert(page.links['Petunjuk arah']?.startsWith('https://www.google.com/maps/'), 'Maps link missing');
-	assert(page.links['Baca di Google Maps'] === page.links['Petunjuk arah'], 'Reviews link missing');
+	assert(!('Baca di Google Maps' in page.links), 'The reviews row repeats the directions link');
 	assert(page.links['Chat WhatsApp'] === 'https://wa.me/6285281008200', 'WhatsApp link wrong');
 	assert(page.links['0852-8100-8200'] === 'tel:085281008200', 'Phone link wrong');
 	assert(page.links['@safargold.id'] === 'https://instagram.com/safargold.id', 'Instagram link wrong');
 	assert(JSON.stringify(page.hours) === JSON.stringify(['Senin–Sabtu 09.00–17.00 WIB', 'Minggu Tutup']), `Opening hours wrong: ${JSON.stringify(page.hours)}`);
-	assert(JSON.stringify(page.heroActions) === '["Petunjuk arah","Chat WhatsApp"]', `Hero actions wrong: ${JSON.stringify(page.heroActions)}`);
+	// WhatsApp is in the header on wide screens, so the hero offers only directions there.
+	assert(JSON.stringify(page.heroActions) === '["Petunjuk arah"]', `Hero actions wrong: ${JSON.stringify(page.heroActions)}`);
 	assert(page.map?.loading === 'lazy' && page.map.title === 'Peta lokasi Safar Gold', `Map embed wrong: ${JSON.stringify(page.map)}`);
 	assert(page.fontPreloads === 2, `Font preloads: ${page.fontPreloads}`);
 	assert(page.infoBar === 0, 'The bar above the header is back');
 	assert(page.heroInfo === 0, 'The hero visit strip is back; the footer carries the contact details');
-	// The footer is the contact hub: brand, sections, address with directions, hours, WhatsApp, telephone and Instagram.
-	for (const text of ['Navigasi', 'Kunjungi', 'Jl. Gedongkuning Selatan No. 97', 'Jam buka', 'Senin–Sabtu', '09.00–17.00 WIB', 'Minggu', 'Tutup', 'Hubungi', '© ']) assert(page.footer?.includes(text), `Footer is missing "${text}"`);
+	// Lokasi holds the hours and full contact once; the footer only signs off with the address, WhatsApp and Instagram.
+	for (const text of ['Jl. Gedongkuning Selatan No. 97, Pringgolayan, Banguntapan', '© ']) assert(page.footer?.includes(text), `Footer is missing "${text}"`);
+	for (const text of ['Navigasi', 'Jam buka', '09.00–17.00 WIB', 'Telepon']) assert(!page.footer?.includes(text), `Footer repeats "${text}"`);
 	const fl = page.footerLinks;
-	assert(fl.Harga === '#harga' && fl.Layanan === '#layanan' && fl.Pemeriksaan === '#pemeriksaan' && fl.Lokasi === '#lokasi', `Footer navigation wrong: ${JSON.stringify(fl)}`);
-	assert(fl['Petunjuk arah']?.startsWith('https://www.google.com/maps/') && fl['WhatsApp 0852-8100-8200'] === 'https://wa.me/6285281008200' && fl['Telepon 0852-8100-8200'] === 'tel:085281008200' && fl['Instagram @safargold.id'] === 'https://instagram.com/safargold.id' && !('Kembali ke atas' in fl), `Footer contact links wrong: ${JSON.stringify(fl)}`);
+	assert(JSON.stringify(Object.keys(fl).sort()) === JSON.stringify(['Instagram @safargold.id', 'WhatsApp 0852-8100-8200']) && fl['WhatsApp 0852-8100-8200'] === 'https://wa.me/6285281008200' && fl['Instagram @safargold.id'] === 'https://instagram.com/safargold.id', `Footer contact links wrong: ${JSON.stringify(fl)}`);
 	assert(page.brand === 'Safar Gold' && !/Kotagede Jewellery/.test(page.footer ?? ''), `Brand wrong: ${page.brand}`);
 	// Today's row in WIB is marked once (0 = Minggu).
 	const wibDay = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Jakarta', weekday: 'short' }).format(new Date()));
 	assert(page.todayTags === 1 && page.today === (wibDay === 0 ? 'Minggu' : 'Senin–Sabtu'), `Today's opening row wrong: ${page.today} (${page.todayTags})`);
-	assert(page.footerToday === page.today, `Footer marks a different day: ${page.footerToday}`);
 	assert(page.staffLinks === 0, 'The landing page still links to the staff login');
 	assert(page.ogImage?.startsWith(origin.origin + '/') && page.ogImage.includes('emas-batangan'), `og:image must be the absolute landscape photo: ${page.ogImage}`);
 	assert(page.ogImageAlt && page.twitterCard === 'summary_large_image', 'Share preview metadata missing');
@@ -131,19 +131,27 @@ try {
 		($1, 'metalpriceapi', 'schedule', now() - interval '10 minutes', 'ok', $3), ($2, 'antam', 'schedule', now() - interval '10 minutes', 'ok', $4)`,
 		[...marketIds, JSON.stringify({ xau_usd_oz: '4000.00', xag_usd_oz: null, xpd_usd_oz: null, usd_idr: '16500.00', usd_idr_source: 'frankfurter', idr_per_gram: '2121951' }),
 			JSON.stringify({ idr_per_gram: '2510000', buyback_idr_per_gram: '2235000', source_updated_at: null, change_idr_per_gram: '-15000', buyback_change_idr_per_gram: null })]);
+	// Yesterday's last world price (WIB), so the card shows the day's change for it.
+	await pool.query(`INSERT INTO market_price_snapshots (id, source, trigger, fetched_at, status, data) VALUES
+		($1, 'metalpriceapi', 'schedule', (date_trunc('day', now() AT TIME ZONE 'Asia/Jakarta') AT TIME ZONE 'Asia/Jakarta') - interval '1 hour', 'ok', $2)`,
+		[goldYesterdayId, JSON.stringify({ xau_usd_oz: '3960.00', xag_usd_oz: null, xpd_usd_oz: null, usd_idr: '16500.00', usd_idr_source: 'frankfurter', idr_per_gram: '2100000' })]);
 	const card = () => value(`({
 		title: document.querySelector('#harga-title')?.textContent,
 		text: document.querySelector('.price-card')?.innerText.replace(/\\s+/g, ' ') ?? '',
 		rows: [...document.querySelectorAll('.price-card .market li')].map((li) => li.innerText.replace(/\\s+/g, ' ').trim()),
 		label: document.querySelector('.price-card .market h3')?.textContent ?? null,
-		empty: document.querySelectorAll('.price-card .price-empty').length
+		empty: document.querySelectorAll('.price-card .price-empty').length,
+		trends: [...document.querySelectorAll('.price-card .market li')].map((li) => li.querySelector('.price-change')?.className.replace('price-change', '').trim() ?? null),
+		arrows: document.querySelectorAll('.price-card .price-change svg').length
 	})`);
-	const marketRows = ['Emas dunia Rp 2.121.951 per gram', 'Emas Antam Rp 2.510.000 per gram, turun Rp 15.000', 'Buyback Antam Rp 2.235.000 per gram'];
+	const marketRows = ['Emas dunia Rp 2.121.951 per gram naik Rp 21.951 dari kemarin', 'Emas Antam Rp 2.510.000 per gram turun Rp 15.000', 'Buyback Antam Rp 2.235.000 per gram'];
 	// Customers see no sources, rate notes or disclaimers in the card.
 	const quiet = (text) => !/MetalpriceAPI|logammulia|ECB|USD|bukan harga|Nilai transaksi|belum diterbitkan/i.test(text);
 	open('/');
 	let shown = card();
 	assert(JSON.stringify(shown.rows) === JSON.stringify(marketRows) && shown.label === 'Harga pasar' && /Diperbarui .+ WIB/.test(shown.text) && quiet(shown.text), `Market prices under Safar prices wrong: ${JSON.stringify(shown)}`);
+	// Each change has its arrow and colour class; a row without change data has none.
+	assert(JSON.stringify(shown.trends) === '["up","down",null]' && shown.arrows === 2, `Price change marks wrong: ${JSON.stringify(shown)}`);
 	// Without a Safar publication the market rows stand alone under "Harga emas hari ini", with no "not published" note.
 	await pool.query('DELETE FROM reference_price_publications WHERE id = $1', [publicationId]);
 	if ((await pool.query('SELECT 1 FROM reference_price_publications LIMIT 1')).rowCount === 0) {
@@ -259,7 +267,15 @@ try {
 	let menuNow = menuState();
 	assert(menuNow.open && menuNow.expanded === 'true' && menuNow.focusInside, `Menu did not open: ${JSON.stringify(menuNow)}`);
 	const menuText = value(`document.getElementById('menu').innerText.replace(/\\s+/g, ' ')`);
-	assert(['Harga', 'Layanan', 'Pemeriksaan', 'Lokasi', 'Jam buka', 'Senin–Sabtu 09.00–17.00 WIB', '0852-8100-8200', '@safargold.id', 'Petunjuk arah'].every((text) => menuText.includes(text)), `Menu content wrong: ${menuText}`);
+	// The menu is navigation only; the phone bar and Lokasi carry the contact.
+	assert(['Harga', 'Layanan', 'Pemeriksaan', 'Lokasi'].every((text) => menuText.includes(text)) && !['Jam buka', '0852-8100-8200', 'Petunjuk arah'].some((text) => menuText.includes(text)), `Menu content wrong: ${menuText}`);
+	run('press', 'Escape');
+	run('wait', '300');
+	// On a phone the header has no WhatsApp button, so the hero offers it beside directions.
+	const phoneHero = value(`[...document.querySelectorAll('.hero .actions a')].filter((a) => a.checkVisibility()).map((a) => a.textContent.trim())`);
+	assert(JSON.stringify(phoneHero) === '["Petunjuk arah","Chat WhatsApp"]', `Phone hero actions wrong: ${JSON.stringify(phoneHero)}`);
+	run('click', '.menu-button');
+	run('wait', '400');
 	run('press', 'Escape');
 	run('wait', '300');
 	menuNow = menuState();
@@ -315,7 +331,7 @@ try {
 	console.log('robots.txt: ok');
 } finally {
 	await pool.query('DELETE FROM reference_price_publications WHERE id = $1', [publicationId]);
-	await pool.query('DELETE FROM market_price_snapshots WHERE id = ANY($1::uuid[])', [marketIds]);
+	await pool.query('DELETE FROM market_price_snapshots WHERE id = ANY($1::uuid[])', [[...marketIds, goldYesterdayId]]);
 	await pool.end();
 	spawnSync(process.env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', session, 'close'], { windowsHide: true });
 }

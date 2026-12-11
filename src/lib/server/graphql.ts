@@ -70,8 +70,8 @@ export const yoga = createYoga({
 			enum QueueStatus { waiting called absent cancelled }
 			enum AbsenceAction { absent restore }
 			enum CancellationAction { cancel restore }
-			type QueueTicket { id: ID!, lane: QueueLane!, number: Int!, service_date: String!, status: QueueStatus!, issued_time: String, service_cancelled: Boolean, service_completed: Boolean, can_open_service: Boolean, can_start_service: Boolean, can_change_absence: Boolean }
-			type ServiceSession { ticket_id: ID!, started_at: String! }
+			type QueueTicket { id: ID!, lane: QueueLane!, number: Int!, desk_label: String, service_date: String!, status: QueueStatus!, issued_time: String, service_cancelled: Boolean, service_completed: Boolean, can_open_service: Boolean, can_start_service: Boolean, can_change_absence: Boolean }
+			type ServiceSession { ticket_id: ID!, started_at: String!, unplaced_desk: String }
 			type ServiceSessionEntry { ticket_id: ID!, started_at: String!, lane: QueueLane!, number: Int!, service_date: String!, cancelled: Boolean!, completed: Boolean! }
 			type CancelledSession { cancelled_at: String!, cancel_reason: String! }
 			type DeviceHolder { desk_label: String, cs_name: String }
@@ -83,7 +83,7 @@ export const yoga = createYoga({
 			type ServiceSessionPage { sessions: [ServiceSessionEntry!]!, nextCursor: ID }
 			enum ServiceStage { welcome inspection validation review }
 			type QueueDeskLane { lane: QueueLane!, waiting: Int!, next_id: ID, next_number: Int }
-			type QueueDeskService { ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, session_started: Boolean!, desk_label: String, tablet_connected: Boolean!, service_stage: ServiceStage, agreed: Boolean!, identity_complete: Boolean! }
+			type QueueDeskService { ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, session_started: Boolean!, desk_label: String, called_desk: String, tablet_connected: Boolean!, service_stage: ServiceStage, agreed: Boolean!, identity_complete: Boolean! }
 			type QueueDesk { lanes: [QueueDeskLane!]!, active: [QueueDeskService!]! }
 			type ServiceStageState { stage: ServiceStage, version: Int!, auto: Boolean!, agreed: Boolean!, completed: Boolean! }
 			type ServiceStageResult { status: String!, stage: ServiceStage, version: Int! }
@@ -344,8 +344,12 @@ export const yoga = createYoga({
 					const existing = await pool.query('SELECT 1 FROM service_sessions WHERE ticket_id = $1', [ticketId]).catch(() => null);
 					const session = await openServiceSession(pool, ticketId, actorId);
 					// A newly started service goes to the CS's desk, so its tablet shows it at once. Reopening an
-					// older session never moves the desk; the CS can place it from the session.
-					if (existing && !existing.rowCount) await placeSessionAtMyDesk(pool, ticketId, actorId, randomUUID()).catch(() => null);
+					// older session never moves the desk; the CS can place it from the session. When a desk is
+					// selected but the placement fails, unplaced_desk names it so the CS is told.
+					if (existing && !existing.rowCount && !(await placeSessionAtMyDesk(pool, ticketId, actorId, randomUUID()).catch(() => null))) {
+						const desk = await pool.query('SELECT k.label FROM cs_desk_selections c JOIN service_desks k ON k.id = c.desk_id WHERE c.user_id = $1', [actorId]).catch(() => null);
+						return { ...session, unplaced_desk: desk?.rows[0]?.label ?? null };
+					}
 					return session;
 				},
 				saveServiceIntake: async (_parent: unknown, { ticketId, input }: { ticketId: string; input: { discovery_source?: string | null; gold_ownership?: string | null; item_count?: number | null; intake_version: number } }, { request }: { request: Request }) => {
@@ -366,7 +370,10 @@ export const yoga = createYoga({
 				},
 				selectMyDesk: async (_parent: unknown, { deskId }: { deskId?: string | null }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);
-					return selectMyDesk(pool, actorId, deskId ?? null);
+					return selectMyDesk(pool, actorId, deskId ?? null).catch((error) => {
+						throw error instanceof Error && error.message === 'Desk awaiting customer'
+							? new GraphQLError('Meja ini masih menunggu pelanggan yang dipanggil CS lain.', { extensions: { code: 'DESK_AWAITING_CUSTOMER' } }) : error;
+					});
 				},
 				placeSessionAtMyDesk: async (_parent: unknown, { ticketId, id }: { ticketId: string; id: string }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);

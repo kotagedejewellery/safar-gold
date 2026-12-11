@@ -140,12 +140,14 @@ try {
 	cs('click', `button[aria-label="Panggil ${label}"]`);
 	cs('wait', `button[aria-label="Mulai sesi ${label}"]`);
 	tv('wait', '--fn', `document.querySelector(".lane-perhiasan .number")?.innerText.includes(${JSON.stringify(label)})`, '--timeout', '15000');
+	// The call itself names the CS's desk on the TV, before any session is started.
+	tv('wait', '--fn', `document.querySelector(".lane-perhiasan .desk")?.innerText.includes(${JSON.stringify(desk)})`, '--timeout', '15000');
 	shot(tv, 'journey-tv-called.png');
 
 	// 4. CS starts the session; it shows at the desk and the tablet welcomes the customer for the jewellery service.
 	cs('click', `button[aria-label="Mulai sesi ${label}"]`);
 	cs('wait', '--url', '**/admin/antrean?sesi=*');
-	// Placing the session at the desk puts the desk name next to the called number on the TV.
+	// The session is placed at the same desk, so the TV keeps showing it (and announces nothing new).
 	tv('wait', '--fn', `document.querySelector(".lane-perhiasan .desk")?.innerText.includes(${JSON.stringify(desk)})`, '--timeout', '15000');
 	shot(tv, 'journey-tv-desk.png');
 	tablet('wait', '--text', label);
@@ -249,7 +251,7 @@ try {
 	const stored = (await pool.query(`SELECT s.completed_at IS NOT NULL AS completed, p.invoice_number, r.rating FROM service_sessions s
 		JOIN payment_requests p ON p.ticket_id = s.ticket_id JOIN service_reviews r ON r.ticket_id = s.ticket_id WHERE s.ticket_id = $1`, [ticketId])).rows;
 	expect(stored.length === 1 && stored[0].completed && stored[0].invoice_number === invoice && stored[0].rating === 5, `Unexpected stored journey: ${JSON.stringify(stored)}`);
-	console.log(`Full journey UI passed: the kiosk issued ${label}, the TV listed it waiting, the CS called it at ${desk} and the TV showed it called, then with the desk once the session started, the tablet welcomed the customer for the jewellery service, the CS saved the customer, sale, WhatsApp consent (shown in the session history) and payout account with one save bar, the customer signed the agreement on the tablet, Finance confirmed ${invoice} by transfer, the CS completed the service, the header showed Selesai and the handover record (BAST) opened as a PDF, and the customer's review reached the administrator.`);
+	console.log(`Full journey UI passed: the kiosk issued ${label}, the TV listed it waiting, the CS called it at ${desk} and the TV showed it called to that desk at once and kept it when the session started, the tablet welcomed the customer for the jewellery service, the CS saved the customer, sale, WhatsApp consent (shown in the session history) and payout account with one save bar, the customer signed the agreement on the tablet, Finance confirmed ${invoice} by transfer, the CS completed the service, the header showed Selesai and the handover record (BAST) opened as a PDF, and the customer's review reached the administrator.`);
 } catch (error) {
 	for (const who of ['cs', 'tablet', 'finance']) console.error(`${who}:`, browser(sessions[who], 'eval', 'document.querySelector("main")?.innerText.slice(0, 1500) ?? ""').output);
 	throw error;

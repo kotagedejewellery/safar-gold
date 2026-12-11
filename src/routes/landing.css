@@ -1,5 +1,5 @@
 /* Hallmark · shape: storefront atelier · genre: editorial · theme: brand · redesign: full
- * paper: #fffcf5 · accent: #c89116 · display: Safar Playfair · body: Safar Manrope · hero: full-bleed gold-bar photo under a navy left fade, copy left, ivory price card right · nav: wordmark left, four anchors right, under an info bar with hours, address and WhatsApp · footer: navy band, wordmark, affiliation, address, hours and contact · signature: the ivory price card over the gold-bar photo, the same photo staff see on the login screen
+ * paper: #fffcf5 · accent: #c89116 · display: Safar Playfair · body: Safar Manrope · hero: full-bleed gold-bar photo under a navy left fade, copy left, dark glass price card right · nav: wordmark left, four anchors right, under an info bar with hours, address and WhatsApp · footer: navy band, wordmark, one-line address, WhatsApp and Instagram · signature: the glass price card over the gold-bar photo, the same photo staff see on the login screen
  * axes: light/roman-serif/warm · posture: premium, navy and gold with rich photographs · contrast: pass · fold: pass · v2.0.0 */
 /* Hallmark · pre-emit critique: P4 H5 E4 S5 R4 V5 · weakest: R, the store photos are 382x510 and stay small; the gold-bar and jewellery photos carry the page */
 /* Hallmark · waive 42 · nav: wordmark left, anchors right · a shop visitor needs the price and the way here from every screen, and the bar above carries hours and WhatsApp */
@@ -7,6 +7,7 @@
 /* Hallmark · answered 11, F5 · the owner approved hover zoom on photographs and gold line icons on navy circles in the v3 proposal */
 /* Hallmark · dropped hero-photo, ledger, ledger-title, measure-list, store-band · replaced by hero-media, price-card, measure-grid and store */
 /* Hallmark · dropped brand-sub, note, market-sub · the owner removed the affiliation line and the card's source note; the price card is one ruled list, name left and price right, closed by its update time */
+/* Hallmark · dropped the ivory card fill, footer Navigasi/Jam buka/Telepon columns, menu contact list, Lokasi WhatsApp button and Ulasan row · the owner asked for a glass card with up/down marks and one place per contact detail (Lokasi) */
 
 :root {
 	--space-2xs: 4px; --space-xs: 8px; --space-sm: 12px; --space-md: 16px; --space-lg: 24px; --space-xl: 40px; --space-2xl: 64px; --space-3xl: 96px;
@@ -28,6 +29,8 @@
 	--color-info-rule: rgba(251, 244, 228, 0.14); --color-scrim: rgba(6, 14, 22, 0.55); --color-header: rgba(18, 35, 49, 0.96); --color-header-rule: rgba(251, 244, 228, 0.1);
 	--hero-fade: linear-gradient(90deg, rgba(18, 35, 49, 0.97) 0%, rgba(18, 35, 49, 0.9) 30%, rgba(18, 35, 49, 0.6) 52%, rgba(18, 35, 49, 0.35) 72%, rgba(18, 35, 49, 0.45) 100%);
 	--hero-fade-narrow: linear-gradient(180deg, rgba(18, 35, 49, 0.94) 0%, rgba(18, 35, 49, 0.82) 55%, rgba(18, 35, 49, 0.9) 100%);
+	--color-glass: rgba(18, 35, 49, 0.8); --color-glass-rule: rgba(251, 244, 228, 0.16); --color-glass-tint: rgba(251, 244, 228, 0.07);
+	--color-rise: #9ce4b6; --color-fall: #fab8aa;
 	--shadow-card: 0 1px 2px rgba(24, 35, 50, 0.04), 0 12px 32px rgba(24, 35, 50, 0.06); --shadow-header: 0 6px 18px rgba(6, 14, 22, 0.12); --shadow-lift: 0 24px 64px rgba(6, 14, 22, 0.38);
 	--font-display: 'Safar Playfair', Georgia, serif; --font-body: 'Safar Manrope', 'Segoe UI', system-ui, sans-serif;
 	--radius-card: 16px; --radius-media: 12px; --radius-control: 10px;
@@ -50,7 +53,6 @@ html:has(.landing) { scroll-padding-top: calc(var(--header-h-compact) + var(--sp
 main:focus { outline: none; }
 .landing :focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; border-radius: 4px; }
 .landing .hero :focus-visible, .landing .store :focus-visible, .landing .site-footer :focus-visible, .landing .site-header :focus-visible, .landing .action-bar :focus-visible, .landing .menu-sheet :focus-visible { outline-color: var(--color-focus-on-band); }
-.landing .hero .price-card :focus-visible { outline-color: var(--color-focus); }
 :where(.landing) img { display: block; max-width: 100%; }
 :where(.landing) :is(h1, h2, h3) { margin: 0; font-family: var(--font-display); font-weight: 600; letter-spacing: var(--tracking-display); line-height: 1.12; overflow-wrap: break-word; min-width: 0; text-wrap: balance; }
 :where(.landing) p { margin: 0; text-wrap: pretty; }
@@ -70,8 +72,6 @@ main:focus { outline: none; }
 .button.primary:active { background: var(--color-accent-active); }
 .button.ghost { border-color: var(--color-ghost-edge); color: var(--color-band-ink); }
 .button.ghost:hover { border-color: var(--color-champagne); background: var(--color-ghost-fill); }
-.button.outline { border-color: var(--color-ink); color: var(--color-ink); }
-.button.outline:hover { background: var(--color-ink); color: var(--color-band-ink); }
 .landing button:disabled { opacity: 0.5; cursor: not-allowed; }
 .actions { display: flex; flex-wrap: wrap; gap: var(--space-sm); }
 
@@ -113,14 +113,34 @@ main:focus { outline: none; }
 .hero h1 { font-size: var(--text-display); color: var(--color-band-ink); }
 .lead { font-size: var(--text-lead); color: var(--color-band-muted); max-width: var(--measure); }
 .hero .actions { margin-top: var(--space-xs); }
+.hero .actions .phone-only { display: none; }
 
-.price-card { justify-self: end; width: 100%; max-width: var(--price-card-w); padding: var(--space-xl) var(--space-xl) var(--space-lg); border-radius: var(--radius-card); background: var(--color-ivory); color: var(--color-ink); box-shadow: var(--shadow-lift); background-image: linear-gradient(var(--color-accent), var(--color-accent)); background-size: 100% 4px; background-repeat: no-repeat; }
-.price-card h2 { font-size: var(--text-title); }
+/* The price card is a pane of the hero: dark glass over the photo, the gold rule on top, as tall as the copy beside it.
+   Where blur is missing or transparency is unwelcome it is solid navy. */
+.price-card { display: flex; flex-direction: column; align-self: stretch; justify-self: end; width: 100%; max-width: var(--price-card-w); padding: var(--space-xl) var(--space-xl) var(--space-lg); border-radius: var(--radius-card); background-color: var(--color-glass); background-image: linear-gradient(var(--color-accent), var(--color-accent)); background-size: 100% 4px; background-repeat: no-repeat; color: var(--color-band-ink); box-shadow: var(--shadow-lift); -webkit-backdrop-filter: blur(18px) saturate(1.1); backdrop-filter: blur(18px) saturate(1.1); }
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { .price-card { background-color: var(--color-band); } }
+@media (prefers-reduced-transparency: reduce) { .price-card { background-color: var(--color-band); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+.price-card h2 { font-size: var(--text-title); color: var(--color-band-ink); }
+.price-card .market { display: flex; flex: 1; flex-direction: column; }
+.price-card .market .stamp { margin-top: auto; padding-top: var(--space-md); }
 .price-list, .board-list { list-style: none; margin: 0; padding: 0; }
 .price-list { margin-top: var(--space-md); }
 .price-list li, .board-list li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: var(--space-2xs) var(--space-md); padding: var(--space-md) 0; border-bottom: 1px solid var(--color-rule); }
 .price-list li { flex-wrap: nowrap; padding: var(--space-md) 0; }
 .price-list li:last-child { border-bottom: 0; padding-bottom: 0; }
+.price-card .price-list li { padding: var(--space-lg) 0; border-bottom-color: var(--color-glass-rule); }
+.price-card .price-list li:last-child { padding-bottom: 0; }
+.price-card .price-name { color: var(--color-band-ink); }
+.price-card .price-unit, .price-card .stamp, .price-card .market h3 { color: var(--color-band-muted); }
+.price-card .price-value strong { color: var(--color-band-ink); font-size: clamp(1.5rem, 1vw + 1.05rem, 2rem); }
+.price-card .more { color: var(--color-champagne); }
+.price-card .more:hover { color: var(--color-band-ink); }
+.price-card .price-empty { background: var(--color-glass-tint); color: var(--color-band-ink); }
+.price-card .market.after-prices { border-top-color: var(--color-glass-rule); }
+/* Direction is said in words as well as by the arrow and its colour. */
+.price-change { display: inline-flex; align-items: center; gap: var(--space-2xs); font-size: var(--text-xs); font-weight: 700; }
+.price-change svg { width: 16px; height: 16px; stroke-width: 2; }
+.price-change.up { color: var(--color-rise); } .price-change.down { color: var(--color-fall); } .price-change.flat { color: var(--color-band-muted); }
 .price-name { font-weight: 600; color: var(--color-ink-2); }
 .price-list .price-name { min-width: 0; overflow-wrap: break-word; }
 .price-list .price-value { display: grid; justify-items: end; gap: var(--space-2xs); flex: none; text-align: right; }
@@ -209,6 +229,7 @@ main h2 { font-size: var(--text-section); }
 .facts dd { margin: 0; font-weight: 600; text-align: right; }
 .facts a { color: var(--color-accent-text); text-underline-offset: 3px; }
 .facts a:hover { color: var(--color-ink); }
+.facts .contact-links { display: grid; justify-items: end; gap: var(--space-2xs); }
 .map { position: relative; min-height: 420px; overflow: clip; border: 1px solid var(--color-rule); border-radius: var(--radius-card); background: var(--color-paper); box-shadow: var(--shadow-card); }
 .map-placeholder { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: var(--space-xs); color: var(--color-muted); font-size: var(--text-sm); }
 .map-placeholder svg { width: 28px; height: 28px; color: var(--color-accent-text); }
@@ -224,13 +245,6 @@ main h2 { font-size: var(--text-section); }
 .menu-nav { display: grid; border-top: 1px solid var(--color-band-rule); }
 .menu-nav a { padding: var(--space-md) 0; border-bottom: 1px solid var(--color-band-rule); font: 600 1.75rem / 1.2 var(--font-display); text-decoration: none; }
 .menu-nav a:hover { color: var(--color-champagne); }
-.menu-contact { display: grid; gap: var(--space-md); margin: 0; }
-.menu-contact div { display: grid; gap: 2px; }
-.menu-contact dt { font-size: var(--text-xs); font-weight: 600; color: var(--color-champagne); }
-.menu-contact dd { display: grid; margin: 0; font-weight: 600; }
-.menu-contact .sub { font-size: var(--text-xs); font-weight: 400; color: var(--color-band-muted); }
-.menu-contact a { text-underline-offset: 3px; }
-.menu-actions { display: grid; gap: var(--space-sm); }
 @media (prefers-reduced-motion: no-preference) {
 	.menu-sheet[open] { animation: menu-in var(--dur-short) var(--ease-out); }
 	@keyframes menu-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
@@ -250,20 +264,16 @@ main h2 { font-size: var(--text-section); }
 
 /* Footer */
 .site-footer { padding: var(--space-3xl) 0 var(--space-lg); border-top: 2px solid var(--color-accent); background: var(--color-band-deep); color: var(--color-band-muted); font-size: var(--text-sm); }
-.footer-grid { display: grid; grid-template-columns: minmax(0, 1.5fr) repeat(4, minmax(0, 1fr)); gap: var(--space-xl); }
+.footer-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; align-items: start; gap: var(--space-xl); }
 .site-footer .brand { color: var(--color-band-ink); }
 .site-footer .brand img { width: 34px; }
 .footer-brand p { margin-top: var(--space-md); max-width: 22em; }
 .site-footer h2 { margin-bottom: var(--space-md); font: 700 var(--text-sm) / 1.4 var(--font-body); letter-spacing: 0; color: var(--color-band-ink); }
-.footer-col ul { display: grid; gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
-.footer-col address { display: grid; gap: var(--space-2xs); font-style: normal; }
-.footer-col address + .footer-link { margin-top: var(--space-md); }
+.footer-address { max-width: 28em; font-style: normal; }
+.footer-contact { display: grid; gap: var(--space-sm); margin: 0; padding: 0; list-style: none; }
 .footer-link { display: inline-flex; align-items: flex-start; gap: var(--space-xs); }
 .footer-link .num { white-space: nowrap; }
 .footer-link svg { width: 18px; height: 18px; margin-top: 2px; color: var(--color-champagne); }
-.footer-hours li { display: grid; gap: 2px; }
-.footer-hours .day { display: flex; align-items: center; gap: var(--space-xs); }
-.footer-hours .today { color: var(--color-band-ink); font-weight: 700; }
 .site-footer a { text-decoration: none; }
 .site-footer a:hover { color: var(--color-champagne); text-decoration: underline; text-underline-offset: 3px; }
 .footer-base { margin-top: var(--space-2xl); }
@@ -277,8 +287,9 @@ main h2 { font-size: var(--text-section); }
 	.section-head:has(.section-lead) .rule { grid-column: 1; grid-row: 2; }
 	.section-head:has(.section-lead) .section-lead { grid-column: 2; grid-row: 1 / span 2; justify-self: end; }
 }
+@media (min-width: 1400px) { :root { --price-card-w: 500px; } }
 @media (min-width: 1600px) {
-	:root { --price-card-w: 460px; --gap-columns: 72px; }
+	:root { --price-card-w: 540px; --gap-columns: 72px; }
 	.map, .map iframe { min-height: 520px; }
 	.service-media { aspect-ratio: 16 / 9; }
 }
@@ -286,7 +297,7 @@ main h2 { font-size: var(--text-section); }
 	:root { --gap-columns: 40px; --section-gap: 96px; }
 	.store-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.store-text { grid-column: 1 / -1; grid-row: 1; padding-left: 0; }
-	.footer-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+	.footer-grid { grid-template-columns: minmax(0, 1fr) auto; }
 	.footer-brand { grid-column: 1 / -1; }
 	.landing[data-js] .header-nav { display: none; }
 	.landing[data-js] .header-bar .container { grid-template-columns: minmax(0, 1fr) auto; }
@@ -304,6 +315,7 @@ main h2 { font-size: var(--text-section); }
 	:root { --section-gap: 72px; }
 	:root { --header-h: 72px; --header-h-compact: 60px; }
 	.header-cta { display: none; }
+	.hero .actions .phone-only { display: inline-flex; }
 	.action-bar { position: fixed; z-index: 45; left: var(--space-sm); right: var(--space-sm); bottom: calc(var(--space-sm) + env(safe-area-inset-bottom)); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-xs); padding: var(--space-xs); border: 1px solid var(--color-header-rule); border-radius: var(--radius-card); background: var(--color-header); box-shadow: var(--shadow-lift); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); transition: opacity var(--dur-short) var(--ease-out), transform var(--dur-short) var(--ease-out); }
 	.landing:not([data-js]) .action-bar { display: none; }
 	.landing[data-js] .action-bar:not(.shown) { opacity: 0; transform: translateY(calc(100% + var(--space-md))); }
@@ -314,7 +326,6 @@ main h2 { font-size: var(--text-section); }
 	.price-card { padding: var(--space-lg); }
 	.board-list, .measure-grid { grid-template-columns: minmax(0, 1fr); }
 	.footer-grid { grid-template-columns: minmax(0, 1fr); }
-	.footer-col ul:not(.footer-hours):not(.footer-contact) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 	.service-text { position: static; padding: var(--space-lg); background: var(--color-band); }
 	.service h3 { font-size: var(--text-title); }
 	.closing { align-items: flex-start; gap: var(--space-md); padding: var(--space-lg); }

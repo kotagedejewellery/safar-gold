@@ -10,7 +10,7 @@ import { openDraftOrder } from './order-drafts';
 import { addServiceItem } from './service-items';
 import { addInspectionNote } from './inspection';
 import { connectTablet, customerView, tabletToken } from './customer-pairing';
-import { assignDesk, releaseDesk, renameDesk, setDeskTablet } from './service-desks';
+import { assignDesk, releaseDesk, renameDesk, selectMyDesk, setDeskTablet } from './service-desks';
 import { transferSession } from './session-transfer';
 import { getItemPhoto, resolvePhotoRequest, saveItemPhoto } from './item-photos';
 import { getNote, saveNote } from './temporary-signed-notes';
@@ -254,6 +254,108 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect(announced[0].desk).toBe(label);
 		await releaseDesk(authPool, ticketId, actor, deskId);
 		expect((await readAll(feed.cursor)).calls.filter((call) => call.number === ticket.number && call.lane === 'lm')).toEqual([]);
+	}, 30000);
+	it('calls a number once to the desk the CS works at; starting there adds no second announcement', async () => {
+		const admin = await signIn('admin'), cs = await signIn('cs');
+		const id = async (cookie: string) => (await auth.api.getSession({ headers: new Headers({ cookie }) }))!.user.id;
+		const [adminId, actor] = [await id(admin), await id(cs)];
+		const deskId = randomUUID(), label = `Meja ${randomUUID().slice(0, 8)}`;
+		await authPool.query('INSERT INTO service_desks (id, label, created_by) VALUES ($1, $2, $3)', [deskId, label, adminId]);
+		testDesks.add(deskId);
+		expect((await graphql('mutation($deskId: ID) { selectMyDesk(deskId: $deskId) { desk { id } } }', { deskId }, cs)).data.selectMyDesk.desk.id).toBe(deskId);
+		const ticketId = randomUUID();
+		const ticket = await issueTicket(authPool, ticketId, 'perhiasan');
+		const baseline = (await publicQueueAudio(authPool, null)).cursor;
+		const mine = async (after: string) => {
+			const calls: Awaited<ReturnType<typeof publicQueueAudio>>['calls'] = [];
+			let cursor = after;
+			for (;;) {
+				const page = await publicQueueAudio(authPool, cursor);
+				calls.push(...page.calls); cursor = page.cursor;
+				if (page.calls.length < 20) return { calls: calls.filter((call) => call.lane === 'perhiasan' && call.number === ticket.number), cursor };
+			}
+		};
+		// The call returns and announces the CS's desk; a retried call neither changes nor repeats it.
+		const call = 'mutation($id: ID!) { callTicket(id: $id) { id desk_label } }';
+		expect((await graphql(call, { id: ticketId }, cs)).data.callTicket).toEqual({ id: ticketId, desk_label: label });
+		expect((await graphql(call, { id: ticketId }, cs)).data.callTicket).toEqual({ id: ticketId, desk_label: label });
+		const called = await mine(baseline);
+		expect(called.calls.map((entry) => entry.desk)).toEqual([label]);
+		// Starting the session places it at the same desk: nothing new is announced.
+		expect((await graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id } }', { ticketId }, cs)).errors).toBeUndefined();
+		expect((await authPool.query('SELECT desk_label FROM service_desk_assignments WHERE ticket_id = $1 AND released_at IS NULL', [ticketId])).rows).toEqual([{ desk_label: label }]);
+		const started = await mine(called.cursor);
+		expect(started.calls).toEqual([]);
+		// A recall names the desk the session is at.
+		await recallTicket(authPool, ticketId, randomUUID(), actor);
+		const recalled = await mine(started.cursor);
+		expect(recalled.calls.map((entry) => entry.desk)).toEqual([label]);
+		// Moving the session to another desk sends the customer elsewhere, so that one is announced.
+		const otherDesk = `Meja ${randomUUID().slice(0, 8)}`;
+		await authPool.query('UPDATE service_desk_assignments SET released_at = now() WHERE ticket_id = $1 AND released_at IS NULL', [ticketId]);
+		await assignDesk(authPool, ticketId, actor, randomUUID(), otherDesk);
+		expect((await mine(recalled.cursor)).calls.map((entry) => entry.desk)).toEqual([otherDesk]);
+	}, 30000);
+	it('sends a called number to the desk its CS works at now and keeps that desk until the session starts', async () => {
+		const admin = await signIn('admin'), csA = await signIn('cs'), csB = await signIn('cs');
+		const id = async (cookie: string) => (await auth.api.getSession({ headers: new Headers({ cookie }) }))!.user.id;
+		const [adminId, actorA] = [await id(admin), await id(csA)];
+		const desks = [randomUUID(), randomUUID()], labels = desks.map(() => `Meja ${randomUUID().slice(0, 8)}`);
+		for (const [index, deskId] of desks.entries()) {
+			await authPool.query('INSERT INTO service_desks (id, label, created_by) VALUES ($1, $2, $3)', [deskId, labels[index], adminId]);
+			testDesks.add(deskId);
+		}
+		const select = (deskId: string | null, cookie: string) => graphql('mutation($deskId: ID) { selectMyDesk(deskId: $deskId) { desk { id } } }', { deskId }, cookie);
+		const calledDesk = async (cookie: string, ticketId: string) =>
+			(await graphql('{ myQueueDesk { active { ticket_id called_desk } } }', {}, cookie)).data.myQueueDesk.active.find((row: { ticket_id: string }) => row.ticket_id === ticketId)?.called_desk;
+		expect((await select(desks[0], csA)).errors).toBeUndefined();
+		const ticketId = randomUUID();
+		const ticket = await issueTicket(authPool, ticketId, 'perhiasan');
+		const baseline = (await publicQueueAudio(authPool, null)).cursor;
+		const mine = async (after: string) => {
+			const calls: Awaited<ReturnType<typeof publicQueueAudio>>['calls'] = [];
+			let cursor = after;
+			for (;;) {
+				const page = await publicQueueAudio(authPool, cursor);
+				calls.push(...page.calls); cursor = page.cursor;
+				if (page.calls.length < 20) return { calls: calls.filter((call) => call.lane === 'perhiasan' && call.number === ticket.number), cursor };
+			}
+		};
+		const call = 'mutation($id: ID!) { callTicket(id: $id) { id desk_label } }';
+		expect((await graphql(call, { id: ticketId }, csA)).data.callTicket.desk_label).toBe(labels[0]);
+		expect(await calledDesk(csA, ticketId)).toBe(labels[0]);
+		// The customer is on the way to the caller's desk: another CS cannot take it over. (The error code reaches
+		// clients in the app; under Vitest Yoga masks it, so the refusal is checked by its effect.)
+		const holder = async (deskId: string) => (await authPool.query('SELECT user_id FROM cs_desk_selections WHERE desk_id = $1', [deskId])).rows[0]?.user_id;
+		await expect(selectMyDesk(authPool, await id(csB), desks[0])).rejects.toThrow('Desk awaiting customer');
+		expect((await select(desks[0], csB)).errors).toBeDefined();
+		expect(await holder(desks[0])).toBe(actorA);
+		// The caller moves desk: the dashboard, a retried call and a recall all send the customer to the new desk.
+		expect((await select(desks[1], csA)).errors).toBeUndefined();
+		expect(await calledDesk(csA, ticketId)).toBe(labels[1]);
+		expect((await graphql(call, { id: ticketId }, csA)).data.callTicket.desk_label).toBe(labels[1]);
+		const called = await mine(baseline);
+		await recallTicket(authPool, ticketId, randomUUID(), actorA);
+		const recalled = await mine(called.cursor);
+		expect(recalled.calls.map((entry) => entry.desk)).toEqual([labels[1]]);
+		// The desk the caller left is free again; the one the caller moved to is held.
+		await expect(selectMyDesk(authPool, await id(csB), desks[1])).rejects.toThrow('Desk awaiting customer');
+		expect(await holder(desks[1])).toBe(actorA);
+		expect((await select(desks[0], csB)).errors).toBeUndefined();
+		// Starting the session places it at the caller's current desk; that desk was already announced.
+		const opened = await graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id unplaced_desk } }', { ticketId }, csA);
+		expect(opened.data.openServiceSession).toEqual({ ticket_id: ticketId, unplaced_desk: null });
+		expect((await authPool.query('SELECT desk_label FROM service_desk_assignments WHERE ticket_id = $1 AND released_at IS NULL', [ticketId])).rows).toEqual([{ desk_label: labels[1] }]);
+		expect((await mine(recalled.cursor)).calls).toEqual([]);
+		expect(await calledDesk(csA, ticketId)).toBeNull();
+		// Without a selected desk the call falls back to the desk named when calling.
+		const second = randomUUID();
+		await issueTicket(authPool, second, 'perhiasan');
+		const csC = await signIn('cs');
+		expect((await graphql(call, { id: second }, csC)).data.callTicket.desk_label).toBeNull();
+		expect(await calledDesk(csC, second)).toBeNull();
+		await select(null, csB);
+		await select(null, csA);
 	}, 30000);
 	it('reopens the same printable ticket without issuing a new number and denies Finance', async () => {
 		const ticketId = randomUUID();

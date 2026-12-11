@@ -20,7 +20,6 @@
 	const description = 'Safar Gold melayani jual beli logam mulia dan perhiasan. Barang diperiksa di depan Anda dan hasil pemeriksaannya tampil di tablet meja Anda.';
 	const hasVisit = contact.address.length > 0;
 	const whatsappUrl = contact.whatsapp ? `https://wa.me/${contact.whatsapp}` : null;
-	const openHours = contact.hours.find((row) => row.time !== 'Tutup');
 	const year = new Date().getFullYear();
 	const origin = page.url.origin;
 	const storeImage = new URL(interior, origin).href;
@@ -64,12 +63,13 @@
 		const time = date.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
 		return `${day}, ${time} WIB`;
 	}
-	// The unit line under a market price, with Antam's own change when its page states it.
-	function marketUnit(change: string | null = null) {
-		if (change === null) return 'per gram';
+	// A market price's change, shown under its unit with an arrow: Antam's own change from its page, or the world
+	// price against the previous day. No change data, no line.
+	function priceChange(change: string | null | undefined) {
+		if (change == null || !/^-?\d+$/.test(change)) return null;
 		const value = BigInt(change);
-		if (value === 0n) return 'per gram, tetap';
-		return `per gram, ${value > 0n ? 'naik' : 'turun'} Rp ${(value > 0n ? value : -value).toLocaleString('id-ID')}`;
+		if (value === 0n) return { trend: 'flat', text: 'tetap' } as const;
+		return { trend: value > 0n ? 'up' : 'down', text: `${value > 0n ? 'naik' : 'turun'} Rp ${(value > 0n ? value : -value).toLocaleString('id-ID')}` } as const;
 	}
 
 	const measures = [
@@ -84,7 +84,6 @@
 		{ id: 'pemeriksaan', label: 'Pemeriksaan', extra: true },
 		...(hasVisit ? [{ id: 'lokasi', label: 'Lokasi', extra: false }] : [])
 	];
-	const closedDays = contact.hours.filter((row) => row.time === 'Tutup').map((row) => row.days).join(', ');
 	const instagramUrl = contact.instagram ? `https://instagram.com/${contact.instagram}` : null;
 	const telUrl = contact.phone ? `tel:${contact.phone.replace(/\D/g, '')}` : null;
 
@@ -178,6 +177,11 @@
 	<meta name="theme-color" content="#182332" />
 </svelte:head>
 
+{#snippet trend(change: string | null | undefined, basis: string)}
+	{@const shown = priceChange(change)}
+	{#if shown}<span class="price-change {shown.trend}">{@render icon(`trend-${shown.trend}`)}<span class="num">{shown.text}{basis}</span></span>{/if}
+{/snippet}
+
 {#snippet icon(name: string)}
 	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
 		{#if name === 'magnet'}<path d="M6 3h4v8a2 2 0 0 0 4 0V3h4v8a6 6 0 0 1-12 0V3Z" /><path d="M6 7h4M14 7h4" />
@@ -192,6 +196,9 @@
 		{:else if name === 'phone'}<path d="M5.5 4h3.2l1.6 4.2-2.1 1.3a10.5 10.5 0 0 0 6.3 6.3l1.3-2.1 4.2 1.6v3.2a1.8 1.8 0 0 1-1.9 1.8A15.5 15.5 0 0 1 3.7 5.9 1.8 1.8 0 0 1 5.5 4Z" />
 		{:else if name === 'instagram'}<rect x="3.5" y="3.5" width="17" height="17" rx="5" /><circle cx="12" cy="12" r="4" /><path d="M17.2 6.8h.01" />
 		{:else if name === 'arrow-up'}<path d="M12 19V5M6 11l6-6 6 6" />
+		{:else if name === 'trend-up'}<path d="M4 16l5-5 4 4 7-7" /><path d="M14 8h6v6" />
+		{:else if name === 'trend-down'}<path d="M4 8l5 5 4-4 7 7" /><path d="M14 16h6v-6" />
+		{:else if name === 'trend-flat'}<path d="M4 12h16" /><path d="M16 8l4 4-4 4" />
 		{:else if name === 'pin'}<path d="M12 21s7-6.2 7-11.5a7 7 0 0 0-14 0C5 14.8 12 21 12 21Z" /><circle cx="12" cy="9.5" r="2.5" />{/if}
 	</svg>
 {/snippet}
@@ -224,18 +231,6 @@
 			<nav class="menu-nav" aria-label="Menu navigasi">
 				{#each navSections as section (section.id)}<a href={`#${section.id}`} onclick={closeMenu}>{section.label}</a>{/each}
 			</nav>
-			{#if hasVisit}
-				<dl class="menu-contact">
-					{#if openHours}<div><dt>Jam buka</dt><dd>{openHours.days} {openHours.time}{#if closedDays}<span class="sub">{closedDays} tutup</span>{/if}</dd></div>{/if}
-					<div><dt>Alamat</dt><dd>{contact.address[0]}<span class="sub">{contact.address[1]}</span></dd></div>
-					{#if contact.phone && telUrl}<div><dt>Telepon</dt><dd class="num"><a href={telUrl}>{contact.phone}</a></dd></div>{/if}
-					{#if contact.instagram && instagramUrl}<div><dt>Instagram</dt><dd><a href={instagramUrl} target="_blank" rel="noopener">@{contact.instagram}</a></dd></div>{/if}
-				</dl>
-			{/if}
-			<div class="menu-actions">
-				{#if contact.mapsUrl}<a class="button primary" href={contact.mapsUrl} target="_blank" rel="noopener">{@render icon('pin')}Petunjuk arah</a>{/if}
-				{#if whatsappUrl}<a class="button ghost" href={whatsappUrl} target="_blank" rel="noopener">{@render icon('whatsapp')}Chat WhatsApp</a>{/if}
-			</div>
 		</div>
 	</dialog>
 
@@ -247,9 +242,10 @@
 				<h1 id="hero-title">Jual beli emas, <br class="hero-break" />diperiksa <span class="nowrap">di depan Anda.</span></h1>
 				<span class="rule" aria-hidden="true"></span>
 				<p class="lead">Logam mulia dan perhiasan di Banguntapan, Bantul. Hasil timbangan dan uji kadarnya tampil di tablet meja Anda, sebelum Anda memutuskan.</p>
+				<!-- WhatsApp sits in the header; only phones, where the header has no room for it, get it here too. -->
 				<div class="actions" bind:this={heroActions}>
 					{#if contact.mapsUrl}<a class="button primary" href={contact.mapsUrl} target="_blank" rel="noopener">{@render icon('pin')}Petunjuk arah</a>{/if}
-					{#if whatsappUrl}<a class="button ghost" href={whatsappUrl} target="_blank" rel="noopener">{@render icon('whatsapp')}Chat WhatsApp</a>{/if}
+					{#if whatsappUrl}<a class="button ghost phone-only" href={whatsappUrl} target="_blank" rel="noopener">{@render icon('whatsapp')}Chat WhatsApp</a>{/if}
 				</div>
 			</div>
 
@@ -271,12 +267,12 @@
 						{#if entries.length}<h3>Harga pasar</h3>{/if}
 						<ul class="price-list">
 							{#if market.gold}
-								<li><span class="price-name">Emas dunia</span><span class="price-value"><strong class="num">{rupiah(market.gold.idr_per_gram)}</strong><span class="price-unit">{marketUnit()}</span></span></li>
+								<li><span class="price-name">Emas dunia</span><span class="price-value"><strong class="num">{rupiah(market.gold.idr_per_gram)}</strong><span class="price-unit">per gram</span>{@render trend(market.gold.change_idr_per_gram, ' dari kemarin')}</span></li>
 							{/if}
 							{#if market.antam}
-								<li><span class="price-name">Emas Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.idr_per_gram)}</strong><span class="price-unit">{marketUnit(market.antam.change_idr_per_gram)}</span></span></li>
+								<li><span class="price-name">Emas Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.idr_per_gram)}</strong><span class="price-unit">per gram</span>{@render trend(market.antam.change_idr_per_gram, '')}</span></li>
 								{#if market.antam.buyback_idr_per_gram}
-									<li><span class="price-name">Buyback Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.buyback_idr_per_gram)}</strong><span class="price-unit">{marketUnit(market.antam.buyback_change_idr_per_gram)}</span></span></li>
+									<li><span class="price-name">Buyback Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.buyback_idr_per_gram)}</strong><span class="price-unit">per gram</span>{@render trend(market.antam.buyback_change_idr_per_gram, '')}</span></li>
 								{/if}
 							{/if}
 						</ul>
@@ -362,15 +358,12 @@
 					<div>
 						<div class="section-head"><h2 id="lokasi-title">Kunjungi Safar Gold</h2><span class="rule" aria-hidden="true"></span></div>
 						<address>{#each contact.address as line (line)}<span>{line}</span>{/each}</address>
-						<div class="actions">
-							{#if contact.mapsUrl}<a class="button primary" href={contact.mapsUrl} target="_blank" rel="noopener">{@render icon('pin')}Petunjuk arah</a>{/if}
-							{#if whatsappUrl}<a class="button outline" href={whatsappUrl} target="_blank" rel="noopener">{@render icon('whatsapp')}Chat WhatsApp</a>{/if}
-						</div>
+						{#if contact.mapsUrl}<div class="actions"><a class="button primary" href={contact.mapsUrl} target="_blank" rel="noopener">{@render icon('pin')}Petunjuk arah</a></div>{/if}
+						<!-- The one complete place for hours and contact; the header, footer and phone bar only point here or to WhatsApp. -->
 						<dl class="facts">
 							{#each contact.hours as row (row.days)}<div class:today={today !== null && row.weekdays.includes(today)}><dt><span class="day">{row.days}</span>{#if today !== null && row.weekdays.includes(today)}<span class="today-tag">Hari ini</span>{/if}</dt><dd class="num">{row.time}</dd></div>{/each}
-							{#if contact.phone && telUrl}<div><dt>Telepon</dt><dd class="num"><a href={telUrl}>{contact.phone}</a></dd></div>{/if}
-							{#if contact.instagram}<div><dt>Instagram</dt><dd><a href={`https://instagram.com/${contact.instagram}`} target="_blank" rel="noopener">@{contact.instagram}</a></dd></div>{/if}
-							{#if contact.mapsUrl}<div><dt>Ulasan</dt><dd><a href={contact.mapsUrl} target="_blank" rel="noopener">Baca di Google Maps</a></dd></div>{/if}
+							{#if contact.phone && telUrl}<div><dt>Telepon &amp; WhatsApp</dt><dd class="contact-links"><a class="num" href={telUrl}>{contact.phone}</a>{#if whatsappUrl}<a href={whatsappUrl} target="_blank" rel="noopener">Chat WhatsApp</a>{/if}</dd></div>{/if}
+							{#if contact.instagram && instagramUrl}<div><dt>Instagram</dt><dd><a href={instagramUrl} target="_blank" rel="noopener">@{contact.instagram}</a></dd></div>{/if}
 						</dl>
 					</div>
 					{#if contact.mapsEmbedUrl}
@@ -390,32 +383,13 @@
 				<span class="brand"><img src={logo} alt="" width="34" height="37" /><span class="brand-name">Safar Gold</span></span>
 				<p>Jual beli logam mulia dan perhiasan di Banguntapan, Bantul.</p>
 			</div>
-			<nav class="footer-col" aria-label="Navigasi halaman">
-				<h2>Navigasi</h2>
-				<ul>{#each navSections as section (section.id)}<li><a href={`#${section.id}`}>{section.label}</a></li>{/each}</ul>
-			</nav>
+			<!-- A short sign-off: hours, directions and the full contact live once, in Lokasi. -->
 			{#if hasVisit}
-				<div class="footer-col">
-					<h2>Kunjungi</h2>
-					<address>{#each contact.address as line (line)}<span>{line}</span>{/each}</address>
-					{#if contact.mapsUrl}<a class="footer-link" href={contact.mapsUrl} target="_blank" rel="noopener">{@render icon('pin')}Petunjuk arah</a>{/if}
-				</div>
-				<div class="footer-col">
-					<h2>Jam buka</h2>
-					<ul class="footer-hours">
-						{#each contact.hours as row (row.days)}
-							<li class:today={today !== null && row.weekdays.includes(today)}><span class="day">{row.days}{#if today !== null && row.weekdays.includes(today)}<span class="today-tag">Hari ini</span>{/if}</span><span class="num">{row.time}</span></li>
-						{/each}
-					</ul>
-				</div>
-				<div class="footer-col">
-					<h2>Hubungi</h2>
-					<ul class="footer-contact">
-						{#if whatsappUrl}<li><a class="footer-link" href={whatsappUrl} target="_blank" rel="noopener">{@render icon('whatsapp')}<span>WhatsApp <span class="num">{contact.phone}</span></span></a></li>{/if}
-						{#if contact.phone && telUrl}<li><a class="footer-link" href={telUrl}>{@render icon('phone')}<span>Telepon <span class="num">{contact.phone}</span></span></a></li>{/if}
-						{#if contact.instagram && instagramUrl}<li><a class="footer-link" href={instagramUrl} target="_blank" rel="noopener">{@render icon('instagram')}<span>Instagram @{contact.instagram}</span></a></li>{/if}
-					</ul>
-				</div>
+				<address class="footer-address">{contact.address.join(', ')}</address>
+				<ul class="footer-contact" aria-label="Hubungi Safar Gold">
+					{#if whatsappUrl}<li><a class="footer-link" href={whatsappUrl} target="_blank" rel="noopener">{@render icon('whatsapp')}<span>WhatsApp <span class="num">{contact.phone}</span></span></a></li>{/if}
+					{#if contact.instagram && instagramUrl}<li><a class="footer-link" href={instagramUrl} target="_blank" rel="noopener">{@render icon('instagram')}<span>Instagram @{contact.instagram}</span></a></li>{/if}
+				</ul>
 			{/if}
 		</div>
 		<div class="container footer-base"><div><span>© {year} Safar Gold</span></div></div>
