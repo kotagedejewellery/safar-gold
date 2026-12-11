@@ -666,6 +666,29 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect((await graphql(xrfMutation, { ticketId, input: xrf }, owner)).data.addInspectionNote).toEqual(xrfResult);
 		expect((await graphql(xrfMutation, { ticketId, input: { ...xrf, purity_percent: '100.00000000000000001' } }, owner)).errors).toBeDefined();
 	});
+	it('needs the internal note on a recorded check only when it carries no result', async () => {
+		const owner = await signIn('cs');
+		const actor = await auth.api.getSession({ headers: new Headers({ cookie: owner }) });
+		const ticketId = randomUUID();
+		const itemId = randomUUID();
+		await issueTicket(authPool, ticketId, 'perhiasan');
+		await callTicket(authPool, ticketId, actor!.user.id);
+		await openServiceSession(authPool, ticketId, actor!.user.id);
+		await addServiceItem(authPool, ticketId, actor!.user.id, itemId, 'Barang catatan uji');
+		const mutation = 'mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id note } }';
+		const base = { itemId, phase: 'initial', status: 'recorded', note: '  ' };
+		// No result and no note: refused by the server and, as a backstop, by the database.
+		expect((await graphql(mutation, { ticketId, input: { ...base, id: randomUUID(), kind: 'magnet' } }, owner)).errors).toBeDefined();
+		await expect(authPool.query(`INSERT INTO inspection_notes (id, item_id, actor_id, phase, kind, status, note) VALUES ($1, $2, $3, 'initial', 'magnet', 'recorded', '')`, [randomUUID(), itemId, actor!.user.id])).rejects.toThrow();
+		// A weight, a purity or a result for the customer stands on its own.
+		for (const input of [
+			{ ...base, id: randomUUID(), kind: 'magnet', customer_result: 'Tidak menempel' },
+			{ ...base, id: randomUUID(), kind: 'weight', weight_grams: '2,345' },
+			{ ...base, id: randomUUID(), kind: 'xrf', purity_percent: '75,5' }
+		]) expect((await graphql(mutation, { ticketId, input }, owner)).data.addInspectionNote).toEqual({ id: input.id, note: '  ' });
+		// A pending check still needs neither.
+		expect((await graphql(mutation, { ticketId, input: { ...base, id: randomUUID(), kind: 'water', status: 'pending', note: '' } }, owner)).errors).toBeUndefined();
+	});
 	it('prevents two sessions using one desk and safely retries assignment and release', async () => {
 		const first = await signIn('cs');
 		const second = await signIn('cs');

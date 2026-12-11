@@ -107,6 +107,8 @@
 	type SessionTab = 'customer' | 'items' | 'draft';
 	const sessionTabs: { id: SessionTab; label: string }[] = [{ id: 'customer', label: 'Pelanggan' }, { id: 'items', label: 'Barang & pemeriksaan' }, { id: 'draft', label: 'Draf order' }];
 	let tab = $state<SessionTab>('customer');
+	// Height of the session title bar; the tab row sticks right below it.
+	let barHeight = $state(0);
 	let customerName = $state('');
 	let payoutDirty = $state(false), cancelOpen = $state(false), cancelReason = $state(''), cancelError = $state('');
 	const customerDirty = $derived(identityDirty || payoutDirty || intakeDirty || intentDirty);
@@ -201,12 +203,19 @@
 		window.scrollTo({ top: 0 });
 	}
 
+	// A tab opens at its top: switching while scrolled down would land mid-panel, under the sticky header.
+	function openTab(id: SessionTab) {
+		if (tab === id) return;
+		tab = id;
+		window.scrollTo({ top: 0 });
+	}
+
 	function tabKey(event: KeyboardEvent) {
 		const index = sessionTabs.findIndex((item) => item.id === tab);
 		const next = event.key === 'ArrowRight' ? index + 1 : event.key === 'ArrowLeft' ? index - 1 : event.key === 'Home' ? 0 : event.key === 'End' ? sessionTabs.length - 1 : null;
 		if (next === null) return;
 		event.preventDefault();
-		tab = sessionTabs[(next + sessionTabs.length) % sessionTabs.length].id;
+		openTab(sessionTabs[(next + sessionTabs.length) % sessionTabs.length].id);
 		void tick().then(() => document.getElementById(`tab-${tab}`)?.focus());
 	}
 
@@ -515,6 +524,8 @@
 	});
 
 	const dateFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+	// An open session from an earlier service day: its desk placement lapsed at the day change (desk-day.ts).
+	const earlierDay = (serviceDate: string) => serviceDate < new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
 	function longDate(value: string) { const date = new Date(`${value}T00:00:00Z`); return Number.isNaN(date.getTime()) ? value : dateFormat.format(date); }
 	function label(lane: Lane) { return lane === 'lm' ? 'Logam mulia' : 'Perhiasan'; }
 	function number(ticket: { lane: Lane; number: number }) { return `${ticket.lane === 'lm' ? 'LM' : 'P'}-${String(ticket.number).padStart(3, '0')}`; }
@@ -566,20 +577,21 @@
 		</div>
 		{#if intakeError}<p class="message" role="alert">{intakeError}</p>{/if}
 		{#if selected}
-			<div id="pelayanan-aktif" class="session">
+			<div id="pelayanan-aktif" class="session" style:--bar-h="{barHeight}px">
 			<header class="session-head">
-				<div class="session-bar">
+				<div class="session-bar" bind:offsetHeight={barHeight}>
 					<button type="button" class="secondary back" disabled={intakeBusy} onclick={closeSession}><span aria-hidden="true">←</span>Daftar antrean</button>
 					<div class="session-title"><h1>{number(selected)}</h1><p>{#if customerName}<strong class="customer">{customerName}</strong> · {/if}<span class="lane-dot lane-dot-{selected.lane}" aria-hidden="true"></span>{label(selected.lane)} · {longDate(selected.service_date)}{#if selected.cancelled_at} <span class="cancelled-tag">Dibatalkan</span>{:else if selected.completed_at} <span class="cancelled-tag done-tag">Selesai</span>{/if}</p></div>
 					{#if !selected.cancelled_at && !selected.completed_at && !cancelOpen}<button type="button" class="link" disabled={intakeBusy} onclick={() => { cancelOpen = true; cancelError = ''; }}>Batalkan pelayanan ini</button>{/if}
 				</div>
 				{#key selected.ticket_id}<div class="strips"><DeskAssignment ticketId={selected.ticket_id} onPlaced={() => stageRevision++} /><ServiceStage ticketId={selected.ticket_id} {graphql} revision={stageRevision} /></div>{/key}
 				<div class="tabs" role="tablist" aria-label="Langkah pelayanan">
-					{#each sessionTabs as item (item.id)}<button type="button" class="secondary tab" role="tab" id="tab-{item.id}" aria-selected={tab === item.id} aria-controls="panel-{item.id}" tabindex={tab === item.id ? 0 : -1} onclick={() => tab = item.id} onkeydown={tabKey}>{item.label}{#if item.id === 'customer' && customerDirty}<span class="unsaved" title="Ada perubahan belum disimpan"><span class="visually-hidden">, ada perubahan belum disimpan</span></span>{/if}</button>{/each}
+					{#each sessionTabs as item (item.id)}<button type="button" class="secondary tab" role="tab" id="tab-{item.id}" aria-selected={tab === item.id} aria-controls="panel-{item.id}" tabindex={tab === item.id ? 0 : -1} onclick={() => openTab(item.id)} onkeydown={tabKey}>{item.label}{#if item.id === 'customer' && customerDirty}<span class="unsaved" title="Ada perubahan belum disimpan"><span class="visually-hidden">, ada perubahan belum disimpan</span></span>{/if}</button>{/each}
 				</div>
 			</header>
 			{#if selected.cancelled_at}<div class="cancelled-banner" role="status"><strong>Pelayanan dibatalkan</strong> · {cancelledAt(selected.cancelled_at)}<br />Alasan: {selected.cancel_reason}. Data sesi tetap dapat dilihat, tetapi tidak dapat diubah.</div>{/if}
 			{#if selected.completed_at}<div class="cancelled-banner done-banner" role="status"><strong>Pelayanan selesai</strong> · {cancelledAt(selected.completed_at)}<br />Pembayaran sudah dikonfirmasi Finance. Data sesi tetap dapat dilihat, tetapi tidak dapat diubah.</div>{/if}
+			{#if !selected.cancelled_at && !selected.completed_at && earlierDay(selected.service_date)}<div class="cancelled-banner stale-banner" role="status"><strong>Sesi dari {longDate(selected.service_date)} yang belum diselesaikan</strong><br />Penempatan meja hanya berlaku pada hari layanan, jadi tablet pelanggan tidak lagi menampilkan sesi ini. Bila pelanggan masih dilayani, tampilkan lagi di meja Anda. Bila tidak, batalkan pelayanan ini.</div>{/if}
 			{#if !selected.cancelled_at && cancelOpen}<div class="cancel-session"><form class="cancel-panel" onsubmit={(event) => { event.preventDefault(); void cancelSession(); }}>
 				<h2>Batalkan pelayanan · {number(selected)}</h2>
 				<p>Gunakan bila pelanggan tidak melanjutkan pelayanan. Meja dilepas, tablet pelanggan terputus, dan data sesi menjadi hanya-baca. Pembatalan tidak dapat diurungkan.</p>
@@ -712,6 +724,7 @@
 	.cancelled-tag { display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 99px; background: #f6dede; color: #6e1a1a; font-size: .75rem; font-weight: 700; }
 	.cancelled-tag.done-tag { background: #dcefe2; color: #1d5233; }
 	.cancelled-banner.done-banner { border-color: #a9d3b6; background: #f3faf5; color: #1d5233; }
+	.cancelled-banner.stale-banner { border-color: #e2c873; background: #fbf3dd; color: #5c3a04; }
 	.cancel-session { margin-top: 16px; }
 	.admin-workspace .session-bar button.link, .admin-workspace .session-bar button.link:hover:not(:disabled) { min-height: 44px; padding: 6px 4px; border: 0; background: none; color: #8e1e1e; font-weight: 650; text-decoration: underline; text-underline-offset: 4px; }
 	.cancel-panel { display: grid; gap: 12px; padding: 22px; border: 1px solid #dca8a8; border-radius: 16px; background: #fff7f7; }
@@ -753,16 +766,20 @@
 		.row-actions { justify-content: space-between; }
 	}
 	.in-session .queue-lists { display: none; }
-	/* Session workspace: the header with number and steps stays in view below the admin top bar. */
-	.session-head { position: sticky; top: 92px; z-index: 5; margin: 0 0 20px; padding: 14px 18px 0; border: 1px solid #e9e1d2; border-radius: 16px; background: #fffcf5; box-shadow: 0 6px 18px -14px rgba(24, 35, 50, .45); }
-	.session-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; }
+	/* Session workspace: one header card of three rows. The title bar and the tab row stay in view below the admin
+	   top bar; the desk and stage row between them scrolls away, so the panel keeps most of the screen. The header
+	   box itself is dissolved so each row sticks within the whole session, not within the header. */
+	.session { --head-top: 92px; }
+	.session-head { display: contents; }
+	.session-bar, .strips, .tabs { padding-inline: 18px; border: 1px solid #e9e1d2; border-block-width: 0; background: #fffcf5; }
+	.session-bar { position: sticky; top: var(--head-top); z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding-block: 14px 12px; border-top-width: 1px; border-radius: 16px 16px 0 0; }
 	.admin-workspace .session-bar .back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px; }
 	.session-title { flex: 1 1 220px; min-width: 0; }
 	.admin-workspace.admin-workspace .session-title h1 { font-size: 1.9rem; line-height: 1.1; font-variant-numeric: tabular-nums; }
 	.session-title p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 0; color: #526070; font-size: .92rem; }
 	.session-title .customer { color: #182332; }
 	.lane-dot { width: 10px; height: 10px; border-radius: 50%; } .lane-dot-lm { background: #c89116; } .lane-dot-perhiasan { background: #2f4f8f; }
-	.tabs { display: flex; gap: 4px; margin-top: 12px; overflow-x: auto; }
+	.tabs { position: sticky; top: calc(var(--head-top) + var(--bar-h, 0px) - 1px); z-index: 5; display: flex; gap: 4px; margin: 0 0 20px; padding-top: 12px; overflow-x: auto; border-bottom-width: 1px; border-radius: 0 0 16px 16px; box-shadow: 0 6px 18px -14px rgba(24, 35, 50, .45); }
 	.admin-workspace .tabs button.tab { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 16px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: #526070; white-space: nowrap; }
 	.admin-workspace .tabs button.tab:hover:not(:disabled) { background: #f5efe2; color: #182332; }
 	.admin-workspace .tabs button.tab[aria-selected='true'] { border-bottom-color: #c89116; color: #182332; }
@@ -789,11 +806,11 @@
 	}
 	@container admin-content (min-width: 860px) { .intake-pair { grid-template-columns: 1fr 1fr; } }
 	/* Covers the few pixels between the sticky top bar and the sticky session header. */
-	.session-head::before { content: ''; position: absolute; top: -9px; left: -1px; right: -1px; height: 8px; background: #f8f6f0; pointer-events: none; }
-	@media (max-width: 900px) { .session-head { top: 88px; } }
-	@media (max-width: 600px) { .session-head { position: static; padding: 12px 12px 0; } .admin-workspace.admin-workspace .session-title h1 { font-size: 1.6rem; } }
+	.session-bar::before { content: ''; position: absolute; top: -9px; left: -1px; right: -1px; height: 8px; background: #f8f6f0; pointer-events: none; }
+	@media (max-width: 900px) { .session { --head-top: 88px; } }
+	@media (max-width: 600px) { .session-bar, .tabs { position: static; } .session-bar, .strips, .tabs { padding-inline: 12px; } .session-bar { padding-top: 12px; } .admin-workspace.admin-workspace .session-title h1 { font-size: 1.6rem; } }
 	/* Desk and stage share one row on wide screens; each keeps its own controls. */
-	.strips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #ece4d3; }
+	.strips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding-top: 12px; box-shadow: inset 0 1px #ece4d3; }
 	.strips > :global(.desk), .strips > :global(.stage) { flex: 1 1 auto; margin-top: 0; padding-top: 0; border-top: 0; }
 	.strips > :global(.stage) { flex-grow: 0; }
 </style>

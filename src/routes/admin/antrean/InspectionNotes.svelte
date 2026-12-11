@@ -17,11 +17,13 @@
 	let itemId = $state('');
 	let phase = $state('initial');
 	let kind = $state('magnet');
-	let status = $state('pending');
+	let status = $state('recorded');
 	let note = $state('');
 	let weight = $state('');
 	let purity = $state('');
 	let customerResult = $state('');
+	// A recorded check needs the internal note only when no result of its own was filled in.
+	let noteRequired = $derived(status === 'recorded' && !(kind === 'weight' && weight.trim()) && !(kind === 'xrf' && purity.trim()) && !customerResult.trim());
 	let pending = $state<Pending | null>(null);
 	let storageError = $state(false);
 	let loading = $state(true);
@@ -97,7 +99,8 @@
 		let shot: PreparedPhoto | null = null, shotFailed = false;
 		try {
 			if (!pending) {
-				if (!itemId || (status === 'recorded' && !note.trim())) { error = 'Pilih barang dan isi keterangan untuk hasil yang dicatat.'; return; }
+				if (!itemId) { error = 'Pilih barang yang diperiksa.'; return; }
+				if (noteRequired && !note.trim()) { error = 'Isi hasil pemeriksaan atau catatan internal untuk hasil yang dicatat.'; return; }
 				const grams = kind === 'weight' && status === 'recorded' ? weight.trim() : '';
 				if (grams && (!/^\d+(?:[.,]\d+)?$/.test(grams) || !/[1-9]/.test(grams))) { error = 'Berat harus berupa angka positif dalam gram, misalnya 2,345.'; return; }
 				const percentage = kind === 'xrf' && status === 'recorded' ? purity.trim() : '';
@@ -139,7 +142,7 @@
 			const saved = sessionStorage.getItem(key);
 			if (saved) {
 				const value = JSON.parse(saved);
-				if (typeof value.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(value.id) || typeof value.itemId !== 'string' || !/^[0-9a-f-]{36}$/i.test(value.itemId) || !['initial', 'validation'].includes(value.phase) || !Object.keys(kinds).includes(value.kind) || !['pending', 'recorded'].includes(value.status) || typeof value.note !== 'string' || value.note.length > 1000 || (value.status === 'recorded' && !value.note.trim()) || (value.weight_grams != null && (typeof value.weight_grams !== 'string' || value.weight_grams.length > 100 || !/^\d+(?:[.,]\d+)?$/.test(value.weight_grams) || !/[1-9]/.test(value.weight_grams) || value.kind !== 'weight' || value.status !== 'recorded'))) throw new Error('Invalid saved request');
+				if (typeof value.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(value.id) || typeof value.itemId !== 'string' || !/^[0-9a-f-]{36}$/i.test(value.itemId) || !['initial', 'validation'].includes(value.phase) || !Object.keys(kinds).includes(value.kind) || !['pending', 'recorded'].includes(value.status) || typeof value.note !== 'string' || value.note.length > 1000 || (value.status === 'recorded' && !value.note.trim() && value.weight_grams == null && value.purity_percent == null && value.customer_result == null) || (value.weight_grams != null && (typeof value.weight_grams !== 'string' || value.weight_grams.length > 100 || !/^\d+(?:[.,]\d+)?$/.test(value.weight_grams) || !/[1-9]/.test(value.weight_grams) || value.kind !== 'weight' || value.status !== 'recorded'))) throw new Error('Invalid saved request');
 				if (value.customer_result != null && (typeof value.customer_result !== 'string' || !value.customer_result.trim() || value.customer_result.length > 1000 || value.status !== 'recorded')) throw new Error('Invalid saved customer result');
 				if (value.purity_percent != null && (typeof value.purity_percent !== 'string' || !validPurity(value.purity_percent) || value.kind !== 'xrf' || value.status !== 'recorded')) throw new Error('Invalid saved purity');
 				pending = value; itemId = value.itemId; phase = value.phase; kind = value.kind; status = value.status; note = value.note; weight = value.weight_grams ?? ''; purity = value.purity_percent ?? ''; customerResult = value.customer_result ?? '';
@@ -187,7 +190,7 @@
 			<label>Status<select bind:value={status}><option value="pending">Tertunda</option><option value="recorded">Hasil dicatat</option></select></label>
 			{#if kind === 'weight' && status === 'recorded'}<label>Berat dalam gram (opsional)<input type="text" inputmode="decimal" maxlength="100" bind:value={weight} aria-describedby="weight-help" /></label><p id="weight-help">Masukkan angka dari timbangan; gunakan titik atau koma desimal. Angka tidak dibulatkan.</p>{/if}
 			{#if kind === 'xrf' && status === 'recorded'}<label>Kadar XRF dalam persen (opsional)<input type="text" inputmode="decimal" maxlength="100" bind:value={purity} aria-describedby="purity-help" /></label><p id="purity-help">Masukkan hasil manual antara 0 dan 100 persen. Nilai ini terlihat pada tablet pelanggan dan tidak dibulatkan.</p>{/if}
-			<label>Catatan internal CS<textarea maxlength="1000" rows="3" bind:value={note} required={status === 'recorded'}></textarea></label>
+			<label>Catatan internal CS{noteRequired ? '' : ' (opsional)'}<textarea maxlength="1000" rows="3" bind:value={note} required={noteRequired} aria-describedby={status === 'recorded' ? 'note-help' : undefined}></textarea></label>{#if status === 'recorded'}<p id="note-help">Wajib diisi bila hasil pemeriksaan belum diisi. Tidak tampil di tablet pelanggan maupun di laporan.</p>{/if}
 			{#if status === 'recorded'}<label>Hasil untuk pelanggan (opsional)<textarea maxlength="1000" rows="3" bind:value={customerResult} aria-describedby="customer-result-help"></textarea></label><p id="customer-result-help">Teks ini akan terlihat pada tablet pelanggan yang terhubung.</p>{/if}
 		</fieldset>
 		<div class="actions"><button disabled={busy || storageError || (!pending && items.length === 0) || readonly()}>{pending ? 'Coba lagi' : 'Simpan catatan'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang pemeriksaan</button></div>

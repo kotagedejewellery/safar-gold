@@ -60,10 +60,12 @@ export async function addInspectionNote(pool: Pool, ticketId: string, actorId: s
 	const weight = input.weight_grams ?? null;
 	const customerResult = input.customer_result ?? null;
 	const purity = input.purity_percent ?? null;
-	if (!uuid.test(ticketId) || !uuid.test(id) || !uuid.test(itemId) || !['initial', 'validation'].includes(phase) || !['magnet', 'weight', 'water', 'xrf'].includes(kind) || !['pending', 'recorded'].includes(status) || typeof note !== 'string' || note.length > 1000 || (status === 'recorded' && !note.trim())) throw new Error('Invalid inspection note');
+	if (!uuid.test(ticketId) || !uuid.test(id) || !uuid.test(itemId) || !['initial', 'validation'].includes(phase) || !['magnet', 'weight', 'water', 'xrf'].includes(kind) || !['pending', 'recorded'].includes(status) || typeof note !== 'string' || note.length > 1000) throw new Error('Invalid inspection note');
 	if (weight !== null && (typeof weight !== 'string' || weight.length > 100 || !/^\d+(?:[.,]\d+)?$/.test(weight) || !/[1-9]/.test(weight) || kind !== 'weight' || status !== 'recorded')) throw new Error('Invalid weight');
 	if (customerResult !== null && (typeof customerResult !== 'string' || !customerResult.trim() || customerResult.length > 1000 || status !== 'recorded')) throw new Error('Invalid customer result');
 	if (purity !== null && (typeof purity !== 'string' || !validPurity(purity) || kind !== 'xrf' || status !== 'recorded')) throw new Error('Invalid purity');
+	// A recorded check carries its result or, failing that, an internal note saying what was found.
+	if (status === 'recorded' && !note.trim() && weight === null && customerResult === null && purity === null) throw new Error('Invalid inspection note');
 	const grams = weight?.replace(',', '.') ?? null;
 	const percentage = purity?.replace(',', '.') ?? null;
 	// The note and the stage it starts commit together; a replayed request (same id) leaves the stage alone.

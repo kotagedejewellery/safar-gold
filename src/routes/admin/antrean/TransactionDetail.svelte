@@ -310,8 +310,10 @@
 			<div class="report">
 				<h4>Laporan hasil uji</h4>
 				<p>Barang, foto, dan hasil pemeriksaan yang dicatat untuk pelanggan, beserta foto saat ditetapkan. Catatan internal CS tidak ikut.</p>
-				<a class="doc" href="/api/documents/report/{ticketId}" target="_blank" rel="noopener">Buka laporan hasil uji (PDF)</a>
-				{@render whatsapp('report', ticketId)}
+				{#if items.some((item) => item.inspections.some((check) => check.status === 'recorded'))}
+					<a class="doc" href="/api/documents/report/{ticketId}" target="_blank" rel="noopener">Buka laporan hasil uji (PDF)</a>
+					{@render whatsapp('report', ticketId)}
+				{:else}<p>Laporan tersedia setelah ada hasil pemeriksaan yang dicatat.</p>{/if}
 			</div>
 		{/if}
 

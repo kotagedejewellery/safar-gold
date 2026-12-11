@@ -342,9 +342,9 @@
     "semantic_hash": ""
   },
   "src/lib/server/graphql.queue.test.ts": {
-    "mtime": 1796955821.2987208,
-    "seen": 1796958680.8498642,
-    "ast_hash": "62a724f53a5606fb98b05ea820e37423",
+    "mtime": 1796962560.243271,
+    "seen": 1796963158.9808567,
+    "ast_hash": "1a8d9473f033e0d787c9f0feff213685",
     "semantic_hash": ""
   },
   "src/routes/admin/antrean/+page.server.ts": {
@@ -354,9 +354,9 @@
     "semantic_hash": ""
   },
   "src/routes/admin/antrean/+page.svelte": {
-    "mtime": 1796893347.1257296,
-    "seen": 1796894409.1759052,
-    "ast_hash": "5a37216ed7b79b7a1dec51e8b2ad0025",
+    "mtime": 1796962488.2787888,
+    "seen": 1796963158.9812233,
+    "ast_hash": "ad88283a5f5efddf1e9a69f71cfcc70e",
     "semantic_hash": ""
   },
   "migrations/003_queue_calls.sql": {
@@ -408,15 +408,15 @@
     "semantic_hash": ""
   },
   "src/lib/server/inspection.ts": {
-    "mtime": 1796955490.4115922,
-    "seen": 1796958680.8499005,
-    "ast_hash": "b5c640ea8aa967a3edec4c6b4c4d4127",
+    "mtime": 1796962370.6302187,
+    "seen": 1796963158.9808927,
+    "ast_hash": "9ba33d3e94d13c6ab5071285d249f4e2",
     "semantic_hash": ""
   },
   "src/routes/admin/antrean/InspectionNotes.svelte": {
-    "mtime": 1796956089.0885954,
-    "seen": 1796958680.8502421,
-    "ast_hash": "d68eb4d2a52b0dcbcdb8c3aea59fb003",
+    "mtime": 1796962397.472667,
+    "seen": 1796963158.9812567,
+    "ast_hash": "78d689375863d7d634425c537d4cf0fc",
     "semantic_hash": ""
   },
   "src/lib/inspection-summary.test.ts": {
@@ -1692,9 +1692,9 @@
     "semantic_hash": ""
   },
   "src/routes/admin/antrean/TransactionDetail.svelte": {
-    "mtime": 1796960942.911662,
-    "seen": 1796961503.4791074,
-    "ast_hash": "0d879a6824feec0f51d395254fcfddd7",
+    "mtime": 1796962493.2312777,
+    "seen": 1796963158.9812896,
+    "ast_hash": "6e69422e86d6303313dfd455116b29c7",
     "semantic_hash": ""
   },
   "scripts/seed-local-test-accounts.mjs": {
@@ -2229,6 +2229,12 @@
     "mtime": 1796960931.6667023,
     "seen": 1796961503.4792807,
     "ast_hash": "0e5978bc5a931966178f56216edaee2c",
+    "semantic_hash": ""
+  },
+  "migrations/059_inspection_note_optional_with_result.sql": {
+    "mtime": 1796962363.8881352,
+    "seen": 1796963158.9806538,
+    "ast_hash": "4dfd958fd9ac36169edc86f727017ea7",
     "semantic_hash": ""
   }
 }
