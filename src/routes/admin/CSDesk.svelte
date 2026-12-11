@@ -4,7 +4,7 @@
 	import { goto } from '$app/navigation';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { displayStage, displayStages, serviceStages } from '../../lib/service-stage';
-	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean }) => { const shown = displayStage(service.service_stage, service.agreed, false); return shown ? displayStages[shown].toLowerCase() : 'belum dipilih'; };
+	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean }) => { const shown = displayStage(service.service_stage, service.agreed, false); return shown ? displayStages[shown] : 'Belum dimulai'; };
 	type Lane = 'lm' | 'perhiasan';
 	type DeskLane = { lane: Lane; waiting: number; next_id: string | null; next_number: number | null };
 	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; session_started: boolean; desk_label: string | null; called_desk: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; identity_complete: boolean };
@@ -32,9 +32,15 @@
 	const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
 	function day(date: string) {
 		const now = today(), yesterday = new Date(`${now}T00:00:00Z`); yesterday.setUTCDate(yesterday.getUTCDate() - 1);
-		return date === now ? 'hari ini' : date === yesterday.toISOString().slice(0, 10) ? 'kemarin' : date;
+		return date === now ? 'hari ini' : date === yesterday.toISOString().slice(0, 10) ? 'kemarin'
+			: new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
 	}
+	const phases = { initial: 'pemeriksaan awal', revalidation: 'validasi ulang' } as const;
 	const sessionHref = (ticketId: string) => `/admin/antrean?sesi=${ticketId}`;
+	// Sesi saya lists only what Pelayanan aktif does not already show.
+	const otherSessions = $derived(sessions.filter((session) => !active.some((service) => service.ticket_id === session.ticket_id)));
+	// The service on this CS's desk tablet leads Pelayanan aktif; other rows step back to a secondary action.
+	const atMyDesk = (service: Service) => service.session_started && deskInfo?.desk?.showing === number(service);
 
 	async function graphql(source: string, variables: Record<string, unknown> = {}) {
 		const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(8000), body: JSON.stringify({ query: source, variables }) });
@@ -137,7 +143,7 @@
 				<select id="my-desk" bind:value={deskChoice} disabled={deskBusy}><option value="">Belum memilih meja</option>{#each deskInfo.desks as desk (desk.id)}<option value={desk.id}>{desk.label}{desk.has_tablet ? '' : ' · tanpa tablet'}{desk.held_by ? ` · dipakai ${desk.held_by}` : ''}</option>{/each}</select>
 				<button class="secondary" disabled={deskBusy || deskChoice === (deskInfo.desk?.id ?? '')}>{deskBusy ? 'Menyimpan…' : 'Simpan meja'}</button>
 			</form>
-			<p>{#if deskInfo.desk}Pelayanan yang Anda mulai tampil otomatis di {deskInfo.desk.has_tablet ? `tablet pelanggan ${deskInfo.desk.label}` : `${deskInfo.desk.label} (belum ada tablet pelanggan)`}.{:else}Pilih meja agar pelayanan yang Anda mulai tampil otomatis di tablet pelanggan.{/if}{#if deskInfo.desk?.showing} Sedang tampil: <strong>{deskInfo.desk.showing}</strong>.{/if}</p>
+			<p>{#if deskInfo.desk}Pelayanan yang Anda mulai tampil otomatis di {deskInfo.desk.has_tablet ? `tablet pelanggan ${deskInfo.desk.label}` : `${deskInfo.desk.label} (belum ada tablet pelanggan)`}.{:else}Pilih meja agar pelayanan yang Anda mulai tampil otomatis di tablet pelanggan.{/if}{#if deskInfo.desk?.showing}{' '}Sedang tampil: <strong>{deskInfo.desk.showing}</strong>.{/if}</p>
 		{/if}
 		{#if deskSaved}<p class="ok-text" role="status">{deskSaved}</p>{/if}
 		{#if deskError}<p class="state error" role="alert">{deskError}</p>{/if}
@@ -158,7 +164,7 @@
 						{#if lane.next_id && lane.next_number !== null}
 							<button class="call" disabled={callingId !== null} onclick={() => call(lane)}>{callingId === lane.next_id ? 'Memanggil…' : `Panggil ${number({ lane: lane.lane, number: lane.next_number })}`}</button>
 						{:else}
-							<button class="call" disabled>Tidak ada nomor</button>
+							<span class="none">Belum ada antrean</span>
 						{/if}
 					</div>
 				{/each}
@@ -182,17 +188,18 @@
 			{:else}
 				<ul class="active">
 					{#each active as service (service.ticket_id)}
-						<li class="service">
-							<div class="num"><strong>{number(service)}</strong><small>{laneNames[service.lane]} · {day(service.service_date)}</small></div>
+						<li class="service" class:mine={atMyDesk(service)}>
+							<div class="num"><strong>{number(service)}</strong><small>{laneNames[service.lane]}, {day(service.service_date)}</small></div>
 							<div class="chips">
 								{#if !service.session_started}<span class="chip warn">Sesi belum dimulai</span>{#if service.called_desk}<span class="chip">Dipanggil ke {service.called_desk}</span>{/if}{:else}
+									{#if atMyDesk(service)}<span class="chip here">Di meja Anda</span>{/if}
 									<span class="chip">{service.desk_label ?? 'Belum di meja'}</span>
 									{#if service.desk_label}<span class="chip" class:ok={service.tablet_connected} class:warn={!service.tablet_connected}>{service.tablet_connected ? 'Tablet terhubung' : 'Tablet belum terhubung'}</span>{/if}
 									<span class="chip">Tahap: {stageLabel(service)}</span>
 									{#if !service.identity_complete}<span class="chip warn">Identitas belum lengkap</span>{/if}
 								{/if}
 							</div>
-							{#if service.session_started}<a class="go" href={sessionHref(service.ticket_id)}>Lanjutkan pelayanan</a>
+							{#if service.session_started}<a class="go" class:quiet={!atMyDesk(service)} href={sessionHref(service.ticket_id)}>Lanjutkan pelayanan</a>
 							{:else}<button class="go" disabled={startingId !== null} onclick={() => start(service.ticket_id, number(service))}>{startingId === service.ticket_id ? 'Membuka…' : 'Mulai sesi'}</button>{/if}
 						</li>
 					{/each}
@@ -206,15 +213,15 @@
 		<div class="cols">
 			<section class="panel" aria-labelledby="desk-sessions-title">
 				<div class="panel-head"><h2 id="desk-sessions-title">Sesi saya</h2><a href="/admin/antrean#sesi-saya">Lihat semua</a></div>
-				{#if sessions.length === 0}<p class="empty">Belum ada sesi yang Anda mulai.</p>{:else}
-					<ul>{#each sessions.slice(0, 4) as session (session.ticket_id)}<li><strong>{number(session)}</strong><span>{laneNames[session.lane]} · {session.service_date}{session.cancelled ? ' · Dibatalkan' : session.completed ? ' · Selesai' : ''}</span><a href={sessionHref(session.ticket_id)} aria-label={`Buka sesi ${number(session)} tanggal ${session.service_date}`}>Buka</a></li>{/each}</ul>
-					{#if moreSessions || sessions.length > 4}<p class="more">Sesi lainnya ada di halaman Antrean.</p>{/if}
+				{#if sessions.length === 0}<p class="empty">Belum ada sesi yang Anda mulai.</p>{:else if otherSessions.length === 0}<p class="empty">Semua sesi Anda sedang aktif di atas.</p>{:else}
+					<ul>{#each otherSessions.slice(0, 4) as session (session.ticket_id)}<li><strong>{number(session)}</strong><span>{laneNames[session.lane]}, {day(session.service_date)}{#if session.cancelled}{' '}<em class="pill bad">Dibatalkan</em>{:else if session.completed}{' '}<em class="pill done">Selesai</em>{/if}</span><a href={sessionHref(session.ticket_id)} aria-label={`Buka sesi ${number(session)} tanggal ${session.service_date}`}>Buka</a></li>{/each}</ul>
+					{#if moreSessions || otherSessions.length > 4}<p class="more">Sesi lainnya ada di halaman Antrean.</p>{/if}
 				{/if}
 			</section>
 			<section class="panel" aria-labelledby="desk-inspections-title">
 				<div class="panel-head"><h2 id="desk-inspections-title">Pemeriksaan tertunda</h2><a href="/admin/antrean#pemeriksaan-tertunda">Lihat semua</a></div>
 				{#if inspections.length === 0}<p class="empty">Tidak ada catatan pemeriksaan tertunda.</p>{:else}
-					<ul>{#each inspections.slice(0, 4) as inspection (inspection.id)}<li><strong>{number(inspection)} · {kinds[inspection.kind] ?? inspection.kind}</strong><span>{inspection.description} · {inspection.phase === 'initial' ? 'awal' : 'validasi ulang'}</span><a href={sessionHref(inspection.ticket_id)} aria-label={`Buka sesi ${number(inspection)} tanggal ${inspection.service_date}`}>Buka</a></li>{/each}</ul>
+					<ul>{#each inspections.slice(0, 4) as inspection (inspection.id)}<li><strong>{number(inspection)}</strong><span>{kinds[inspection.kind] ?? inspection.kind} pada {inspection.description}, {phases[inspection.phase]}</span><a href={sessionHref(inspection.ticket_id)} aria-label={`Buka sesi ${number(inspection)} tanggal ${inspection.service_date}`}>Buka</a></li>{/each}</ul>
 					{#if moreInspections || inspections.length > 4}<p class="more">Pemeriksaan lainnya ada di halaman Antrean.</p>{/if}
 				{/if}
 			</section>
@@ -243,7 +250,9 @@
 	.call { min-height: 54px; padding: 12px 20px; border: 0; border-radius: 10px; font: inherit; font-weight: 800; white-space: nowrap; cursor: pointer; }
 	.lane-lm .call { background: #c89116; color: #182332; } .lane-lm .call:hover:not(:disabled) { background: #d9a42e; }
 	.lane-perhiasan .call { background: #2f4f8f; color: #fffcf6; } .lane-perhiasan .call:hover:not(:disabled) { background: #3b5ea3; }
-	.call:disabled { cursor: not-allowed; opacity: .6; } .empty .call { opacity: .45; }
+	.call:disabled { cursor: not-allowed; opacity: .6; }
+	.none { color: #3f4b5a; font-size: .95rem; font-weight: 650; white-space: nowrap; }
+	.lane.empty { padding-block: 14px; } .lane.empty .mark { width: 44px; height: 44px; }
 	.toast { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; padding: 14px 18px; border-radius: 12px; background: #182332; color: #fffcf6; }
 	.state { margin: 12px 0 0; padding: 14px 16px; border: 1px dashed #d8cbb0; border-radius: 10px; background: rgba(255, 252, 246, .7); color: #526070; line-height: 1.5; }
 	.state.error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border: 1px solid #dca8a8; background: #fff7f7; color: #8e1e1e; } .state.error p { margin: 0; } .state.error a { color: inherit; font-weight: 700; text-underline-offset: 3px; }
@@ -253,9 +262,11 @@
 	.num { display: grid; } .num strong { color: #182332; font-size: 1.3rem; font-variant-numeric: tabular-nums; } .num small { color: #526070; font-size: .78rem; font-weight: 600; }
 	.chips { display: flex; flex-wrap: wrap; gap: 6px; }
 	.chip { padding: 4px 10px; border-radius: 99px; background: #efe9da; color: #3f4b5a; font-size: .78rem; font-weight: 700; }
-	.chip.ok { background: #dcefe0; color: #22543a; } .chip.warn { background: #f8e2c2; color: #7a4b06; }
+	.chip.ok { background: #dcefe0; color: #22543a; } .chip.here { background: #182332; color: #f0d79c; }
+	.service.mine { border-color: #c89116; background: #fdf6e3; box-shadow: 0 0 0 1px #c89116; } .chip.warn { background: #f8e2c2; color: #7a4b06; }
 	.go { display: inline-flex; align-items: center; min-height: 44px; padding: 10px 16px; border: 0; border-radius: 9px; background: #c89116; color: #182332; font: inherit; font-size: .875rem; font-weight: 800; text-decoration: none; white-space: nowrap; cursor: pointer; } .go:hover:not(:disabled) { background: #d9a42e; } .go:disabled { opacity: .6; cursor: not-allowed; }
-	.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; margin-top: 16px; }
+	.go.quiet { border: 1px solid #c9c5bb; background: #fffcf6; color: #182332; } .go.quiet:hover { background: #f3eee3; }
+	.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 16px; margin-top: 16px; }
 	.panel { padding: 18px 20px; border: 1px solid #e9e1d2; border-radius: 14px; background: #fffcf6; }
 	.panel-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; } .panel h2 { font-size: 1.1rem; }
 	.panel ul { margin: 0; padding: 0; list-style: none; }
@@ -263,13 +274,18 @@
 	.panel li span { color: #526070; } .panel a { color: #71520b; font-size: .85rem; font-weight: 700; text-underline-offset: 4px; }
 	.panel .empty { margin: 0; padding: 10px 0 0; border-top: 1px solid #eee7d9; color: #526070; font-size: .875rem; }
 	.more { margin: 8px 0 0; color: #526070; font-size: .82rem; }
+	.pill { margin-left: 6px; padding: 2px 8px; border-radius: 99px; font-size: .75rem; font-style: normal; font-weight: 700; white-space: nowrap; }
+	.pill.done { background: #dcefe0; color: #22543a; } .pill.bad { background: #f8dada; color: #8e1e1e; }
 	button:focus-visible, a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	@container desk (max-width: 760px) {
 		.lanes, .cols, .mydesk { grid-template-columns: 1fr; }
 		.service { grid-template-columns: 1fr; gap: 10px; } .go { justify-self: start; }
 	}
+	@container desk (max-width: 600px) {
+		.mydesk form { display: grid; } .mydesk select { min-width: 0; width: 100%; }
+	}
 	@container desk (max-width: 420px) {
-		.lane { grid-template-columns: auto minmax(0, 1fr); } .call { grid-column: 1 / -1; width: 100%; }
+		.lane { grid-template-columns: auto minmax(0, 1fr); } .call, .none { grid-column: 1 / -1; } .call { width: 100%; }
 		.panel li { grid-template-columns: 1fr auto; } .panel li span { grid-column: 1 / -1; grid-row: 2; }
 	}
 </style>

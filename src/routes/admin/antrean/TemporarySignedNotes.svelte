@@ -61,4 +61,8 @@
 	section { margin-top:24px; padding-top:20px; border-top:1px solid #e8e4d8; } h3 { margin:0; font:1.25rem 'Safar Playfair', Georgia, serif; } p,li { color:#606060; line-height:1.5; overflow-wrap:anywhere; }
 	form,label { display:grid; gap:12px; } label { gap:6px; font-weight:600; } input { width:100%; min-height:48px; padding:10px 12px; border:1px solid #c9c5bb; border-radius:8px; font:inherit; }
 	.actions { display:flex; flex-wrap:wrap; gap:12px; } button { min-height:48px; padding:10px 18px; border:0; border-radius:8px; background:#c89116; color:#1a1a1a; font:inherit; font-weight:650; cursor:pointer; } button:disabled { opacity:.55; cursor:not-allowed; } .secondary { background:#fff; border:1px solid #c9c5bb; } button:focus-visible,input:focus-visible,a:focus-visible { outline:3px solid #9b7110; outline-offset:2px; }
+	/* File field: the same bordered picker button as Video TV. */
+	input[type='file'] { padding: 6px; color: #526070; font-size: .9rem; }
+	input[type='file']::file-selector-button { min-height: 34px; margin-right: 12px; padding: 6px 14px; border: 1px solid #c9c5bb; border-radius: 6px; background: #fffdf6; color: #202b3a; font: inherit; font-weight: 650; cursor: pointer; }
+	input[type='file']:hover:not(:disabled)::file-selector-button { background: #f5efe2; }
 </style>

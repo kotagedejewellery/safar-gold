@@ -106,4 +106,8 @@
 	button:disabled { opacity: .55; cursor: not-allowed; }
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }
 	button:focus-visible, select:focus-visible, input:focus-visible, a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	/* File field: the same bordered picker button as Video TV. */
+	input[type='file'] { padding: 6px; color: #526070; font-size: .9rem; }
+	input[type='file']::file-selector-button { min-height: 34px; margin-right: 12px; padding: 6px 14px; border: 1px solid #c9c5bb; border-radius: 6px; background: #fffdf6; color: #202b3a; font: inherit; font-weight: 650; cursor: pointer; }
+	input[type='file']:hover:not(:disabled)::file-selector-button { background: #f5efe2; }
 </style>

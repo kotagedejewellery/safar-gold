@@ -28,7 +28,7 @@
 			<details><summary>Lihat naskah yang ditampilkan</summary><p class="body">{entry.body}</p></details>
 		</li>{/each}</ol>
 	{/if}
-	<div class="actions">{#if cursors.length > 1 || nextCursor}<button disabled={loading || cursors.length === 1} onclick={() => load(cursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {cursors.length}</span><button disabled={loading || !nextCursor} onclick={() => nextCursor && load([...cursors, nextCursor])}>Berikutnya</button>{/if}<button disabled={loading} onclick={() => load([null])}>Muat ulang riwayat</button></div>
+	<div class="actions">{#if cursors.length > 1 || nextCursor}<button class="secondary" disabled={loading || cursors.length === 1} onclick={() => load(cursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {cursors.length}</span><button class="secondary" disabled={loading || !nextCursor} onclick={() => nextCursor && load([...cursors, nextCursor])}>Berikutnya</button>{/if}<button class="secondary" disabled={loading} onclick={() => load([null])}>Muat ulang riwayat</button></div>
 </section>
 
 <style>

@@ -59,7 +59,8 @@ try {
 	call(`const { serviceItems } = await call('query($ticketId: ID!) { serviceItems(ticketId: $ticketId) { id } }', { ticketId });
 		for (const item of serviceItems) { const itemId = item.id; ${note('itemId', 'magnet')} }`);
 	reloadDraft();
-	run('wait', '--fn', '!document.querySelector(".detail .hint")');
+	// Only the readiness hint (role=status) must go; the WhatsApp note in the test report stays while consent is missing.
+	run('wait', '--fn', '!document.querySelector(".detail .hint[role=status]")');
 
 	// Type both amounts (grouped as rupiah while typing), save version 1.
 	snapshot = run('snapshot', '-i');
