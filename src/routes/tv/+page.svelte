@@ -13,11 +13,18 @@
 	let connectionState = $state<'loading' | 'ready' | 'offline'>('loading');
 	let prices = $state<{ published_at: string; entries: { name: string; unit: string; amount: string }[] } | null>(null);
 	let priceState = $state<'loading' | 'ready' | 'offline'>('loading');
-	// The price board shows up to six published prices at once; a longer list turns over page by page every ten seconds.
-	const pageSize = 6;
+	// The price board shows up to six published prices at once (four on short 720p/768p screens, so every card keeps
+	// room for the full name and a large amount); a longer list turns over page by page every ten seconds.
+	let pageSize = $state(6);
 	let priceIndex = $state(0);
 	let pageCount = $derived(prices ? Math.ceil(prices.entries.length / pageSize) : 0);
 	let pricePage = $derived(prices ? prices.entries.slice((priceIndex % Math.max(pageCount, 1)) * pageSize, (priceIndex % Math.max(pageCount, 1)) * pageSize + pageSize) : []);
+	// Every amount on a page shares one size, scaled so the longest amount on that page fits on one line.
+	let amountLength = $derived(Math.max(0, ...pricePage.map((entry) => formatAmount(entry.amount).length)));
+	const clockDate = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+	const clockTime = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
+	let today = $state(''), time = $state('');
+	let lastQueueUpdate = $state('');
 	let lanes = [{ id: 'lm', name: 'Logam mulia', prefix: 'LM' }, { id: 'perhiasan', name: 'Perhiasan', prefix: 'P' }] as const;
 	const format = (prefix: string, number: number) => `${prefix}-${String(number).padStart(3, '0')}`;
 	onMount(() => {
@@ -25,6 +32,18 @@
 		let timer: ReturnType<typeof setTimeout>;
 		let priceTimer: ReturnType<typeof setTimeout>;
 		let rotation: ReturnType<typeof setInterval>;
+		// A clock tells waiting customers the time and shows staff at a glance that the screen has not frozen.
+		const tick = () => { const now = new Date(); today = clockDate.format(now); time = clockTime.format(now); };
+		tick();
+		const clock = setInterval(tick, 1000);
+		function restartRotation() {
+			clearInterval(rotation); priceIndex = 0;
+			if (prices && prices.entries.length > pageSize) rotation = setInterval(() => { priceIndex = nextPriceIndex(priceIndex, Math.ceil((prices?.entries.length ?? 0) / pageSize)); }, 10000);
+		}
+		const short = globalThis.matchMedia?.('(max-height: 800px)');
+		const fitPage = () => { const next = short?.matches ? 4 : 6; if (next !== pageSize) { pageSize = next; restartRotation(); } };
+		fitPage();
+		short?.addEventListener('change', fitPage);
 		// The first successful load is the baseline, so opening the screen never flashes an old call.
 		let seenCalls: SeenCalls | null = null;
 		const highlightTimers: Record<string, ReturnType<typeof setTimeout>> = {};
@@ -44,11 +63,9 @@
 				if (!response.ok) throw new Error('Unavailable');
 				const next = await response.json();
 				if (!stopped) {
-					if (prices?.published_at !== next?.published_at || priceState !== 'ready') {
-						clearInterval(rotation); priceIndex = 0;
-						if (next && next.entries.length > pageSize) rotation = setInterval(() => { priceIndex = nextPriceIndex(priceIndex, Math.ceil((prices?.entries.length ?? 0) / pageSize)); }, 10000);
-					}
+					const changed = prices?.published_at !== next?.published_at || priceState !== 'ready';
 					prices = next; priceState = 'ready';
+					if (changed) restartRotation();
 				}
 			} catch { if (!stopped) { clearInterval(rotation); prices = null; priceState = 'offline'; } }
 			if (!stopped) priceTimer = setTimeout(refreshPrices, 5000);
@@ -58,27 +75,30 @@
 				const response = await fetch('/api/queue-display', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
 				if (!response.ok) throw new Error('Unavailable');
 				const next: Ticket[] = await response.json();
-				if (!stopped) { markNewCalls(next); tickets = next; connectionState = 'ready'; }
+				if (!stopped) { markNewCalls(next); tickets = next; connectionState = 'ready'; lastQueueUpdate = clockTime.format(new Date()); }
 			} catch { if (!stopped) connectionState = 'offline'; }
 			if (!stopped) timer = setTimeout(refresh, 5000);
 		}
 		void refresh();
 		void refreshPrices();
-		return () => { stopped = true; clearTimeout(timer); clearTimeout(priceTimer); clearInterval(rotation); Object.values(highlightTimers).forEach(clearTimeout); };
+		return () => { stopped = true; clearTimeout(timer); clearTimeout(priceTimer); clearInterval(rotation); clearInterval(clock); short?.removeEventListener('change', fitPage); Object.values(highlightTimers).forEach(clearTimeout); };
 	});
 </script>
 
-<svelte:head><title>Antrean — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
+<svelte:head><title>TV antrean | Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main>
 	<header>
 		<div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong><span class="divider" aria-hidden="true"></span><span>Informasi antrean</span></div>
-		<QueueAudio />
+		<div class="header-side">
+			{#if time}<p class="clock"><span class="clock-date">{today}</span><strong>{time} WIB</strong></p>{/if}
+			<QueueAudio />
+		</div>
 	</header>
 	<div class="content">
 		{#if connectionState === 'loading'}
 			<p class="notice" role="status">Memuat antrean...</p>
 		{:else if connectionState === 'offline'}
-			<p class="notice" role="alert"><QueueIcon name="wifi-off" /> Antrean belum dapat diperbarui. Periksa koneksi; layar akan mencoba kembali.</p>
+			<div class="notice" role="alert"><QueueIcon name="wifi-off" /><p><strong>Antrean belum dapat diperbarui.</strong> Periksa koneksi; layar akan mencoba kembali.</p>{#if lastQueueUpdate}<p class="notice-time">Terakhir diperbarui pukul {lastQueueUpdate} WIB</p>{/if}</div>
 		{:else}
 			<div class="lanes" aria-label="Nomor antrean">
 				{#each lanes as lane}
@@ -86,7 +106,7 @@
 					{@const waiting = tickets.filter((ticket) => ticket.lane === lane.id && ticket.status === 'waiting')}
 					<section class="lane lane-{lane.id}" class:fresh={!!called && fresh[lane.id]} aria-label={lane.name}>
 						<h1><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{#if lane.id === 'lm'}<path d="M7.5 11 9 6h6l1.5 5Zm-5 7L4 13h6l1.5 5Zm10 0 1.5-5h6l1.5 5Z" />{:else}<circle cx="12" cy="15" r="6" /><path d="M9 5.5 10.5 3h3L15 5.5 12 9Z" />{/if}</svg>{lane.name}<span class="prefix" aria-hidden="true">{lane.prefix}</span></h1>
-						<div class="call">{#if called}<p class="label">{fresh[lane.id] ? 'Panggilan baru' : 'Panggilan terakhir'}</p>{#key called.number}<p class="number">{format(lane.prefix, called.number)}</p>{/key}{#if called.desk}<p class="desk">Silakan menuju <strong>{called.desk}</strong></p>{/if}{:else}<p class="number empty"><QueueIcon name="clock" /> <span>Belum ada panggilan</span></p>{/if}</div>
+						<div class="call">{#if called}<p class="label">{fresh[lane.id] ? 'Panggilan baru' : 'Panggilan terakhir'}</p>{#key called.number}<p class="number">{format(lane.prefix, called.number)}</p>{/key}{#if called.desk}<p class="desk" style:--desk-len={called.desk.length}><span>Silakan menuju</span> <strong>{called.desk}</strong></p>{/if}{:else}<p class="number empty"><QueueIcon name="clock" /> <span>Belum ada panggilan</span></p>{/if}</div>
 						<div class="next"><p class="label">Nomor berikutnya</p><div class="waiting">{#if waiting.length}{#each waiting as ticket}<span>{format(lane.prefix, ticket.number)}</span>{/each}{:else}<span class="no-waiting">Belum ada antrean</span>{/if}</div></div>
 					</section>
 				{/each}
@@ -100,8 +120,8 @@
 			{:else if priceState === 'offline'}<p class="price-message" role="alert"><QueueIcon name="wifi-off" /> Harga belum dapat diperbarui. Periksa koneksi.</p>
 			{:else if !prices || !pricePage.length}<p class="price-message">Harga acuan belum dipublikasikan.</p>
 			{:else}
-				<ul class="price-board" style:--columns={pricePage.length}>
-					{#each pricePage as entry, index (`${priceIndex}-${index}`)}<li class="price-entry"><span class="price-name">{entry.name}</span><strong class="price-amount">Rp {formatAmount(entry.amount)}</strong><span class="price-unit">per {entry.unit}</span></li>{/each}
+				<ul class="price-board" style:--columns={pricePage.length} style:--amount-len={amountLength}>
+					{#each pricePage as entry, index (`${priceIndex}-${index}`)}<li class="price-entry"><span class="price-name">{entry.name}</span><strong class="price-amount"><span class="price-currency">Rp</span> {formatAmount(entry.amount)}</strong><span class="price-unit">per {entry.unit}</span></li>{/each}
 				</ul>
 			{/if}
 		</section>
@@ -120,6 +140,9 @@
 	.brand img { width: clamp(34px, 3vw, 48px); height: clamp(34px, 3vw, 48px); object-fit: contain; }
 	.brand span:not(.divider) { color: #e5d7bf; }
 	.divider { height: 28px; width: 1px; background: #768293; }
+	.header-side { min-width: 0; display: flex; align-items: center; gap: clamp(16px, 2vw, 32px); }
+	.clock { display: flex; align-items: baseline; gap: 12px; margin: 0; color: #e5d7bf; font-size: clamp(1rem, 1.25vw, 1.45rem); font-variant-numeric: tabular-nums; white-space: nowrap; }
+	.clock strong { color: #fff9ef; font-size: 1.25em; font-weight: 700; }
 	.content { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: clamp(10px, 1.5vh, 18px); padding: clamp(12px, 2vh, 24px) clamp(20px, 3vw, 48px); }
 	.lanes { min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(10px, 1.5vw, 20px); }
 	.lane { --pad: clamp(16px, 2.4vw, 32px); min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--lane-line); border-radius: 12px; background: var(--lane-bg); color: #182332; }
@@ -127,12 +150,16 @@
 	.lane-perhiasan { --lane-bg: #dbe4f5; --lane-band: #2f4f8f; --lane-band-text: #fff9ef; --lane-line: #7f97c6; --lane-muted: #2c3f66; --lane-chip: #ebf0fa; }
 	.lane h1 { display: flex; align-items: center; gap: 12px; margin: 0; padding: clamp(10px, 1.4vw, 20px) var(--pad); background: var(--lane-band); color: var(--lane-band-text); font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.4rem, 2.8vw, 3rem); } .lane h1 svg { flex: none; width: clamp(40px, 4vw, 68px); height: clamp(40px, 4vw, 68px); }
 	.prefix { margin-left: auto; padding: .15em .5em; border-radius: 6px; background: var(--lane-band-text); color: var(--lane-band); font-family: 'Safar Manrope', system-ui, sans-serif; font-size: .55em; font-weight: 700; line-height: 1.2; }
-	.call { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 var(--pad); text-align: center; }
+	/* The call area is a size container: the number, label and desk scale to the room left in the lane, so a long desk
+	   name or a short 720p screen never pushes them over the "Nomor berikutnya" line. */
+	.call { container-type: size; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 var(--pad); text-align: center; }
 	.label { margin: 0 0 8px; color: var(--lane-muted); font-size: clamp(1.1rem, 1.6vw, 2rem); }
-	.number { margin: 0; color: #182332; font-size: clamp(2.6rem, min(10vw, 17vh), 12rem); line-height: 1.08; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+	.call .label { margin-bottom: min(8px, 1.5cqh); font-size: max(1rem, min(clamp(1.1rem, 1.6vw, 2rem), 7cqh)); }
+	.number { margin: 0; color: #182332; font-size: clamp(2.6rem, min(22cqi, 40cqh), 12rem); line-height: 1.08; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 	.number.empty { display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 1.5vh, 16px); color: var(--lane-muted); font-size: clamp(1.2rem, 2.1vw, 2.4rem); font-weight: 650; } .number.empty :global(svg) { width: clamp(56px, 6vw, 100px); height: clamp(56px, 6vw, 100px); }
-	.desk { margin: clamp(8px, 1.6vh, 20px) 0 0; color: var(--lane-muted); font-size: clamp(1.2rem, 2.2vw, 2.6rem); font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
-	.desk strong { display: inline-block; padding: .05em .45em; border-radius: 8px; background: var(--lane-band); color: var(--lane-band-text); font-weight: 750; }
+	.desk { max-width: 100%; display: flex; flex-direction: column; align-items: center; gap: min(6px, 1cqh); margin: min(20px, 3cqh) 0 0; color: var(--lane-muted); font-size: max(1.05rem, min(clamp(1.2rem, 2.2vw, 2.6rem), 8cqh)); font-weight: 600; line-height: 1.3; }
+	/* The desk name keeps one line; its size shrinks with its length (up to 40 characters) to fit the panel. */
+	.desk strong { max-width: 100%; overflow: hidden; padding: .05em .45em; border-radius: 8px; background: var(--lane-band); color: var(--lane-band-text); font-size: max(1rem, min(clamp(1.2rem, 2.2vw, 2.6rem), 9cqh, calc(92cqi / (var(--desk-len, 10) * .6 + 1)))); font-weight: 750; white-space: nowrap; text-overflow: ellipsis; }
 	/* A new call holds a ring in the lane's band color and a "Panggilan baru" label for a few seconds; motion only reinforces it. */
 	.lane.fresh { box-shadow: inset 0 0 0 6px var(--lane-band); animation: call-ring 1s cubic-bezier(.16, 1, .3, 1) 3; }
 	.fresh .call .label { padding: .15em .7em; border-radius: 999px; background: var(--lane-band); color: var(--lane-band-text); font-weight: 700; }
@@ -142,21 +169,28 @@
 	@media (prefers-reduced-motion: reduce) { .lane.fresh, .fresh .number { animation: none; } }
 	.next { margin: 0 var(--pad); padding: clamp(10px, 2vh, 20px) 0 var(--pad); border-top: 1px solid var(--lane-line); }
 	.waiting { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0; font-size: clamp(.9rem, 1.55vw, 1.6rem); line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; } .waiting span { min-width: 0; padding: clamp(8px, 1.2vh, 14px) 3px; border: 1px solid var(--lane-line); border-radius: 6px; background: var(--lane-chip); text-align: center; overflow-wrap: anywhere; } .waiting .no-waiting { grid-column: 1 / -1; border: 0; background: none; padding-left: 0; text-align: left; font-weight: 400; }
-	.notice { align-self: center; margin: 0; padding: 24px; color: #8e1e1e; font-size: clamp(1.25rem, 2vw, 2rem); }
+	/* Without a fresh queue the lanes stay hidden (no stale numbers); a calm centered panel says why and since when. */
+	.notice { align-self: center; justify-self: center; max-width: min(100%, 960px); display: grid; justify-items: center; gap: clamp(8px, 1.5vh, 16px); padding: clamp(24px, 4vw, 56px); border: 1px solid #ded6c8; border-radius: 12px; background: #fffcf6; color: #202b3a; font-size: clamp(1.25rem, 2vw, 2rem); text-align: center; }
+	.notice p { margin: 0; line-height: 1.35; } .notice strong { color: #8e1e1e; }
+	.notice :global(svg) { width: clamp(48px, 5vw, 84px); height: clamp(48px, 5vw, 84px); color: #8e1e1e; }
+	.notice .notice-time { color: #5c6470; font-size: .75em; font-variant-numeric: tabular-nums; }
 	/* The price board: a navy band under the lanes with one card per price, read from across the room. */
-	.prices { min-width: 0; display: grid; gap: clamp(8px, 1.2vh, 14px); padding: clamp(10px, 1.6vh, 20px) clamp(14px, 2vw, 28px); border: 1px solid #a78a4d; border-radius: 12px; background: #152534; color: #fff9ef; }
+	.prices { container-type: inline-size; min-width: 0; display: grid; gap: clamp(8px, 1.2vh, 14px); padding: clamp(10px, 1.6vh, 20px) clamp(14px, 2vw, 28px); border: 1px solid #a78a4d; border-radius: 12px; background: #152534; color: #fff9ef; }
 	.prices.compact { grid-template-columns: minmax(150px, 24%) minmax(0, 1fr); align-items: center; gap: 20px; padding-block: clamp(8px, .8vw, 12px); border-color: #ded6c8; background: #fffcf6; color: #202b3a; }
 	.price-heading { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; }
 	.price-heading h2 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.15rem, 1.8vw, 1.9rem); }
 	.price-heading p { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; color: #c9d1db; font-size: clamp(.8rem, 1vw, 1.1rem); }
 	.price-count { color: #f0d79c; font-variant-numeric: tabular-nums; white-space: nowrap; }
 	.price-message { margin: 0; color: #606060; font-size: clamp(1rem, 1.4vw, 1.4rem); }
-	.price-board { min-width: 0; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); gap: clamp(8px, 1vw, 14px); margin: 0; padding: 0; list-style: none; }
-	.price-entry { container-type: inline-size; min-width: 0; display: grid; align-content: start; gap: 4px; padding: clamp(8px, 1.4vh, 16px) clamp(10px, 1.2vw, 18px); border: 1px solid #3d5266; border-radius: 10px; background: #1f3346; }
+	.price-board { min-width: 0; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); grid-auto-rows: auto; gap: clamp(8px, 1vw, 14px); margin: 0; padding: 0; list-style: none; }
+	/* Cards share the board's rows (subgrid): a two-line name lowers every amount on the page together, so they line up. */
+	.price-entry { min-width: 0; display: grid; grid-row: span 3; grid-template-rows: subgrid; align-content: start; gap: 4px; padding: clamp(8px, 1.4vh, 16px) clamp(10px, 1.2vw, 18px); border: 1px solid #3d5266; border-radius: 10px; background: #1f3346; }
 	.price-name { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; color: #e5d7bf; font-size: clamp(.85rem, 1.2vw, 1.35rem); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-	.price-amount { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; color: #f0d79c; font-size: clamp(1rem, 9.5cqi, 2.8rem); font-weight: 750; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+	/* The amount is the largest text on the card; every card on a page shares the size the longest amount allows
+	   (a card's text width is about 86% of the board width divided by the number of cards). */
+	.price-amount { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; color: #f0d79c; font-size: clamp(1rem, min(calc(100cqi / var(--columns, 6) * .86 / (var(--amount-len, 12) * .62 + 1.5)), 4.6vh), 2.6rem); font-weight: 750; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+	.price-currency { color: #e5d7bf; font-size: .6em; font-weight: 650; }
 	.price-unit { overflow: hidden; color: #b9c2cc; font-size: clamp(.75rem, 1vw, 1.1rem); white-space: nowrap; text-overflow: ellipsis; }
-	/* On short screens a price name keeps one line so the lanes keep their room. */
-	@media (max-height: 800px) { .price-name { -webkit-line-clamp: 1; line-clamp: 1; } .price-entry { gap: 2px; } }
-	@media (max-width: 700px) { header { gap: 8px; padding-inline: 12px; } .brand span:not(.divider), .divider { display: none; } .content { padding-inline: 12px; } .lane { --pad: 12px; } .prefix { display: none; } .number { font-size: 9vw; white-space: nowrap; overflow-wrap: normal; } .waiting { grid-template-columns: repeat(auto-fill, minmax(4.6em, 1fr)); font-size: .85rem; } .waiting span { white-space: nowrap; overflow-wrap: normal; } .prices.compact { grid-template-columns: minmax(0, 1fr); gap: 6px; } .price-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+	@media (max-width: 1100px) { .clock-date { display: none; } }
+	@media (max-width: 700px) { header { gap: 8px; padding-inline: 12px; } .clock { display: none; } .brand span:not(.divider), .divider { display: none; } .content { padding-inline: 12px; } .lane { --pad: 12px; } .prefix { display: none; } .number { font-size: 9vw; white-space: nowrap; overflow-wrap: normal; } .waiting { grid-template-columns: repeat(auto-fill, minmax(4.6em, 1fr)); font-size: .85rem; } .waiting span { white-space: nowrap; overflow-wrap: normal; } .prices.compact { grid-template-columns: minmax(0, 1fr); gap: 6px; } .price-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>
