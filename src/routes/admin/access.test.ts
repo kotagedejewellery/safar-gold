@@ -16,7 +16,7 @@ describe('operational access', () => {
 		await expect(load(event)).rejects.toMatchObject({ status: 403 });
 	});
 	it.each(['admin', 'cs', 'finance'])('allows the %s role', async (role) => {
-		getSession.mockResolvedValueOnce({ user: { name: 'Example', role } });
-		await expect(load(event)).resolves.toEqual({ user: { name: 'Example', role } });
+		getSession.mockResolvedValueOnce({ user: { name: 'Example', email: 'contoh@example.test', role } });
+		await expect(load(event)).resolves.toEqual({ user: { name: 'Example', email: 'contoh@example.test', role } });
 	});
 });

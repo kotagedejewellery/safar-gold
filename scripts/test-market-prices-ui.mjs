@@ -85,6 +85,35 @@ try {
 	assert(JSON.stringify(rows()) === JSON.stringify(['Harga beli emas Antam|gram|2510000', 'Buyback emas Antam|gram|2235000']), `Antam fill wrong: ${JSON.stringify(rows())}`);
 	fill();
 	assert(rows().length === 2, `Filling twice duplicated rows: ${JSON.stringify(rows())}`);
+	// The amount field reads the typed value back grouped (never rounded); on a wide form each price is one line.
+	run('eval', `(() => { const input = document.querySelectorAll('form fieldset input')[2]; input.value = '1320000.50'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+	const form = value(`({ read: document.querySelector('.amount-read')?.textContent, oneLine: new Set([...document.querySelector('.price-row').querySelectorAll('input')].map((input) => Math.round(input.getBoundingClientRect().top))).size === 1, prefix: document.querySelector('.money > span')?.textContent })`);
+	assert(form.read === 'Terbaca: Rp 1.320.000,50' && form.prefix === 'Rp' && form.oneLine, `Amount field or row layout wrong: ${JSON.stringify(form)}`);
+
+	// Review against a published list, with browser-only data so nothing is published: grouped amounts, a mark per row,
+	// removed rows listed, Indonesian dates and the live publication marked in the history.
+	const entries = [{ name: 'Emas 24 karat', unit: 'gram', amount: '1450000' }, { name: 'Emas 22 karat', unit: 'gram', amount: '1320000.50' }, { name: 'Perak', unit: 'gram', amount: '15000' }];
+	const status = { configured: true, last_attempt_at: null, last_status: null, last_error: null, next_run_at: null, behind: false };
+	const mock = { data: { adminMarketPrices: { gold: null, antam: null, goldStatus: status, antamStatus: status },
+		adminReferencePrices: { id: '11111111-1111-4111-8111-111111111111', published_at: '2026-12-14T02:10:00Z', entries },
+		adminReferencePriceHistory: { publications: [{ id: '11111111-1111-4111-8111-111111111111', published_at: '2026-12-14T02:10:00Z', publisher_name: 'Admin contoh', entries }], nextCursor: null } } };
+	// Empty the draft first so leaving the page does not ask to discard it.
+	run('eval', `document.querySelectorAll('form fieldset input').forEach((input) => { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); })`);
+	run('network', 'route', '**/api/graphql', '--body', JSON.stringify(mock));
+	run('open', new URL('/admin/harga', origin).href);
+	run('wait', '--text', 'Admin contoh');
+	const published = value(`({ current: document.querySelector('.page-grid .page-panel .price-rows')?.innerText.replace(/\\s+/g, ' '), history: document.querySelector('.history')?.innerText.replace(/\\s+/g, ' '), hint: document.querySelector('.hint')?.textContent ?? '' })`);
+	assert(published.current?.includes('Rp 1.450.000 per gram') && published.current.includes('Rp 1.320.000,50 per gram'), `Published list not grouped: ${published.current}`);
+	assert(published.history?.includes('Senin, 14 Desember pukul 09.10 WIB, Admin contoh') && published.history.includes('Berlaku') && !published.history.includes('·'), `History heading wrong: ${published.history}`);
+	assert(published.hint.includes('tersedia setelah data Antam berhasil diambil'), `Antam fill hint missing: ${published.hint}`);
+	run('eval', `(() => { const add = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tambah harga'); add.click(); add.click(); })()`);
+	run('wait', '400');
+	run('eval', `(() => { const rows = [['Emas 24 karat', 'gram', '1465000'], ['Emas 22 karat', 'gram', '1320000,50'], ['Emas 18 karat', 'gram', '990000']]; document.querySelectorAll('form fieldset').forEach((f, i) => f.querySelectorAll('input').forEach((input, j) => { input.value = rows[i][j]; input.dispatchEvent(new Event('input', { bubbles: true })); })); [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tinjau harga').click(); })()`);
+	run('wait', '--text', 'Tinjau harga');
+	run('wait', '.mark');
+	const marks = value(`[...document.querySelectorAll('.price-rows .mark')].map((mark) => mark.textContent)`);
+	assert(JSON.stringify(marks) === JSON.stringify(['Naik Rp 15.000', 'Tetap', 'Baru', 'Dihapus']), `Review marks wrong: ${JSON.stringify(marks)}`);
+	run('network', 'unroute', '**/api/graphql');
 	console.log('Market data panel: ok');
 } finally {
 	await pool.query('DELETE FROM market_price_snapshots WHERE id = ANY($1::uuid[])', [ids]);

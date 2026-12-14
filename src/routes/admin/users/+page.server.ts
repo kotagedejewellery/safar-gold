@@ -17,16 +17,18 @@ export const load: PageServerLoad = async ({ request, url }) => {
 	const role = roles.includes(roleValue) ? roleValue : '';
 	const pattern = `%${q.replace(/[\\%_]/g, (character) => `\\${character}`)}%`;
 	const { authPool } = await import('../../../lib/server/auth');
+	// A customer tablet account shows the desk it belongs to.
 	const users = await authPool.query(
-		`SELECT id, name, email, role, banned IS TRUE AS banned FROM "user"
-		 WHERE ($1 = '' OR name ILIKE $2 OR email ILIKE $2) AND ($3 = '' OR role = $3)
-		 ORDER BY "createdAt" DESC, id DESC LIMIT $4 OFFSET $5`, [q, pattern, role, limit + 1, (page - 1) * limit]
+		`SELECT u.id, u.name, u.email, u.role, u.banned IS TRUE AS banned, k.label AS desk FROM "user" u
+		 LEFT JOIN customer_tablets t ON t.user_id = u.id LEFT JOIN service_desks k ON k.id = t.desk_id
+		 WHERE ($1 = '' OR u.name ILIKE $2 OR u.email ILIKE $2) AND ($3 = '' OR u.role = $3)
+		 ORDER BY u."createdAt" DESC, u.id DESC LIMIT $4 OFFSET $5`, [q, pattern, role, limit + 1, (page - 1) * limit]
 	);
 	const counts = await authPool.query(`SELECT role, count(*)::int AS total FROM "user" WHERE ($1 = '' OR name ILIKE $2 OR email ILIKE $2) GROUP BY role`, [q, pattern]);
 	// Tablet accounts are created for a desk that has no tablet yet; desks are managed on /admin/meja.
 	const freeDesks = await authPool.query(`SELECT k.id, k.label FROM service_desks k WHERE NOT EXISTS (SELECT 1 FROM customer_tablets t WHERE t.desk_id = k.id) ORDER BY lower(btrim(k.label)), k.id`);
 	return {
-		users: (users.rows as { id: string; name: string; email: string; role: string | null; banned: boolean }[]).slice(0, limit),
+		users: (users.rows as { id: string; name: string; email: string; role: string | null; banned: boolean; desk: string | null }[]).slice(0, limit),
 		page, hasNext: users.rows.length > limit, q, role,
 		counts: Object.fromEntries((counts.rows as { role: string | null; total: number }[]).map((row) => [row.role ?? '', row.total])) as Record<string, number>,
 		freeDesks: freeDesks.rows as { id: string; label: string }[]
@@ -73,7 +75,9 @@ export const actions: Actions = {
 				if (user.role !== 'cs' && user.role !== 'finance') return fail(400, { staffError: 'Tindakan ini hanya untuk akun CS dan Finance.' });
 				if (operation === 'disable-staff') await auth.api.banUser({ headers: request.headers, body: { userId, banReason: 'Akses petugas dinonaktifkan administrator' } });
 				else await auth.api.unbanUser({ headers: request.headers, body: { userId } });
-				return { staffMessage: operation === 'disable-staff' ? 'Akun petugas dinonaktifkan dan sesi masuk dicabut.' : 'Akun petugas diaktifkan. Petugas perlu masuk kembali.' };
+				// Messages name the account; changedId lets the page mark its row.
+				const label = `Akun ${user.role === 'cs' ? 'CS' : 'Finance'} ${user.name}`;
+				return { staffMessage: operation === 'disable-staff' ? `${label} dinonaktifkan dan sesi masuknya dicabut.` : `${label} diaktifkan. Petugas perlu masuk kembali.`, changedId: userId };
 			} catch { return fail(400, { staffError: 'Status petugas belum dapat dipastikan. Muat ulang daftar dan periksa kembali.' }); }
 		}
 		if (operation === 'disable-kiosk' || operation === 'enable-kiosk') {
@@ -84,8 +88,9 @@ export const actions: Actions = {
 				if (user.role !== 'kiosk' && user.role !== 'customer_tablet') return fail(400, { kioskError: 'Tindakan ini hanya untuk akun kios dan tablet pelanggan.' });
 				if (operation === 'disable-kiosk') await auth.api.banUser({ headers: request.headers, body: { userId, banReason: 'Akses kios dinonaktifkan administrator' } });
 				else await auth.api.unbanUser({ headers: request.headers, body: { userId } });
-				if (user.role === 'customer_tablet') return { kioskMessage: operation === 'disable-kiosk' ? 'Akun tablet pelanggan dinonaktifkan dan sesi dicabut.' : 'Akun tablet pelanggan diaktifkan. Tablet perlu masuk kembali.' };
-				return { kioskMessage: operation === 'disable-kiosk' ? 'Akun kios dinonaktifkan dan sesi dicabut.' : 'Akun kios diaktifkan. Kios perlu masuk kembali.' };
+				const label = `Akun ${user.role === 'customer_tablet' ? 'tablet pelanggan' : 'kios'} ${user.name}`;
+				const device = user.role === 'customer_tablet' ? 'Tablet' : 'Kios';
+				return { kioskMessage: operation === 'disable-kiosk' ? `${label} dinonaktifkan dan sesinya dicabut.` : `${label} diaktifkan. ${device} perlu masuk kembali.`, changedId: userId };
 			} catch { return fail(400, { kioskError: 'Status kios belum dapat dipastikan. Muat ulang daftar dan periksa kembali.' }); }
 		}
 		if (operation !== 'create') return fail(400, { kioskError: 'Tindakan tidak tersedia.' });
@@ -113,6 +118,6 @@ export const actions: Actions = {
 			try { await authPool.query('INSERT INTO customer_tablets (user_id, desk_id) VALUES ($1, $2)', [userId, deskId]); }
 			catch { return fail(400, { message: 'Akun dibuat, tetapi meja tersebut baru saja mendapat tablet lain. Nonaktifkan akun ini dan buat ulang dengan meja lain.', name, email, role }); }
 		}
-		return { success: true };
+		return { success: true, createdName: name, createdEmail: email, createdRole: role, changedId: userId };
 	}
 };

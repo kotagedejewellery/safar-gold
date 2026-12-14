@@ -5,6 +5,7 @@
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import type { ActionData, PageData } from './$types';
 	let { data, form }: { data: PageData; form: ActionData } = $props();
+	const roleName: Record<string, string> = { cs: 'CS', finance: 'Finance', kiosk: 'Kios', customer_tablet: 'Tablet pelanggan', admin: 'Admin' };
 	let createDirty = $state(false);
 	let role = $state('');
 	$effect(() => { role = form?.role ?? ''; });
@@ -12,38 +13,89 @@
 	// The create form opens from "Buat akun" and stays open while it shows an error to fix.
 	let creating = $state(false);
 	$effect(() => { if (form?.message) creating = true; else if (form?.success) creating = false; });
+	// A tablet account needs a desk without a tablet; with none free the form cannot succeed.
+	const noDesk = $derived(role === 'customer_tablet' && freeDesks.length === 0);
+	let createPassword = $state(''), createConfirm = $state('');
+	async function toggleCreate() {
+		if (creating && createDirty && !(await confirmAction('Formulir akun baru belum disimpan. Tutup dan buang isinya?'))) return;
+		if (creating) { createDirty = false; role = ''; createPassword = ''; createConfirm = ''; clearErrors('create'); }
+		creating = !creating;
+	}
+	// The row an action just created or changed is marked briefly.
+	const changedId = $derived(((form as Record<string, unknown> | null)?.changedId as string | undefined) ?? (form?.editMessage ? form.editUserId : undefined));
+	const createdMessage = $derived(form?.success ? `Akun ${roleName[form.createdRole] ?? form.createdRole} ${form.createdName} (${form.createdEmail}) dibuat. ${form.createdRole === 'customer_tablet' ? 'Masuk dengan akun ini satu kali di tablet saat pemasangan.' : 'Sampaikan kata sandi awal melalui cara yang aman.'}` : '');
+
+	// Field checks in Indonesian instead of the browser's own bubbles. Errors appear after the first save attempt
+	// of a form and then follow the values as they are corrected. Keys: create, edit, reset (one edit row is open).
+	const minimum = 12;
+	const missing: Record<string, string> = { name: 'Isi nama.', email: 'Isi email.', role: 'Pilih peran.', deskId: 'Pilih meja.', password: 'Isi kata sandi.', confirm: 'Ulangi kata sandi.' };
+	let errors = $state<Record<string, string>>({});
+	let attempted = $state<Record<string, boolean>>({});
+	const err = (key: string, name: string) => errors[`${key}:${name}`] ?? '';
+	function messageFor(field: HTMLInputElement | HTMLSelectElement, form: HTMLFormElement) {
+		if (field.validity.valueMissing) return missing[field.name] ?? 'Wajib diisi.';
+		if (field.validity.typeMismatch) return 'Format email belum benar, misalnya nama@domain.com.';
+		if (field instanceof HTMLInputElement && field.minLength > 0 && field.value.length < field.minLength) return `Minimal ${field.minLength} karakter, baru ${field.value.length} karakter.`;
+		const password = form.elements.namedItem('password');
+		if (field.name === 'confirm' && password instanceof HTMLInputElement && field.value !== password.value) return 'Konfirmasi tidak cocok dengan kata sandi.';
+		return '';
+	}
+	function check(form: HTMLFormElement, key: string) {
+		const next = { ...errors };
+		let first: HTMLInputElement | HTMLSelectElement | null = null;
+		for (const field of form.elements) {
+			if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement) || !field.name || field.type === 'hidden') continue;
+			const message = messageFor(field, form);
+			next[`${key}:${field.name}`] = message;
+			if (message && !first) first = field;
+		}
+		errors = next;
+		return first;
+	}
+	function validate(form: HTMLFormElement, key: string) {
+		attempted[key] = true;
+		const first = check(form, key);
+		first?.focus();
+		return !first;
+	}
+	function recheck(event: Event, key: string) { if (attempted[key]) check(event.currentTarget as HTMLFormElement, key); }
+	function clearErrors(...keys: string[]) {
+		errors = Object.fromEntries(Object.entries(errors).filter(([name]) => !keys.some((key) => name.startsWith(`${key}:`))));
+		for (const key of keys) attempted[key] = false;
+	}
 	const filters = [['', 'Semua'], ['admin', 'Admin'], ['cs', 'CS'], ['finance', 'Finance'], ['kiosk', 'Kios'], ['customer_tablet', 'Tablet pelanggan']] as const;
 	let total = $derived(Object.values(data.counts).reduce((sum, count) => sum + count, 0));
-	function listHref(next: { peran?: string; page?: number }) {
+	function listHref(next: { peran?: string; page?: number; q?: string }) {
 		const params = new URLSearchParams();
-		if (data.q) params.set('q', data.q);
+		const q = next.q ?? data.q;
+		if (q) params.set('q', q);
 		const peran = next.peran ?? data.role;
 		if (peran) params.set('peran', peran);
 		if (next.page && next.page > 1) params.set('page', String(next.page));
 		const query = params.toString();
 		return query ? `?${query}` : '?';
 	}
-	const roleName: Record<string, string> = { cs: 'CS', finance: 'Finance', kiosk: 'Kios', customer_tablet: 'Tablet pelanggan', admin: 'Admin' };
 	$effect(() => { createDirty = Boolean(form?.name || form?.email); });
 	// One account at a time opens its edit row; after a save the page reloads with that row open again.
 	let editing = $state<string | null>(null), editDirty = $state(false);
-	let resetPassword = $state(''), resetConfirm = $state(''), resetError = $state('');
+	let resetPassword = $state(''), resetConfirm = $state('');
 	$effect(() => { if (form?.editUserId) editing = form.editUserId; });
 	const editable = (role: string | null | undefined) => role === 'cs' || role === 'finance' || role === 'kiosk' || role === 'customer_tablet';
 	async function toggleEdit(id: string) {
 		if (editing && editing !== id && editDirty && !(await confirmAction('Perubahan akun belum disimpan. Tutup dan buang perubahan?'))) return;
 		if (editing === id && editDirty && !(await confirmAction('Perubahan akun belum disimpan. Tutup dan buang perubahan?'))) return;
-		editing = editing === id ? null : id; editDirty = false; resetPassword = ''; resetConfirm = ''; resetError = '';
+		editing = editing === id ? null : id; editDirty = false; resetPassword = ''; resetConfirm = ''; clearErrors('edit', 'reset');
 	}
 	async function submitReset(event: SubmitEvent, name: string) {
 		event.preventDefault();
 		const target = event.currentTarget as HTMLFormElement;
-		resetError = '';
-		if (resetPassword !== resetConfirm) { resetError = 'Konfirmasi kata sandi baru tidak cocok.'; return; }
+		if (!validate(target, 'reset')) return;
 		if (!(await confirmAction(`Atur ulang kata sandi ${name}? Semua sesi masuk akun ini dicabut dan perlu masuk kembali dengan kata sandi baru.`))) return;
 		editDirty = false; await tick(); target.submit();
 	}
 </script>
+
+{#snippet fieldError(key: string, name: string)}{#if err(key, name)}<p class="field-error" id="{key}-{name}-error">{err(key, name)}</p>{/if}{/snippet}
 
 <svelte:head><title>Pengguna — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main data-unsaved={createDirty || editDirty}>
@@ -52,51 +104,68 @@
 		<h1>Pengguna</h1>
 		<p>Buat dan kelola akun CS, Finance, kios, dan tablet pelanggan. Meja dan pemasangan tablet diatur di <a href="/admin/meja">Meja & tablet</a>.</p>
 		<div class="toolbar">
-			<form method="GET" class="search" role="search"><label class="visually-hidden" for="user-search">Cari nama atau email</label><input id="user-search" name="q" type="search" maxlength="100" placeholder="Cari nama atau email" value={data.q} />{#if data.role}<input type="hidden" name="peran" value={data.role} />{/if}<button class="secondary">Cari</button></form>
-			<button type="button" class="create-toggle" class:secondary={creating} aria-expanded={creating} aria-controls="create-panel" onclick={() => creating = !creating}>{creating ? 'Tutup formulir' : 'Buat akun'}</button>
+			<form method="GET" class="search" role="search"><label class="visually-hidden" for="user-search">Cari nama atau email</label><input id="user-search" name="q" type="search" maxlength="100" placeholder="Cari nama atau email" value={data.q} />{#if data.role}<input type="hidden" name="peran" value={data.role} />{/if}<button class="secondary">Cari</button>{#if data.q}<a class="clear" href={listHref({ q: '' })}>Hapus pencarian</a>{/if}</form>
+			<button type="button" class="create-toggle" class:secondary={creating} aria-expanded={creating} aria-controls="create-panel" onclick={toggleCreate}>{creating ? 'Tutup formulir' : 'Buat akun'}</button>
 		</div>
 		<nav class="filters" aria-label="Filter peran">{#each filters as [value, name] (value)}<a href={listHref({ peran: value })} aria-current={data.role === value ? 'page' : undefined}>{name} <span>{value ? (data.counts[value] ?? 0) : total}</span></a>{/each}</nav>
-		{#if form?.success}<p class="success" role="status">Akun berhasil dibuat.</p>{/if}
+		{#if data.q}<p class="results">Hasil untuk “{data.q}”: {data.role ? (data.counts[data.role] ?? 0) : total} akun.</p>{/if}
+		{#if createdMessage}<p class="success" role="status">{createdMessage}</p>{/if}
 		{#if creating}<div class="page-panel create" id="create-panel"><h2>Buat akun</h2>
 		{#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
-		<form method="POST" class="create-form" oninput={() => { createDirty = true; }} onchange={() => { createDirty = true; }} onsubmit={() => { createDirty = false; }}>
-			<label>Nama<input name="name" maxlength="200" required value={form?.name ?? ''} autocomplete="name" /></label>
-			<label>Email<input name="email" type="email" maxlength="254" required value={form?.email ?? ''} autocomplete="email" /></label>
-			<label>Peran<select name="role" required bind:value={role}><option value="">Pilih peran</option><option value="cs">CS</option><option value="finance">Finance</option><option value="kiosk">Kios</option><option value="customer_tablet">Tablet pelanggan</option></select></label>
+		<form method="POST" class="create-form" novalidate oninput={(event) => { createDirty = true; recheck(event, 'create'); }} onchange={(event) => { createDirty = true; recheck(event, 'create'); }} onsubmit={(event) => { if (!validate(event.currentTarget, 'create')) { event.preventDefault(); return; } createDirty = false; }}>
+			<div class="field"><label>Nama<input name="name" maxlength="200" required value={form?.name ?? ''} autocomplete="name" aria-invalid={Boolean(err('create', 'name')) || undefined} aria-describedby={err('create', 'name') ? 'create-name-error' : undefined} /></label>{@render fieldError('create', 'name')}</div>
+			<div class="field"><label>Email<input name="email" type="email" maxlength="254" required value={form?.email ?? ''} autocomplete="email" aria-invalid={Boolean(err('create', 'email')) || undefined} aria-describedby={err('create', 'email') ? 'create-email-error' : undefined} /></label>{@render fieldError('create', 'email')}</div>
+			<div class="field"><label>Peran<select name="role" required bind:value={role} aria-invalid={Boolean(err('create', 'role')) || undefined} aria-describedby={err('create', 'role') ? 'create-role-error' : undefined}><option value="">Pilih peran</option><option value="cs">CS</option><option value="finance">Finance</option><option value="kiosk">Kios</option><option value="customer_tablet">Tablet pelanggan</option></select></label>{@render fieldError('create', 'role')}</div>
 			{#if role === 'customer_tablet'}
-				<label>Meja<select name="deskId" required><option value="">Pilih meja</option>{#each freeDesks as desk (desk.id)}<option value={desk.id}>{desk.label}</option>{/each}</select></label>
-				<p class="wide">{#if freeDesks.length}Tablet menampilkan pelayanan yang ditempatkan di meja ini. Masuk dengan akun ini satu kali di tablet saat pemasangan.{:else}Semua meja sudah memiliki tablet. Tambahkan meja terlebih dahulu di <a href="/admin/meja">Meja & tablet</a>.{/if}</p>
+				{#if freeDesks.length}
+					<div class="field"><label>Meja<select name="deskId" required aria-invalid={Boolean(err('create', 'deskId')) || undefined} aria-describedby={err('create', 'deskId') ? 'create-deskId-error' : undefined}><option value="">Pilih meja</option>{#each freeDesks as desk (desk.id)}<option value={desk.id}>{desk.label}</option>{/each}</select></label>{@render fieldError('create', 'deskId')}</div>
+					<p class="wide">Tablet menampilkan pelayanan yang ditempatkan di meja ini. Masuk dengan akun ini satu kali di tablet saat pemasangan.</p>
+				{:else}
+					<p class="wide notice" role="status">Semua meja sudah memiliki tablet, jadi akun tablet pelanggan belum dapat dibuat. Tambahkan meja terlebih dahulu di <a href="/admin/meja">Meja & tablet</a>.</p>
+				{/if}
 			{/if}
-			<PasswordInput label="Kata sandi awal" name="password" minlength={12} required autocomplete="new-password" describedby="password-help" />
-			<p id="password-help" class="wide">Minimal 12 karakter. Sampaikan kata sandi awal kepada petugas melalui cara yang aman.</p>
-			<button type="submit">Buat akun</button>
+			<div class="field">
+				<PasswordInput label="Kata sandi awal" name="password" minlength={minimum} required autocomplete="new-password" invalid={Boolean(err('create', 'password'))} describedby="create-password-hint" bind:value={createPassword} />
+				<p class="hint" class:field-error={err('create', 'password')} id="create-password-hint">{err('create', 'password') || `${createPassword.length} / minimal ${minimum} karakter`}</p>
+			</div>
+			<div class="field">
+				<PasswordInput label="Konfirmasi kata sandi awal" name="confirm" minlength={minimum} required autocomplete="new-password" invalid={Boolean(err('create', 'confirm'))} describedby={err('create', 'confirm') ? 'create-confirm-error' : undefined} bind:value={createConfirm} />
+				{@render fieldError('create', 'confirm')}{#if !err('create', 'confirm') && createConfirm && createConfirm === createPassword && createPassword.length >= minimum}<p class="match"><span aria-hidden="true">✓</span> Cocok</p>{/if}
+			</div>
+			<p class="wide">Sampaikan kata sandi awal kepada petugas melalui cara yang aman.</p>
+			<button type="submit" disabled={noDesk}>Buat akun</button>
 		</form>
 		</div>{/if}
 		{#if form?.kioskError}<p class="error" role="alert">{form.kioskError}</p>{/if}
 		{#if form?.kioskMessage}<p class="success" role="status">{form.kioskMessage}</p>{/if}
 		{#if form?.staffError}<p class="error" role="alert">{form.staffError}</p>{/if}
 		{#if form?.staffMessage}<p class="success" role="status">{form.staffMessage}</p>{/if}
-		{#if data.users.length === 0}<p class="empty">{data.q || data.role ? 'Tidak ada pengguna yang cocok dengan pencarian atau filter ini.' : 'Belum ada pengguna pada halaman ini.'}</p>{:else}
-		<div class="table-wrap"><table class="user-table"><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th class="actions-head">Tindakan</th></tr></thead><tbody>{#each data.users as user (user.id)}<tr><td><strong>{user.name}</strong></td><td>{user.email}</td><td>{roleName[user.role ?? ''] ?? user.role ?? 'Tidak ditetapkan'}</td><td><span class="status" class:off={user.banned}>{user.banned ? 'Nonaktif' : 'Aktif'}</span></td><td>{#if editable(user.role)}<div class="row-actions"><button type="button" class="secondary" aria-expanded={editing === user.id} aria-controls="edit-{user.id}" aria-label={`Ubah akun ${user.name}`} onclick={() => toggleEdit(user.id)}>{editing === user.id ? 'Tutup' : 'Ubah'}</button><form method="POST" class="inline" onsubmit={async (event) => { event.preventDefault(); const target = event.currentTarget; if (await confirmAction(user.banned ? `Aktifkan kembali akun ${user.name}?` : `Nonaktifkan akun ${user.name} dan cabut semua sesi masuknya?${user.role === 'cs' ? ' Sesi pelayanan tetap pada CS ini hingga dialihkan admin. Tablet tetap terhubung sampai sesi dialihkan atau sambungan diputus.' : ''}`)) target.submit(); }}><input type="hidden" name="userId" value={user.id} /><input type="hidden" name="operation" value={user.role === 'kiosk' || user.role === 'customer_tablet' ? (user.banned ? 'enable-kiosk' : 'disable-kiosk') : (user.banned ? 'enable-staff' : 'disable-staff')} /><button type="submit" class="secondary quiet" class:danger={!user.banned} aria-label={`${user.banned ? 'Aktifkan' : 'Nonaktifkan'} akun ${user.name}`}>{user.banned ? 'Aktifkan' : 'Nonaktifkan'}</button></form></div>{/if}</td></tr>
+		{#if data.users.length === 0}<p class="empty">{#if data.q || data.role}Tidak ada pengguna yang cocok dengan pencarian atau filter ini. <a href={listHref({ q: '', peran: '' })}>Tampilkan semua pengguna</a>{:else}Belum ada pengguna pada halaman ini.{/if}</p>{:else}
+		<div class="table-wrap"><table class="user-table"><thead><tr><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th class="actions-head">Tindakan</th></tr></thead><tbody>{#each data.users as user (user.id)}<tr class:changed={user.id === changedId}><td><strong>{user.name}</strong>{#if user.email === data.user.email}{' '}<span class="you">(Anda)</span>{/if}</td><td>{user.email}</td><td>{roleName[user.role ?? ''] ?? user.role ?? 'Tidak ditetapkan'}{#if user.desk}<small class="desk">{user.desk}</small>{/if}</td><td><span class="status" class:off={user.banned}>{user.banned ? 'Nonaktif' : 'Aktif'}</span></td><td>{#if editable(user.role)}<div class="row-actions"><button type="button" class="secondary" aria-expanded={editing === user.id} aria-controls="edit-{user.id}" aria-label={`Ubah akun ${user.name}`} onclick={() => toggleEdit(user.id)}>{editing === user.id ? 'Tutup' : 'Ubah'}</button><form method="POST" class="inline" onsubmit={async (event) => { event.preventDefault(); const target = event.currentTarget; if (await confirmAction(user.banned ? `Aktifkan kembali akun ${user.name}?` : `Nonaktifkan akun ${user.name} dan cabut semua sesi masuknya?${user.role === 'cs' ? ' Sesi pelayanan tetap pada CS ini hingga dialihkan admin. Tablet tetap terhubung sampai sesi dialihkan atau sambungan diputus.' : ''}`)) target.submit(); }}><input type="hidden" name="userId" value={user.id} /><input type="hidden" name="operation" value={user.role === 'kiosk' || user.role === 'customer_tablet' ? (user.banned ? 'enable-kiosk' : 'disable-kiosk') : (user.banned ? 'enable-staff' : 'disable-staff')} /><button type="submit" class="secondary quiet" class:danger={!user.banned} aria-label={`${user.banned ? 'Aktifkan' : 'Nonaktifkan'} akun ${user.name}`}>{user.banned ? 'Aktifkan' : 'Nonaktifkan'}</button></form></div>{:else}<span class="muted">Tidak diubah di sini</span>{/if}</td></tr>
 			{#if editing === user.id}<tr class="edit-row" id="edit-{user.id}"><td colspan="5"><div class="edit">
-				<h3>Ubah akun {user.name} · {roleName[user.role ?? ''] ?? user.role}</h3>
+				<h3>Ubah akun {user.name} <span class="role-tag">{roleName[user.role ?? ''] ?? user.role}</span></h3>
 				{#if form?.editUserId === user.id && form?.editError}<p class="error" role="alert">{form.editError}</p>{/if}
 				{#if form?.editUserId === user.id && form?.editMessage}<p class="success" role="status">{form.editMessage}</p>{/if}
 				<div class="edit-forms">
-					<form method="POST" oninput={() => { editDirty = true; }} onsubmit={() => { editDirty = false; }}><input type="hidden" name="operation" value="update-account" /><input type="hidden" name="userId" value={user.id} />
+					<form method="POST" novalidate oninput={(event) => { editDirty = true; recheck(event, 'edit'); }} onsubmit={(event) => { if (!validate(event.currentTarget, 'edit')) { event.preventDefault(); return; } editDirty = false; }}><input type="hidden" name="operation" value="update-account" /><input type="hidden" name="userId" value={user.id} />
 						<h4>Data akun</h4>
-						<label>Nama<input name="name" maxlength="200" required autocomplete="off" value={form && 'editName' in form && form.editUserId === user.id && form.editName ? form.editName : user.name} /></label>
-						<label>Email<input name="email" type="email" maxlength="254" required autocomplete="off" value={form && 'editEmail' in form && form.editUserId === user.id && form.editEmail ? form.editEmail : user.email} /></label>
+						<div class="field"><label>Nama<input name="name" maxlength="200" required autocomplete="off" value={form && 'editName' in form && form.editUserId === user.id && form.editName ? form.editName : user.name} aria-invalid={Boolean(err('edit', 'name')) || undefined} aria-describedby={err('edit', 'name') ? 'edit-name-error' : undefined} /></label>{@render fieldError('edit', 'name')}</div>
+						<div class="field"><label>Email<input name="email" type="email" maxlength="254" required autocomplete="off" value={form && 'editEmail' in form && form.editUserId === user.id && form.editEmail ? form.editEmail : user.email} aria-invalid={Boolean(err('edit', 'email')) || undefined} aria-describedby={err('edit', 'email') ? 'edit-email-error' : undefined} /></label>{@render fieldError('edit', 'email')}</div>
 						<p>Peran tidak dapat diubah. Untuk peran lain, buat akun baru.</p>
 						<button type="submit">Simpan data akun</button>
 					</form>
-					<form method="POST" oninput={() => { editDirty = true; }} onsubmit={(event) => submitReset(event, user.name)}><input type="hidden" name="operation" value="reset-password" /><input type="hidden" name="userId" value={user.id} />
+					<form method="POST" novalidate oninput={(event) => { editDirty = true; recheck(event, 'reset'); }} onsubmit={(event) => submitReset(event, user.name)}><input type="hidden" name="operation" value="reset-password" /><input type="hidden" name="userId" value={user.id} />
 						<h4>Atur ulang kata sandi</h4>
-						<PasswordInput label="Kata sandi baru" name="password" autocomplete="new-password" minlength={12} required bind:value={resetPassword} describedby="reset-help-{user.id}" />
-						<PasswordInput label="Konfirmasi kata sandi baru" name="confirm" autocomplete="new-password" minlength={12} required bind:value={resetConfirm} />
-						<p id="reset-help-{user.id}">Minimal 12 karakter. Semua sesi masuk akun ini dicabut setelah disimpan; sampaikan kata sandi baru melalui cara yang aman.</p>
-						{#if resetError}<p class="error" role="alert">{resetError}</p>{/if}
-						<button type="submit">Atur ulang kata sandi</button>
+						<div class="field">
+							<PasswordInput label="Kata sandi baru" name="password" autocomplete="new-password" minlength={minimum} required invalid={Boolean(err('reset', 'password'))} bind:value={resetPassword} describedby="reset-password-hint reset-help-{user.id}" />
+							<p class="hint" class:field-error={err('reset', 'password')} id="reset-password-hint">{err('reset', 'password') || `${resetPassword.length} / minimal ${minimum} karakter`}</p>
+						</div>
+						<div class="field">
+							<PasswordInput label="Konfirmasi kata sandi baru" name="confirm" autocomplete="new-password" minlength={minimum} required invalid={Boolean(err('reset', 'confirm'))} describedby={err('reset', 'confirm') ? 'reset-confirm-error' : undefined} bind:value={resetConfirm} />
+							{@render fieldError('reset', 'confirm')}{#if !err('reset', 'confirm') && resetConfirm && resetConfirm === resetPassword && resetPassword.length >= minimum}<p class="match"><span aria-hidden="true">✓</span> Cocok</p>{/if}
+						</div>
+						<p id="reset-help-{user.id}">Semua sesi masuk akun ini dicabut setelah disimpan; sampaikan kata sandi baru melalui cara yang aman.</p>
+						<button type="submit" class="secondary">Atur ulang kata sandi</button>
 					</form>
 				</div>
 			</div></td></tr>{/if}{/each}</tbody></table></div>{/if}
@@ -131,6 +200,25 @@
 	.filters a[aria-current='page'] { border-color: #182332; background: #182332; color: #fffcf5; }
 	.filters span { font-variant-numeric: tabular-nums; opacity: .75; }
 	.create { margin-bottom: 20px; }
+	.field { display: grid; gap: 6px; align-content: start; }
+	.hint { color: #526070; font-size: .875rem; font-variant-numeric: tabular-nums; }
+	.field-error.field-error { margin: 0; color: #8e1e1e; font-size: .875rem; font-weight: 600; }
+	/* Repeated classes outrank the admin workspace's field border (two classes and two :not()). */
+	.field.field.field :is(input, select)[aria-invalid='true'] { border-color: #b42318; }
+	.match { margin: 0; color: #22543a; font-size: .875rem; font-weight: 700; }
+	.notice { padding: 12px 14px; border: 1px solid #e2c873; border-radius: 8px; background: #fdf6e3; color: #4a3a12; }
+	.search .clear { align-self: center; white-space: nowrap; font-weight: 650; }
+	.results { margin: -8px 0 16px; font-size: .9375rem; }
+	.empty a { font-weight: 650; }
+	.you { color: #526070; font-weight: 600; font-size: .875rem; }
+	button:disabled { opacity: .55; cursor: not-allowed; }
+	.desk { display: block; color: #526070; font-size: .8125rem; }
+	.muted { color: #6b6559; font-size: .8125rem; }
+	td:last-child .muted { display: block; text-align: right; }
+	.role-tag { display: inline-block; margin-left: 6px; padding: 2px 10px; border-radius: 99px; background: #f1ead8; color: #4c4a45; font-family: 'Safar Manrope', system-ui, sans-serif; font-size: .75rem; font-weight: 700; vertical-align: middle; }
+	/* The row just created or changed fades from champagne; without motion the message alone names it. */
+	@media (prefers-reduced-motion: no-preference) { tr.changed td { animation: changed 4s ease-out; } }
+	@keyframes changed { from { background: #fbecc0; } to { background: transparent; } }
 	.create-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); max-width: 900px; align-items: start; }
 	.create-form .wide, .create-form button { grid-column: 1 / -1; }
 	.table-wrap { overflow-x: auto; }
@@ -167,6 +255,7 @@
 		.user-table tr:not(.edit-row) td:last-child { grid-column: 1 / -1; padding-top: 6px; }
 		.user-table tr:not(.edit-row) td:last-child:empty { display: none; }
 		.row-actions { justify-content: flex-start; }
+		td:last-child .muted { text-align: left; }
 		.edit-row, .edit-row td { display: block; }
 	}
 </style>

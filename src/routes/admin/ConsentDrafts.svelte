@@ -5,12 +5,13 @@
 	type Pending = { id: string; body: string };
 	type Publication = { id: string; draft_id: string; body: string; published_at: string; publisher: string };
 	type PendingPublication = { id: string; draftId: string; expectedId: string | null };
+	type ConsentStatus = { ready: boolean; published_at: string | null };
 	let drafts = $state<Draft[]>([]), body = $state(''), pending = $state<Pending | null>(null);
 	let loading = $state(true), busy = $state(false), storageError = $state(false), problem = $state(''), message = $state('');
 	let current = $state<Publication | null>(null), currentReady = $state(false), review = $state<{ draft: Draft; expectedId: string | null } | null>(null);
 	let pendingPublication = $state<PendingPublication | null>(null), publicationStorageError = $state(false);
 	// One component per kind of text; the inspection text keeps its original storage keys.
-	let { kind = 'inspection' }: { kind?: 'inspection' | 'akad' | 'declaration' } = $props();
+	let { kind = 'inspection', onStatus }: { kind?: 'inspection' | 'akad' | 'declaration'; onStatus?: (status: ConsentStatus) => void } = $props();
 	const copy = $derived({
 		inspection: { intro: 'Siapkan dan tinjau redaksi Safar. Penetapan naskah tidak mencatat persetujuan pelanggan atau memberi izin memotong barang.', published: 'Naskah ditetapkan. CS dapat menyiapkan penjelasan pemeriksaan pada sesi yang memenuhi syarat.' },
 		akad: { intro: 'Redaksi akad jual beli yang dibacakan CS dan tampil di tablet pelanggan bersama rincian transaksi. Penetapan naskah tidak mencatat persetujuan pelanggan.', published: 'Naskah ditetapkan. Permintaan tanda tangan berikutnya memakai naskah ini; persetujuan yang sudah ada tetap merujuk naskah lamanya.' },
@@ -19,6 +20,20 @@
 	const key = $derived(kind === 'inspection' ? 'safar-inspection-consent-draft-pending' : `safar-consent-${kind}-draft-pending`);
 	const publicationKey = $derived(kind === 'inspection' ? 'safar-inspection-consent-publication-pending' : `safar-consent-${kind}-publication-pending`);
 	const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+	// Messages show next to what caused them: the published text and its review, the draft form, or the draft list.
+	type Place = 'current' | 'draft' | 'list';
+	let problemAt = $state<Place>('draft'), messageAt = $state<Place>('draft');
+	const fail = (text: string, at: Place) => { problem = text; problemAt = at; };
+	const done = (text: string, at: Place) => { message = text; messageAt = at; };
+	// The list starts with the three newest drafts; long drafts start as three lines.
+	const preview = 3;
+	let showAll = $state(false), opened = $state<string[]>([]);
+	const long = (text: string) => text.length > 240 || text.split('\n').length > 3;
+	function when(value: string) {
+		const date = new Date(value);
+		const day = date.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+		return `${day} pukul ${date.toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' })} WIB`;
+	}
 	async function graphql(query: string, variables: Record<string, unknown> = {}) {
 		const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
 		const result = await response.json();
@@ -28,13 +43,14 @@
 	async function load() {
 		loading = true;
 		try { drafts = (await graphql('query($kind: String) { adminInspectionConsentDrafts(kind: $kind) { id body created_at author } }', { kind })).adminInspectionConsentDrafts; }
-		catch { drafts = []; problem = 'Daftar draf belum dapat dimuat. Periksa koneksi dan muat ulang.'; }
+		catch { drafts = []; fail('Daftar draf belum dapat dimuat. Periksa koneksi dan muat ulang.', 'list'); }
 		finally { loading = false; }
 	}
 	async function loadCurrent() {
 		currentReady = false;
 		try { current = (await graphql('query($kind: String) { adminInspectionConsentPublication(kind: $kind) { id draft_id body published_at publisher } }', { kind })).adminInspectionConsentPublication; currentReady = true; }
-		catch { current = null; problem = 'Naskah aktif belum dapat dipastikan. Periksa koneksi dan muat ulang.'; }
+		catch { current = null; fail('Naskah aktif belum dapat dipastikan. Periksa koneksi dan muat ulang.', 'current'); }
+		onStatus?.({ ready: currentReady, published_at: current?.published_at ?? null });
 	}
 	async function publish() {
 		if (busy || publicationStorageError || (!pendingPublication && (!review || !currentReady))) return;
@@ -44,29 +60,29 @@
 				const next = { id: crypto.randomUUID(), draftId: review.draft.id, expectedId: review.expectedId };
 				sessionStorage.setItem(publicationKey, JSON.stringify(next)); pendingPublication = next;
 			}
-		} catch { publicationStorageError = true; problem = 'Penyimpanan browser tidak tersedia; penetapan belum dikirim.'; return; }
+		} catch { publicationStorageError = true; fail('Penyimpanan browser tidak tersedia; penetapan belum dikirim.', 'current'); return; }
 		busy = true;
 		try {
 			const result = (await graphql('mutation($id: ID!, $draftId: ID!, $expectedId: ID, $kind: String) { publishInspectionConsentDraft(id: $id, draftId: $draftId, expectedId: $expectedId, kind: $kind) }', { ...pendingPublication, kind })).publishInspectionConsentDraft;
 			if (result !== 'published' && result !== 'conflict') throw new Error('Unavailable');
 			sessionStorage.removeItem(publicationKey); pendingPublication = null; review = null;
 			await loadCurrent();
-			message = result === 'published' ? copy.published : 'Naskah aktif berubah. Tinjau kembali sebelum menetapkan.';
-		} catch { problem = 'Hasil penetapan belum dapat dipastikan. Coba lagi pada tab ini.'; }
+			if (result === 'published') done(copy.published, 'current'); else fail('Naskah aktif berubah. Tinjau kembali sebelum menetapkan.', 'current');
+		} catch { fail('Hasil penetapan belum dapat dipastikan. Coba lagi pada tab ini.', 'current'); }
 		finally { busy = false; }
 	}
 	async function save(event: SubmitEvent) {
 		event.preventDefault(); if (busy || storageError) return;
 		problem = ''; message = '';
-		if (!pending && (!body.trim() || body.length > 6000)) { problem = 'Isi naskah dengan maksimal 6.000 karakter.'; return; }
+		if (!pending && (!body.trim() || body.length > 6000)) { fail('Isi naskah dengan maksimal 6.000 karakter.', 'draft'); return; }
 		try {
 			if (!pending) { const next = { id: crypto.randomUUID(), body }; sessionStorage.setItem(key, JSON.stringify(next)); pending = next; }
-		} catch { storageError = true; problem = 'Penyimpanan browser tidak tersedia; draf belum dikirim.'; return; }
+		} catch { storageError = true; fail('Penyimpanan browser tidak tersedia; draf belum dikirim.', 'draft'); return; }
 		busy = true;
 		try {
 			await graphql('mutation($id: ID!, $body: String!, $kind: String) { saveInspectionConsentDraft(id: $id, body: $body, kind: $kind) { id } }', { ...pending, kind });
-			sessionStorage.removeItem(key); pending = null; body = ''; message = 'Draf tersimpan untuk peninjauan.'; await load();
-		} catch { problem = 'Hasil penyimpanan belum dapat dipastikan. Coba lagi pada tab ini.'; }
+			sessionStorage.removeItem(key); pending = null; body = ''; done('Draf tersimpan untuk peninjauan.', 'draft'); await load();
+		} catch { fail('Hasil penyimpanan belum dapat dipastikan. Coba lagi pada tab ini.', 'draft'); }
 		finally { busy = false; }
 	}
 	onMount(() => {
@@ -77,7 +93,7 @@
 				if (typeof value.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.id) || typeof value.body !== 'string' || !value.body.trim() || value.body.length > 6000) throw new Error('Invalid draft');
 				pending = value; body = value.body;
 			}
-		} catch { storageError = true; problem = 'Draf tertunda tidak dapat dibaca. Hubungi administrator.'; }
+		} catch { storageError = true; fail('Draf tertunda tidak dapat dibaca. Hubungi administrator.', 'draft'); }
 		try {
 			const saved = sessionStorage.getItem(publicationKey);
 			if (saved) {
@@ -85,54 +101,95 @@
 				if (typeof value.id !== 'string' || !uuid.test(value.id) || typeof value.draftId !== 'string' || !uuid.test(value.draftId) || (value.expectedId !== null && (typeof value.expectedId !== 'string' || !uuid.test(value.expectedId)))) throw new Error('Invalid publication');
 				pendingPublication = value;
 			}
-		} catch { publicationStorageError = true; problem = 'Penetapan tertunda tidak dapat dibaca. Hubungi administrator.'; }
+		} catch { publicationStorageError = true; fail('Penetapan tertunda tidak dapat dibaca. Hubungi administrator.', 'current'); }
 		void load();
 		void loadCurrent();
 	});
 </script>
 
+{#snippet note(place: Place)}
+	{#if problem && problemAt === place}<p class="error" role="alert">{problem}</p>{/if}
+	{#if message && messageAt === place}<p class="ok" role="status">{message}</p>{/if}
+{/snippet}
+
 <div class="dashboard-tool" data-unsaved={Boolean(body || pending || pendingPublication)}>
 	<div class="tool-body">
 	<p>{copy.intro}</p>
-	<h3>Naskah yang ditetapkan</h3>
-	{#if !currentReady}<p>Naskah aktif belum dapat dipastikan.</p>{:else if !current}<p>Belum ada naskah yang ditetapkan.</p>{:else}
-		<p>Oleh {current.publisher} pada {new Date(current.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p><p class="text">{current.body}</p>
+	<div class="block-head"><h3>Naskah yang ditetapkan</h3><button type="button" class="secondary small" onclick={loadCurrent} disabled={busy}>Muat ulang naskah</button></div>
+	{#if !currentReady}<p>Naskah aktif belum dapat dipastikan.</p>{:else if !current}<p class="empty">Belum ada naskah yang ditetapkan.</p>{:else}
+		<p class="byline">{when(current.published_at)}, oleh {current.publisher}</p><div class="doc"><p class="text">{current.body}</p></div>
 	{/if}
-	<button type="button" onclick={loadCurrent} disabled={busy}>Muat ulang naskah</button>
+	{@render note('current')}
 	{#if pendingPublication}
-		<p>Hasil penetapan sebelumnya belum dipastikan. Coba kembali pada tab ini.</p>
-		<button type="button" onclick={publish} disabled={busy || publicationStorageError}>Coba penetapan lagi</button>
+		<div class="review" role="status">
+			<p>Hasil penetapan sebelumnya belum dipastikan. Coba kembali pada tab ini.</p>
+			<div class="actions"><button type="button" onclick={publish} disabled={busy || publicationStorageError}>Coba penetapan lagi</button></div>
+		</div>
 	{:else if review}
-		<h3>Tinjau naskah sebelum menetapkan</h3><p class="text">{review.draft.body}</p>
-		<p>Pastikan redaksi telah ditinjau oleh pihak Safar yang berwenang.</p>
-		<button type="button" onclick={publish} disabled={busy || !currentReady || publicationStorageError}>Saya sudah meninjau, tetapkan naskah</button>
-		<button type="button" onclick={() => review = null} disabled={busy}>Kembali</button>
+		<div class="review" aria-labelledby={`review-title-${kind}`}>
+			<h3 id={`review-title-${kind}`}>Tinjau naskah sebelum menetapkan</h3>
+			<p class="byline">Draf {when(review.draft.created_at)}, oleh {review.draft.author}</p>
+			<div class="doc"><p class="text">{review.draft.body}</p></div>
+			<p>Pastikan redaksi telah ditinjau oleh pihak Safar yang berwenang.</p>
+			<div class="actions"><button type="button" onclick={publish} disabled={busy || !currentReady || publicationStorageError}>Saya sudah meninjau, tetapkan naskah</button>
+			<button type="button" class="secondary" onclick={() => review = null} disabled={busy}>Kembali</button></div>
+		</div>
 	{/if}
 	<form onsubmit={save}>
 		<label for="consent-draft-{kind}">Naskah draf</label>
-		<textarea id="consent-draft-{kind}" bind:value={body} maxlength="6000" required disabled={busy || !!pending || storageError} rows="8"></textarea>
+		<textarea id="consent-draft-{kind}" bind:value={body} maxlength="6000" required disabled={busy || !!pending || storageError} rows="8" aria-describedby="consent-count-{kind}"></textarea>
+		<p class="count" id="consent-count-{kind}">{body.length.toLocaleString('id-ID')} / 6.000 karakter</p>
 		{#if pending}<p>Hasil sebelumnya belum dipastikan. Coba simpan kembali pada tab ini.</p>{/if}
 		<button type="submit" disabled={busy || storageError}>{pending ? 'Coba simpan lagi' : 'Simpan draf'}</button>
+		{@render note('draft')}
 	</form>
-	{#if problem}<p class="error" role="alert">{problem}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
-	<h3>Draf terbaru</h3>
-	<button type="button" onclick={load} disabled={loading || busy}>Muat ulang draf</button>
-	{#if loading}<p>Memuat draf…</p>{:else if drafts.length === 0}<p>Belum ada draf yang dapat ditampilkan.</p>{:else}
-		<p>Menampilkan paling banyak 20 draf terbaru.</p>
-		{#each drafts as draft (draft.id)}
-			<article><p>Oleh {draft.author} pada {new Date(draft.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p><p class="text">{draft.body}</p><button type="button" onclick={() => { problem = ''; message = ''; review = { draft, expectedId: current?.id ?? null }; }} disabled={busy || !currentReady || !!pendingPublication || publicationStorageError}>Tinjau untuk ditetapkan</button></article>
+	<div class="block-head"><h3>Draf terbaru</h3><button type="button" class="secondary small" onclick={load} disabled={loading || busy}>Muat ulang draf</button></div>
+	{@render note('list')}
+	{#if loading}<p>Memuat draf…</p>{:else if drafts.length === 0}<p class="empty">Belum ada draf yang dapat ditampilkan.</p>{:else}
+		<p class="count">{drafts.length > preview && !showAll ? `Menampilkan ${preview} dari ${drafts.length} draf terbaru.` : 'Menampilkan paling banyak 20 draf terbaru.'}</p>
+		{#each showAll ? drafts : drafts.slice(0, preview) as draft (draft.id)}
+			{@const open = opened.includes(draft.id) || !long(draft.body)}
+			<!-- "Tinjau untuk ditetapkan" stays the first button of each draft. -->
+			<article>
+				<p class="byline">{when(draft.created_at)}, oleh {draft.author}{#if currentReady && current && current.body === draft.body}<span class="same">Sama dengan naskah yang ditetapkan</span>{/if}</p>
+				<div class="doc"><p class="text" class:clamp={!open}>{draft.body}</p></div>
+				<div class="actions"><button type="button" class="secondary" onclick={() => { problem = ''; message = ''; review = { draft, expectedId: current?.id ?? null }; }} disabled={busy || !currentReady || !!pendingPublication || publicationStorageError}>Tinjau untuk ditetapkan</button>
+				{#if long(draft.body)}<button type="button" class="link" aria-expanded={opened.includes(draft.id)} onclick={() => opened = opened.includes(draft.id) ? opened.filter((id) => id !== draft.id) : [...opened, draft.id]}>{opened.includes(draft.id) ? 'Ringkas' : 'Baca lengkap'}</button>{/if}</div>
+			</article>
 		{/each}
+		{#if drafts.length > preview}<button type="button" class="secondary" aria-expanded={showAll} onclick={() => showAll = !showAll}>{showAll ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${drafts.length})`}</button>{/if}
 	{/if}
 	</div>
 </div>
 <style>
 	p { color: #606060; line-height: 1.5; }
-	form { display: grid; gap: 12px; }
+	form { display: grid; gap: 8px; margin-top: 24px; }
 	textarea { width: 100%; box-sizing: border-box; padding: 12px; font: inherit; border: 1px solid #c9c5bb; border-radius: 8px; resize: vertical; }
-	button { justify-self: start; min-height: 44px; padding: 10px 16px; background: white; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; cursor: pointer; }
+	button { justify-self: start; min-height: 44px; padding: 10px 16px; border-radius: 8px; font: inherit; cursor: pointer; }
+	/* Gold stays for saving and publishing; reloads, going back and opening a review are secondary. */
+	button.secondary { border: 1px solid #c9c5bb; background: #fffdf6; color: #202b3a; font-weight: 650; }
+	button.secondary:hover:not(:disabled) { border-color: #c9c5bb; background: #f5efe2; }
+	button.small { min-height: 40px; padding: 6px 14px; font-size: .875rem; }
+	/* Repeated class: the shared admin rule paints every non-secondary button gold. */
+	button.link.link.link { min-height: 40px; padding: 6px 4px; border: 0; background: none; color: #71520b; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; }
+	button.link.link.link:hover:not(:disabled) { border: 0; background: none; }
 	button:disabled { opacity: .55; cursor: not-allowed; }
 	button:focus-visible, textarea:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; }
-	article { border-bottom: 1px solid #e8e4d8; padding: 8px 0; }
-	.text { white-space: pre-wrap; overflow-wrap: anywhere; color: #1a1a1a; }
+	.block-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 24px 0 8px; }
+	.block-head h3 { margin: 0; }
+	.tool-body > p:first-child + .block-head { margin-top: 16px; }
+	.byline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 8px; font-size: .875rem; }
+	.same { padding: 2px 10px; border-radius: 99px; background: #dcefe0; color: #22543a; font-size: .75rem; font-weight: 700; }
+	/* The text itself reads as a document, apart from the grey guidance around it. */
+	.doc { max-width: 68ch; padding: 14px 18px; border: 1px solid #e9e1d2; border-radius: 10px; background: #fff; }
+	.text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; color: #1a1a1a; }
+	.text.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
+	.review { margin-top: 16px; padding: 16px 18px; border: 1px solid #e2c873; border-radius: 12px; background: #fdf6e3; }
+	.review h3 { margin: 0 0 4px; } .review > p:last-of-type { margin-bottom: 0; }
+	.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
+	article { padding: 14px 0; border-top: 1px solid #e8e4d8; }
+	.count { margin: 0; font-size: .82rem; font-variant-numeric: tabular-nums; }
+	.empty { padding: 12px 14px; border: 1px dashed #d8cbb0; border-radius: 8px; }
 	.error { color: #8e1e1e; }
+	.ok { margin: 4px 0 0; padding: 10px 12px; border: 1px solid #b9d9c2; border-radius: 8px; background: #eef7f0; color: #22543a; font-weight: 650; }
 </style>

@@ -7,5 +7,6 @@ export const load: LayoutServerLoad = async ({ request }) => {
 	if (!session) redirect(303, '/login');
 	const role = session.user.role;
 	if (role !== 'admin' && role !== 'cs' && role !== 'finance') error(403, 'Akses tidak tersedia.');
-	return { user: { name: session.user.name, role } };
+	// The signed-in user's own email: shown on Akun saya and given to password managers there.
+	return { user: { name: session.user.name, email: session.user.email, role } };
 };

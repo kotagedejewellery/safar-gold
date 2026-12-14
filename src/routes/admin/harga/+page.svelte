@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '#lib/admin-workspace.css';
 	import { onMount } from 'svelte';
+	import { formatAmount } from '../../tv/price-format';
 	type Entry = { name: string; unit: string; amount: string };
 	type Prices = { id: string; published_at: string; entries: Entry[] };
 	type Publication = Prices & { publisher_name: string };
@@ -89,6 +90,28 @@
 		entries = next;
 		antamNote = `Diisi dari data Antam yang diambil ${wib(antam.fetched_at)}. Sesuaikan nama dan harga dengan harga Safar sebelum meninjau.`;
 	}
+	// Amounts stay exactly as typed; these helpers only display them (grouped, decimal comma) and compare them.
+	const amountPattern = /^(\d+)(?:[.,](\d+))?$/;
+	const shown = (amount: string) => `Rp ${formatAmount(amount)}`;
+	function scaled(amount: string, scale: number) {
+		const [, whole, fraction = ''] = amountPattern.exec(amount.trim()) ?? [];
+		return BigInt(whole + fraction.padEnd(scale, '0'));
+	}
+	function difference(next: string, previous: string) {
+		const scale = Math.max(...[next, previous].map((value) => amountPattern.exec(value.trim())?.[2]?.length ?? 0));
+		const delta = scaled(next, scale) - scaled(previous, scale), size = (delta < 0n ? -delta : delta).toString().padStart(scale + 1, '0');
+		return { delta, text: shown(scale ? `${size.slice(0, -scale)}.${size.slice(-scale)}` : size) };
+	}
+	const rowKey = (entry: Entry) => `${entry.name.trim().toLowerCase()}|${entry.unit.trim().toLowerCase()}`;
+	type Mark = { label: string; tone: 'new' | 'up' | 'down' | 'same' | 'gone' };
+	// The review compares each row with the published list (matched by name and unit); rows left out are listed as removed.
+	const reviewMarks = $derived(review && current ? entries.map((entry): Mark => {
+		const before = current!.entries.find((old) => rowKey(old) === rowKey(entry));
+		if (!before || !amountPattern.test(entry.amount.trim()) || !amountPattern.test(before.amount.trim())) return { label: 'Baru', tone: 'new' };
+		const change = difference(entry.amount, before.amount);
+		return change.delta === 0n ? { label: 'Tetap', tone: 'same' } : { label: `${change.delta > 0n ? 'Naik' : 'Turun'} ${change.text}`, tone: change.delta > 0n ? 'up' : 'down' };
+	}) : null);
+	const removedRows = $derived(review && current ? current.entries.filter((old) => !entries.some((entry) => rowKey(entry) === rowKey(old))) : []);
 	const valid = (entry: Entry) => typeof entry.name === 'string' && !!entry.name.trim() && entry.name.trim().length <= 100 && typeof entry.unit === 'string' && !!entry.unit.trim() && entry.unit.trim().length <= 40 && typeof entry.amount === 'string' && entry.amount.trim().length <= 30 && /^\d+(?:[.,]\d+)?$/.test(entry.amount.trim()) && /[1-9]/.test(entry.amount);
 	async function graphql(query: string, variables: Record<string, unknown> = {}) {
 		const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
@@ -160,8 +183,6 @@
 	<section class="admin-workspace">
 		<h1>Harga acuan</h1>
 		<p>Masukkan harga dalam rupiah dan satuannya. Harga ini ditampilkan sebagai acuan dan belum digunakan untuk menghitung transaksi.</p>
-		{#if error}<p class="error" role="alert">{error}</p>{/if}
-		{#if message}<p role="status">{message}</p>{/if}
 		<div class="page-panel market-panel" aria-busy={marketLoading}>
 			<div class="panel-heading"><div><h2>Data pasar</h2>
 			<p>Acuan untuk menyiapkan harga. Nilai terakhir yang berhasil diambil juga tampil di website sebagai harga pasar, terpisah dari harga yang Anda terbitkan, dan tidak tampil di TV.</p></div><button class="secondary" disabled={marketLoading} onclick={loadMarket}>Muat ulang data pasar</button></div>
@@ -207,33 +228,45 @@
 			{/if}
 		</div>
 		<div class="page-grid"><div class="page-panel"><h2>Harga yang dipublikasikan</h2>
-		{#if loading}<p>Memuat harga…</p>{:else if !currentReady}<p>Harga saat ini belum dapat dipastikan.</p>{:else if !current}<p class="empty">Belum ada harga acuan.</p>{:else}<p>Diperbarui {new Date(current.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p><ul>{#each current.entries as entry}<li>{entry.name}: Rp {entry.amount} / {entry.unit}</li>{/each}</ul>{/if}
+		{#if loading}<p>Memuat harga…</p>{:else if !currentReady}<p>Harga saat ini belum dapat dipastikan.</p>{:else if !current}<p class="empty">Belum ada harga acuan.</p>{:else}<p>Diperbarui {wib(current.published_at)}</p>{@render priceRows(current.entries)}{/if}
 		{#if !loading && !currentReady}<button class="secondary" onclick={() => { error = ''; void loadCurrent().catch(() => {}); }}>Muat ulang harga</button>{/if}
 		</div><div class="page-panel"><h2>Siapkan harga baru</h2>
 		<p>Daftar baru menggantikan seluruh daftar yang ditampilkan. Periksa setiap baris sebelum menerbitkan.</p>
+		<!-- Results and problems show here, next to the buttons that caused them. -->
+		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if message}<p class="notice" class:warn={message !== 'Harga acuan dipublikasikan.'} role="status">{message}</p>{/if}
 		{#if review}
-			<h3>Tinjau harga</h3><ul>{#each entries as entry}<li>{entry.name}: Rp {entry.amount} / {entry.unit}</li>{/each}</ul>
+			<h3>Tinjau harga</h3>
+			{#if current}<p class="review-note">Dibandingkan dengan harga yang dipublikasikan.</p>{/if}
+			{@render priceRows(entries, reviewMarks)}
+			{#if removedRows.length}<p class="review-note">Tidak ada lagi di daftar baru:</p>{@render priceRows(removedRows, removedRows.map(() => ({ label: 'Dihapus', tone: 'gone' as const })))}{/if}
 			{#if pending}<p>Hasil penerbitan sebelumnya belum dipastikan. Gunakan Coba lagi pada tab ini.</p>{/if}
 			<div class="actions"><button disabled={busy || loading || storageError || (!pending && !currentReady)} onclick={publish}>{pending ? 'Coba lagi' : 'Publikasikan harga'}</button><button class="secondary" disabled={busy || !!pending} onclick={() => review = false}>Ubah daftar</button></div>
 		{:else}
 			<form onsubmit={(event) => { event.preventDefault(); prepare(); }}>
 				{#each entries as entry, index}
-					<fieldset><legend>Harga {index + 1}</legend><label>Nama<input required maxlength="100" bind:value={entry.name} /></label><label>Satuan<input required maxlength="40" bind:value={entry.unit} placeholder="Contoh: gram" /></label><label>Harga rupiah<input required maxlength="30" inputmode="decimal" bind:value={entry.amount} aria-describedby="amount-help" /></label>{#if entries.length > 1}<button type="button" class="secondary" onclick={() => entries = entries.filter((_, i) => i !== index)}>Hapus baris {index + 1}</button>{/if}</fieldset>
+					<fieldset class="price-row"><legend>Harga {index + 1}</legend><label>Nama<input required maxlength="100" bind:value={entry.name} /></label><label>Satuan<input required maxlength="40" bind:value={entry.unit} placeholder="Contoh: gram" /></label><label>Harga rupiah<span class="money"><span aria-hidden="true">Rp</span><input required maxlength="30" inputmode="decimal" bind:value={entry.amount} aria-describedby={`amount-help amount-read-${index}`} /></span>
+						<small class="amount-read" id={`amount-read-${index}`}>{amountPattern.test(entry.amount.trim()) && /[1-9]/.test(entry.amount) ? `Terbaca: ${shown(entry.amount)}` : ''}</small></label>{#if entries.length > 1}<button type="button" class="secondary remove" aria-label={`Hapus baris ${index + 1}`} onclick={() => entries = entries.filter((_, i) => i !== index)}>Hapus</button>{/if}</fieldset>
 				{/each}
 				<p id="amount-help">Gunakan angka dan titik atau koma desimal, tanpa pemisah ribuan. Nilai tidak dibulatkan.</p>
 				{#if antamNote}<p role="status" class="market-notice">{antamNote}</p>{/if}
+				{#if market && !market.antam}<p class="hint">"Isi dari harga Antam terbaru" tersedia setelah data Antam berhasil diambil.</p>{/if}
 				<div class="actions"><button type="button" class="secondary" disabled={!market?.antam} onclick={fillFromAntam}>Isi dari harga Antam terbaru</button><button type="button" class="secondary" disabled={entries.length >= 20} onclick={() => entries = [...entries, { name: '', unit: '', amount: '' }]}>Tambah harga</button><button disabled={loading || storageError || !currentReady}>Tinjau harga</button></div>
 			</form>
 		{/if}
 		</div></div><div class="page-panel history-panel"><div class="panel-heading"><div><h2>Riwayat publikasi</h2>
 		<p>Nama penerbit mengikuti nama akun saat ini. Harga dalam riwayat adalah daftar yang diterbitkan pada waktu tersebut.</p></div><button class="secondary" disabled={historyLoading} onclick={() => loadHistory([null])}>Muat ulang riwayat</button></div>
 		{#if historyError}<p class="error" role="alert">{historyError}</p>{:else if historyLoading}<p>Memuat riwayat…</p>{:else if publications.length === 0}<p class="empty">Belum ada publikasi harga.</p>{:else}
-			<ol class="history">{#each publications as publication (publication.id)}<li><strong>{new Date(publication.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB · {publication.publisher_name}</strong><ul>{#each publication.entries as entry}<li>{entry.name}: Rp {entry.amount} / {entry.unit}</li>{/each}</ul></li>{/each}</ol>
+			<ul class="history">{#each publications as publication (publication.id)}<li><p class="history-head"><strong>{wib(publication.published_at)}, {publication.publisher_name}</strong>{#if publication.id === current?.id}<span class="live">Berlaku</span>{/if}</p>{@render priceRows(publication.entries)}</li>{/each}</ul>
 		{/if}
 		{#if historyCursors.length > 1 || historyNext}<nav class="actions" aria-label="Halaman riwayat harga"><button class="secondary" disabled={historyLoading || historyCursors.length === 1} onclick={() => loadHistory(historyCursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {historyCursors.length}</span><button class="secondary" disabled={historyLoading || !historyNext} onclick={() => historyNext && loadHistory([...historyCursors, historyNext])}>Berikutnya</button></nav>{/if}
 		</div>
 	</section>
 </main>
+
+{#snippet priceRows(list: Entry[], marks: Mark[] | null = null)}
+	<ul class="price-rows">{#each list as entry, index}<li class:gone={marks?.[index]?.tone === 'gone'}><span class="price-name">{entry.name}</span><span class="price-amount">{shown(entry.amount)} <small>per {entry.unit}</small></span>{#if marks?.[index]}<span class="mark {marks[index].tone}">{marks[index].label}</span>{/if}</li>{/each}</ul>
+{/snippet}
 
 <style>
 	:global(*) { box-sizing: border-box; }
@@ -252,26 +285,50 @@
 	button:focus-visible, input:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }
 	.actions { display: flex; flex-wrap: wrap; gap: 12px; }
-	.history { padding-left: 24px; font-variant-numeric: tabular-nums; }
-	.history > li { padding: 12px 0; border-bottom: 1px solid #e8e4d8; }
-	.history strong { color: #1a1a1a; }
+	.history { margin: 0; padding: 0; list-style: none; }
+	.history > li { padding: 14px 0; border-bottom: 1px solid #e8e4d8; }
+	.history-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 0 0 8px; }
+	.history-head strong { color: #1a1a1a; }
+	.live { padding: 2px 10px; border-radius: 99px; background: #dcefe0; color: #22543a; font-size: .75rem; font-weight: 700; }
+	.price-rows { display: grid; margin: 8px 0 0; padding: 0; list-style: none; }
+	.price-rows li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: 2px 16px; padding: 9px 0; border-top: 1px solid #eee7d9; color: #1a1a1a; }
+	.price-rows li:first-child { border-top: 0; }
+	.price-amount { font-weight: 700; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+	.price-amount small { color: #606060; font-weight: 500; }
+	.price-rows .mark { grid-column: 1 / -1; justify-self: end; padding: 2px 10px; border-radius: 99px; font-size: .75rem; font-weight: 700; background: #efe9da; color: #3f4b5a; }
+	.mark.new { background: #dfe7f4; color: #24406f; } .mark.up { background: #f6ecd0; color: #6b4e0c; } .mark.down { background: #f3e3d3; color: #6a3b12; } .mark.gone { background: #f8dada; color: #8e1e1e; }
+	.price-rows li.gone .price-name, .price-rows li.gone .price-amount { color: #8a8478; text-decoration: line-through; }
+	.review-note, .hint { margin: 8px 0 0; font-size: .875rem; }
+	.notice { padding: 12px; border: 1px solid #b9d9c2; border-radius: 8px; background: #eef7f0; color: #22543a; font-weight: 650; }
+	.notice.warn { border-color: #e2c873; background: #f6ecd0; color: #4d3808; }
+	form { container: price-form / inline-size; }
+	.money { position: relative; display: block; }
+	.money > span { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: #606060; font-weight: 600; pointer-events: none; }
+	.money input { padding-left: 40px; font-variant-numeric: tabular-nums; }
+	.amount-read { min-height: 1.2em; white-space: nowrap; color: #22543a; font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+	/* Wide forms: one line per price (name, unit, amount, remove); narrow forms keep the fields stacked. */
+	@container price-form (min-width: 560px) {
+		.price-row { grid-template-columns: minmax(0, 1.3fr) minmax(8.5rem, .9fr) minmax(0, 1.2fr) auto; align-items: start; }
+		.price-row .remove { margin-top: 28px; }
+	}
 	.error { padding: 12px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }
 
 
 	.history-panel { margin-top: 24px; }
 	.market-panel { margin-top: 24px; }
 	.market-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-	.market-card { display: grid; align-content: start; gap: 8px; min-width: 0; padding: 18px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
+	.market-card { container: market-card / inline-size; display: grid; align-content: start; gap: 8px; min-width: 0; padding: 18px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
 	.market-card h3 { margin: 0; font-size: 1rem; }
 	.market-card p { margin: 0; }
 	.market-value { font-variant-numeric: tabular-nums; }
-	.market-value strong { color: #1a1a1a; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.6rem; }
+	.market-value strong { color: #1a1a1a; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.6rem; font-variant-numeric: lining-nums tabular-nums; }
 	.market-change, .market-time, .market-note, .market-label { font-size: .875rem; }
 	.market-label { color: #1a1a1a; font-weight: 600; }
 	.market-sub { display: block; }
 	.market-facts { display: grid; gap: 4px; margin: 4px 0; font-size: .875rem; font-variant-numeric: tabular-nums; }
-	.market-facts div { display: flex; flex-wrap: wrap; gap: 4px 8px; }
-	.market-facts dt { min-width: 5.5rem; color: #1a1a1a; font-weight: 600; }
+	.market-facts div { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: 2px 8px; }
+	.market-facts dt { color: #1a1a1a; font-weight: 600; }
+	@container market-card (max-width: 360px) { .market-facts div { grid-template-columns: minmax(0, 1fr); } }
 	.market-facts dd { margin: 0; color: #606060; }
 	.market-warning { padding: 8px 10px; border-radius: 8px; background: #fbf3df; color: #6b4b06; font-size: .875rem; }
 	.market-notice { font-size: .875rem; }
