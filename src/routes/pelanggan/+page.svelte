@@ -116,10 +116,37 @@
 		} catch { staffPassword = ''; staffError = 'Koneksi belum dapat dipastikan. Periksa koneksi tablet, lalu coba lagi.'; }
 		finally { signingOut = false; }
 	}
+	// The offline screen names when the tablet last had an answer from the server.
+	const clockTime = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
+	let lastUpdate = $state('');
 	// The desk tablet always follows its desk: an idle screen picks up the next service by itself.
 	onMount(() => {
-		return watchCustomerSession<View | { review: Review }>((state) => { latest = state.view; offline = state.offline; verifying = state.verifying; reconnecting = state.reconnecting; });
+		lastUpdate = clockTime.format(new Date());
+		return watchCustomerSession<View | { review: Review }>((state) => {
+			latest = state.view; offline = state.offline; verifying = state.verifying; reconnecting = state.reconnecting;
+			if (!state.offline && !state.verifying && !state.reconnecting) lastUpdate = clockTime.format(new Date());
+		});
 	});
+	// While a question waits, the summary and items fold behind one button so the question has the screen.
+	let showContext = $state(false);
+	$effect(() => { if (!waiting) untrack(() => { showContext = false; }); });
+	// The sticky header's height, so the signing column and scrolled-to headings stop just below it.
+	let headerHeight = $state(0);
+	// A value and its unit stay on one line ("12,44 gram"); longer free text still wraps.
+	const keep = (text: string) => text.length <= 24 ? text.replace(/ /g, ' ') : text;
+	// Long texts read inside a box of limited height; a note under it asks to scroll while more text is below.
+	function readable(node: HTMLElement) {
+		const update = () => {
+			const more = node.scrollHeight - node.clientHeight > 2;
+			node.dataset.overflow = !more ? '' : node.scrollTop + node.clientHeight >= node.scrollHeight - 4 ? 'end' : 'more';
+			if (more) node.tabIndex = 0; else node.removeAttribute('tabindex');
+		};
+		const observer = new ResizeObserver(update);
+		observer.observe(node);
+		node.addEventListener('scroll', update, { passive: true });
+		update();
+		return { destroy() { observer.disconnect(); node.removeEventListener('scroll', update); } };
+	}
 	// Once the customer scrolls, the sticky header shrinks to the number, status and segments. Hysteresis (compact past
 	// 200px, full again near the top) keeps the 140px it gives back from flipping it straight back.
 	let compact = $state(false);
@@ -129,12 +156,12 @@
 <svelte:window onscroll={onScroll} />
 
 <svelte:head><title>Pelayanan pelanggan — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main class:centered>
+<main class:centered style:--header-h="{headerHeight}px">
 	<img class="watermark" src={logo} alt="" aria-hidden="true" />
 	<img class="watermark watermark-top" src={logo} alt="" aria-hidden="true" />
 	<!-- Three tiers during a service: a quiet bar (brand, desk, date), the core (number, lane, CS and what happens now)
 	     and the steps, so the customer's eye lands on the number and the status line first. -->
-	<header class:in-service={showService} class:compact={showService && compact}>
+	<header class:in-service={showService} class:compact={showService && compact} bind:clientHeight={headerHeight}>
 		<div class="bar">
 			<div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div>
 			{#if showService && view}<p class="where"><span class="desk-name">{view.desk_label}</span><span class="date">{longDate(view.service_date)}</span></p>{/if}
@@ -163,7 +190,7 @@
 					</li>
 				{/each}
 			</ol>
-			<!-- Phones: six names do not fit under the segments, so one line names the current step (the list above keeps them for screen readers). -->
+			<!-- Portrait tablets and phones: six names do not fit under the segments, so one line names the current step (the list above keeps them for screen readers). -->
 			{#if stage}<p class="stage-caption" aria-hidden="true">Tahap {stageIndex + 1} dari {stageKeys.length}: {displayStages[stage]}</p>{/if}
 		{/if}
 	</header>
@@ -174,9 +201,11 @@
 				<p role="status">Mohon tunggu sebentar, informasi pelayanan sedang diperbarui.</p>
 			</div>
 		{:else if offline}
-			<div class="notice">
+			<div class="notice state" role="alert">
+				<span class="state-icon"><QueueIcon name="wifi-off" /></span>
 				<h1>Koneksi terputus</h1>
-				<p role="alert">Informasi pelayanan belum dapat diperbarui. Tablet akan mencoba lagi dengan sendirinya; bila berlanjut, beri tahu CS.</p>
+				<p>Informasi pelayanan belum dapat diperbarui. Tablet akan mencoba lagi dengan sendirinya; bila berlanjut, beri tahu CS.</p>
+				{#if lastUpdate}<p class="state-time">Terakhir diperbarui pukul {lastUpdate} WIB</p>{/if}
 			</div>
 		{:else if view}
 			<div class="service">
@@ -185,6 +214,7 @@
 						<h2>Perlu jawaban Anda</h2>
 					{#if openConfirmation}
 						{@const confirmation = openConfirmation}
+						{@const missing = !identityChoice ? 'Pilih salah satu jawaban di atas untuk mengirim.' : identityChoice === 'correct' && !whatsappChoice ? 'Pilih Bersedia atau Tidak bersedia untuk mengirim.' : ''}
 							<article class="consent confirm">
 								<h3>Periksa data Anda</h3>
 								<p>Data ini dicatat CS untuk kunjungan hari ini. Mohon periksa sebelum melanjutkan.</p>
@@ -204,33 +234,42 @@
 											<div class="choices"><label class:chosen={whatsappChoice === 'yes'}><input type="radio" name="whatsapp" value="yes" bind:group={whatsappChoice} required />Bersedia</label><label class:chosen={whatsappChoice === 'no'}><input type="radio" name="whatsapp" value="no" bind:group={whatsappChoice} />Tidak bersedia</label></div>
 										</fieldset>
 									{:else if identityChoice === 'fix'}<p class="decision">Sampaikan bagian yang perlu diperbaiki kepada CS. Setelah diperbaiki, CS akan meminta Anda memeriksa kembali.</p>{/if}
-									<button class="send" disabled={!identityChoice || (identityChoice === 'correct' && !whatsappChoice)}>Kirim jawaban</button>
+									<button class="send" disabled={Boolean(missing)} aria-describedby={missing ? 'confirm-hint' : undefined}>Kirim jawaban</button>
+									{#if missing}<p class="why" id="confirm-hint">{missing}</p>{/if}
 								</form>
 							</article>
 					{/if}
 					{#if openConsent}
 						{@const request = openConsent}
-						<article class="consent">
-							<h3>Mohon persetujuan Anda</h3>
-							<dl>
-								<div><dt>Barang</dt><dd>{request.item_description}</dd></div>
-								<div><dt>Tindakan</dt><dd>{request.action_description}</dd></div>
-							</dl>
-							<p class="consent-text">{request.body}</p>
-							<p>Silakan diskusikan penjelasan ini dengan CS. Bila setuju, bubuhkan tanda tangan Anda lalu pilih Saya setuju.</p>
-							{#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
-							<form method="POST" action="?/decide"><input type="hidden" name="requestId" value={request.id} /><input type="hidden" name="signature" value={consentSignature} />
-								<h4 class="sign-title">Tanda tangan Anda</h4>
-								<SignaturePad id="consent-signature-{request.id}" bind:value={consentSignature} />
-								<div class="decisions"><button name="decision" value="agree" disabled={!consentSignature}>Saya setuju</button><button class="secondary" name="decision" value="decline">Saya tidak setuju</button></div>
-							</form>
+						<article class="consent split">
+							<div class="ask-read">
+								<h3>Mohon persetujuan Anda</h3>
+								<dl>
+									<div><dt>Barang</dt><dd>{request.item_description}</dd></div>
+									<div><dt>Tindakan</dt><dd>{request.action_description}</dd></div>
+								</dl>
+								<div class="consent-text reading" use:readable role="region" aria-label="Penjelasan tindakan">{request.body}</div>
+								<p class="read-more" aria-hidden="true">Gulir di dalam kotak untuk membaca seluruh penjelasan.</p>
+								<p>Silakan diskusikan penjelasan ini dengan CS. Bila setuju, bubuhkan tanda tangan Anda lalu pilih Saya setuju.</p>
+							</div>
+							<div class="ask-act">
+								{#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
+								<form method="POST" action="?/decide"><input type="hidden" name="requestId" value={request.id} /><input type="hidden" name="signature" value={consentSignature} />
+									<h4 class="sign-title">Tanda tangan Anda</h4>
+									<SignaturePad id="consent-signature-{request.id}" bind:value={consentSignature} />
+									<div class="decisions"><button name="decision" value="agree" disabled={!consentSignature} aria-describedby={consentSignature ? undefined : 'consent-hint'}>Saya setuju</button><button class="secondary" name="decision" value="decline">Saya tidak setuju</button></div>
+									{#if !consentSignature}<p class="why" id="consent-hint">Bubuhkan tanda tangan untuk mengaktifkan Saya setuju.</p>{/if}
+								</form>
+							</div>
 						</article>
 					{/if}
 					{#if openAgreement}
 						{@const agreement = openAgreement}
 						{@const sells = agreement.intent === 'customer_sells'}
-						<article class="consent agreement">
-							<h3>Persetujuan transaksi</h3>
+						{@const missing = [Boolean(agreement.declaration) && !declared && 'centang pernyataan', !signature && 'bubuhkan tanda tangan'].filter(Boolean).join(' dan ')}
+						<article class="consent agreement split">
+						<div class="ask-read">
+						<h3>Persetujuan transaksi</h3>
 							<p>{sells ? 'Anda menjual barang berikut kepada Safar.' : 'Anda membeli barang berikut dari Safar.'} Periksa rinciannya bersama CS.</p>
 							<ul class="lines">
 								{#each agreement.items as line}
@@ -241,7 +280,10 @@
 							<p class="grand"><span>{sells ? 'Total yang Safar bayarkan kepada Anda' : 'Total yang Anda bayar'}</span><strong>{rupiah(agreement.total_rupiah)}</strong></p>
 							{#if sells && agreement.payout}<p class="payout"><span>Dibayarkan ke rekening</span><strong>{agreement.payout.bank} {agreement.payout.account}</strong><span class="sub">atas nama {agreement.payout.name}</span></p>{/if}
 							<h4>Akad jual beli</h4>
-							<p class="consent-text">{agreement.akad}</p>
+							<div class="consent-text reading" use:readable role="region" aria-label="Akad jual beli">{agreement.akad}</div>
+							<p class="read-more" aria-hidden="true">Gulir di dalam kotak untuk membaca seluruh akad.</p>
+							</div>
+							<div class="ask-act">
 							{#if form?.agreementMessage}<p class="error" role="alert">{form.agreementMessage}</p>{/if}
 							<form method="POST" action="?/agree">
 								<input type="hidden" name="requestId" value={agreement.id} />
@@ -252,15 +294,23 @@
 								<h4>Tanda tangan Anda</h4>
 								<SignaturePad id="signature-{agreement.id}" bind:value={signature} />
 								<div class="decisions">
-									<button name="decision" value="agree" disabled={!signature || (Boolean(agreement.declaration) && !declared)}>Setuju dan tanda tangani</button>
+									<button name="decision" value="agree" disabled={Boolean(missing)} aria-describedby={missing ? 'agreement-hint' : undefined}>Setuju dan tanda tangani</button>
 									<button class="secondary" name="decision" value="decline">Tidak setuju</button>
 								</div>
-							</form>
-						</article>
+								{#if missing}<p class="why" id="agreement-hint">{missing[0].toUpperCase() + missing.slice(1)} untuk mengaktifkan Setuju dan tanda tangani.</p>{/if}
+								</form>
+								</div>
+								</article>
 					{/if}
 					</div>
 				{/if}
+				{#if waiting}
+					<button type="button" class="context-toggle" aria-expanded={showContext} aria-controls="service-context" onclick={() => { showContext = !showContext; }}>
+						<span>{showContext ? 'Sembunyikan ringkasan dan barang' : 'Lihat ringkasan dan barang'}</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" /></svg>
+					</button>
+				{/if}
 				<!-- Both columns open with a heading on the same line; a value not yet recorded is quiet, real data is bold. -->
+				<div class="columns" id="service-context" hidden={waiting && !showContext}>
 				<div class="side">
 				<h2 id="summary-title">Ringkasan</h2>
 				<aside class="summary" aria-labelledby="summary-title">
@@ -311,7 +361,7 @@
 												<li class="check {status}">
 													<span class="check-head"><span class="check-name">{kind[k]}</span><span class="check-status">{statusText[status]}</span></span>
 													{#if row && status !== 'active' && status !== 'none'}
-														<span class="value">{#if row.initial}{phaseText(row.initial)}{#if row.validation} <span class="arrow" aria-hidden="true">→</span> <span class="recheck">divalidasi {phaseText(row.validation)}</span>{/if}{:else}<span class="recheck">Divalidasi {phaseText(row.validation)}</span>{/if}</span>
+														<span class="value">{#if row.initial}{keep(phaseText(row.initial))}{#if row.validation} <span class="arrow" aria-hidden="true">→</span> <span class="recheck">{keep(`divalidasi ${phaseText(row.validation)}`)}</span>{/if}{:else}<span class="recheck">{keep(`Divalidasi ${phaseText(row.validation)}`)}</span>{/if}</span>
 														{#if notes(row.initial)}<span class="result">{notes(row.initial)}</span>{/if}{#if notes(row.validation)}<span class="result">Validasi: {notes(row.validation)}</span>{/if}
 													{/if}
 													{#if photo}<button type="button" class="evidence" onclick={() => openPhoto(photo.id, `${photo.label}: ${kind[k]}, ${item.description}`)}><img src="/pelanggan/foto/{photo.id}" alt="" loading="lazy" /><span>{photo.label}</span></button>{/if}
@@ -322,7 +372,7 @@
 										<dl class="results">
 											{#each inspectionComparison(item.inspections) as row (row.kind)}
 												{@const note = notes(row.initial)}{@const recheck = notes(row.validation)}
-												<div><dt>{kind[row.kind]}</dt><dd><span class="value">{#if row.initial}{phaseText(row.initial)}{#if row.validation} <span class="arrow" aria-hidden="true">→</span> <span class="recheck">divalidasi {phaseText(row.validation)}</span>{/if}{:else}<span class="recheck">Divalidasi {phaseText(row.validation)}</span>{/if}</span>{#if note}<span class="result">{note}</span>{/if}{#if recheck}<span class="result">Validasi: {recheck}</span>{/if}</dd></div>
+												<div><dt>{kind[row.kind]}</dt><dd><span class="value">{#if row.initial}{keep(phaseText(row.initial))}{#if row.validation} <span class="arrow" aria-hidden="true">→</span> <span class="recheck">{keep(`divalidasi ${phaseText(row.validation)}`)}</span>{/if}{:else}<span class="recheck">{keep(`Divalidasi ${phaseText(row.validation)}`)}</span>{/if}</span>{#if note}<span class="result">{note}</span>{/if}{#if recheck}<span class="result">Validasi: {recheck}</span>{/if}</dd></div>
 											{/each}
 										</dl>
 									{/if}
@@ -330,9 +380,10 @@
 							{/each}
 						</ul>
 					{/if}
-				</div>
-			</div>
-		{:else if review?.reviewed}
+					</div>
+					</div>
+					</div>
+					{:else if review?.reviewed}
 			<div class="notice">
 				<h1>Terima kasih</h1>
 				<p role="status">Penilaian Anda sudah kami terima. Terima kasih telah berkunjung ke Safar Gold.</p>
@@ -354,9 +405,10 @@
 					<label class="comment-label" for="review-comment">Komentar (tidak wajib)</label>
 					<textarea id="review-comment" name="comment" rows="3" maxlength="500" bind:value={comment}></textarea>
 					<div class="decisions">
-						<button disabled={!rating}>Kirim penilaian</button>
-						<button class="secondary" name="skip" value="yes" formnovalidate>Lewati</button>
-					</div>
+						<button disabled={!rating} aria-describedby={rating ? undefined : 'rating-hint'}>Kirim penilaian</button>
+							<button class="secondary" name="skip" value="yes" formnovalidate>Lewati</button>
+						</div>
+						{#if !rating}<p class="why" id="rating-hint">Pilih nilai 1 sampai 5 untuk mengirim penilaian.</p>{/if}
 				</form>
 			</article>
 		{:else if data.desk}
@@ -425,6 +477,11 @@
 	p { margin: 0; color: #475467; font-size: 1.1rem; line-height: 1.55; }
 	.notice { display: grid; gap: 18px; justify-items: center; max-width: 760px; text-align: center; }
 	.notice p { font-size: clamp(1.1rem, 1.8vw, 1.4rem); max-width: 40ch; text-wrap: balance; }
+	.notice.state { gap: 14px; }
+	.notice.state h1 { font-size: clamp(1.9rem, 3.4vw, 2.6rem); }
+	.state-icon { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: #f3eee3; color: #9b7110; }
+	.state-icon :global(svg) { width: 34px; height: 34px; }
+	.notice p.state-time { color: #5b6472; font-size: 1rem; font-variant-numeric: tabular-nums; }
 	.idle .desk { padding: 10px 28px; border: 1px solid #c7a65d; border-radius: 999px; background: #fffcf6; color: #202b3a; font-size: clamp(1.2rem, 2.2vw, 1.7rem); font-weight: 700; }
 
 	.consent { margin-bottom: clamp(24px, 3vw, 36px); padding: clamp(22px, 3vw, 32px); border: 1px solid #c7a65d; border-radius: 16px; background: #fffcf6; box-shadow: 0 10px 28px rgb(32 43 58 / .1); animation: arrive .6s cubic-bezier(.16, 1, .3, 1); }
@@ -580,7 +637,31 @@
 
 	@keyframes arrive { from { transform: translateY(10px); box-shadow: 0 0 0 rgb(32 43 58 / 0); } }
 	@media (prefers-reduced-motion: reduce) { .consent { animation: none; } }
-	@media (min-width: 1000px) { .service { grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); } }
+	.columns { display: grid; gap: clamp(20px, 3vw, 28px); } .columns[hidden] { display: none; }
+	@media (min-width: 1000px) { .columns { grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); } }
+	/* While a question waits, one quiet full-width button opens the summary and the items below it. */
+	button.context-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 60px; padding: 12px 20px; border: 1px solid #e3dccd; border-radius: 14px; background: #fffcf6; color: #202b3a; font-size: 1.1rem; }
+	button.context-toggle:hover { background: #f3eee3; }
+	.context-toggle svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s ease; }
+	.context-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
+	/* Long texts read in a box of limited height so the signature and the decision stay close. */
+	.reading { max-width: none; max-height: min(16em, 34dvh); overflow-y: auto; overscroll-behavior: contain; margin-bottom: 0; padding: 14px 16px; border: 1px solid #e3dccd; border-radius: 12px; background: #fff; }
+	.reading:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; }
+	.reading + .read-more { display: none; margin: 6px 0 0; color: #5b430f; font-size: 1rem; font-weight: 600; }
+	.reading:global([data-overflow='more']) + .read-more { display: block; }
+	.split .ask-read > p:last-child { margin-top: 16px; }
+	/* Why a button is still unavailable, under it; it goes once the answer is complete. */
+	.why { margin-top: 10px; color: #5b430f; font-size: 1rem; font-weight: 600; }
+	/* Landscape tablets: what to read on the left, the signature and the decision on the right, held in view. */
+	@media (min-width: 1000px) {
+		.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 460px); align-items: start; gap: 24px clamp(28px, 3vw, 40px); }
+		.split .ask-act { position: sticky; top: calc(var(--header-h, 0px) + 16px); }
+		.split .ask-act form { margin-top: 0; }
+		.split .ask-act .sign-title, .split .ask-act h4:first-of-type { margin-top: 0; }
+		.split .ask-act .declare { margin: 0 0 16px; }
+		.split .reading { max-height: min(18em, 40dvh); }
+	}
+	@media (prefers-reduced-motion: reduce) { .context-toggle svg { transition: none; } }
 	.stage-caption { display: none; }
 	/* Section headings stop below the compact sticky header when scrolled to. */
 	section h2 { scroll-margin-top: 150px; }
@@ -593,10 +674,24 @@
 		header.in-service.compact .stages { padding: 10px 0 12px; }
 		header.in-service.compact .stage-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 	}
+	/* Short landscape screens (800px tall and less): the same three tiers, tighter, so a question keeps most of the screen. */
+	@media (min-width: 761px) and (max-height: 820px) {
+		header.in-service { padding-top: 4px; }
+		header.in-service .brand img { width: 32px; height: 32px; } header.in-service .brand strong { font-size: 1.25rem; }
+		header.in-service .staff-button { min-height: 40px; }
+		.status { margin-top: 4px; padding: 8px 0; }
+		.number { font-size: 2rem; }
+		.now.ask { padding: 8px 16px; }
+		.now-title { font-size: 1.25rem; } .now-detail { font-size: 1rem; }
+		.stages { padding: 10px 0 12px; } .stages li { gap: 6px; }
+		.stage-now { display: none; }
+	}
+	@media (min-width: 761px) and (max-height: 640px) { .now-detail, .where .date { display: none; } }
 	/* Narrower tablets: the bold champagne name already marks the current step, so its note would only wrap. */
 	@media (max-width: 1000px) { .stage-now { display: none; } }
-	/* Phones: the segments stay, the names move into one caption line naming the current step. */
-	@media (max-width: 520px) {
+	/* Portrait tablets and phones: six names would wrap under the segments, so the segments stay and the names move
+	   into one caption line naming the current step. */
+	@media (max-width: 900px) {
 		.stages { gap: 6px; padding: 14px 0; }
 		.stage-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 		.stage-now { display: none; }

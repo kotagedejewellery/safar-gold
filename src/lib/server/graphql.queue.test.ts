@@ -133,6 +133,13 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		const searchVars = { date: issued.service_date, lane: 'lm', number: issued.number };
 		for (const cookie of ['', first, finance]) expect((await graphql(search, searchVars, cookie)).errors).toBeDefined();
 		expect((await graphql(search, searchVars, admin)).data.adminTransferSession).toEqual({ ticket_id: ticketId, owner_id: a!.user.id, intake_version: 1 });
+		// The recipient list holds active CS accounts only, for admins only.
+		const recipients = '{ adminTransferRecipients { id name email } }';
+		for (const cookie of ['', first, finance]) expect((await graphql(recipients, {}, cookie)).errors).toBeDefined();
+		const recipientIds = (await graphql(recipients, {}, admin)).data.adminTransferRecipients.map((recipient: { id: string }) => recipient.id);
+		expect(recipientIds).toEqual(expect.arrayContaining([a!.user.id, b!.user.id]));
+		expect(recipientIds).not.toContain(financeUser!.user.id);
+		expect(recipientIds).not.toContain(disabledUser!.user.id);
 		expect((await graphql(mutation, { ...vars, id: randomUUID(), newOwnerId: financeUser!.user.id }, admin)).errors).toBeDefined();
 		expect((await graphql(mutation, { ...vars, id: randomUUID(), newOwnerId: disabledUser!.user.id }, admin)).errors).toBeDefined();
 		const resolve = 'mutation($id: ID!, $ticketId: ID!, $previousOwnerId: ID!, $newOwnerId: ID!, $expectedVersion: Int!) { resolveSessionTransfer(id: $id, ticketId: $ticketId, previousOwnerId: $previousOwnerId, newOwnerId: $newOwnerId, expectedVersion: $expectedVersion) }';
@@ -219,7 +226,8 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		const display = await publicQueueDisplay(authPool);
 		// Which call is latest depends on tests running in parallel; queue-display.test.ts checks that in isolation.
 		expect(display.some((row) => row.lane === 'lm' && row.status === 'called')).toBe(true);
-		for (const row of display) expect(Object.keys(row).sort()).toEqual(row.status === 'called' && 'desk' in row ? ['desk', 'lane', 'number', 'status'] : ['lane', 'number', 'status']);
+		// A called row may add its desk and its recall count; nothing else is public.
+		for (const row of display) expect(Object.keys(row).sort()).toEqual([...(row.status === 'called' && 'desk' in row ? ['desk'] : []), 'lane', 'number', ...(row.status === 'called' && 'recalls' in row ? ['recalls'] : []), 'status']);
 		for (const lane of ['lm', 'perhiasan']) {
 			expect(display.filter((row) => row.lane === lane && row.status === 'called').length).toBeLessThanOrEqual(1);
 			expect(display.filter((row) => row.lane === lane && row.status === 'waiting').length).toBeLessThanOrEqual(5);
@@ -408,6 +416,22 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		const absenceAccess = async (cookie: string) => (await graphql(accessQuery, {}, cookie)).data.todayTicketPage.tickets.find((entry: { id: string }) => entry.id === ticketId).can_change_absence;
 		expect(await absenceAccess(owner)).toBe(true);
 		expect(await absenceAccess(other)).toBe(false);
+		// The Antrean list says how often and how long ago a number not yet started was called, and marks the next number per lane.
+		const progressQuery = '{ todayTicketPage { tickets { id lane status session_started recall_count called_seconds_ago is_next } } }';
+		const progress = async () => (await graphql(progressQuery, {}, owner)).data.todayTicketPage.tickets;
+		let listed = (await progress()).find((entry: { id: string }) => entry.id === ticketId);
+		expect(listed).toMatchObject({ session_started: false, recall_count: 0, is_next: false });
+		expect(listed.called_seconds_ago).toBeGreaterThanOrEqual(0);
+		expect(listed.called_seconds_ago).toBeLessThan(60);
+		await recallTicket(authPool, ticketId, randomUUID(), actor!.user.id);
+		listed = (await progress()).find((entry: { id: string }) => entry.id === ticketId);
+		expect(listed.recall_count).toBe(1);
+		const page = await progress();
+		for (const lane of ['lm', 'perhiasan']) {
+			const next = page.filter((entry: { lane: string; is_next: boolean }) => entry.lane === lane && entry.is_next);
+			expect(next.length).toBeLessThanOrEqual(1);
+			expect(next.every((entry: { status: string }) => entry.status === 'waiting')).toBe(true);
+		}
 		const vars = { ticketId, requestId: randomUUID(), action: 'absent' };
 		for (const cookie of ['', other, finance]) expect((await graphql(mutation, vars, cookie)).errors).toBeDefined();
 		const results = await Promise.all([graphql(mutation, vars, owner), graphql(mutation, vars, owner)]);
@@ -431,6 +455,7 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		const row = (await authPool.query('SELECT t.status, EXISTS(SELECT 1 FROM service_sessions s WHERE s.ticket_id = t.id) AS has_session FROM queue_tickets t WHERE t.id = $1', [ticketId])).rows[0];
 		expect((row.status === 'called' && row.has_session) || (row.status === 'absent' && !row.has_session)).toBe(true);
 		expect(await absenceAccess(owner)).toBe(!row.has_session);
+		if (row.has_session) expect((await progress()).find((entry: { id: string }) => entry.id === ticketId)).toMatchObject({ session_started: true, recall_count: null, called_seconds_ago: null });
 	}, 30000);
 	it('cancels and restores waiting tickets safely against concurrent calls', async () => {
 		const cs = await signIn('cs');

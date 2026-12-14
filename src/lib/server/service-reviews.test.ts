@@ -95,8 +95,18 @@ describe.skipIf(!local)('service reviews', () => {
 
 			// The recap: per CS and the latest scored reviews; admins only.
 			const recap = await serviceReviewRecap(authPool);
-			expect(recap.people.find((person) => person.id === cs)).toMatchObject({ recent_count: 1, recent_average: '4.0', total_count: 1, total_average: '4.0', skipped_count: 0, low_count: 0 });
-			expect(recap.people.find((person) => person.id === otherCs)).toMatchObject({ recent_count: 0, recent_average: null, total_count: 0, skipped_count: 1 });
+			expect(recap.people.find((person) => person.id === cs)).toMatchObject({ recent_count: 1, recent_average: '4.0', total_count: 1, total_average: '4.0', skipped_count: 0, low_count: 0, spread: [0, 0, 0, 1, 0] });
+			expect(recap.people.find((person) => person.id === otherCs)).toMatchObject({ recent_count: 0, recent_average: null, total_count: 0, skipped_count: 1, spread: [0, 0, 0, 0, 0] });
+			// Completed services in the last 30 days count towards the response rate, reviewed or not.
+			const completedBy = async (id: string) => (await authPool.query("SELECT count(*)::int AS n FROM service_sessions WHERE completed_by = $1 AND completed_at > now() - interval '30 days'", [id])).rows[0].n;
+			expect(recap.people.find((person) => person.id === cs)!.completed_count).toBe(await completedBy(cs));
+			expect(recap.people.find((person) => person.id === otherCs)!.completed_count).toBe(await completedBy(otherCs));
+			expect(recap.people.find((person) => person.id === cs)!.completed_count).toBeGreaterThanOrEqual(1);
+			// A score older than 30 days stays in the overall figures only, and a low one no longer counts as recent.
+			await authPool.query("UPDATE service_reviews SET rating = 1, created_at = now() - interval '31 days' WHERE ticket_id = $1", [tickets[0]]);
+			const older = (await serviceReviewRecap(authPool)).people.find((person) => person.id === cs);
+			expect(older).toMatchObject({ recent_count: 0, recent_average: null, total_count: 1, total_average: '1.0', low_count: 0, spread: [0, 0, 0, 0, 0] });
+			await authPool.query("UPDATE service_reviews SET rating = 4, created_at = now() - interval '3 minutes' WHERE ticket_id = $1", [tickets[0]]);
 			expect(recap.latest.find((entry) => entry.ticket_id === tickets[0])).toMatchObject({ cs_name: 'Penilaian cs 0', rating: 4, comment: 'Ramah dan jelas.' });
 			expect(recap.latest.some((entry) => entry.ticket_id === tickets[1])).toBe(false);
 			const page = (cookie: string) => recapLoad({ request: new Request('http://localhost/admin/penilaian-cs', { headers: { cookie } }), setHeaders: () => {} } as any);

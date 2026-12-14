@@ -1,0 +1,16 @@
+// A called customer who has not come: after REMIND_SECONDS the CS is reminded to recall the number, and after
+// ABSENT_AFTER_RECALLS recalls the number may be marked absent. Nothing happens by itself.
+export const REMIND_SECONDS = 120;
+export const ABSENT_AFTER_RECALLS = 2;
+
+/** Seconds since the last call or recall: the server's count at load time plus the time since that load. */
+export function waitedSeconds(calledSecondsAgo: number | null | undefined, loadedAt: number, now: number) {
+	return calledSecondsAgo == null ? null : calledSecondsAgo + Math.max(0, Math.floor((now - loadedAt) / 1000));
+}
+
+/** "Dipanggil 3×, terakhir 2 menit lalu" for a number called once and recalled twice; from an hour on, in hours. */
+export function callSummary(recallCount: number | null | undefined, seconds: number | null) {
+	const times = 1 + (recallCount ?? 0);
+	const ago = seconds === null ? '' : seconds < 60 ? ', baru saja' : seconds < 3600 ? `, terakhir ${Math.floor(seconds / 60)} menit lalu` : `, terakhir ${Math.floor(seconds / 3600)} jam lalu`;
+	return `Dipanggil ${times}×${ago}`;
+}

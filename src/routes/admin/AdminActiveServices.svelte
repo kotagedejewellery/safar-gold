@@ -7,7 +7,8 @@
 	// Store-wide services in progress: the CS desk's "Pelayanan aktif" for every CS, without customer identity.
 	type Lane = 'lm' | 'perhiasan';
 	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; cs_name: string | null; session_started: boolean; desk_label: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; since: string | null };
-	let { onTransfer }: { onTransfer: (request: { date: string; lane: Lane; number: number }) => void } = $props();
+	// Pengalihan sesi shows the list without device status and asks for a refresh after a transfer.
+	let { onTransfer, devices = true, refresh = 0 }: { onTransfer: (request: { date: string; lane: Lane; number: number }) => void; devices?: boolean; refresh?: number } = $props();
 	let services = $state<Service[]>([]), truncated = $state(false), loading = $state(true), error = $state(false), refreshing = false;
 	let now = $state(Date.now()), showAll = $state(false);
 	const preview = 6;
@@ -39,6 +40,7 @@
 		document.addEventListener('visibilitychange', refresh);
 		return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
 	});
+	$effect(() => { if (refresh) void load(true); });
 </script>
 
 <section class="running" aria-labelledby="running-title">
@@ -69,7 +71,7 @@
 		{#if services.length > preview}<button class="secondary toggle" aria-expanded={showAll} onclick={() => showAll = !showAll}>{showAll ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${services.length}${truncated ? '+' : ''})`}</button>{/if}
 		{#if showAll && truncated}<p class="more">Menampilkan 50 pelayanan terbaru.</p>{/if}
 	{/if}
-	<DeviceStatus admin />
+	{#if devices}<DeviceStatus admin />{/if}
 </section>
 
 <style>

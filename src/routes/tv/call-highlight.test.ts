@@ -16,6 +16,15 @@ describe('TV call highlight', () => {
 		expect(detectNewCalls(seen, { lm: 6, perhiasan: 2 }, day).lanes).toEqual([]);
 	});
 
+	it('highlights each recall of the number already shown, but not the same recall twice', () => {
+		let seen = detectNewCalls(null, { lm: 5 }, day).seen;
+		let step = detectNewCalls(seen, { lm: '5#1' }, day);
+		expect(step.lanes).toEqual(['lm']); seen = step.seen;
+		expect(detectNewCalls(seen, { lm: '5#1' }, day).lanes).toEqual([]);
+		step = detectNewCalls(seen, { lm: '5#2' }, day);
+		expect(step.lanes).toEqual(['lm']);
+	});
+
 	it('does not highlight an older number that reappears after the latest call is marked absent', () => {
 		let seen = detectNewCalls(null, { lm: 5 }, day).seen;
 		seen = detectNewCalls(seen, { lm: 6 }, day).seen;

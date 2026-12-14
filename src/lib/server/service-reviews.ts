@@ -54,18 +54,34 @@ export async function submitServiceReview(pool: Pool, token: string, ticketId: s
 	finally { client.release(); }
 }
 
-// The admin recap: per CS over the last 30 days and overall, and the latest reviews with a score.
+// The admin recap: per CS over the last 30 days (scores, their spread from 1 to 5, low scores, skips, and the completed
+// services that could have been reviewed) and overall, and the latest reviews with a score. A CS appears once they have
+// a review or a service completed in the last 30 days.
 export async function serviceReviewRecap(pool: Pool) {
 	const [people, latest] = await Promise.all([
 		pool.query(
-			`SELECT u.id, u.name,
-			 count(r.rating) FILTER (WHERE r.created_at > now() - interval '30 days')::int AS recent_count,
-			 round(avg(r.rating) FILTER (WHERE r.created_at > now() - interval '30 days'), 1)::text AS recent_average,
-			 count(r.rating)::int AS total_count, round(avg(r.rating), 1)::text AS total_average,
-			 count(*) FILTER (WHERE r.rating IS NULL)::int AS skipped_count,
-			 count(*) FILTER (WHERE r.rating <= 2)::int AS low_count
-			 FROM service_reviews r JOIN "user" u ON u.id = r.cs_id
-			 GROUP BY u.id, u.name ORDER BY lower(u.name), u.id`
+			`WITH reviews AS (
+			   SELECT cs_id, rating, comment, created_at > now() - interval '30 days' AS recent FROM service_reviews
+			 ), per_cs AS (
+			   SELECT cs_id,
+			   count(rating) FILTER (WHERE recent)::int AS recent_count,
+			   round(avg(rating) FILTER (WHERE recent), 1)::text AS recent_average,
+			   count(rating)::int AS total_count, round(avg(rating), 1)::text AS total_average,
+			   count(*) FILTER (WHERE recent AND rating IS NULL)::int AS skipped_count,
+			   count(*) FILTER (WHERE recent AND rating <= 2)::int AS low_count,
+			   ARRAY[count(*) FILTER (WHERE recent AND rating = 1), count(*) FILTER (WHERE recent AND rating = 2), count(*) FILTER (WHERE recent AND rating = 3),
+			     count(*) FILTER (WHERE recent AND rating = 4), count(*) FILTER (WHERE recent AND rating = 5)]::int[] AS spread
+			   FROM reviews GROUP BY cs_id
+			 ), completed AS (
+			   SELECT completed_by AS cs_id, count(*)::int AS completed_count FROM service_sessions
+			   WHERE completed_at > now() - interval '30 days' AND completed_by IS NOT NULL GROUP BY completed_by
+			 )
+			 SELECT u.id, u.name, COALESCE(r.recent_count, 0) AS recent_count, r.recent_average, COALESCE(r.total_count, 0) AS total_count, r.total_average,
+			 COALESCE(r.skipped_count, 0) AS skipped_count, COALESCE(r.low_count, 0) AS low_count, COALESCE(r.spread, ARRAY[0, 0, 0, 0, 0]::int[]) AS spread,
+			 COALESCE(c.completed_count, 0) AS completed_count
+			 FROM (SELECT cs_id FROM per_cs UNION SELECT cs_id FROM completed) ids JOIN "user" u ON u.id = ids.cs_id
+			 LEFT JOIN per_cs r ON r.cs_id = ids.cs_id LEFT JOIN completed c ON c.cs_id = ids.cs_id
+			 ORDER BY lower(u.name), u.id`
 		),
 		pool.query(
 			`SELECT r.ticket_id, t.lane, t.number, u.name AS cs_name, r.rating, r.comment, r.created_at::text AS created_at
@@ -74,7 +90,7 @@ export async function serviceReviewRecap(pool: Pool) {
 		)
 	]);
 	return {
-		people: people.rows as { id: string; name: string; recent_count: number; recent_average: string | null; total_count: number; total_average: string | null; skipped_count: number; low_count: number }[],
+		people: people.rows as { id: string; name: string; recent_count: number; recent_average: string | null; total_count: number; total_average: string | null; skipped_count: number; low_count: number; spread: number[]; completed_count: number }[],
 		latest: latest.rows as { ticket_id: string; lane: string; number: number; cs_name: string; rating: number; comment: string | null; created_at: string }[]
 	};
 }

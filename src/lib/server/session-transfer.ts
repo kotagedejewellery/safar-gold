@@ -14,6 +14,12 @@ export async function findTransferRecipient(pool: Pool, email: string) {
 	return result.rows[0] ?? null;
 }
 
+/** Active CS accounts an admin can hand a session to, by name. */
+export async function listTransferRecipients(pool: Pool) {
+	const result = await pool.query('SELECT id, name, email FROM "user" WHERE role = $1 AND COALESCE(banned, false) = false ORDER BY name, email LIMIT 200', ['cs']);
+	return result.rows;
+}
+
 export async function transferHistory(pool: Pool, ticketId: string) {
 	if (!uuid.test(ticketId)) throw new Error('Invalid session');
 	const result = await pool.query('SELECT e.id, e.created_at::text AS created_at, a.name AS actor_name, p.name AS previous_owner_name, n.name AS new_owner_name FROM session_transfer_events e JOIN "user" a ON a.id = e.actor_id JOIN "user" p ON p.id = e.previous_owner_id JOIN "user" n ON n.id = e.new_owner_id WHERE e.ticket_id = $1 ORDER BY e.created_at DESC, e.id DESC LIMIT 100', [ticketId]);

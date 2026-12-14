@@ -121,13 +121,15 @@ export async function publicQueueDisplay(pool: Pool) {
 		 LEFT JOIN LATERAL (SELECT called_at FROM queue_recall_events WHERE ticket_id = t.id ORDER BY called_at DESC LIMIT 1) r ON true
 		 WHERE t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
 		 ) SELECT lane, number, status,
-		 CASE WHEN status = 'called' THEN ${announcedDesk('ranked.id')} END AS desk
+		 CASE WHEN status = 'called' THEN ${announcedDesk('ranked.id')} END AS desk,
+		 CASE WHEN status = 'called' THEN (SELECT count(*) FROM queue_recall_events WHERE ticket_id = ranked.id)::int ELSE 0 END AS recalls
 		 FROM ranked
 		 WHERE (status = 'called' AND position = 1) OR (status = 'waiting' AND position <= 5)
 		 ORDER BY lane, status, position`
 	);
 	// Only the active desk of the last called number is public; other rows keep the lane/number/status shape.
-	return result.rows.map(({ desk, ...row }) => (desk ? { ...row, desk } : row));
+	// A recalled number carries how often it was recalled, so the TV can mark each recall as a fresh call.
+	return result.rows.map(({ desk, recalls, ...row }) => ({ ...row, ...(desk ? { desk } : {}), ...(recalls > 0 ? { recalls } : {}) }));
 }
 
 export async function publicQueueAudio(pool: Pool, after: string | null) {
@@ -136,10 +138,11 @@ export async function publicQueueAudio(pool: Pool, after: string | null) {
 		const result = await pool.query('SELECT COALESCE(max(id), 0)::text AS cursor FROM queue_audio_events');
 		return { cursor: result.rows[0].cursor, calls: [] };
 	}
-	const result = await pool.query(`SELECT id::text AS id, lane, number, desk_label FROM queue_audio_events
+	const result = await pool.query(`SELECT id::text AS id, lane, number, desk_label, recall FROM queue_audio_events
 		WHERE id > $1::bigint AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date ORDER BY queue_audio_events.id LIMIT 20`, [after]);
 	// Calls and recalls name the desk they send the customer to, when known; without one the TV says "petugas".
-	const calls = result.rows.map(({ desk_label, ...call }) => (desk_label ? { ...call, desk: desk_label } : call));
+	// A recall is marked so the TV opens it with "Panggilan ulang".
+	const calls = result.rows.map(({ desk_label, recall, ...call }) => ({ ...call, ...(desk_label ? { desk: desk_label } : {}), ...(recall ? { recall: true } : {}) }));
 	return { cursor: result.rows.at(-1)?.id ?? after, calls };
 }
 
@@ -166,8 +169,8 @@ export async function recallTicket(pool: Pool, ticketId: string, requestId: stri
 		if (!result.rows.length) throw new Error('Ticket unavailable or request identifier already used');
 		if (inserted.rowCount) {
 			await client.query("SELECT pg_advisory_xact_lock(hashtextextended('safar-queue-audio', 0))");
-			await client.query(`INSERT INTO queue_audio_events (ticket_id, service_date, lane, number, desk_label)
-				SELECT id, service_date, lane, number, ${announcedDesk('queue_tickets.id')} FROM queue_tickets WHERE id = $1`, [ticketId]);
+			await client.query(`INSERT INTO queue_audio_events (ticket_id, service_date, lane, number, desk_label, recall)
+				SELECT id, service_date, lane, number, ${announcedDesk('queue_tickets.id')}, true FROM queue_tickets WHERE id = $1`, [ticketId]);
 		}
 		await client.query('COMMIT');
 		return result.rows[0];
@@ -242,7 +245,17 @@ export async function listTodayTicketPage(pool: Pool, after: string | null, acto
 		 EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id AND completed_at IS NOT NULL) AS service_completed,
 		 COALESCE(called_by = $2, false) AS can_open_service,
 		 (COALESCE(called_by = $2, false) AND NOT EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id)) AS can_change_absence,
-		 COALESCE((SELECT owner_id = $2 FROM service_sessions WHERE ticket_id = queue_tickets.id), called_by = $2, false) AS can_start_service FROM queue_tickets
+		 COALESCE((SELECT owner_id = $2 FROM service_sessions WHERE ticket_id = queue_tickets.id), called_by = $2, false) AS can_start_service,
+		 EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id) AS session_started,
+		 -- A called number not yet started: how often it was recalled and seconds since its last call or recall (database clock).
+		 CASE WHEN status = 'called' AND NOT EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id)
+		   THEN (SELECT count(*) FROM queue_recall_events r WHERE r.ticket_id = queue_tickets.id)::int END AS recall_count,
+		 CASE WHEN status = 'called' AND NOT EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id)
+		   THEN floor(extract(epoch FROM now() - greatest((SELECT max(e.called_at) FROM queue_call_events e WHERE e.ticket_id = queue_tickets.id),
+		     (SELECT max(r.called_at) FROM queue_recall_events r WHERE r.ticket_id = queue_tickets.id))))::int END AS called_seconds_ago,
+		 -- The lowest waiting number of its lane today, the one "Panggil berikutnya" on the dashboard calls.
+		 (status = 'waiting' AND number = (SELECT min(w.number) FROM queue_tickets w WHERE w.lane = queue_tickets.lane AND w.status = 'waiting'
+		   AND w.service_date = queue_tickets.service_date)) AS is_next FROM queue_tickets
 		 WHERE service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
 		 AND ($1::uuid IS NULL OR (created_at, id) < (
 			SELECT created_at, id FROM queue_tickets WHERE id = $1 AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
@@ -306,7 +319,13 @@ export async function myQueueDesk(pool: Pool, actorId: string) {
 		 -- Where a called number not yet started was sent (as on the TV), so the CS can tell after a reload.
 		 CASE WHEN s.ticket_id IS NULL THEN ${announcedDesk('t.id')} END AS called_desk,
 		 COALESCE(p.device_hash IS NOT NULL AND p.device_expires_at > now(), false) AS tablet_connected,
-		 s.service_stage, ${agreedSql('s')} AS agreed, (s.customer_name IS NOT NULL AND s.customer_phone IS NOT NULL) AS identity_complete
+		 s.service_stage, ${agreedSql('s')} AS agreed, (s.customer_name IS NOT NULL AND s.customer_phone IS NOT NULL) AS identity_complete,
+		 -- For a number not yet started: how many times it was recalled and seconds since the last call or recall,
+		 -- counted by the database clock so a CS computer with a wrong clock still shows the right wait.
+		 CASE WHEN s.ticket_id IS NULL THEN (SELECT count(*) FROM queue_recall_events r WHERE r.ticket_id = t.id)::int END AS recall_count,
+		 CASE WHEN s.ticket_id IS NULL THEN floor(extract(epoch FROM now() - greatest(
+		   (SELECT max(e.called_at) FROM queue_call_events e WHERE e.ticket_id = t.id),
+		   (SELECT max(r.called_at) FROM queue_recall_events r WHERE r.ticket_id = t.id))))::int END AS called_seconds_ago
 		 FROM queue_tickets t
 		 LEFT JOIN service_sessions s ON s.ticket_id = t.id
 		 LEFT JOIN service_desk_assignments d ON d.ticket_id = t.id AND ${placedToday('d')}
@@ -317,7 +336,13 @@ export async function myQueueDesk(pool: Pool, actorId: string) {
 		 -- Most recent activity first (session start, else the call), so a just-called number is never cut off.
 		 ORDER BY COALESCE(s.started_at, (SELECT max(e.called_at) FROM queue_call_events e WHERE e.ticket_id = t.id)) DESC NULLS LAST, t.id LIMIT 20`, [actorId]
 	);
-	return { lanes: lanes.rows, active: active.rows };
+	// Numbers this CS marked absent today, latest first, so one can be restored when the customer turns up.
+	const absent = await pool.query(
+		`SELECT t.id AS ticket_id, t.lane, t.number FROM queue_tickets t
+		 WHERE t.called_by = $1 AND t.status = 'absent' AND t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+		 ORDER BY (SELECT max(a.created_at) FROM queue_absence_events a WHERE a.ticket_id = t.id) DESC NULLS LAST, t.id LIMIT 5`, [actorId]
+	);
+	return { lanes: lanes.rows, active: active.rows, absent: absent.rows };
 }
 
 // Store-wide view of services in progress for admins: same rules as a CS's active services, across all CS,

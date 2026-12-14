@@ -6,7 +6,9 @@
 	import { formatAmount } from './price-format';
 	import { detectNewCalls, serviceDay, type SeenCalls } from './call-highlight';
 	import logo from '#lib/assets/safar-logo.webp';
-	type Ticket = { lane: 'lm' | 'perhiasan'; number: number; status: 'waiting' | 'called'; desk?: string };
+	type Ticket = { lane: 'lm' | 'perhiasan'; number: number; status: 'waiting' | 'called'; desk?: string; recalls?: number };
+	// Each recall is its own call on screen: the number with its recall count.
+	const callKey = (ticket: Ticket) => ticket.recalls ? `${ticket.number}#${ticket.recalls}` : ticket.number;
 	const HIGHLIGHT_MS = 8000;
 	let tickets = $state<Ticket[]>([]);
 	let fresh = $state<Record<string, boolean>>({});
@@ -48,7 +50,7 @@
 		let seenCalls: SeenCalls | null = null;
 		const highlightTimers: Record<string, ReturnType<typeof setTimeout>> = {};
 		function markNewCalls(next: Ticket[]) {
-			const called = Object.fromEntries(lanes.map((lane) => [lane.id, next.find((ticket) => ticket.lane === lane.id && ticket.status === 'called')?.number]));
+			const called = Object.fromEntries(lanes.map((lane) => { const ticket = next.find((entry) => entry.lane === lane.id && entry.status === 'called'); return [lane.id, ticket ? callKey(ticket) : undefined]; }));
 			const result = detectNewCalls(seenCalls, called, serviceDay());
 			seenCalls = result.seen;
 			for (const lane of result.lanes) {
@@ -106,7 +108,7 @@
 					{@const waiting = tickets.filter((ticket) => ticket.lane === lane.id && ticket.status === 'waiting')}
 					<section class="lane lane-{lane.id}" class:fresh={!!called && fresh[lane.id]} aria-label={lane.name}>
 						<h1><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{#if lane.id === 'lm'}<path d="M7.5 11 9 6h6l1.5 5Zm-5 7L4 13h6l1.5 5Zm10 0 1.5-5h6l1.5 5Z" />{:else}<circle cx="12" cy="15" r="6" /><path d="M9 5.5 10.5 3h3L15 5.5 12 9Z" />{/if}</svg>{lane.name}<span class="prefix" aria-hidden="true">{lane.prefix}</span></h1>
-						<div class="call">{#if called}<p class="label">{fresh[lane.id] ? 'Panggilan baru' : 'Panggilan terakhir'}</p>{#key called.number}<p class="number">{format(lane.prefix, called.number)}</p>{/key}{#if called.desk}<p class="desk" style:--desk-len={called.desk.length}><span>Silakan menuju</span> <strong>{called.desk}</strong></p>{/if}{:else}<p class="number empty"><QueueIcon name="clock" /> <span>Belum ada panggilan</span></p>{/if}</div>
+						<div class="call">{#if called}<p class="label">{fresh[lane.id] ? (called.recalls ? 'Panggilan ulang' : 'Panggilan baru') : 'Panggilan terakhir'}</p>{#key callKey(called)}<p class="number">{format(lane.prefix, called.number)}</p>{/key}{#if called.desk}<p class="desk" style:--desk-len={called.desk.length}><span>Silakan menuju</span> <strong>{called.desk}</strong></p>{/if}{:else}<p class="number empty"><QueueIcon name="clock" /> <span>Belum ada panggilan</span></p>{/if}</div>
 						<div class="next"><p class="label">Nomor berikutnya</p><div class="waiting">{#if waiting.length}{#each waiting as ticket}<span>{format(lane.prefix, ticket.number)}</span>{/each}{:else}<span class="no-waiting">Belum ada antrean</span>{/if}</div></div>
 					</section>
 				{/each}

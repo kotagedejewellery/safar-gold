@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import QueueIcon from '#lib/QueueIcon.svelte';
-	type Call = { id: string; lane: 'lm' | 'perhiasan'; number: number; desk?: string };
+	type Call = { id: string; lane: 'lm' | 'perhiasan'; number: number; desk?: string; recall?: true };
 	let enabled = $state(false), starting = $state(false);
 	let feed = $state<'idle' | 'loading' | 'ready' | 'offline'>('idle');
 	let notice = $state('');
@@ -10,6 +10,52 @@
 	let timer: ReturnType<typeof setTimeout>;
 	let startTimer: ReturnType<typeof setTimeout>;
 	let voice: SpeechSynthesisVoice | undefined;
+	// Each call opens with a short two-tone chime and is read twice, one call after another.
+	let chimeContext: AudioContext | undefined;
+	let queue: { text: string; epoch: number }[] = [], announcing = false;
+	const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+	function chime(): Promise<void> {
+		const context = chimeContext;
+		if (!context) return Promise.resolve();
+		try {
+			const start = context.currentTime + .05;
+			[784, 1047].forEach((frequency, index) => {
+				const oscillator = context.createOscillator(), gain = context.createGain(), at = start + index * .32;
+				oscillator.type = 'sine'; oscillator.frequency.value = frequency;
+				gain.gain.setValueAtTime(0, at); gain.gain.linearRampToValueAtTime(.22, at + .03); gain.gain.exponentialRampToValueAtTime(.001, at + .6);
+				oscillator.connect(gain).connect(context.destination); oscillator.start(at); oscillator.stop(at + .65);
+			});
+		} catch { return Promise.resolve(); }
+		return pause(1100);
+	}
+	function speak(text: string, current: number): Promise<void> {
+		return new Promise((resolve) => {
+			const utterance = new SpeechSynthesisUtterance(text);
+			utterance.lang = 'id-ID'; utterance.voice = voice ?? null;
+			// Some browsers never report the end of an utterance; the next one still follows.
+			const guard = setTimeout(resolve, 20000);
+			utterance.onend = () => { clearTimeout(guard); resolve(); };
+			utterance.onerror = () => { clearTimeout(guard); if (!stopped && epoch === current) failAudio(); resolve(); };
+			window.speechSynthesis.speak(utterance);
+		});
+	}
+	async function announce(text: string) {
+		queue.push({ text, epoch });
+		if (announcing) return;
+		announcing = true;
+		try {
+			while (queue.length) {
+				const next = queue.shift()!;
+				if (stopped || next.epoch !== epoch) continue;
+				await chime();
+				for (const round of [1, 2]) {
+					if (stopped || next.epoch !== epoch) break;
+					await speak(next.text, next.epoch);
+					await pause(round === 1 ? 700 : 900);
+				}
+			}
+		} finally { announcing = false; }
+	}
 
 	function stop() {
 		epoch++; enabled = false; starting = false; feed = 'idle'; cursor = null;
@@ -38,6 +84,8 @@
 		voice = window.speechSynthesis.getVoices().find((candidate) => /^id(?:-|$)/i.test(candidate.lang) && candidate.localService)
 			?? window.speechSynthesis.getVoices().find((candidate) => /^id(?:-|$)/i.test(candidate.lang));
 		if (!voice) { notice = 'Suara bahasa Indonesia belum tersedia di browser. Periksa pengaturan suara perangkat dan coba lagi.'; return; }
+		// The chime needs an audio context started by this tap; without one the calls are still read.
+		try { chimeContext ??= new AudioContext(); void chimeContext.resume(); } catch { chimeContext = undefined; }
 		notice = ''; starting = true; epoch++;
 		try { say('Suara panggilan siap.', true); startTimer = setTimeout(() => { if (starting) failAudio(); }, 8000); }
 		catch { failAudio(); }
@@ -52,7 +100,7 @@
 			const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(8000) });
 			if (!response.ok) throw new Error('Unavailable');
 			const data: { cursor: string; calls: Call[] } = await response.json();
-			if (typeof data.cursor !== 'string' || !/^(0|[1-9]\d{0,18})$/.test(data.cursor) || !Array.isArray(data.calls) || data.calls.some((call) => !call || !/^[1-9]\d{0,18}$/.test(call.id) || !['lm', 'perhiasan'].includes(call.lane) || !Number.isInteger(call.number) || call.number < 1 || (call.desk !== undefined && (typeof call.desk !== 'string' || !call.desk.trim() || call.desk.length > 40)))) throw new Error('Invalid audio feed');
+			if (typeof data.cursor !== 'string' || !/^(0|[1-9]\d{0,18})$/.test(data.cursor) || !Array.isArray(data.calls) || data.calls.some((call) => !call || !/^[1-9]\d{0,18}$/.test(call.id) || !['lm', 'perhiasan'].includes(call.lane) || !Number.isInteger(call.number) || call.number < 1 || (call.desk !== undefined && (typeof call.desk !== 'string' || !call.desk.trim() || call.desk.length > 40)) || (call.recall !== undefined && call.recall !== true))) throw new Error('Invalid audio feed');
 			if (stopped || !enabled || epoch !== current) return;
 			if (cursor !== null && Date.now() - lastSuccess > 15000) {
 				cursor = null; epoch++; current = epoch; window.speechSynthesis.cancel();
@@ -63,7 +111,7 @@
 			cursor = data.cursor; lastSuccess = Date.now(); feed = 'ready';
 			if (!baseline) for (const call of data.calls) {
 				const digits = String(call.number).padStart(3, '0').split('').join(' ');
-				say(`Nomor antrean ${call.lane === 'lm' ? 'L M' : 'P'} ${digits}, silakan menuju ${call.desk ?? 'petugas'}.`);
+				void announce(`${call.recall ? 'Panggilan ulang. ' : ''}Nomor antrean ${call.lane === 'lm' ? 'L M' : 'P'} ${digits}, silakan menuju ${call.desk ?? 'petugas'}.`);
 			}
 		} catch {
 			if (stopped || !enabled || epoch !== current) return;

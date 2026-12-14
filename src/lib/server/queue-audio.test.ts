@@ -15,7 +15,7 @@ describe.skipIf(!local)('queue audio feed', () => {
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid PRIMARY KEY, service_date date, lane text, number int, status text DEFAULT \'waiting\', called_by text)');
 			await client.query('CREATE TEMP TABLE queue_call_events (id bigint GENERATED ALWAYS AS IDENTITY, ticket_id uuid UNIQUE, actor_id text, desk_label text)');
 			await client.query('CREATE TEMP TABLE queue_recall_events (id uuid PRIMARY KEY, ticket_id uuid, actor_id text, called_at timestamptz DEFAULT clock_timestamp())');
-			await client.query('CREATE TEMP TABLE queue_audio_events (id bigint GENERATED ALWAYS AS IDENTITY, ticket_id uuid, service_date date, lane text, number int, desk_label text)');
+			await client.query('CREATE TEMP TABLE queue_audio_events (id bigint GENERATED ALWAYS AS IDENTITY, ticket_id uuid, service_date date, lane text, number int, desk_label text, recall boolean NOT NULL DEFAULT false)');
 			const connection = { query: client.query.bind(client), release: () => {} };
 			const pool = { query: client.query.bind(client), connect: async () => connection } as unknown as Pool;
 			const actor = 'test-owner', ids = [randomUUID(), randomUUID()], numbers = [1, 2];
@@ -38,6 +38,8 @@ describe.skipIf(!local)('queue audio feed', () => {
 			expect(new Set(calls.map((call) => call.id)).size).toBe(24);
 			expect(calls.every((call, i) => i === 0 || BigInt(calls[i - 1].id) < BigInt(call.id))).toBe(true);
 			expect(Object.keys(calls[0]).sort()).toEqual(['id', 'lane', 'number']);
+			// Only recalls are marked, so the TV opens them with "Panggilan ulang".
+			expect(calls.slice(0, 2).every((call) => !('recall' in call)) && calls.slice(2).every((call) => call.recall === true)).toBe(true);
 			expect((await publicQueueAudio(pool, second.cursor)).calls).toEqual([]);
 			await expect(publicQueueAudio(pool, '-1')).rejects.toThrow('Invalid audio cursor');
 			const response = await GET({ url: new URL('http://localhost/api/queue-audio') } as Parameters<typeof GET>[0]);

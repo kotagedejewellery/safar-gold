@@ -71,7 +71,7 @@ try {
 
 	// "Alihkan" opens the Pengalihan sesi page with that session already looked up.
 	run('admin', 'eval', `[...document.querySelectorAll('.running li')].find((row) => row.querySelector('.num strong')?.textContent === '${running.label}').querySelector('button').click()`);
-	run('admin', 'wait', '--text', `Sesi: P-${running.number} · ${running.date}`);
+	run('admin', 'wait', '--fn', `document.querySelector('.session-card')?.innerText.includes('${running.label}') && document.querySelector('.session-card').innerText.includes('Berjalan')`);
 	if (!value('admin', 'location.pathname').endsWith('/admin/pengalihan-sesi')) throw new Error('Alihkan did not open the transfer page');
 	if (value('admin', 'Number(document.querySelector(".transfer input[type=number]").value)') !== running.number) throw new Error('Transfer form was not prefilled');
 
@@ -81,7 +81,7 @@ try {
 	let snapshot = run('admin', 'snapshot', '-i');
 	run('admin', 'click', ref(snapshot, 'button "Cari sesi"'));
 	run('admin', 'wait', '--text', 'sudah dibatalkan CS');
-	if (value('admin', '[...document.querySelectorAll(".transfer button")].find((b) => b.textContent.trim() === "Alihkan sesi").disabled') !== true) throw new Error('Transfer of a cancelled service is not blocked');
+	if (value('admin', 'Boolean([...document.querySelectorAll(".transfer button")].find((b) => b.textContent.trim() === "Alihkan sesi") || document.querySelector("#transfer-recipient"))') !== false) throw new Error('Transfer of a cancelled service is not blocked');
 
 	run('admin', 'set', 'viewport', '390', '844');
 	run('admin', 'wait', '500');

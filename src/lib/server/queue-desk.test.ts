@@ -18,8 +18,11 @@ describe.skipIf(!local)('CS queue desk', () => {
 			await client.query('CREATE TEMP TABLE queue_call_events (ticket_id uuid, called_at timestamptz, actor_id text, desk_label text) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE service_desk_assignments (id uuid, ticket_id uuid, desk_label text, released_at timestamptz, assigned_at timestamptz DEFAULT now()) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE customer_pairings (desk_assignment_id uuid, device_hash text, device_expires_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE queue_recall_events (id uuid, ticket_id uuid, actor_id text, called_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE queue_absence_events (id uuid, ticket_id uuid, actor_id text, action text, created_at timestamptz) ON COMMIT DROP');
 			const pool = client as unknown as Pool;
 			const empty = await myQueueDesk(pool, 'cs-a');
+			expect(empty.absent).toEqual([]);
 			expect(empty.lanes).toEqual([{ lane: 'lm', waiting: 0, next_id: null, next_number: null }, { lane: 'perhiasan', waiting: 0, next_id: null, next_number: null }]);
 			expect(empty.active).toEqual([]);
 
@@ -57,6 +60,27 @@ describe.skipIf(!local)('CS queue desk', () => {
 			const other = await myQueueDesk(pool, 'cs-b');
 			expect(other.active.map((row) => row.ticket_id)).toEqual([t[6]]);
 			expect(other.active[0]).toMatchObject({ desk_label: 'Meja 3', tablet_connected: true });
+
+			// A number not yet started carries its recall count and the seconds since its last call or recall (by the
+			// database clock); a started session carries neither.
+			await client.query("UPDATE queue_call_events SET called_at = now() - interval '5 minutes' WHERE ticket_id = $1", [t[4]]);
+			const waited = (await myQueueDesk(pool, 'cs-a')).active.find((row) => row.ticket_id === t[4]);
+			expect(waited).toMatchObject({ recall_count: 0 });
+			expect(waited.called_seconds_ago).toBeGreaterThanOrEqual(299);
+			await client.query("INSERT INTO queue_recall_events VALUES ($1, $3, 'cs-a', now() - interval '2 minutes'), ($2, $3, 'cs-a', now() - interval '1 minute')", [randomUUID(), randomUUID(), t[4]]);
+			const recalled = (await myQueueDesk(pool, 'cs-a')).active;
+			expect(recalled.find((row) => row.ticket_id === t[4])).toMatchObject({ recall_count: 2 });
+			expect(recalled.find((row) => row.ticket_id === t[4]).called_seconds_ago).toBeGreaterThanOrEqual(59);
+			expect(recalled.find((row) => row.ticket_id === t[4]).called_seconds_ago).toBeLessThan(120);
+			expect(recalled.find((row) => row.ticket_id === t[3])).toMatchObject({ recall_count: null, called_seconds_ago: null });
+
+			// Numbers this CS marked absent today are listed (latest first) so one can be restored; others are not.
+			const [a1, a2, a3, a4] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+			await client.query(`INSERT INTO queue_tickets VALUES ($1, 'lm', 11, 'absent', (now() AT TIME ZONE 'Asia/Jakarta')::date, 'cs-a'),
+				($2, 'perhiasan', 12, 'absent', (now() AT TIME ZONE 'Asia/Jakarta')::date, 'cs-a'), ($3, 'lm', 13, 'absent', (now() AT TIME ZONE 'Asia/Jakarta')::date, 'cs-b'),
+				($4, 'lm', 14, 'absent', (now() AT TIME ZONE 'Asia/Jakarta')::date - 1, 'cs-a')`, [a1, a2, a3, a4]);
+			await client.query("INSERT INTO queue_absence_events VALUES ($1, $2, 'cs-a', 'absent', now() - interval '5 minutes'), ($3, $4, 'cs-a', 'absent', now())", [randomUUID(), a1, randomUUID(), a2]);
+			expect((await myQueueDesk(pool, 'cs-a')).absent).toEqual([{ ticket_id: a2, lane: 'perhiasan', number: 12 }, { ticket_id: a1, lane: 'lm', number: 11 }]);
 		} finally { await client.query('ROLLBACK'); client.release(); }
 	});
 	it('lists services in progress across all CS for admins, without customer identity', async () => {

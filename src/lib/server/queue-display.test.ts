@@ -17,7 +17,7 @@ describe.skipIf(!local)('public queue display', () => {
 			await client.query('CREATE TEMP TABLE service_desks (id uuid PRIMARY KEY, label text)');
 			await client.query('CREATE TEMP TABLE cs_desk_selections (user_id text PRIMARY KEY, desk_id uuid)');
 			await client.query('CREATE TEMP TABLE queue_recall_events (id uuid PRIMARY KEY, ticket_id uuid, actor_id text, called_at timestamptz DEFAULT clock_timestamp())');
-			await client.query('CREATE TEMP TABLE queue_audio_events (id bigint GENERATED ALWAYS AS IDENTITY, ticket_id uuid, service_date date, lane text, number int, desk_label text)');
+			await client.query('CREATE TEMP TABLE queue_audio_events (id bigint GENERATED ALWAYS AS IDENTITY, ticket_id uuid, service_date date, lane text, number int, desk_label text, recall boolean NOT NULL DEFAULT false)');
 			await client.query('CREATE TEMP TABLE service_desk_assignments (ticket_id uuid, desk_label text, released_at timestamptz)');
 			const connection = { query: client.query.bind(client), release: () => {} };
 			const pool = { query: client.query.bind(client), connect: async () => connection } as unknown as Pool;
@@ -38,11 +38,11 @@ describe.skipIf(!local)('public queue display', () => {
 			expect((await publicQueueDisplay(pool)).filter((row) => row.status === 'called')).toEqual([{ lane: 'perhiasan', number: 2, status: 'called', desk: 'Meja 2' }]);
 			expect((await client.query('SELECT desk_label FROM queue_audio_events ORDER BY id')).rows.map((row) => row.desk_label)).toEqual([null, 'Meja 2']);
 			await recallTicket(pool, first, randomUUID(), actor);
-			expect((await publicQueueDisplay(pool)).filter((row) => row.status === 'called')).toEqual([{ lane: 'perhiasan', number: 1, status: 'called', desk: 'Meja 1' }]);
+			expect((await publicQueueDisplay(pool)).filter((row) => row.status === 'called')).toEqual([{ lane: 'perhiasan', number: 1, status: 'called', desk: 'Meja 1', recalls: 1 }]);
 			// The recall names the desk the session is placed at, not the CS's current desk.
 			expect((await client.query('SELECT desk_label FROM queue_audio_events ORDER BY id DESC LIMIT 1')).rows[0].desk_label).toBe('Meja 1');
 			await client.query('UPDATE service_desk_assignments SET released_at = now() WHERE ticket_id = $1', [first]);
-			expect((await publicQueueDisplay(pool)).filter((row) => row.status === 'called')).toEqual([{ lane: 'perhiasan', number: 1, status: 'called' }]);
+			expect((await publicQueueDisplay(pool)).filter((row) => row.status === 'called')).toEqual([{ lane: 'perhiasan', number: 1, status: 'called', recalls: 1 }]);
 		} finally { await client.end(); }
 	}, 30000);
 });
