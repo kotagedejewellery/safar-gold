@@ -24,21 +24,21 @@
 </script>
 
 <section class="summary">
-	<div class="heading"><h2>Pemeriksaan tertunda</h2><span>Semua jalur</span><button disabled={loading} onclick={() => load()}>{error ? 'Coba lagi' : 'Muat ulang pemeriksaan'}</button></div>
+	<div class="heading"><h2>Pemeriksaan tertunda</h2><span>Semua jalur</span></div>
 	<p>Catatan terbaru yang tertunda pada semua sesi, termasuk hari sebelumnya.</p>
-	{#if error}<p class="error" role="alert">{error}</p>{:else if loading}<div class="loading" role="status"><span>Memuat ringkasan…</span><div aria-hidden="true"></div><div aria-hidden="true"></div></div>{:else if summary}
+	<!-- Figures refresh every 10 seconds, so a manual reload is offered only after a failure. -->
+	{#if error}<p class="error" role="alert">{error}</p><button disabled={loading} onclick={() => load()}>Coba lagi</button>{:else if loading}<div class="loading" role="status"><span>Memuat ringkasan…</span><div aria-hidden="true"></div><div aria-hidden="true"></div></div>{:else if summary}
 		{@const pendingCount = summary.lanes.reduce((total, lane) => total + lane.pending_notes, 0)}
 		<div class="pending-total" class:has-pending={pendingCount > 0}><strong>{pendingCount}</strong><div><span>Catatan tertunda</span><small>{pendingCount === 0 ? 'Tidak ada catatan tertunda.' : 'Perlu ditinjau oleh petugas.'}</small></div></div>
-		<p class="updated">Diperbarui {new Date(summary.captured_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p>
+		<p class="updated">Diperbarui {new Date(summary.captured_at).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' })} WIB, otomatis setiap 10 detik</p>
 		<div class="table-wrap"><table><thead><tr><th scope="col">Jalur</th><th scope="col">Catatan tertunda</th><th scope="col">Sesi terkait</th></tr></thead><tbody>{#each summary.lanes as lane (lane.lane)}<tr><th scope="row">{lane.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</th><td>{lane.pending_notes}</td><td>{lane.affected_sessions}</td></tr>{/each}</tbody></table></div>
 		<p class="note">Langkah yang belum dicatat tidak dihitung; ini bukan jumlah transaksi atau penilaian kelulusan.</p>
 	{/if}
 </section>
 
 <style>
-	.summary { min-width: 0; padding: 24px; border: 1px solid #e9e1d2; border-radius: 16px; background: #fff; }
+	.summary { min-width: 0; padding: 24px; border: 1px solid #e9e1d2; border-radius: 16px; background: #fffcf6; }
 	.heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
-	.heading button { margin: 0; }
 	.heading h2 { margin: 0; color: #182332; font: 700 1.3rem 'Safar Playfair', Georgia, serif; }
 	.heading span { padding: 6px 9px; border-radius: 6px; background: #f8efd8; color: #70530e; font-size: .76rem; font-weight: 700; }
 	.pending-total { display: flex; align-items: center; gap: 16px; padding: 18px 20px; margin-top: 20px; border-radius: 12px; background: #f3f2ed; color: #202b3a; }

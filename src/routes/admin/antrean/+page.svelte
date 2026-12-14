@@ -13,6 +13,7 @@
 	import ReferencePrices from './ReferencePrices.svelte';
 	import ServiceStage from './ServiceStage.svelte';
 	import CustomerIdentity from './CustomerIdentity.svelte';
+	import CustomerDetailSheet from '../CustomerDetailSheet.svelte';
 	import CustomerSessionSearch from './CustomerSessionSearch.svelte';
 	import CustomerPayout from './CustomerPayout.svelte';
 	import { provideSessionCompleted, provideSessionReadonly } from '../../../lib/session-readonly';
@@ -27,6 +28,7 @@
 	let tickets = $state<Ticket[]>([]);
 	let historyTicket = $state<Ticket | null>(null);
 	let historyDialog: HTMLDialogElement;
+	let customerSheet = $state<CustomerDetailSheet>();
 	// One shared "Lainnya" menu, placed with fixed coordinates so the scrolling table does not clip it.
 	let moreFor = $state<Ticket | null>(null);
 	let moreMenu = $state<HTMLDivElement>();
@@ -641,7 +643,7 @@
 			<header class="session-head">
 				<div class="session-bar" bind:offsetHeight={barHeight}>
 					<button type="button" class="secondary back" disabled={intakeBusy} onclick={closeSession}><span aria-hidden="true">←</span>Daftar antrean</button>
-					<div class="session-title"><h1>{number(selected)}</h1><p>{#if customerName}<span><strong class="customer">{customerName}</strong>,</span>{/if}<span class="lane-dot lane-dot-{selected.lane}" aria-hidden="true"></span>{label(selected.lane)}, {longDate(selected.service_date)}{#if selected.cancelled_at} <span class="cancelled-tag">Dibatalkan</span>{:else if selected.completed_at} <span class="cancelled-tag done-tag">Selesai</span>{/if}</p></div>
+					<div class="session-title"><h1>{number(selected)}</h1><p>{#if customerName}<span><button type="button" class="customer-open" title="Lihat detail pelanggan" onclick={() => customerSheet?.show(selected!.ticket_id)}><strong class="customer">{customerName}</strong><span class="visually-hidden">, lihat detail pelanggan</span></button>,</span>{/if}<span class="lane-dot lane-dot-{selected.lane}" aria-hidden="true"></span>{label(selected.lane)}, {longDate(selected.service_date)}{#if selected.cancelled_at} <span class="cancelled-tag">Dibatalkan</span>{:else if selected.completed_at} <span class="cancelled-tag done-tag">Selesai</span>{/if}</p></div>
 					{#if !selected.cancelled_at && !selected.completed_at && !cancelOpen}<button type="button" class="link" disabled={intakeBusy} onclick={() => { cancelOpen = true; cancelError = ''; }}>Batalkan pelayanan ini</button>{/if}
 				</div>
 				{#key selected.ticket_id}<div class="strips"><DeskAssignment ticketId={selected.ticket_id} onPlaced={() => stageRevision++} /><ServiceStage ticketId={selected.ticket_id} {graphql} revision={stageRevision} /></div>{/key}
@@ -705,6 +707,7 @@
 			</div>
 			</div>
 		{/if}
+		{#if data.user.role === 'cs'}<CustomerDetailSheet bind:this={customerSheet} open={(ticketId) => selectSession(ticketId)} />{/if}
 	</section>
 </main>
 
@@ -818,6 +821,8 @@
 	.admin-workspace.admin-workspace .session-title h1 { font-size: 1.9rem; line-height: 1.1; font-variant-numeric: lining-nums tabular-nums; }
 	.session-title p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 0; color: #526070; font-size: .92rem; }
 	.session-title .customer { color: #182332; }
+	.admin-workspace.admin-workspace .session-title button.customer-open { min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: #c89116; text-decoration-thickness: 2px; text-underline-offset: 4px; cursor: pointer; }
+	.admin-workspace.admin-workspace .session-title button.customer-open:hover { text-decoration-color: #182332; }
 	.lane-dot { width: 10px; height: 10px; border-radius: 50%; } .lane-dot-lm { background: #c89116; } .lane-dot-perhiasan { background: #2f4f8f; }
 	.tabs { position: sticky; top: calc(var(--head-top) + var(--bar-h, 0px) - 1px); z-index: 5; display: flex; gap: 4px; margin: 0 0 20px; padding-top: 12px; overflow-x: auto; border-bottom-width: 1px; border-radius: 0 0 16px 16px; box-shadow: 0 6px 18px -14px rgba(24, 35, 50, .45); }
 	.admin-workspace .tabs button.tab { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 16px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: #526070; white-space: nowrap; }

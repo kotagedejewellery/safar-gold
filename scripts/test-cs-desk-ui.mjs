@@ -75,6 +75,9 @@ try {
 	runCs('set', 'viewport', '1440', '1000');
 	runCs('wait', '--text', 'Panggil berikutnya');
 	runCs('wait', '.lane-lm .call:not([disabled])');
+	// With a desk chosen, the desk card is not highlighted and no separate desk reminder follows the lanes; lane text uses commas.
+	const deskView = JSON.parse(JSON.parse(runCs('eval', 'JSON.stringify({ needs: Boolean(document.querySelector(".mydesk.needs")), lanes: document.querySelector(".lanes")?.textContent ?? "", note: document.body.innerText.includes("Pilih meja Anda di atas"), role: Boolean(document.querySelector(".intro .role")) })')));
+	if (deskView.needs || deskView.note || deskView.lanes.includes('·') || deskView.role) throw new Error(`Desk card or lane text wrong: ${JSON.stringify(deskView)}`);
 
 	// Another CS calls the number shown on this dashboard first.
 	let conflict = false;

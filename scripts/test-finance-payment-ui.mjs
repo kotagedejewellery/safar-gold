@@ -103,6 +103,10 @@ try {
 	finance('wait', `a[aria-label="Konfirmasi ${invoice}"]`);
 	const board = read(finance, 'document.querySelector(".finance").innerText');
 	if (!/baru saja|menunggu \d+ (j \d+ )?mnt/.test(board) || !board.includes('Kas hari ini') || !board.includes('Selisih tunai')) throw new Error(`Dashboard incomplete: ${board}`);
+	// Same words as Pembayaran and Tutup kas: Diterima/Dibayarkan, commas instead of middle dots, and a gold Konfirmasi.
+	if (board.includes('·') || board.includes('Transfer masuk') || !/Diterima|Dibayarkan/.test(read(finance, `[...document.querySelectorAll('.waiting .direction')].map((pill) => pill.textContent).join(' ')`))) throw new Error(`Dashboard wording differs from Pembayaran: ${board}`);
+	if (read(finance, `getComputedStyle(document.querySelector('a[aria-label="Konfirmasi ${invoice}"]')).backgroundColor`) !== 'rgb(200, 145, 22)') throw new Error('Konfirmasi on the dashboard must be gold');
+	if (read(finance, 'Boolean(document.querySelector(".intro .role"))') === true) throw new Error('The role pill repeats the header');
 	if (shots) finance('screenshot', '--full', join(shots, 'finance-dashboard-1440.png'));
 	finance('set', 'viewport', '390', '844');
 	finance('wait', '400');
@@ -123,9 +127,13 @@ try {
 	finance('wait', '--text', `Hasil pencarian "${invoice}"`);
 	finance('wait', '--fn', 'document.querySelectorAll("table.pay-table tbody tr").length === 1');
 	if (shots) finance('screenshot', join(shots, 'finance-list-1440.png'));
+	if (read(finance, 'getComputedStyle(document.querySelector("table.pay-table td.amount")).textAlign') !== 'right') throw new Error('Totals must be right-aligned');
+	if (read(finance, `document.querySelector('button[aria-label="Konfirmasi ${invoice}"]').classList.contains('secondary')`)) throw new Error('Konfirmasi must be the gold row action');
 	finance('click', `button[aria-label="Konfirmasi ${invoice}"]`);
 	finance('wait', '--text', 'Konfirmasi Rp 4.250.000');
 	if (!sheetText(finance).includes('Kalung uji pembayaran')) throw new Error('Item missing in the payment sheet');
+	// A receipt from the customer starts on cash; the amount column is right-aligned and the row action is gold.
+	if (read(finance, 'document.querySelector("dialog.sheet input[value=\\"cash\\"]").checked') !== true) throw new Error('A receipt must default to cash');
 	finance('click', 'dialog.sheet input[value="transfer"]');
 	click(finance, 'button "Konfirmasi Rp 4.250.000"');
 	finance('wait', '--text', 'Isi nomor referensi atau keterangan transfer.');
@@ -185,6 +193,13 @@ try {
 	finance('wait', '--text', 'Belum ditutup');
 	finance('wait', '--text', invoice);
 	if (!read(finance, 'document.body.innerText').includes('Tutup kas tanggal ini')) throw new Error('Finance is not offered the closing');
+	// Cash first with Selisih tunai as the key figure; the close form names the day and the cash to match.
+	if (read(finance, '[...document.querySelectorAll(".group h3")].map((h) => h.textContent).join(",")') !== 'Tunai,Transfer') throw new Error('Figures must be grouped by cash and transfer');
+	if (!read(finance, 'document.querySelector(".group.cash .figure.key")?.textContent ?? ""').startsWith('Selisih tunai')) throw new Error('Selisih tunai must close the cash group');
+	if (!read(finance, 'document.querySelector("#close-title")?.textContent ?? ""').startsWith('Tutup kas ')) throw new Error('The close form must name the day');
+	if (read(finance, 'getComputedStyle(document.querySelector("table.cash-table td.amount")).textAlign') !== 'right') throw new Error('Cash totals must be right-aligned');
+	// A request still waiting is flagged with a link to Pembayaran.
+	if (read(finance, 'document.querySelector(".pending a")?.getAttribute("href") ?? ""') !== '/admin/pembayaran' && read(finance, 'document.body.innerText').includes('masih menunggu konfirmasi')) throw new Error('Pending payments must link to Pembayaran');
 	if (shots) finance('screenshot', '--full', join(shots, 'cash-open-1440.png'));
 	if (closeDate) {
 		finance('eval', `(() => { const input = document.querySelector('input[type="date"]'); input.value = '${closeDate}'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
@@ -194,6 +209,11 @@ try {
 		finance('wait', '--text', 'Kas ditutup. Rekap ini tidak dapat diubah lagi.');
 		if (read(finance, 'document.body.innerText').includes('Tutup kas tanggal ini')) throw new Error('A closed day can be closed again');
 		finance('wait', `button[aria-label="Lihat tutup kas ${closeDate}"]`);
+		// Lihat in the history brings the recap into view and moves focus to its heading.
+		finance('eval', `(() => { const input = document.querySelector('input[type="date"]'); input.value = '${new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' })}'; input.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+		finance('wait', '--text', 'Belum ditutup');
+		finance('eval', `document.querySelector('button[aria-label="Lihat tutup kas ${closeDate}"]').click()`);
+		finance('wait', '--fn', `document.activeElement?.tagName === 'H2' && document.querySelector('.state.closed') !== null`);
 		if (shots) finance('screenshot', '--full', join(shots, 'cash-closed-1440.png'));
 	}
 

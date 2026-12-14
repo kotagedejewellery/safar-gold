@@ -18,20 +18,26 @@
 	const shortDate = (value: string) => new Date(value.length === 10 ? `${value}T00:00:00+07:00` : value).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short' });
 	const age = (minutes: number) => minutes < 1 ? 'baru saja' : minutes < 60 ? `${minutes} mnt` : `${Math.floor(minutes / 60)} j ${minutes % 60} mnt`;
 	const ticket = (item: Waiting) => `${item.lane === 'lm' ? 'LM' : 'P'}-${String(item.number).padStart(3, '0')}`;
-	let summary = $state<Summary | null>(null), board = $state<Board | null>(null), failed = $state(false);
+	let summary = $state<Summary | null>(null), board = $state<Board | null>(null), failed = $state(false), inFlight = false;
 
 	async function load() {
+		if (inFlight) return;
+		inFlight = true;
 		try {
-			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) });
+			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(8000), body: JSON.stringify({ query }) });
 			const result = await response.json();
 			if (!response.ok || result.errors || !result.data) throw new Error('Request failed');
 			summary = result.data.financeSummary; board = result.data.financeDashboard; failed = false;
 		} catch { failed = true; }
+		finally { inFlight = false; }
 	}
+	// Refreshes every 30 seconds, and at once when the tab is shown again so the figures are not stale.
 	onMount(() => {
 		void load();
-		const timer = setInterval(() => { if (document.visibilityState === 'visible') void load(); }, 30000);
-		return () => clearInterval(timer);
+		const refresh = () => { if (document.visibilityState === 'visible') void load(); };
+		const timer = setInterval(refresh, 30000);
+		document.addEventListener('visibilitychange', refresh);
+		return () => { clearInterval(timer); document.removeEventListener('visibilitychange', refresh); };
 	});
 </script>
 
@@ -51,8 +57,8 @@
 	{#if summary || !failed}
 		<div class="figures" aria-live="polite">
 			<a class="figure" class:attention={Boolean(summary?.pending)} href="/admin/pembayaran"><span>Menunggu konfirmasi</span><strong>{summary?.pending ?? '–'}</strong><small>semua tanggal</small></a>
-			<div class="figure"><span>Diterima dari pelanggan</span><strong>{summary ? rupiah(sum(summary.receive_cash, summary.receive_transfer)) : '–'}</strong><small>{summary ? `Tunai ${rupiah(summary.receive_cash)} · Transfer ${rupiah(summary.receive_transfer)}` : ''}</small></div>
-			<div class="figure"><span>Dibayarkan ke pelanggan</span><strong>{summary ? rupiah(sum(summary.pay_cash, summary.pay_transfer)) : '–'}</strong><small>{summary ? `Tunai ${rupiah(summary.pay_cash)} · Transfer ${rupiah(summary.pay_transfer)}` : ''}</small></div>
+			<div class="figure"><span>Diterima dari pelanggan</span><strong>{summary ? rupiah(sum(summary.receive_cash, summary.receive_transfer)) : '–'}</strong><small>{summary ? `Tunai ${rupiah(summary.receive_cash)}, transfer ${rupiah(summary.receive_transfer)}` : ''}</small></div>
+			<div class="figure"><span>Dibayarkan ke pelanggan</span><strong>{summary ? rupiah(sum(summary.pay_cash, summary.pay_transfer)) : '–'}</strong><small>{summary ? `Tunai ${rupiah(summary.pay_cash)}, transfer ${rupiah(summary.pay_transfer)}` : ''}</small></div>
 			<div class="figure"><span>Dikonfirmasi</span><strong>{summary?.paid ?? '–'}</strong><small>hari ini</small></div>
 		</div>
 	{/if}
@@ -67,8 +73,8 @@
 						{#each board.waiting as item (item.id)}
 							{@const late = item.earlier || item.waiting_minutes >= longWait}
 							<li>
-								<div class="who"><strong>{item.invoice_number}</strong><span>{ticket(item)} · {item.owner_name}</span></div>
-								<span class="direction {item.direction}">{item.direction === 'receive' ? 'Terima' : 'Bayar'}</span>
+								<div class="who"><strong>{item.invoice_number}</strong><span>{ticket(item)}, {item.owner_name}</span></div>
+								<span class="direction {item.direction}">{item.direction === 'receive' ? 'Diterima' : 'Dibayarkan'}</span>
 								<span class="amount">{rupiah(item.total_rupiah)}</span>
 								<span class="age" class:late>{item.earlier ? `sejak ${shortDate(item.submitted_at)}` : item.waiting_minutes < 1 ? 'baru saja' : `menunggu ${age(item.waiting_minutes)}`}</span>
 								<a class="act" href={`/admin/pembayaran?buka=${item.id}`} aria-label={`Konfirmasi ${item.invoice_number}`}>Konfirmasi</a>
@@ -84,7 +90,7 @@
 					<div class="panel-head"><h3 id="cash-title">Kas hari ini</h3>{#if board.today.closed}<span class="cash-state closed">Ditutup</span>{:else}<span class="cash-state open">Belum ditutup</span>{/if}</div>
 					<span class="label">Selisih tunai</span>
 					<strong class="net">{signed(BigInt(board.today.receive_cash) - BigInt(board.today.pay_cash))}</strong>
-					<small>Transfer masuk {rupiah(board.today.receive_transfer)} · keluar {rupiah(board.today.pay_transfer)}</small>
+					<small>Transfer diterima {rupiah(board.today.receive_transfer)}, dibayarkan {rupiah(board.today.pay_transfer)}</small>
 					{#if board.today.closed && board.today.closed_at}<small>Ditutup {board.today.closed_by_name} pukul {time(board.today.closed_at)}</small>{/if}
 					<a class="link" href="/admin/tutup-kas">{board.today.closed ? 'Lihat rekap kas' : 'Buka Tutup kas'}</a>
 				</section>
@@ -95,7 +101,7 @@
 					{:else}
 						<ol class="activity">
 							{#each board.activity as event (event.id)}
-								<li><span class="time">{time(event.created_at)}</span><span><strong>{event.action === 'confirmed' ? `Dikonfirmasi ${event.method === 'transfer' ? 'transfer' : 'tunai'}` : 'Konfirmasi dibatalkan'}</strong> · <span class="nowrap">{event.invoice_number}</span> · <span class="nowrap">{rupiah(event.total_rupiah)}</span><small>{event.actor_name}</small></span></li>
+								<li><span class="time">{time(event.created_at)}</span><span><strong>{event.action === 'confirmed' ? `Dikonfirmasi ${event.method === 'transfer' ? 'transfer' : 'tunai'}` : 'Konfirmasi dibatalkan'}</strong><span class="nowrap">{event.invoice_number}</span>, <span class="nowrap">{rupiah(event.total_rupiah)}</span><small>{event.actor_name}</small></span></li>
 							{/each}
 						</ol>
 					{/if}
@@ -140,8 +146,8 @@
 	.direction { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: .78rem; font-weight: 700; white-space: nowrap; }
 	.direction.receive { background: #dfe7f4; color: #24406f; }
 	.direction.pay { background: #f3e3d3; color: #6a3b12; }
-	.act { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 14px; border: 1px solid #8f856f; border-radius: 8px; background: #fffcf5; color: #182332; font-size: .875rem; font-weight: 700; text-decoration: none; }
-	.act:hover { background: #f3ede0; }
+	.act { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 14px; border: 1px solid #c89116; border-radius: 8px; background: #c89116; color: #182332; font-size: .875rem; font-weight: 700; text-decoration: none; }
+	.act:hover { border-color: #d9a42e; background: #d9a42e; }
 	.more, .link { color: #71520b; font-weight: 650; text-underline-offset: 4px; }
 	.cash { gap: 6px; }
 	.cash .label { margin-top: 4px; color: #526070; font-size: .85rem; font-weight: 650; }
@@ -153,7 +159,7 @@
 	.cash-state.open { background: #f6ecd0; color: #6b4e0c; }
 	.activity li { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px; padding: 9px 0; border-top: 1px solid #eee6d6; color: #182332; font-size: .88rem; }
 	.activity .time { color: #526070; font-variant-numeric: tabular-nums; }
-	.activity small { display: block; }
+	.activity small, .activity strong { display: block; }
 	.nowrap { white-space: nowrap; }
 	a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.error { padding: 12px 14px; border: 1px solid #e3b4ac; border-radius: 8px; background: #fbeeea; color: #8a2f22; }

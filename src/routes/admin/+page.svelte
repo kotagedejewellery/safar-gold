@@ -16,11 +16,10 @@
 <main class="dashboard" class:admin-dashboard={data.user.role === 'admin'}>
 	<section class="intro">
 		<div>{#if data.user.role === 'admin'}<h1>Operasional toko</h1><p>Selamat datang, {data.user.name}. Pantau antrean, pelayanan berjalan dan pemeriksaan toko dalam satu tempat.</p>{:else}<h1>Selamat datang, {data.user.name}</h1><p>{data.user.role === 'cs' ? 'Panggil nomor berikutnya dan lanjutkan pelayanan Anda dari sini.' : 'Konfirmasi pembayaran yang diajukan CS, lalu tutup kas di akhir hari.'}</p>{/if}</div>
-		{#if data.user.role === 'admin'}<a class="intro-action" href="/admin/antrean">Kelola antrean <span aria-hidden="true">→</span></a>{:else}<span class="role">{data.user.role === 'cs' ? 'Customer Service' : 'Finance'}</span>{/if}
+		{#if data.user.role === 'admin'}<a class="intro-action" href="/admin/antrean">Kelola antrean <span aria-hidden="true">→</span></a>{/if}
 	</section>
 	{#if data.user.role === 'admin'}
-		<QueueSummary />
-		<AdminActiveServices onTransfer={(request) => goto(`/admin/pengalihan-sesi?tanggal=${request.date}&jalur=${request.lane}&nomor=${request.number}`)} />
+		<QueueSummary><AdminActiveServices onTransfer={(request) => goto(`/admin/pengalihan-sesi?tanggal=${request.date}&jalur=${request.lane}&nomor=${request.number}`)} /></QueueSummary>
 	{:else if data.user.role === 'cs'}
 		<CSDesk />
 	{:else}
@@ -32,7 +31,6 @@
 	.intro { display: flex; align-items: start; justify-content: space-between; gap: 16px; margin-bottom: 28px; }
 	h1 { margin: 0; }
 	.intro p { margin: 10px 0 0; color: #625c53; line-height: 1.5; }
-	.role { padding: 7px 12px; border: 1px solid #dfd5c1; border-radius: 20px; color: #73551d; background: #fbf7ed; font-size: .78rem; white-space: nowrap; }
 	a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	@media (max-width: 540px) { .dashboard { padding: 24px 16px 48px; } .intro { flex-direction: column; } h1 { font-size: 1.55rem; } }
 	.admin-dashboard { max-width: none; padding-top: 32px; }

@@ -156,6 +156,73 @@ export async function previousVisits(pool: Pool, ownerId: string, ticketId: stri
 	};
 }
 
+/** Bank account shown to the CS in the customer detail: only the last four digits. */
+export const maskAccount = (number: string) => `•••• ${number.slice(-4)}`;
+
+/**
+ * Read-only detail of the customer a session belongs to, for its owner: identity (NIK masked), a summary, the latest
+ * intake answers and payout account (number masked), the WhatsApp history across visits and every visit with its
+ * outcome. Totals count only payments Finance confirmed. Null when the session is not the owner's.
+ */
+export async function customerDetail(pool: Pool, ownerId: string, ticketId: string) {
+	const current = await pool.query(
+		`SELECT ${visitColumns} FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id WHERE s.ticket_id = $2 AND s.owner_id = $1`, [ownerId, ticketId]
+	);
+	if (!current.rows.length) return null;
+	const group = groupVisits(await relatedVisits(pool, ownerId, current.rows as Visit[])).find((customer) => customer.visits.some((visit) => visit.ticket_id === ticketId))
+		?? groupVisits(current.rows as Visit[])[0];
+	const ids = group.visits.map((visit) => visit.ticket_id);
+	// Per visit: intake, payout, recorded items, the newest transaction version and the newest payment request with
+	// whether its latest event is a confirmation (the same rule as isSessionPaid for that request).
+	const extra = await pool.query(
+		`SELECT s.ticket_id, s.discovery_source, s.gold_ownership, s.payout_bank, s.payout_account_number, s.payout_account_name,
+			s.completed_at IS NOT NULL AS completed, (SELECT count(*)::int FROM service_items i WHERE i.ticket_id = s.ticket_id) AS item_count,
+			v.version, v.total_rupiah::text AS version_total, r.invoice_number, r.direction, r.total_rupiah::text AS request_total,
+			(SELECT e.action FROM payment_events e WHERE e.request_id = r.id ORDER BY e.sequence DESC LIMIT 1) = 'confirmed' AS paid
+		 FROM service_sessions s
+		 LEFT JOIN LATERAL (SELECT x.version, x.total_rupiah FROM transaction_versions x WHERE x.ticket_id = s.ticket_id ORDER BY x.version DESC LIMIT 1) v ON true
+		 LEFT JOIN LATERAL (SELECT q.id, q.invoice_number, q.direction, q.total_rupiah FROM payment_requests q WHERE q.ticket_id = s.ticket_id ORDER BY q.submitted_at DESC, q.id DESC LIMIT 1) r ON true
+		 WHERE s.owner_id = $1 AND s.ticket_id = ANY($2::uuid[])`, [ownerId, ids]
+	);
+	const byTicket = new Map(extra.rows.map((row) => [row.ticket_id as string, row]));
+	const history = await pool.query(
+		`SELECT e.ticket_id, e.consent, to_char(e.recorded_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS recorded_at,
+			u.name AS recorded_by, e.wording_version, e.request_id IS NOT NULL AS on_tablet
+		 FROM whatsapp_consent_events e JOIN "user" u ON u.id = e.recorded_by
+		 WHERE e.ticket_id = ANY($1::uuid[]) ORDER BY e.recorded_at DESC, e.id DESC LIMIT 20`, [ids]
+	);
+	const latest = (pick: (row: Record<string, unknown>) => unknown) => {
+		for (const id of ids) { const value = pick(byTicket.get(id) ?? {}); if (value != null) return value; }
+		return null;
+	};
+	const visits = group.visits.map((visit) => {
+		const row = byTicket.get(visit.ticket_id) ?? {};
+		return {
+			...publicVisit(visit),
+			status: visit.cancelled ? 'cancelled' : row.completed ? 'completed' : 'open',
+			item_count: row.item_count ?? 0,
+			total_rupiah: (row.request_total ?? row.version_total ?? null) as string | null,
+			version: row.version ?? null,
+			payment: row.invoice_number ? { invoice_number: row.invoice_number, direction: row.direction, paid: row.paid === true } : null
+		};
+	});
+	const paidTotal = (direction: 'receive' | 'pay') => visits.reduce((sum, visit) => visit.payment?.paid && visit.payment.direction === direction ? sum + BigInt(visit.total_rupiah ?? 0) : sum, 0n).toString();
+	const payout = ids.map((id) => byTicket.get(id)).find((row) => row?.payout_account_number);
+	const label = new Map(group.visits.map((visit) => [visit.ticket_id, { lane: visit.lane, number: visit.number }]));
+	return {
+		...publicCustomer(group),
+		summary: {
+			visits: visits.length, first_date: visits[visits.length - 1].service_date, last_date: visits[0].service_date,
+			completed: visits.filter((visit) => visit.status === 'completed').length, cancelled: visits.filter((visit) => visit.status === 'cancelled').length,
+			paid_buys_rupiah: paidTotal('receive'), paid_sells_rupiah: paidTotal('pay')
+		},
+		intake: { discovery_source: latest((row) => row.discovery_source), gold_ownership: latest((row) => row.gold_ownership) },
+		payout: payout ? { bank: payout.payout_bank, account_name: payout.payout_account_name, account_masked: maskAccount(payout.payout_account_number) } : null,
+		whatsapp_history: history.rows.map(({ ticket_id, ...entry }) => ({ ...entry, ticket: label.get(ticket_id) ?? null })),
+		visits
+	};
+}
+
 /**
  * Customer-requested erasure: clears name, phone, NIK, WhatsApp consent and payout bank account on every session of that
  * customer owned by the same CS (same grouping as the customer list), records a consent withdrawal for

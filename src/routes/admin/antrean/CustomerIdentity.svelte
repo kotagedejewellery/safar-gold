@@ -4,7 +4,7 @@
 	import { getContext } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { onMount, untrack } from 'svelte';
-	import { intentLabels, ticketNumber } from '../../../lib/customer-format';
+	import { intentLabels, serviceDate, ticketNumber } from '../../../lib/customer-format';
 	import { whatsappConsentWording } from '../../../lib/whatsapp-consent';
 	type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; transaction_intent: string | null; cancelled: boolean };
 	let { ticketId, onDirtyChange, onNameChange, open, onConfirmationRequested }: { ticketId: string; onDirtyChange: (dirty: boolean) => void; onNameChange?: (name: string) => void; open: (ticketId: string) => void; onConfirmationRequested?: () => void } = $props();
@@ -123,7 +123,7 @@
 	<div class="profile-heading"><h3>Profil pelanggan</h3>{#if visits && visits.length}<span class="badge">Pelanggan kembali</span>{/if}{#if version !== null && (!saved.name || !saved.phone)}<span class="badge warn">Identitas belum lengkap</span>{/if}</div>
 	<p>Nama dan nomor HP wajib diisi; NIK opsional. Data ini hanya tersedia bagi CS penanggung jawab sesi. Kunjungan sebelumnya dicocokkan dari NIK atau nomor HP yang sama pada sesi Anda.</p>
 	{#if visits && visits.length}
-		<div class="visits"><strong>Kunjungan sebelumnya</strong><ol>{#each visits.slice(0, 5) as visit (visit.ticket_id)}<li><span class="ticket">{ticketNumber(visit)}</span><span>{visit.service_date}</span><span>{visit.transaction_intent ? intentLabels[visit.transaction_intent] : 'Keperluan belum dicatat'}{#if visit.cancelled} · <strong class="cancelled">Dibatalkan</strong>{/if}</span><button type="button" class="secondary" disabled={busy} onclick={() => open(visit.ticket_id)} aria-label={`Buka sesi ${ticketNumber(visit)} tanggal ${visit.service_date}`}>Buka sesi</button></li>{/each}</ol>{#if moreVisits || visits.length > 5}<p>Kunjungan lainnya ada di menu Pelanggan.</p>{/if}</div>
+		<div class="visits"><strong>Kunjungan sebelumnya</strong><ol>{#each visits.slice(0, 5) as visit (visit.ticket_id)}<li><span class="ticket">{ticketNumber(visit)}</span><span>{serviceDate(visit.service_date)}</span><span>{visit.transaction_intent ? intentLabels[visit.transaction_intent] : 'Keperluan belum dicatat'}{#if visit.cancelled}<span class="cancelled-pill">Dibatalkan</span>{/if}</span><button type="button" class="secondary" disabled={busy} onclick={() => open(visit.ticket_id)} aria-label={`Buka sesi ${ticketNumber(visit)} tanggal ${serviceDate(visit.service_date)}`}>Buka sesi</button></li>{/each}</ol>{#if moreVisits || visits.length > 5}<p>Kunjungan lainnya ada di menu Pelanggan.</p>{/if}</div>
 	{/if}
 	{#if message}<p role="status">{message}</p>{/if}
 	{#if version !== null}
@@ -178,11 +178,11 @@
 	.history li strong { color: #182332; }
 	@media (max-width: 600px) { .history li { grid-template-columns: 1fr; } }
 	.consent blockquote { margin: 0; padding: 10px 14px; border-radius: 8px; background: #f7f1e3; color: #182332; font-size: .95rem; line-height: 1.5; }
-	.cancelled { color: #8e1e1e; font-weight: 700; }
 	.badge { padding: 3px 10px; border-radius: 99px; background: #f6e7b4; color: #5c4208; font-size: .78rem; font-weight: 700; }
 	.visits { margin: 0 0 16px; padding: 14px 16px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; }
 	.visits strong { font-size: .9rem; } .visits ol { margin: 6px 0 0; padding: 0; list-style: none; } .visits p { margin: 8px 0 0; font-size: .85rem; }
 	.visits li { display: grid; grid-template-columns: 4.5rem 6.5rem minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px dashed #e9e1d2; color: #526070; font-size: .875rem; }
+	.visits .cancelled-pill { margin-left: 8px; padding: 2px 9px; border-radius: 99px; background: #f6dcdc; color: #8e1e1e; font-size: .75rem; font-weight: 700; }
 	.visits .ticket { color: #182332; font-weight: 700; font-variant-numeric: tabular-nums; } .visits button { min-height: 40px; padding: 6px 12px; }
 	@media (max-width: 600px) { .visits li { grid-template-columns: auto 1fr; } .visits li span:nth-child(3) { grid-column: 1 / -1; } }
 	p { color: #606060; line-height: 1.5; }

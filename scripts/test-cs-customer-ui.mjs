@@ -93,6 +93,14 @@ try {
 	run('wait', '--text', 'Jawaban pada kunjungan sebelumnya');
 	if (!value('document.querySelector(".profile-heading").textContent').includes('Pelanggan kembali')) throw new Error('Returning customer badge missing');
 	if (!value('document.querySelector(".visits").textContent').includes(first.label)) throw new Error('Earlier visit missing from the profile');
+	// The customer name in the session header opens the read-only detail sheet with both visits.
+	run('click', '.session-title button.customer-open');
+	run('wait', '--fn', `document.querySelector('dialog.customer-sheet')?.open && document.querySelector('dialog.customer-sheet').textContent.includes('Riwayat kunjungan')`);
+	const headerSheet = value('document.querySelector("dialog.customer-sheet").textContent');
+	if (!headerSheet.includes(first.label) || !headerSheet.includes(second.label) || !headerSheet.includes('Lainnya: Pameran uji') || headerSheet.includes(nik)) throw new Error(`Unexpected detail sheet: ${headerSheet}`);
+	if (value('document.querySelector("dialog.customer-sheet").textContent.includes("Hapus identitas")')) throw new Error('Erasure must not be offered inside a session');
+	run('press', 'Escape');
+	run('wait', '--fn', `!document.querySelector('dialog.customer-sheet')?.open`);
 
 	// Dashboard marks the session whose identity is still empty.
 	run('open', new URL('/admin', origin).href);
@@ -105,6 +113,20 @@ try {
 	run('open', new URL('/admin/pelanggan', origin).href);
 	// Wait for the first list load to finish; the field is briefly disabled while it runs.
 	run('wait', 'input[type="tel"]:not([disabled])');
+	run('wait', '.customers > li');
+	if (value('document.querySelectorAll(".customers details").length') !== 0) throw new Error('Rows must not repeat the visit list; it lives in the detail sheet');
+	if (!value('document.querySelector(".customers > li .last").textContent').startsWith('Terakhir ')) throw new Error('Row must show the last visit');
+	// A search the server would refuse is caught in place: the hint turns into the reason and the list stays.
+	const listed = value('document.querySelectorAll(".customers > li").length');
+	run('fill', 'input[type="tel"]', '0899');
+	snapshot = run('snapshot', '-i');
+	run('click', ref(snapshot, 'button "Cari pelanggan"'));
+	run('wait', '--fn', `document.querySelector('#search-help')?.textContent === 'Nomor HP minimal 6 angka.'`);
+	if (value('document.querySelector(\'input[type="tel"]\').getAttribute("aria-invalid")') !== 'true' || value('document.querySelectorAll(".customers > li").length') !== listed) throw new Error('Refused search must keep the list and mark the field');
+	run('eval', `(() => { const select = document.querySelector('.search select'); select.value = 'name'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+	run('wait', '--fn', `document.querySelector('#search-help')?.textContent.startsWith('Minimal 3 huruf')`);
+	run('eval', `(() => { const select = document.querySelector('.search select'); select.value = 'phone'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+	run('wait', 'input[type="tel"]');
 	run('fill', 'input[type="tel"]', local.replace(/^0/, '62'));
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Cari pelanggan"'));
@@ -121,17 +143,29 @@ try {
 	run('set', 'viewport', '390', '844');
 	run('wait', '500');
 	if (value('document.documentElement.scrollWidth') > 390) throw new Error('Pelanggan page overflows at 390px');
-	// Erase on request: needs a reason and an explicit second button, then the customer is gone.
+	// Detail sheet from the list: masked NIK that can be revealed, readable at 390px.
 	run('set', 'viewport', '1440', '1000');
-	run('eval', 'document.querySelector(".customers details").open = true');
-	run('click', '.customers button.erase-start');
-	run('wait', '.erase');
-	run('fill', '.erase input', 'Permintaan pelanggan (uji)');
+	snapshot = run('snapshot', '-i');
+	run('click', ref(snapshot, 'button "Lihat detail'));
+	run('wait', '--fn', `document.querySelector('dialog.customer-sheet')?.open && document.querySelector('dialog.customer-sheet').textContent.includes('Riwayat kunjungan')`);
+	const sheetText = value('document.querySelector("dialog.customer-sheet").textContent');
+	if (!sheetText.includes('Pelanggan kembali') || !sheetText.includes('Warisan') || !sheetText.includes('Bersedia dihubungi') || sheetText.includes(nik)) throw new Error(`Unexpected detail sheet: ${sheetText}`);
+	run('click', 'dialog.customer-sheet dd button.link');
+	run('wait', '--fn', `document.querySelector('dialog.customer-sheet').textContent.includes('${nik}')`);
+	run('set', 'viewport', '390', '844');
+	run('wait', '500');
+	if (value('document.querySelector("dialog.customer-sheet").scrollWidth') > 390) throw new Error('Detail sheet overflows at 390px');
+	// Erase on request from the sheet: needs a reason and an explicit second button, then the customer is gone.
+	run('set', 'viewport', '1440', '1000');
+	run('click', 'dialog.customer-sheet button.erase-start');
+	run('wait', 'dialog.customer-sheet .erase');
+	run('fill', 'dialog.customer-sheet .erase input', 'Permintaan pelanggan (uji)');
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Hapus identitas permanen"'));
 	run('wait', '--text', 'Identitas pelanggan dihapus dari 2 sesi');
+	if (value('document.querySelector("dialog.customer-sheet").open')) throw new Error('Sheet must close after erasure');
 	if (value('document.querySelectorAll(".customers > li").length') !== 0) throw new Error('Erased customer is still listed');
-	console.log('CS customer UI passed: mandatory identity, consent, intake options, returning profile, dashboard marker, Pelanggan search, NIK reveal and erasure on request.');
+	console.log('CS customer UI passed: mandatory identity, consent, intake options, returning profile, detail sheet from the session and the list, dashboard marker, Pelanggan search, NIK reveal and erasure on request.');
 } finally {
 	browser('close');
 }

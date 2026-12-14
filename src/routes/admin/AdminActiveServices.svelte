@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import DeviceStatus from './DeviceStatus.svelte';
+	import { serviceDate as day } from '../../lib/customer-format';
 	import { displayStage, displayStages, serviceStages } from '../../lib/service-stage';
-	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean }) => { const shown = displayStage(service.service_stage, service.agreed, false); return shown ? displayStages[shown].toLowerCase() : 'belum dipilih'; };
+	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean }) => { const shown = displayStage(service.service_stage, service.agreed, false); return shown ? displayStages[shown] : 'Belum dimulai'; };
 	// Store-wide services in progress: the CS desk's "Pelayanan aktif" for every CS, without customer identity.
 	type Lane = 'lm' | 'perhiasan';
 	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; cs_name: string | null; session_started: boolean; desk_label: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; since: string | null };
@@ -13,9 +14,12 @@
 	const laneNames: Record<Lane, string> = { lm: 'Logam mulia', perhiasan: 'Perhiasan' };
 	const number = (item: { lane: Lane; number: number }) => `${item.lane === 'lm' ? 'LM' : 'P'}-${String(item.number).padStart(3, '0')}`;
 	const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+	// A called number whose session has not started after this long is marked, like a long-waiting payment for Finance.
+	const longWait = 15;
+	const minutesSince = (since: string | null) => since ? Math.max(0, Math.floor((now - Date.parse(since)) / 60000)) : 0;
 	function elapsed(since: string | null) {
 		if (!since) return null;
-		const minutes = Math.max(0, Math.floor((now - Date.parse(since)) / 60000));
+		const minutes = minutesSince(since);
 		return minutes < 60 ? `${minutes} mnt` : `${Math.floor(minutes / 60)} j ${minutes % 60} mnt`;
 	}
 	async function load(background = false) {
@@ -38,7 +42,7 @@
 </script>
 
 <section class="running" aria-labelledby="running-title">
-	<div class="sec"><h2 id="running-title">Pelayanan berjalan</h2><small>Semua CS · diperbarui otomatis setiap 10 detik · tanpa data pelanggan</small></div>
+	<div class="sec"><h2 id="running-title">Pelayanan berjalan</h2><small>Semua CS, tanpa data pelanggan. Diperbarui otomatis setiap 10 detik.</small></div>
 	{#if error}<div class="state error" role="alert"><p>Pelayanan berjalan tidak dapat dimuat. Periksa koneksi atau sesi Anda.</p><button class="secondary" onclick={() => load()}>Coba lagi</button></div>
 	{:else if loading}<p class="state" role="status">Memuat pelayanan berjalan…</p>
 	{:else if services.length === 0}<p class="state">Tidak ada pelayanan yang sedang berjalan.</p>
@@ -46,7 +50,7 @@
 		<ul>
 			{#each showAll ? services : services.slice(0, preview) as service (service.ticket_id)}
 				<li class="service">
-					<div class="num"><strong>{number(service)}</strong><small>{laneNames[service.lane]}{service.service_date !== today() ? ` · ${service.service_date}` : ''}</small></div>
+					<div class="num"><strong>{number(service)}</strong><small>{laneNames[service.lane]}{service.service_date !== today() ? `, ${day(service.service_date)}` : ''}</small></div>
 					<div class="detail">
 						<span class="cs">{service.cs_name ?? 'CS tidak diketahui'}</span>
 						<div class="chips">
@@ -55,7 +59,7 @@
 								{#if service.desk_label}<span class="chip" class:ok={service.tablet_connected} class:warn={!service.tablet_connected}>{service.tablet_connected ? 'Tablet terhubung' : 'Tablet belum terhubung'}</span>{/if}
 								<span class="chip">Tahap: {stageLabel(service)}</span>
 							{/if}
-							{#if elapsed(service.since)}<span class="chip">{service.session_started ? 'Berjalan' : 'Menunggu'} {elapsed(service.since)}</span>{/if}
+							{#if elapsed(service.since)}<span class="chip" class:late={!service.session_started && minutesSince(service.since) >= longWait}>{service.session_started ? 'Berjalan' : 'Menunggu'} {elapsed(service.since)}</span>{/if}
 						</div>
 					</div>
 					{#if service.session_started}<button class="secondary" onclick={() => onTransfer({ date: service.service_date, lane: service.lane, number: service.number })} aria-label={`Alihkan sesi ${number(service)} dari ${service.cs_name ?? 'CS'}`}>Alihkan</button>{/if}
@@ -79,7 +83,7 @@
 	.detail { display: grid; gap: 6px; min-width: 0; } .cs { color: #182332; font-weight: 700; overflow-wrap: anywhere; }
 	.chips { display: flex; flex-wrap: wrap; gap: 6px; }
 	.chip { padding: 4px 10px; border-radius: 99px; background: #efe9da; color: #3f4b5a; font-size: .78rem; font-weight: 700; }
-	.chip.ok { background: #dcefe0; color: #22543a; } .chip.warn { background: #f8e2c2; color: #7a4b06; }
+	.chip.ok { background: #dcefe0; color: #22543a; } .chip.warn { background: #f8e2c2; color: #7a4b06; } .chip.late { background: #f6dede; color: #6e1a1a; }
 	.secondary { min-height: 44px; padding: 10px 16px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fffcf6; color: #182332; font: inherit; font-weight: 650; cursor: pointer; }
 	.secondary:hover { border-color: #9b7110; }
 	.secondary:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }

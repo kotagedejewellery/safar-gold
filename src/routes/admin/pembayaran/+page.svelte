@@ -3,6 +3,7 @@
 	import { getContext, onMount, tick } from 'svelte';
 	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
+	import { serviceDate } from '../../../lib/customer-format';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	let { data } = $props();
 	type Lane = 'lm' | 'perhiasan';
@@ -63,6 +64,9 @@
 		method = 'cash'; reference = ''; note = ''; reason = '';
 		sheet.showModal();
 		await reloadDetail(payment.id);
+		// A payout to a recorded bank account is usually a transfer; the Finance officer can still choose cash.
+		const loaded = detail as Detail | null;
+		if (loaded?.status === 'pending' && loaded.direction === 'pay' && loaded.payout_account_number) method = 'transfer';
 	}
 	async function reloadDetail(id: string) {
 		detailLoading = true;
@@ -139,11 +143,15 @@
 		<h1>Pembayaran</h1>
 		<p>{finance ? 'Konfirmasi pembayaran yang diajukan CS. Satu konfirmasi selalu mencakup seluruh total; transfer memerlukan nomor referensi atau keterangan.' : 'Pantau pengajuan dan konfirmasi pembayaran. Hanya Finance yang dapat mengonfirmasi; nama dan rekening pelanggan tidak ditampilkan untuk admin.'}</p>
 
+		<div class="summary-head">
+			<h2>Ringkasan {date === today ? 'hari ini' : serviceDate(date)}</h2>
+			<label class="date">Tanggal<input type="date" max={today} bind:value={date} onchange={() => { payments = []; void load([null]); }} /></label>
+		</div>
 		<div class="summary" aria-live="polite">
 			<div class="figure" class:attention={Boolean(summary?.pending)}><span>Menunggu konfirmasi</span><strong>{summary?.pending ?? '–'}</strong><small>semua tanggal</small></div>
-			<div class="figure"><span>Diterima dari pelanggan</span><strong>{summary ? rupiah((BigInt(summary.receive_cash) + BigInt(summary.receive_transfer)).toString()) : '–'}</strong><small>{summary ? `Tunai ${rupiah(summary.receive_cash)} · Transfer ${rupiah(summary.receive_transfer)}` : ''}</small></div>
-			<div class="figure"><span>Dibayarkan ke pelanggan</span><strong>{summary ? rupiah((BigInt(summary.pay_cash) + BigInt(summary.pay_transfer)).toString()) : '–'}</strong><small>{summary ? `Tunai ${rupiah(summary.pay_cash)} · Transfer ${rupiah(summary.pay_transfer)}` : ''}</small></div>
-			<div class="figure"><span>Dikonfirmasi</span><strong>{summary?.paid ?? '–'}</strong><small>{date === today ? 'hari ini' : date}</small></div>
+			<div class="figure"><span>Diterima dari pelanggan</span><strong>{summary ? rupiah((BigInt(summary.receive_cash) + BigInt(summary.receive_transfer)).toString()) : '–'}</strong><small>{summary ? `Tunai ${rupiah(summary.receive_cash)}, transfer ${rupiah(summary.receive_transfer)}` : ''}</small></div>
+			<div class="figure"><span>Dibayarkan ke pelanggan</span><strong>{summary ? rupiah((BigInt(summary.pay_cash) + BigInt(summary.pay_transfer)).toString()) : '–'}</strong><small>{summary ? `Tunai ${rupiah(summary.pay_cash)}, transfer ${rupiah(summary.pay_transfer)}` : ''}</small></div>
+			<div class="figure"><span>Dikonfirmasi</span><strong>{summary?.paid ?? '–'}</strong><small>menurut tanggal konfirmasi</small></div>
 		</div>
 
 		<div class="page-panel">
@@ -151,15 +159,14 @@
 				<nav class="filters" aria-label="Status pembayaran">
 					{#each [['pending', 'Menunggu'], ['paid', 'Dibayar'], ['all', 'Semua']] as const as [value, label] (value)}<button type="button" class="secondary" aria-pressed={status === value} onclick={() => filter(value)}>{label}</button>{/each}
 				</nav>
-				<label class="date">Tanggal<input type="date" max={today} bind:value={date} onchange={() => { payments = []; void load([null]); }} /></label>
-				<button type="button" class="secondary" disabled={loading} onclick={() => load()}>Muat ulang</button>
+				<form class="search" role="search" onsubmit={(event) => { event.preventDefault(); q = search.trim(); payments = []; void load([null]); }}>
+					<label>Cari invoice atau nomor antrean<input type="search" maxlength="40" placeholder="J-20261208-001 atau LM-012" autocomplete="off" bind:value={search} /></label>
+					<button type="submit" class="secondary">Cari</button>
+					{#if q}<button type="button" class="secondary" onclick={() => { search = ''; q = ''; payments = []; void load([null]); }}>Hapus pencarian</button>{/if}
+				</form>
+				<button type="button" class="secondary reload" disabled={loading} onclick={() => load()}>Muat ulang</button>
 			</div>
-			<form class="search" role="search" onsubmit={(event) => { event.preventDefault(); q = search.trim(); payments = []; void load([null]); }}>
-				<label>Cari invoice atau nomor antrean<input type="search" maxlength="40" placeholder="J-20261208-001 atau LM-012" autocomplete="off" bind:value={search} /></label>
-				<button type="submit" class="secondary">Cari</button>
-				{#if q}<button type="button" class="secondary" onclick={() => { search = ''; q = ''; payments = []; void load([null]); }}>Hapus pencarian</button>{/if}
-			</form>
-			<p class="filter-note">{q ? `Hasil pencarian "${q}" dari semua tanggal.` : status === 'pending' ? 'Menunggu menampilkan semua pengajuan yang belum dikonfirmasi, dari tanggal mana pun. Tanggal mengatur ringkasan di atas.' : 'Daftar menurut tanggal pengajuan; ringkasan menurut tanggal konfirmasi.'}</p>
+			<p class="filter-note">{q ? `Hasil pencarian "${q}" dari semua tanggal.` : status === 'pending' ? 'Semua pengajuan yang belum dikonfirmasi, dari tanggal mana pun.' : `Pengajuan tanggal ${serviceDate(date)}. Ubah tanggal di ringkasan.`}</p>
 			{#if listError}<p class="error" role="alert">{listError}</p>{/if}
 			{#if loading}<p>Memuat pembayaran…</p>
 			{:else if payments.length === 0}<p class="empty">{q ? 'Tidak ada pembayaran yang cocok dengan pencarian.' : status === 'pending' ? 'Tidak ada pembayaran yang menunggu konfirmasi.' : 'Tidak ada pembayaran pada tanggal ini.'}</p>
@@ -169,10 +176,10 @@
 						<td><strong>{payment.invoice_number}</strong><small>{time(payment.submitted_at)}</small></td>
 						<td>{number(payment)}{#if payment.customer_name}<small>{payment.customer_name}</small>{/if}</td>
 						<td>{payment.owner_name}</td>
-						<td><span class="direction {payment.direction}">{payment.direction === 'receive' ? 'Terima' : 'Bayar'}</span></td>
+						<td><span class="direction {payment.direction}">{payment.direction === 'receive' ? 'Diterima' : 'Dibayarkan'}</span></td>
 						<td class="amount">{rupiah(payment.total_rupiah)}</td>
 						<td><span class="status status-{payment.status}">{statusName[payment.status]}</span>{#if payment.status === 'paid' && payment.last_event}<small>{methodName(payment.last_event.method)}</small>{/if}</td>
-						<td><div class="row-actions"><button type="button" class="secondary" class:row-primary={finance && payment.status === 'pending'} aria-label={`${finance && payment.status === 'pending' ? 'Konfirmasi' : 'Lihat'} ${payment.invoice_number}`} onclick={() => open(payment)}>{finance && payment.status === 'pending' ? 'Konfirmasi' : 'Lihat'}</button></div></td>
+						<td><div class="row-actions"><button type="button" class:secondary={!(finance && payment.status === 'pending')} aria-label={`${finance && payment.status === 'pending' ? 'Konfirmasi' : 'Lihat'} ${payment.invoice_number}`} onclick={() => open(payment)}>{finance && payment.status === 'pending' ? 'Konfirmasi' : 'Lihat'}</button></div></td>
 					</tr>{/each}
 				</tbody></table></div>
 			{/if}
@@ -189,18 +196,18 @@
 			{:else if detailError}<p class="error" role="alert">{detailError}</p>
 			{:else if detail}
 				<h2 id="payment-title">{detail.invoice_number}</h2>
-				<p class="sheet-status"><span class="status status-{detail.status}">{statusName[detail.status]}</span> <span class="direction {detail.direction}">{detail.direction === 'receive' ? 'Terima dari pelanggan' : 'Bayar ke pelanggan'}</span></p>
+				<p class="sheet-status"><span class="status status-{detail.status}">{statusName[detail.status]}</span> <span class="direction {detail.direction}">{detail.direction === 'receive' ? 'Diterima dari pelanggan' : 'Dibayarkan ke pelanggan'}</span></p>
 				<dl class="facts">
-					<div><dt>Antrean</dt><dd>{number(detail)} · {detail.service_date}</dd></div>
+					<div><dt>Antrean</dt><dd>{number(detail)}, {serviceDate(detail.service_date)}</dd></div>
 					<div><dt>CS</dt><dd>{detail.owner_name}</dd></div>
-					<div><dt>Diajukan</dt><dd>{when(detail.submitted_at)} · rincian versi {detail.version}</dd></div>
+					<div><dt>Diajukan</dt><dd>{when(detail.submitted_at)}<span class="sub">Rincian versi {detail.version}</span></dd></div>
 					{#if finance}<div><dt>Pelanggan</dt><dd>{detail.customer_name ?? 'Nama belum dicatat'}</dd></div>{/if}
 				</dl>
 				<ul class="lines">{#each detail.items as line (line.item_id)}<li><span>{line.description}</span><span>{rupiah(line.amount_rupiah)}</span></li>{/each}</ul>
 				<p class="total"><span>Total</span><strong>{rupiah(detail.total_rupiah)}</strong></p>
 				<p class="manual">Nominal manual dari CS; rumus resmi belum ditetapkan.</p>
 				{#if finance && detail.direction === 'pay'}
-					<div class="account"><h3>Rekening pelanggan</h3>{#if detail.payout_account_number}<p>{detail.payout_bank} · <strong>{detail.payout_account_number}</strong> · a.n. {detail.payout_account_name}</p>{:else}<p>Belum dicatat CS. Transfer tidak dapat dikonfirmasi sebelum rekening dicatat.</p>{/if}</div>
+					<div class="account"><h3>Rekening tujuan transfer</h3>{#if detail.payout_account_number}<dl class="account-card"><div><dt>Bank</dt><dd>{detail.payout_bank}</dd></div><div><dt>Nomor rekening</dt><dd class="account-number">{detail.payout_account_number}</dd></div><div><dt>Atas nama</dt><dd>{detail.payout_account_name}</dd></div></dl>{:else}<p>Belum dicatat CS. Transfer tidak dapat dikonfirmasi sebelum rekening dicatat.</p>{/if}</div>
 				{/if}
 
 				{#if message}<p class="success" role="status">{message}</p>{/if}
@@ -218,7 +225,7 @@
 						<button type="submit" disabled={busy}>{busy ? 'Menyimpan…' : `Konfirmasi ${rupiah(detail.total_rupiah)}`}</button>
 					</form>
 				{:else if detail.status === 'paid' && detail.last_event}
-					<div class="paid-box"><strong>Dibayar {methodName(detail.last_event.method).toLowerCase()}</strong><span>{detail.last_event.actor_name} · {when(detail.last_event.created_at)}{#if detail.last_event.reference}{' · '}Ref. {detail.last_event.reference}{/if}</span>{#if detail.last_event.note}<span>{detail.last_event.note}</span>{/if}</div>
+					<div class="paid-box"><strong>Dibayar {methodName(detail.last_event.method).toLowerCase()}</strong><span>{detail.last_event.actor_name}, {when(detail.last_event.created_at)}</span>{#if detail.last_event.reference}<span>Ref. {detail.last_event.reference}</span>{/if}{#if detail.last_event.note}<span>{detail.last_event.note}</span>{/if}</div>
 					{#if detail.completed_at}<p class="hint">Pelayanan diselesaikan CS {when(detail.completed_at)}; konfirmasi tidak dapat dibatalkan lagi.</p>
 					{:else if finance}
 						{#if cancelling}
@@ -234,7 +241,7 @@
 				<p><a href={`/admin/pembayaran/${detail.id}/invoice`} target="_blank" rel="noopener">Cetak invoice internal</a></p>
 				{#if detail.events.length}
 					<h3>Riwayat</h3>
-					<ol class="events">{#each detail.events as event, index (event.id ?? index)}<li><strong>{event.action === 'confirmed' ? `Dikonfirmasi (${methodName(event.method).toLowerCase()})` : 'Konfirmasi dibatalkan'}</strong><span>{event.actor_name} · {when(event.created_at)}</span>{#if event.reference}<span>Ref. {event.reference}</span>{/if}{#if event.note}<span>{event.note}</span>{/if}{#if event.reason}<span>Alasan: {event.reason}</span>{/if}</li>{/each}</ol>
+					<ol class="events">{#each detail.events as event, index (event.id ?? index)}<li><strong>{event.action === 'confirmed' ? `Dikonfirmasi (${methodName(event.method).toLowerCase()})` : 'Konfirmasi dibatalkan'}</strong><span>{event.actor_name}, {when(event.created_at)}</span>{#if event.reference}<span>Ref. {event.reference}</span>{/if}{#if event.note}<span>{event.note}</span>{/if}{#if event.reason}<span>Alasan: {event.reason}</span>{/if}</li>{/each}</ol>
 				{/if}
 			{/if}
 		</dialog>
@@ -247,29 +254,32 @@
 	p { color: #526070; line-height: 1.5; }
 	button { min-height: 44px; padding: 8px 16px; border-radius: 8px; font: inherit; font-weight: 650; cursor: pointer; }
 	button:disabled { opacity: .55; cursor: not-allowed; }
-	.summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 24px 0; }
+	.summary-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px; margin: 24px 0 12px; }
+	.admin-workspace.admin-workspace .summary-head h2 { margin: 0; }
+	.summary { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin: 0 0 24px; }
 	.figure { display: grid; gap: 4px; padding: 16px 18px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; }
 	.figure span { color: #526070; font-size: .85rem; font-weight: 650; }
 	.figure strong { color: #182332; font-size: 1.35rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 	.figure small { color: #526070; font-size: .8rem; }
 	.figure.attention { border-color: #e2c873; background: #f6ecd0; }
 	.toolbar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; }
-	.filters { display: flex; gap: 8px; margin-right: auto; }
+	.filters { display: flex; gap: 8px; }
 	.admin-workspace .filters button.secondary { min-height: 40px; border-radius: 99px; }
 	.admin-workspace .filters button.secondary[aria-pressed='true'] { border-color: #182332; background: #182332; color: #fffcf5; }
 	.date { display: grid; gap: 4px; color: #202b3a; font-size: .85rem; font-weight: 650; }
 	.date input { min-height: 44px; padding: 8px 10px; font: inherit; }
 	.filter-note { margin: 10px 0 16px; font-size: .85rem; }
-	.search { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; margin-top: 14px; }
-	.search label { display: grid; gap: 4px; flex: 1 1 260px; max-width: 420px; color: #202b3a; font-size: .85rem; font-weight: 650; }
+	.search { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; flex: 1 1 420px; }
+	.toolbar .reload { margin-left: auto; }
+	.search label { display: grid; gap: 4px; flex: 1 1 190px; max-width: 420px; color: #202b3a; font-size: .85rem; font-weight: 650; }
 	.search input { min-height: 44px; padding: 8px 10px; font: inherit; }
 	.pay-table td { vertical-align: middle; }
 	.pay-table td small { display: block; color: #526070; font-size: .8rem; }
-	.amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+	.pay-table td strong { white-space: nowrap; }
+	.admin-workspace.admin-workspace .pay-table :is(th, td).amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 	th.actions-head { text-align: right; }
 	.row-actions { display: flex; justify-content: flex-end; }
-	.admin-workspace .row-actions button.secondary { min-height: 40px; padding: 8px 14px; font-size: .875rem; }
-	.admin-workspace .row-actions button.secondary.row-primary { border-color: #8f856f; font-weight: 700; }
+	.admin-workspace .row-actions button { min-height: 40px; padding: 8px 14px; font-size: .875rem; }
 	.status, .direction { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: .8rem; font-weight: 700; white-space: nowrap; }
 	.status-pending { background: #f6ecd0; color: #6b4e0c; }
 	.status-paid { background: #dcefe2; color: #1f5f3a; }
@@ -283,12 +293,13 @@
 	.sheet { position: fixed; inset: 0 0 0 auto; width: min(480px, 100vw); max-width: 100vw; height: 100dvh; max-height: 100dvh; margin: 0; padding: 28px 24px; border: 0; border-left: 1px solid #e9e1d2; background: #fffcf6; box-shadow: -16px 0 40px #18233226; overflow-y: auto; }
 	.sheet::backdrop { background: #1823324d; }
 	.admin-workspace .sheet button.secondary.sheet-close { position: absolute; top: 20px; right: 20px; min-height: 40px; padding: 8px 14px; font-size: .875rem; }
-	.sheet h2 { margin: 8px 96px 8px 0; }
+	.sheet h2 { margin: 8px 96px 8px 0; font-variant-numeric: lining-nums tabular-nums; }
 	.sheet h3 { margin: 20px 0 8px; color: #182332; font-size: 1rem; }
 	.sheet-status { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; }
 	.facts { display: grid; gap: 6px; margin: 16px 0; }
 	.facts div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 8px; }
 	.facts dt { color: #526070; } .facts dd { margin: 0; color: #182332; overflow-wrap: anywhere; }
+	.facts .sub { display: block; color: #526070; font-size: .85rem; }
 	.lines { margin: 0; padding: 0; list-style: none; border-top: 1px solid #ece4d3; }
 	.lines li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #ece4d3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 	.lines li span:last-child { flex: none; white-space: nowrap; }
@@ -297,6 +308,10 @@
 	.manual { margin: 4px 0 0; font-size: .8rem; }
 	.account { margin-top: 8px; }
 	.account p { margin: 0; color: #182332; overflow-wrap: anywhere; }
+	.account-card { display: grid; gap: 8px; margin: 0; padding: 14px 16px; border: 1px solid #e2c873; border-radius: 10px; background: #fff; }
+	.account-card div { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: 8px; align-items: baseline; }
+	.account-card dt { color: #526070; font-size: .875rem; } .account-card dd { margin: 0; color: #182332; font-weight: 600; overflow-wrap: anywhere; }
+	.account-card .account-number { font-size: 1.25rem; font-weight: 700; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
 	.confirm { display: grid; gap: 12px; margin-top: 16px; padding-top: 16px; border-top: 1px solid #e9e1d2; }
 	.confirm h3 { margin: 0; }
 	fieldset { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0; border: 0; }
@@ -317,7 +332,8 @@
 	.events li { display: grid; gap: 2px; padding: 6px 0; }
 	.events span { color: #526070; font-size: .85rem; overflow-wrap: anywhere; }
 	@container admin-content (max-width: 900px) { .summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-	@media (max-width: 720px) {
+	/* Rows become cards once the seven columns no longer fit the content width (tablets with the drawer, phones). */
+	@container admin-content (max-width: 800px) {
 		.pay-table thead { display: none; }
 		.pay-table tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 14px 16px; border-bottom: 1px solid #eeeae2; }
 		.pay-table td { padding: 0; border: 0; }
@@ -326,6 +342,10 @@
 		.pay-table td:nth-child(5) { grid-row: 1; grid-column: 2; }
 		.pay-table td:nth-child(6) { grid-row: 3; }
 		.pay-table td:last-child { grid-row: 3; grid-column: 2; }
-		.summary { grid-template-columns: minmax(0, 1fr); }
+	}
+	@media (max-width: 720px) {
+		.summary { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+		.figure { padding: 12px 14px; } .figure strong { font-size: 1.1rem; }
+		.toolbar .reload { margin-left: 0; }
 	}
 </style>

@@ -133,17 +133,18 @@
 </script>
 
 <div class="desk">
-	<section class="mydesk" aria-labelledby="desk-mine-title">
+	<!-- Until a desk is chosen the card is highlighted; it carries the only reminder about the tablet and the TV call. -->
+	<section class="mydesk" class:needs={deskInfo !== null && !deskInfo.desk && deskInfo.desks.length > 0} aria-labelledby="desk-mine-title">
 		<h2 id="desk-mine-title">Meja saya</h2>
 		{#if deskInfo && deskInfo.desks.length === 0}
 			<p>Admin belum menambahkan meja pelayanan.</p>
 		{:else if deskInfo}
 			<form onsubmit={saveDesk}>
 				<label class="sr-only" for="my-desk">Meja tempat Anda bekerja</label>
-				<select id="my-desk" bind:value={deskChoice} disabled={deskBusy}><option value="">Belum memilih meja</option>{#each deskInfo.desks as desk (desk.id)}<option value={desk.id}>{desk.label}{desk.has_tablet ? '' : ' · tanpa tablet'}{desk.held_by ? ` · dipakai ${desk.held_by}` : ''}</option>{/each}</select>
+				<select id="my-desk" bind:value={deskChoice} disabled={deskBusy}><option value="">Belum memilih meja</option>{#each deskInfo.desks as desk (desk.id)}<option value={desk.id}>{desk.label}{desk.has_tablet ? '' : ', tanpa tablet'}{desk.held_by ? `, dipakai ${desk.held_by}` : ''}</option>{/each}</select>
 				<button class="secondary" disabled={deskBusy || deskChoice === (deskInfo.desk?.id ?? '')}>{deskBusy ? 'Menyimpan…' : 'Simpan meja'}</button>
 			</form>
-			<p>{#if deskInfo.desk}Pelayanan yang Anda mulai tampil otomatis di {deskInfo.desk.has_tablet ? `tablet pelanggan ${deskInfo.desk.label}` : `${deskInfo.desk.label} (belum ada tablet pelanggan)`}.{:else}Pilih meja agar pelayanan yang Anda mulai tampil otomatis di tablet pelanggan.{/if}{#if deskInfo.desk?.showing}{' '}Sedang tampil: <strong>{deskInfo.desk.showing}</strong>.{/if}</p>
+			<p>{#if deskInfo.desk}Pelayanan yang Anda mulai tampil otomatis di {deskInfo.desk.has_tablet ? `tablet pelanggan ${deskInfo.desk.label}` : `${deskInfo.desk.label} (belum ada tablet pelanggan)`}.{:else}Pilih meja agar pelayanan yang Anda mulai tampil otomatis di tablet pelanggan dan panggilan di TV menyebut meja Anda. Tanpa meja, TV meminta pelanggan menuju petugas.{/if}{#if deskInfo.desk?.showing}{' '}Sedang tampil: <strong>{deskInfo.desk.showing}</strong>.{/if}</p>
 		{/if}
 		{#if deskSaved}<p class="ok-text" role="status">{deskSaved}</p>{/if}
 		{#if deskError}<p class="state error" role="alert">{deskError}</p>{/if}
@@ -160,7 +161,7 @@
 				{#each lanes as lane (lane.lane)}
 					<div class="lane lane-{lane.lane}" class:empty={!lane.next_id}>
 						<span class="mark" aria-hidden="true">{lane.lane === 'lm' ? 'LM' : 'P'}</span>
-						<div class="lane-text"><strong>{laneNames[lane.lane]}</strong><span><b>{lane.waiting}</b> menunggu{#if lane.next_number !== null}{' '}<span class="next">· berikutnya {number({ lane: lane.lane, number: lane.next_number })}</span>{/if}</span></div>
+						<div class="lane-text"><strong>{laneNames[lane.lane]}</strong><span><b>{lane.waiting}</b> menunggu{#if lane.next_number !== null}{' '}<span class="next">, berikutnya {number({ lane: lane.lane, number: lane.next_number })}</span>{/if}</span></div>
 						{#if lane.next_id && lane.next_number !== null}
 							<button class="call" disabled={callingId !== null} onclick={() => call(lane)}>{callingId === lane.next_id ? 'Memanggil…' : `Panggil ${number({ lane: lane.lane, number: lane.next_number })}`}</button>
 						{:else}
@@ -170,7 +171,6 @@
 				{/each}
 			</div>
 		{/if}
-		{#if !loadError && deskInfo && !deskInfo.desk && deskInfo.desks.length > 0}<p class="state" role="note">Pilih meja Anda di atas agar panggilan di TV menyebut meja. Tanpa meja, TV meminta pelanggan menuju petugas.</p>{/if}
 		<!-- One call announces the number with the CS's desk; the session is started from Pelayanan aktif below. -->
 		{#if called}
 			<div class="toast" role="status"><span><strong>{called.label} dipanggil{called.desk ? ` ke ${called.desk}` : ''}</strong> dan tampil di TV. Mulai sesi dari Pelayanan aktif saat pelanggan tiba di meja.</span></div>
@@ -232,6 +232,7 @@
 <style>
 	.desk { container: desk / inline-size; display: grid; gap: 8px; }
 	.mydesk { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 8px 16px; padding: 14px 18px; border: 1px solid #e9e1d2; border-radius: 14px; background: #fffcf6; }
+	.mydesk.needs { border-color: #e2c873; background: #f6ecd0; } .mydesk.needs > p { color: #4d3808; }
 	.mydesk h2 { font-size: 1.1rem; } .mydesk form { display: flex; flex-wrap: wrap; gap: 8px; }
 	.mydesk select { min-width: 14rem; min-height: 44px; padding: 8px 12px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; font: inherit; }
 	.mydesk > p, .mydesk > .state { grid-column: 1 / -1; margin: 0; color: #526070; font-size: .875rem; } .mydesk .ok-text { color: #22543a; font-weight: 650; }

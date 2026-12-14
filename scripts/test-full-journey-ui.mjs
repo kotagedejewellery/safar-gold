@@ -213,6 +213,8 @@ try {
 	finance('wait', '--text', 'Konfirmasi Rp 6.250.000');
 	const sheet = text(finance, 'dialog.sheet');
 	expect(sheet.includes('Gelang perjalanan uji') && sheet.includes('9876543210'), `Payment sheet misses the item or account: ${sheet}`);
+	// A payout to a recorded account starts on Transfer.
+	expect(read(finance, 'document.querySelector("dialog.sheet input[value=\\"transfer\\"]").checked') === true, 'A payout with a recorded account must default to transfer');
 	finance('click', 'dialog.sheet input[value="transfer"]');
 	finance('fill', ref(finance('snapshot', '-i'), 'textbox "Nomor referensi transfer"'), `TRF-${run.slice(0, 8)}`);
 	finance('click', ref(finance('snapshot', '-i'), 'button "Konfirmasi Rp 6.250.000"'));

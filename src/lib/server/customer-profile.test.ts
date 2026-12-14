@@ -6,7 +6,8 @@ import { POST as customers } from '../../routes/api/customer-identity/customers/
 import { GET as visits } from '../../routes/api/customer-identity/visits/+server';
 import { GET as getIdentity, POST as saveIdentity } from '../../routes/api/customer-identity/+server';
 import { POST as eraseIdentity } from '../../routes/api/customer-identity/erase/+server';
-import { groupVisits, listCustomers, phoneKey, previousVisits, validSearch, type Visit } from './customer-profile';
+import { GET as detailRoute } from '../../routes/api/customer-identity/customers/detail/+server';
+import { customerDetail, groupVisits, listCustomers, phoneKey, previousVisits, validSearch, type Visit } from './customer-profile';
 
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
@@ -110,6 +111,54 @@ describe.skipIf(!local)('customer profile queries', () => {
 			expect((await previousVisits(pool, 'cs-a', t[1])).visits.map((visit) => visit.cancelled)).toEqual([true]);
 		} finally { await client.query('ROLLBACK'); client.release(); }
 	}, 30000);
+	it('details one customer of the owner: outcomes per visit, paid totals only, masked NIK and account', async () => {
+		const client = await authPool.connect();
+		try {
+			await client.query('BEGIN');
+			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text, number int, service_date date) ON COMMIT DROP');
+			await client.query(`CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, started_at timestamptz, customer_name text, customer_phone text, customer_nik text,
+				transaction_intent text, whatsapp_consent bool, whatsapp_consent_at timestamptz, cancelled_at timestamptz, completed_at timestamptz, discovery_source text, gold_ownership text,
+				payout_bank text, payout_account_number text, payout_account_name text) ON COMMIT DROP`);
+			await client.query('CREATE TEMP TABLE service_items (id uuid, ticket_id uuid) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE transaction_versions (ticket_id uuid, version int, total_rupiah bigint) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE payment_requests (id uuid, ticket_id uuid, invoice_number text, direction text, total_rupiah bigint, submitted_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE payment_events (request_id uuid, sequence int, action text) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE whatsapp_consent_events (id serial, ticket_id uuid, consent bool, recorded_at timestamptz, recorded_by text, wording_version text, request_id uuid) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE "user" (id text, name text) ON COMMIT DROP');
+			await client.query(`INSERT INTO "user" VALUES ('cs-a', 'CS A')`);
+			const pool = client as unknown as Pool;
+			const t = Array.from({ length: 5 }, () => randomUUID());
+			await client.query("INSERT INTO queue_tickets SELECT id, 'lm', n, current_date - (5 - n)::int FROM unnest($1::uuid[]) WITH ORDINALITY AS x(id, n)", [t]);
+			// t0 sold and paid, t1 bought and paid then unconfirmed, t2 bought and paid, t3 cancelled, t4 another CS.
+			await client.query(`INSERT INTO service_sessions VALUES
+				($1, 'cs-a', now() - interval '4 day', 'Wati', '0812 5555 0000', '3401000000000001', 'customer_sells', true, now() - interval '4 day', NULL, now(), 'Instagram', 'Warisan', 'BCA', '1234567890', 'Wati'),
+				($2, 'cs-a', now() - interval '3 day', 'Wati', '+62 812 5555 0000', NULL, 'customer_buys', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL),
+				($3, 'cs-a', now() - interval '2 day', 'Wati S.', '081255550000', NULL, 'customer_buys', false, now(), NULL, now(), NULL, 'Milik pribadi', NULL, NULL, NULL),
+				($4, 'cs-a', now() - interval '1 day', 'Wati S.', '081255550000', NULL, NULL, NULL, NULL, now(), NULL, NULL, NULL, NULL, NULL, NULL),
+				($5, 'cs-b', now(), 'Wati', '081255550000', '3401000000000001', 'customer_buys', true, now(), NULL, NULL, NULL, NULL, 'BRI', '999988887777', 'Wati')`, t);
+			await client.query('INSERT INTO service_items SELECT gen_random_uuid(), $1 FROM generate_series(1, 2)', [t[0]]);
+			await client.query('INSERT INTO transaction_versions VALUES ($1, 1, 900000), ($1, 2, 1000000), ($2, 1, 500000), ($3, 1, 700000), ($4, 1, 99)', [t[0], t[1], t[2], t[4]]);
+			const r = Array.from({ length: 4 }, () => randomUUID());
+			await client.query(`INSERT INTO payment_requests VALUES ($1, $5, 'BB-20261210-001', 'pay', 1000000, now()), ($2, $6, 'J-20261211-001', 'receive', 500000, now()),
+				($3, $7, 'J-20261212-001', 'receive', 700000, now()), ($4, $8, 'J-20261213-001', 'receive', 99, now())`, [...r, t[0], t[1], t[2], t[4]]);
+			await client.query(`INSERT INTO payment_events VALUES ($1, 1, 'confirmed'), ($2, 1, 'confirmed'), ($2, 2, 'cancelled'), ($3, 1, 'confirmed'), ($4, 1, 'confirmed')`, r);
+			await client.query(`INSERT INTO whatsapp_consent_events (ticket_id, consent, recorded_at, recorded_by, wording_version) VALUES ($1, true, now() - interval '4 day', 'cs-a', '2026-12-v1'), ($2, false, now(), 'cs-a', '2026-12-v1')`, [t[0], t[2]]);
+
+			const detail = (await customerDetail(pool, 'cs-a', t[1]))!;
+			expect(detail.visits.map((visit) => visit.ticket_id)).toEqual([t[3], t[2], t[1], t[0]]);
+			expect(detail).toMatchObject({ name: 'Wati S.', nik_masked: '3401 •••• •••• 0001', whatsapp_consent: false,
+				intake: { discovery_source: 'Instagram', gold_ownership: 'Milik pribadi' }, payout: { bank: 'BCA', account_name: 'Wati', account_masked: '•••• 7890' } });
+			// Only confirmed payments count: t1's confirmation was cancelled, t4 belongs to another CS.
+			expect(detail.summary).toMatchObject({ visits: 4, completed: 2, cancelled: 1, paid_buys_rupiah: '700000', paid_sells_rupiah: '1000000' });
+			expect(detail.visits.map((visit) => [visit.status, visit.item_count, visit.total_rupiah, visit.payment?.paid ?? null])).toEqual([
+				['cancelled', 0, null, null], ['completed', 0, '700000', true], ['open', 0, '500000', false], ['completed', 2, '1000000', true]]);
+			expect(detail.whatsapp_history.map((entry) => [entry.consent, entry.recorded_by, entry.ticket?.number])).toEqual([[false, 'CS A', 3], [true, 'CS A', 1]]);
+			const text = JSON.stringify(detail);
+			for (const secret of ['3401000000000001', '1234567890', '999988887777', 'BRI']) expect(text).not.toContain(secret);
+			expect(await customerDetail(pool, 'cs-b', t[1])).toBeNull();
+			expect((await customerDetail(pool, 'cs-b', t[4]))!.visits.map((visit) => visit.ticket_id)).toEqual([t[4]]);
+		} finally { await client.query('ROLLBACK'); client.release(); }
+	}, 30000);
 	it('serves the customer list and visits to CS only, without full NIKs', async () => {
 		const accounts: string[] = [], tickets: string[] = [];
 		const signIn = async (role: 'admin' | 'cs') => {
@@ -142,6 +191,19 @@ describe.skipIf(!local)('customer profile queries', () => {
 			expect(body.customers[0].nik_masked).toBe('9876 •••• •••• 3456');
 			expect(JSON.stringify(body)).not.toContain('9876543210123456');
 			expect((await (await list(other.cookie, { kind: 'nik', value: '9876543210123456' })).json()).customers[0].visits).toHaveLength(1);
+			// The detail sheet: CS owner only, no store, no full NIK; another CS's session is not found.
+			const detailUrl = (ticketId: string) => new URL(`http://localhost:5173/api/customer-identity/customers/detail?ticketId=${ticketId}`);
+			const detail = (cookie: string, ticketId: string) => detailRoute({ request: new Request(detailUrl(ticketId), { headers: { cookie } }), url: detailUrl(ticketId) } as Parameters<typeof detailRoute>[0]);
+			await expect(detail('', tickets[0])).rejects.toMatchObject({ status: 401 });
+			await expect(detail(admin.cookie, tickets[0])).rejects.toMatchObject({ status: 403 });
+			await expect(detail(cs.cookie, 'bukan-uuid')).rejects.toMatchObject({ status: 400 });
+			await expect(detail(other.cookie, tickets[0])).rejects.toMatchObject({ status: 404 });
+			const detailResponse = await detail(cs.cookie, tickets[0]);
+			expect(detailResponse.headers.get('cache-control')).toBe('private, no-store');
+			const detailBody = await detailResponse.json();
+			expect(detailBody.visits.map((visit: { ticket_id: string }) => visit.ticket_id).sort()).toEqual([tickets[0], tickets[1]].sort());
+			expect(detailBody).toMatchObject({ nik_masked: '9876 •••• •••• 3456', confirmation: null, payout: null, summary: { visits: 2, paid_buys_rupiah: '0', paid_sells_rupiah: '0' } });
+			expect(JSON.stringify(detailBody)).not.toContain('9876543210123456');
 			// Name and phone are mandatory; WhatsApp consent keeps who/when until the answer changes.
 			const identityUrl = new URL(`http://localhost:5173/api/customer-identity?ticketId=${tickets[0]}`);
 			const save = (body: Record<string, unknown>) => saveIdentity({ request: new Request(identityUrl, { method: 'POST', headers: { cookie: cs.cookie, origin: identityUrl.origin, 'content-type': 'application/json' }, body: JSON.stringify(body) }), url: identityUrl } as Parameters<typeof saveIdentity>[0]);

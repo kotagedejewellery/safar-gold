@@ -4,6 +4,7 @@
 	type Line = { item_id: string; description: string; amount_rupiah: string };
 	type Event = { action: string; method: string | null; reference: string | null; actor_name: string; created_at: string };
 	let payment = $derived(data.payment as typeof data.payment & { items: Line[]; last_event: Event | null; total_rupiah: string; status: string; direction: string; invoice_number: string; lane: string; number: number; service_date: string; owner_name: string; submitted_at: string; version: number; customer_name: string | null });
+	import { serviceDate } from '../../../../../lib/customer-format';
 	const rupiah = (digits: string) => `Rp ${BigInt(digits).toLocaleString('id-ID')}`;
 	const when = (value: string) => new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'long', timeStyle: 'short' }) + ' WIB';
 	let ticket = $derived(`${payment.lane === 'lm' ? 'LM' : 'P'}-${String(payment.number).padStart(3, '0')}`);
@@ -18,11 +19,11 @@
 		<h1>{payment.invoice_number}</h1>
 		<dl>
 			<div><dt>Jenis</dt><dd>{payment.direction === 'receive' ? 'Pelanggan membeli (Safar menerima)' : 'Buyback (Safar membayar pelanggan)'}</dd></div>
-			<div><dt>Antrean</dt><dd>{ticket} · {payment.service_date}</dd></div>
+			<div><dt>Antrean</dt><dd>{ticket}, {serviceDate(payment.service_date)}</dd></div>
 			{#if payment.customer_name}<div><dt>Pelanggan</dt><dd>{payment.customer_name}</dd></div>{/if}
 			<div><dt>CS</dt><dd>{payment.owner_name}</dd></div>
-			<div><dt>Diajukan</dt><dd>{when(payment.submitted_at)} · rincian versi {payment.version}</dd></div>
-			<div><dt>Status</dt><dd>{statusName[payment.status] ?? payment.status}{#if payment.status === 'paid' && payment.last_event}{' · '}{payment.last_event.method === 'transfer' ? 'transfer' : 'tunai'}, {payment.last_event.actor_name}, {when(payment.last_event.created_at)}{#if payment.last_event.reference}{' · '}Ref. {payment.last_event.reference}{/if}{/if}</dd></div>
+			<div><dt>Diajukan</dt><dd>{when(payment.submitted_at)}, rincian versi {payment.version}</dd></div>
+			<div><dt>Status</dt><dd>{statusName[payment.status] ?? payment.status}{#if payment.status === 'paid' && payment.last_event}{' '}{payment.last_event.method === 'transfer' ? 'transfer' : 'tunai'}<span class="sub">{payment.last_event.actor_name}, {when(payment.last_event.created_at)}{#if payment.last_event.reference}, ref. {payment.last_event.reference}{/if}</span>{/if}</dd></div>
 		</dl>
 		<table><thead><tr><th>Barang</th><th class="amount">Nominal</th></tr></thead><tbody>{#each payment.items as line (line.item_id)}<tr><td>{line.description}</td><td class="amount">{rupiah(line.amount_rupiah)}</td></tr>{/each}</tbody>
 			<tfoot><tr><th>Total</th><th class="amount">{rupiah(payment.total_rupiah)}</th></tr></tfoot></table>
@@ -42,10 +43,11 @@
 	header { display: flex; justify-content: space-between; gap: 12px; padding-bottom: 12px; border-bottom: 2px solid #c89116; }
 	.brand { font: 700 1.2rem 'Safar Playfair', Georgia, serif; color: #182332; }
 	header span { color: #526070; font-size: .85rem; }
-	h1 { margin: 20px 0 12px; font: 700 1.6rem 'Safar Playfair', Georgia, serif; color: #182332; }
+	h1 { margin: 20px 0 12px; font: 700 1.6rem 'Safar Playfair', Georgia, serif; color: #182332; font-variant-numeric: lining-nums tabular-nums; }
 	dl { display: grid; gap: 6px; margin: 0 0 20px; }
 	dl div { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: 8px; }
 	dt { color: #526070; } dd { margin: 0; overflow-wrap: anywhere; }
+	.sub { display: block; color: #526070; font-size: .9rem; }
 	table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 	th, td { padding: 10px 0; border-bottom: 1px solid #eeeae2; text-align: left; }
 	tfoot th { border-bottom: 0; font-size: 1.1rem; }
