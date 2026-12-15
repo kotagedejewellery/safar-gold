@@ -470,7 +470,7 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect(result.map((row) => row.data.setCancellation.status)).toEqual(['cancelled', 'cancelled']);
 		await expect(loadTicket({ parent: async () => ({ user: { role: 'cs' } }), params: { id: ticketId }, setHeaders: () => {} } as unknown as Parameters<typeof loadTicket>[0])).rejects.toMatchObject({ status: 404 });
 		expect((await authPool.query('SELECT count(*)::int AS count FROM queue_cancellation_events WHERE id = $1', [vars.requestId])).rows[0].count).toBe(1);
-		expect(await publicQueueDisplay(authPool)).not.toContainEqual({ lane: 'perhiasan', number: ticket.number, status: 'waiting' });
+		expect((await publicQueueDisplay(authPool)).some((row) => row.lane === 'perhiasan' && row.number === ticket.number && row.status === 'waiting')).toBe(false);
 		expect((await graphql('mutation($id: ID!) { callTicket(id: $id) { id } }', { id: ticketId }, cs)).errors).toBeDefined();
 		const restore = { ticketId, requestId: randomUUID(), action: 'restore' };
 		expect((await graphql(mutation, restore, admin)).data.setCancellation.status).toBe('waiting');

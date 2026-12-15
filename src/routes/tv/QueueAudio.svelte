@@ -133,9 +133,11 @@
 
 <style>
 	.audio-control { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin: 0; justify-content: flex-end; color: #fff9ef; }
-	button { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 10px 16px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; color: #1a1a1a; font: inherit; font-weight: 600; cursor: pointer; }
+	button { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 10px 16px; border: 1px solid rgba(240, 215, 156, .6); border-radius: 8px; background: transparent; color: #f0d79c; font: inherit; font-weight: 600; cursor: pointer; }
+	/* Before activation the staff control is an outline: visible to staff, but quieter than the queue itself. */
+	button:hover:not(:disabled) { border-color: #f0d79c; background: rgba(240, 215, 156, .1); }
 	button:disabled { opacity: .55; cursor: not-allowed; }
-	button:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	button:focus-visible { outline: 3px solid #e7c77f; outline-offset: 2px; }
 	/* Once audio is on, the staff control steps back so customers see the queue, not the setting. */
 	.quiet { min-width: 44px; min-height: 44px; justify-content: center; padding: 8px; border-color: rgba(255, 249, 239, .28); background: transparent; color: rgba(255, 249, 239, .72); }
 	.quiet:hover { border-color: rgba(255, 249, 239, .6); color: #fff9ef; }

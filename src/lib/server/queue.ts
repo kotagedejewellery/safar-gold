@@ -117,19 +117,22 @@ export async function publicQueueDisplay(pool: Pool) {
 		 row_number() OVER (PARTITION BY t.lane, t.status
 		   ORDER BY CASE WHEN t.status = 'called' THEN greatest(e.called_at, r.called_at) END DESC,
 		   CASE WHEN t.status = 'waiting' THEN t.number END ASC, t.id) AS position
+		 , count(*) OVER (PARTITION BY t.lane, t.status) AS total
 		 FROM queue_tickets t LEFT JOIN queue_call_events e ON e.ticket_id = t.id
 		 LEFT JOIN LATERAL (SELECT called_at FROM queue_recall_events WHERE ticket_id = t.id ORDER BY called_at DESC LIMIT 1) r ON true
 		 WHERE t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
 		 ) SELECT lane, number, status,
 		 CASE WHEN status = 'called' THEN ${announcedDesk('ranked.id')} END AS desk,
-		 CASE WHEN status = 'called' THEN (SELECT count(*) FROM queue_recall_events WHERE ticket_id = ranked.id)::int ELSE 0 END AS recalls
+		 CASE WHEN status = 'called' THEN (SELECT count(*) FROM queue_recall_events WHERE ticket_id = ranked.id)::int ELSE 0 END AS recalls,
+		 CASE WHEN status = 'waiting' THEN total::int END AS waiting_total
 		 FROM ranked
 		 WHERE (status = 'called' AND position = 1) OR (status = 'waiting' AND position <= 5)
 		 ORDER BY lane, status, position`
 	);
 	// Only the active desk of the last called number is public; other rows keep the lane/number/status shape.
 	// A recalled number carries how often it was recalled, so the TV can mark each recall as a fresh call.
-	return result.rows.map(({ desk, recalls, ...row }) => ({ ...row, ...(desk ? { desk } : {}), ...(recalls > 0 ? { recalls } : {}) }));
+	// Waiting rows carry the lane's full waiting count, since only the first five waiting numbers are listed.
+	return result.rows.map(({ desk, recalls, waiting_total, ...row }) => ({ ...row, ...(desk ? { desk } : {}), ...(recalls > 0 ? { recalls } : {}), ...(waiting_total ? { waiting_total } : {}) }));
 }
 
 export async function publicQueueAudio(pool: Pool, after: string | null) {

@@ -6,7 +6,7 @@
 	import { formatAmount } from './price-format';
 	import { detectNewCalls, serviceDay, type SeenCalls } from './call-highlight';
 	import logo from '#lib/assets/safar-logo.webp';
-	type Ticket = { lane: 'lm' | 'perhiasan'; number: number; status: 'waiting' | 'called'; desk?: string; recalls?: number };
+	type Ticket = { lane: 'lm' | 'perhiasan'; number: number; status: 'waiting' | 'called'; desk?: string; recalls?: number; waiting_total?: number };
 	// Each recall is its own call on screen: the number with its recall count.
 	const callKey = (ticket: Ticket) => ticket.recalls ? `${ticket.number}#${ticket.recalls}` : ticket.number;
 	const HIGHLIGHT_MS = 8000;
@@ -106,10 +106,11 @@
 				{#each lanes as lane}
 					{@const called = tickets.find((ticket) => ticket.lane === lane.id && ticket.status === 'called')}
 					{@const waiting = tickets.filter((ticket) => ticket.lane === lane.id && ticket.status === 'waiting')}
+					{@const waitingTotal = Math.max(waiting.length, waiting[0]?.waiting_total ?? 0)}
 					<section class="lane lane-{lane.id}" class:fresh={!!called && fresh[lane.id]} aria-label={lane.name}>
 						<h1><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{#if lane.id === 'lm'}<path d="M7.5 11 9 6h6l1.5 5Zm-5 7L4 13h6l1.5 5Zm10 0 1.5-5h6l1.5 5Z" />{:else}<circle cx="12" cy="15" r="6" /><path d="M9 5.5 10.5 3h3L15 5.5 12 9Z" />{/if}</svg>{lane.name}<span class="prefix" aria-hidden="true">{lane.prefix}</span></h1>
-						<div class="call">{#if called}<p class="label">{fresh[lane.id] ? (called.recalls ? 'Panggilan ulang' : 'Panggilan baru') : 'Panggilan terakhir'}</p>{#key callKey(called)}<p class="number">{format(lane.prefix, called.number)}</p>{/key}{#if called.desk}<p class="desk" style:--desk-len={called.desk.length}><span>Silakan menuju</span> <strong>{called.desk}</strong></p>{/if}{:else}<p class="number empty"><QueueIcon name="clock" /> <span>Belum ada panggilan</span></p>{/if}</div>
-						<div class="next"><p class="label">Nomor berikutnya</p><div class="waiting">{#if waiting.length}{#each waiting as ticket}<span>{format(lane.prefix, ticket.number)}</span>{/each}{:else}<span class="no-waiting">Belum ada antrean</span>{/if}</div></div>
+						<div class="call">{#if called}<p class="label">{fresh[lane.id] ? (called.recalls ? 'Panggilan ulang' : 'Panggilan baru') : 'Panggilan terakhir'}</p>{#key callKey(called)}<p class="number">{format(lane.prefix, called.number)}</p>{/key}{#if called.desk}<p class="desk" style:--desk-len={called.desk.length}><span>Silakan menuju</span> <strong>{called.desk}</strong></p>{/if}{:else}<p class="number empty"><QueueIcon name="clock" /> <span>Belum ada panggilan</span></p><p class="hint">Silakan ambil nomor di kiosk</p>{/if}</div>
+						<div class="next"><div class="next-heading"><p class="label">Nomor berikutnya</p>{#if waitingTotal}<p class="count">{waitingTotal} orang menunggu</p>{/if}</div><div class="waiting">{#if waiting.length}{#each waiting as ticket, index}<span class:first={index === 0}>{format(lane.prefix, ticket.number)}</span>{/each}{:else}<span class="no-waiting">Belum ada antrean</span>{/if}</div></div>
 					</section>
 				{/each}
 			</div>
@@ -135,7 +136,8 @@
 	@font-face { font-family: 'Safar Manrope'; src: url('../../lib/assets/fonts/manrope-latin.woff2') format('woff2'); font-style: normal; font-weight: 400 700; font-display: swap; }
 	:global(*) { box-sizing: border-box; }
 	:global(body) { margin: 0; background: #152534; font-family: 'Safar Manrope', system-ui, sans-serif; }
-	main { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; background: #f8f6f0; color: #202b3a; }
+	main { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; background: #0f1a26; color: #fff9ef; }
+	main ::selection { background: #c89116; color: #182332; }
 	header { min-height: 66px; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 10px clamp(20px, 3vw, 48px); border-bottom: 1px solid #a78a4d; background: #152534; color: #fff9ef; }
 	.brand { display: flex; align-items: center; gap: 14px; min-width: 0; font-size: clamp(1.1rem, 1.8vw, 1.8rem); }
 	.brand strong { font-family: 'Safar Playfair', Georgia, serif; font-weight: 700; white-space: nowrap; }
@@ -147,9 +149,10 @@
 	.clock strong { color: #fff9ef; font-size: 1.25em; font-weight: 700; }
 	.content { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: clamp(10px, 1.5vh, 18px); padding: clamp(12px, 2vh, 24px) clamp(20px, 3vw, 48px); }
 	.lanes { min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(10px, 1.5vw, 20px); }
-	.lane { --pad: clamp(16px, 2.4vw, 32px); min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--lane-line); border-radius: 12px; background: var(--lane-bg); color: #182332; }
-	.lane-lm { --lane-bg: #f6e7b4; --lane-band: #c89116; --lane-band-text: #182332; --lane-line: #c9a24b; --lane-muted: #5b4a1d; --lane-chip: #fbf1cf; }
-	.lane-perhiasan { --lane-bg: #dbe4f5; --lane-band: #2f4f8f; --lane-band-text: #fff9ef; --lane-line: #7f97c6; --lane-muted: #2c3f66; --lane-chip: #ebf0fa; }
+	.lane { --pad: clamp(16px, 2.4vw, 32px); min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--lane-line); border-radius: 14px; background: var(--lane-bg); color: #fff9ef; }
+	/* Dark atelier lanes: the band color (gold or sapphire) is the lane's identity; the body stays navy so the ivory number carries. */
+	.lane-lm { --lane-bg: #192a3b; --lane-band: #c89116; --lane-band-text: #182332; --lane-line: #6d5a2c; --lane-muted: #e5cf98; --lane-chip: #213549; --lane-accent: #f0d79c; }
+	.lane-perhiasan { --lane-bg: #192a3b; --lane-band: #3a5ea6; --lane-band-text: #fff9ef; --lane-line: #3f5a8c; --lane-muted: #bccbeb; --lane-chip: #213549; --lane-accent: #a9c0f0; }
 	.lane h1 { display: flex; align-items: center; gap: 12px; margin: 0; padding: clamp(10px, 1.4vw, 20px) var(--pad); background: var(--lane-band); color: var(--lane-band-text); font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.4rem, 2.8vw, 3rem); } .lane h1 svg { flex: none; width: clamp(40px, 4vw, 68px); height: clamp(40px, 4vw, 68px); }
 	.prefix { margin-left: auto; padding: .15em .5em; border-radius: 6px; background: var(--lane-band-text); color: var(--lane-band); font-family: 'Safar Manrope', system-ui, sans-serif; font-size: .55em; font-weight: 700; line-height: 1.2; }
 	/* The call area is a size container: the number, label and desk scale to the room left in the lane, so a long desk
@@ -157,8 +160,9 @@
 	.call { container-type: size; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 var(--pad); text-align: center; }
 	.label { margin: 0 0 8px; color: var(--lane-muted); font-size: clamp(1.1rem, 1.6vw, 2rem); }
 	.call .label { margin-bottom: min(8px, 1.5cqh); font-size: max(1rem, min(clamp(1.1rem, 1.6vw, 2rem), 7cqh)); }
-	.number { margin: 0; color: #182332; font-size: clamp(2.6rem, min(22cqi, 40cqh), 12rem); line-height: 1.08; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-	.number.empty { display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 1.5vh, 16px); color: var(--lane-muted); font-size: clamp(1.2rem, 2.1vw, 2.4rem); font-weight: 650; } .number.empty :global(svg) { width: clamp(56px, 6vw, 100px); height: clamp(56px, 6vw, 100px); }
+	.number { margin: 0; color: #fff9ef; font-size: clamp(2.6rem, min(22cqi, 40cqh), 12rem); line-height: 1.08; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+	.number.empty { display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 1.5vh, 16px); color: #fff9ef; font-size: clamp(1.2rem, 2.1vw, 2.4rem); font-weight: 650; } .number.empty :global(svg) { width: clamp(56px, 6vw, 100px); height: clamp(56px, 6vw, 100px); color: var(--lane-accent); }
+	.hint { margin: min(14px, 2.5cqh) 0 0; color: var(--lane-muted); font-size: max(1rem, min(clamp(1rem, 1.6vw, 1.9rem), 7cqh)); }
 	.desk { max-width: 100%; display: flex; flex-direction: column; align-items: center; gap: min(6px, 1cqh); margin: min(20px, 3cqh) 0 0; color: var(--lane-muted); font-size: max(1.05rem, min(clamp(1.2rem, 2.2vw, 2.6rem), 8cqh)); font-weight: 600; line-height: 1.3; }
 	/* The desk name keeps one line; its size shrinks with its length (up to 40 characters) to fit the panel. */
 	.desk strong { max-width: 100%; overflow: hidden; padding: .05em .45em; border-radius: 8px; background: var(--lane-band); color: var(--lane-band-text); font-size: max(1rem, min(clamp(1.2rem, 2.2vw, 2.6rem), 9cqh, calc(92cqi / (var(--desk-len, 10) * .6 + 1)))); font-weight: 750; white-space: nowrap; text-overflow: ellipsis; }
@@ -170,20 +174,22 @@
 	@keyframes number-in { from { transform: scale(.9); opacity: .35; } to { transform: none; opacity: 1; } }
 	@media (prefers-reduced-motion: reduce) { .lane.fresh, .fresh .number { animation: none; } }
 	.next { margin: 0 var(--pad); padding: clamp(10px, 2vh, 20px) 0 var(--pad); border-top: 1px solid var(--lane-line); }
-	.waiting { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; margin: 0; font-size: clamp(.9rem, 1.55vw, 1.6rem); line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; } .waiting span { min-width: 0; padding: clamp(8px, 1.2vh, 14px) 3px; border: 1px solid var(--lane-line); border-radius: 6px; background: var(--lane-chip); text-align: center; overflow-wrap: anywhere; } .waiting .no-waiting { grid-column: 1 / -1; border: 0; background: none; padding-left: 0; text-align: left; font-weight: 400; }
+	.next-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 8px; } .next-heading .label { margin: 0; }
+	.count { margin: 0; color: var(--lane-accent); font-size: clamp(1rem, 1.5vw, 1.8rem); font-weight: 700; font-variant-numeric: tabular-nums; }
+	.waiting { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(6px, .6vw, 10px); margin: 0; font-size: clamp(.95rem, 1.75vw, 1.9rem); line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; } .waiting span { min-width: 0; padding: clamp(8px, 1.2vh, 14px) 3px; border: 1px solid var(--lane-line); border-radius: 8px; background: var(--lane-chip); color: #fff9ef; text-align: center; overflow-wrap: anywhere; } .waiting .first { border: 2px solid var(--lane-band); color: var(--lane-accent); font-weight: 750; } .waiting .no-waiting { grid-column: 1 / -1; border: 0; background: none; padding-left: 0; color: var(--lane-muted); text-align: left; font-weight: 400; }
 	/* Without a fresh queue the lanes stay hidden (no stale numbers); a calm centered panel says why and since when. */
-	.notice { align-self: center; justify-self: center; max-width: min(100%, 960px); display: grid; justify-items: center; gap: clamp(8px, 1.5vh, 16px); padding: clamp(24px, 4vw, 56px); border: 1px solid #ded6c8; border-radius: 12px; background: #fffcf6; color: #202b3a; font-size: clamp(1.25rem, 2vw, 2rem); text-align: center; }
-	.notice p { margin: 0; line-height: 1.35; } .notice strong { color: #8e1e1e; }
-	.notice :global(svg) { width: clamp(48px, 5vw, 84px); height: clamp(48px, 5vw, 84px); color: #8e1e1e; }
-	.notice .notice-time { color: #5c6470; font-size: .75em; font-variant-numeric: tabular-nums; }
+	.notice { align-self: center; justify-self: center; max-width: min(100%, 960px); display: grid; justify-items: center; gap: clamp(8px, 1.5vh, 16px); padding: clamp(24px, 4vw, 56px); border: 1px solid #3d5266; border-radius: 14px; background: #192a3b; color: #fff9ef; font-size: clamp(1.25rem, 2vw, 2rem); text-align: center; }
+	.notice p { margin: 0; line-height: 1.35; } .notice strong { color: #f2c48a; }
+	.notice :global(svg) { width: clamp(48px, 5vw, 84px); height: clamp(48px, 5vw, 84px); color: #f2c48a; }
+	.notice .notice-time { color: #c9d1db; font-size: .75em; font-variant-numeric: tabular-nums; }
 	/* The price board: a navy band under the lanes with one card per price, read from across the room. */
-	.prices { container-type: inline-size; min-width: 0; display: grid; gap: clamp(8px, 1.2vh, 14px); padding: clamp(10px, 1.6vh, 20px) clamp(14px, 2vw, 28px); border: 1px solid #a78a4d; border-radius: 12px; background: #152534; color: #fff9ef; }
-	.prices.compact { grid-template-columns: minmax(150px, 24%) minmax(0, 1fr); align-items: center; gap: 20px; padding-block: clamp(8px, .8vw, 12px); border-color: #ded6c8; background: #fffcf6; color: #202b3a; }
+	.prices { container-type: inline-size; min-width: 0; display: grid; gap: clamp(8px, 1.2vh, 14px); padding: clamp(10px, 1.6vh, 20px) clamp(14px, 2vw, 28px); border: 1px solid #a78a4d; border-radius: 14px; background: #152534; color: #fff9ef; }
+	.prices.compact { grid-template-columns: minmax(150px, 24%) minmax(0, 1fr); align-items: center; gap: 20px; padding-block: clamp(8px, .8vw, 12px); border-color: #3d5266; }
 	.price-heading { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; }
 	.price-heading h2 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.15rem, 1.8vw, 1.9rem); }
-	.price-heading p { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; color: #c9d1db; font-size: clamp(.8rem, 1vw, 1.1rem); }
+	.price-heading p { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; color: #c9d1db; font-size: clamp(.9rem, 1.05vw, 1.25rem); }
 	.price-count { color: #f0d79c; font-variant-numeric: tabular-nums; white-space: nowrap; }
-	.price-message { margin: 0; color: #606060; font-size: clamp(1rem, 1.4vw, 1.4rem); }
+	.price-message { margin: 0; color: #c9d1db; font-size: clamp(1rem, 1.4vw, 1.4rem); }
 	.price-board { min-width: 0; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); grid-auto-rows: auto; gap: clamp(8px, 1vw, 14px); margin: 0; padding: 0; list-style: none; }
 	/* Cards share the board's rows (subgrid): a two-line name lowers every amount on the page together, so they line up. */
 	.price-entry { min-width: 0; display: grid; grid-row: span 3; grid-template-rows: subgrid; align-content: start; gap: 4px; padding: clamp(8px, 1.4vh, 16px) clamp(10px, 1.2vw, 18px); border: 1px solid #3d5266; border-radius: 10px; background: #1f3346; }
@@ -192,7 +198,7 @@
 	   (a card's text width is about 86% of the board width divided by the number of cards). */
 	.price-amount { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; color: #f0d79c; font-size: clamp(1rem, min(calc(100cqi / var(--columns, 6) * .86 / (var(--amount-len, 12) * .62 + 1.5)), 4.6vh), 2.6rem); font-weight: 750; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 	.price-currency { color: #e5d7bf; font-size: .6em; font-weight: 650; }
-	.price-unit { overflow: hidden; color: #b9c2cc; font-size: clamp(.75rem, 1vw, 1.1rem); white-space: nowrap; text-overflow: ellipsis; }
+	.price-unit { overflow: hidden; color: #c3cbd5; font-size: clamp(.85rem, 1.05vw, 1.2rem); white-space: nowrap; text-overflow: ellipsis; }
 	@media (max-width: 1100px) { .clock-date { display: none; } }
 	@media (max-width: 700px) { header { gap: 8px; padding-inline: 12px; } .clock { display: none; } .brand span:not(.divider), .divider { display: none; } .content { padding-inline: 12px; } .lane { --pad: 12px; } .prefix { display: none; } .number { font-size: 9vw; white-space: nowrap; overflow-wrap: normal; } .waiting { grid-template-columns: repeat(auto-fill, minmax(4.6em, 1fr)); font-size: .85rem; } .waiting span { white-space: nowrap; overflow-wrap: normal; } .prices.compact { grid-template-columns: minmax(0, 1fr); gap: 6px; } .price-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

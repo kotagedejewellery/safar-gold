@@ -26,7 +26,13 @@ describe.skipIf(!local)('public queue display', () => {
 				($1, (now() AT TIME ZONE 'Asia/Jakarta')::date, 'perhiasan', 1), ($2, (now() AT TIME ZONE 'Asia/Jakarta')::date, 'perhiasan', 2),
 				($3, (now() AT TIME ZONE 'Asia/Jakarta')::date, 'perhiasan', 3)`, [first, second, waiting]);
 			await callTicket(pool, first, actor);
-			expect(await publicQueueDisplay(pool)).toEqual([{ lane: 'perhiasan', number: 1, status: 'called' }, { lane: 'perhiasan', number: 2, status: 'waiting' }, { lane: 'perhiasan', number: 3, status: 'waiting' }]);
+			// Waiting rows carry the lane's full waiting count: the screen lists at most five numbers but says how many wait.
+			expect(await publicQueueDisplay(pool)).toEqual([{ lane: 'perhiasan', number: 1, status: 'called' }, { lane: 'perhiasan', number: 2, status: 'waiting', waiting_total: 2 }, { lane: 'perhiasan', number: 3, status: 'waiting', waiting_total: 2 }]);
+			const extra = Array.from({ length: 5 }, () => randomUUID());
+			await client.query(`INSERT INTO queue_tickets (id, service_date, lane, number) SELECT id, (now() AT TIME ZONE 'Asia/Jakarta')::date, 'perhiasan', 10 + ord FROM unnest($1::uuid[]) WITH ORDINALITY AS u(id, ord)`, [extra]);
+			const many = (await publicQueueDisplay(pool)).filter((row) => row.status === 'waiting');
+			expect(many.map((row) => [row.number, row.waiting_total])).toEqual([[2, 7], [3, 7], [11, 7], [12, 7], [13, 7]]);
+			await client.query('DELETE FROM queue_tickets WHERE id = ANY($1::uuid[])', [extra]);
 			await client.query("INSERT INTO service_desk_assignments (ticket_id, desk_label) VALUES ($1, 'Meja 1')", [first]);
 			expect((await publicQueueDisplay(pool))[0]).toEqual({ lane: 'perhiasan', number: 1, status: 'called', desk: 'Meja 1' });
 			// The CS now works at Meja 2: the next call shows that desk at once, before any session is placed.
