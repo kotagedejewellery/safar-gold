@@ -1,8 +1,8 @@
+BEGIN;
 -- When the customer buys, each session item is a stock item and a quantity; the stock leaves when the CS completes
 -- the paid service, as one movement per stock item linked to the session. A stage correction by hand carries the
 -- CS's reason. Additive only: existing items, movements and stage events keep their values (all new columns are
 -- NULL for them).
-BEGIN;
 ALTER TABLE service_items
   ADD COLUMN stock_item_id uuid REFERENCES stock_items(id),
   ADD COLUMN quantity numeric CHECK (quantity > 0 AND quantity <= 1000000),
