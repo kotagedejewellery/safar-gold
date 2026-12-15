@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
 import { addServiceItem } from './service-items';
+import { adjustStock, createStockItem } from './manual-stock';
 import { addInspectionNote } from './inspection';
 import { openDraftOrder } from './order-drafts';
 import { saveServiceIntake, saveTransactionIntent } from './service-session';
@@ -13,7 +14,7 @@ describe.skipIf(!local)('transaction detail versions', () => {
 	afterAll(async () => { await authPool.end(); });
 	it('saves manual amounts as versions only when the session is ready, never twice, and marks versions that no longer match', async () => {
 		const accounts: string[] = [];
-		const tickets = [randomUUID(), randomUUID(), randomUUID()], items = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+		const tickets = [randomUUID(), randomUUID(), randomUUID()], items = [randomUUID(), randomUUID(), randomUUID(), randomUUID()], stock = randomUUID();
 		try {
 			for (const role of ['cs', 'cs'] as const) {
 				const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
@@ -82,15 +83,17 @@ describe.skipIf(!local)('transaction detail versions', () => {
 			expect(await listTransactionVersions(authPool, sells, owner)).toMatchObject({ ready: false, versions: [{ version: 2, status: 'stale' }, { version: 1, status: 'superseded' }] });
 			await count(2);
 			expect(await listTransactionVersions(authPool, sells, owner)).toMatchObject({ ready: true, versions: [{ version: 2, status: 'current' }, { version: 1, status: 'superseded' }] });
-			// Changing the intent also makes the newest version stale.
-			await saveTransactionIntent(authPool, sells, owner, 'customer_buys', (await authPool.query('SELECT intake_version FROM service_sessions WHERE ticket_id = $1', [sells])).rows[0].intake_version);
+			// Changing the intent also makes the newest version stale (with items recorded it can no longer become buying).
+			await saveTransactionIntent(authPool, sells, owner, null, (await authPool.query('SELECT intake_version FROM service_sessions WHERE ticket_id = $1', [sells])).rows[0].intake_version);
 			expect((await listTransactionVersions(authPool, sells, owner))!.versions[0].status).toBe('stale');
 
-			// Customer buying (LM sale): products need no inspection.
+			// Customer buying (LM sale): products come from stock and need no inspection.
+			await createStockItem(authPool, owner, stock, `LM 1 gram ${stock.slice(0, 8)}`, 'keping');
+			await adjustStock(authPool, owner, randomUUID(), stock, 'in', '3', 'Stok uji');
 			await saveTransactionIntent(authPool, buys, owner, 'customer_buys', 0);
 			await openDraftOrder(authPool, buys, owner);
 			expect((await listTransactionVersions(authPool, buys, owner))!.ready).toBe(false);
-			await addServiceItem(authPool, buys, owner, items[2], 'LM 1 gram');
+			await addServiceItem(authPool, buys, owner, items[2], '', { itemId: stock, quantity: '1' });
 			expect((await listTransactionVersions(authPool, buys, owner))!.ready).toBe(true);
 			expect(await save(buys, 0, [{ itemId: items[2], amount: '2813000' }])).toEqual({ status: 'saved', version: 1 });
 
@@ -103,6 +106,8 @@ describe.skipIf(!local)('transaction detail versions', () => {
 			await authPool.query('DELETE FROM order_drafts WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM inspection_notes WHERE item_id = ANY($1::uuid[])', [items]);
 			await authPool.query('DELETE FROM service_items WHERE ticket_id = ANY($1::uuid[])', [tickets]);
+			await authPool.query('DELETE FROM stock_movements WHERE item_id = $1', [stock]);
+			await authPool.query('DELETE FROM stock_items WHERE id = $1', [stock]);
 			await authPool.query('DELETE FROM service_stage_events WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM service_sessions WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM queue_tickets WHERE id = ANY($1::uuid[])', [tickets]);

@@ -61,25 +61,36 @@ try {
 	// First visit: name and phone are mandatory, then consent and intake options are saved.
 	openSession(first.id);
 	// Regression: Svelte once rendered pattern="[0-9]{16}" as "[0-9]16", so no NIK could be saved.
-	if (value('document.querySelector(".identity input[inputmode=\\"numeric\\"]").getAttribute("pattern")') !== '[0-9]{16}') throw new Error('NIK pattern attribute is wrong');
+	if (value('document.querySelector(".identity input[inputmode=\\"numeric\\"]").getAttribute("pattern")') !== '[1-9][0-9]{15}') throw new Error('NIK pattern attribute is wrong');
 	run('fill', '.identity input[maxlength="200"]', '');
 	run('fill', '.identity input[type="tel"]', local);
 	// Saving without a name is refused in the profile section; the server rejects it too (unit tests).
-	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan').click()`);
-	run('wait', '--text', 'Nama dan nomor HP wajib diisi.');
-	if (!value('document.querySelector(".save-bar p").textContent').startsWith('Belum tersimpan: profil pelanggan')) throw new Error('Save bar must report the unsaved profile');
+	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan perubahan').click()`);
+	run('wait', '--text', 'Nama wajib diisi.');
+	if (value('document.querySelector(".save-bar p").textContent') !== 'Belum tersimpan: profil pelanggan. Nama wajib diisi.') throw new Error('Save bar must name why the profile was not saved');
+	if (!value('document.activeElement === document.querySelector(".identity input[maxlength=\\"200\\"]") && document.activeElement.getAttribute("aria-invalid") === "true"')) throw new Error('The empty name must be marked and focused');
+	if (!value('document.querySelector(".tablet-confirm").textContent.includes("Simpan profil pelanggan (nama dan nomor HP) dulu")')) throw new Error('The tablet request must say why it is unavailable');
 	run('fill', '.identity input[maxlength="200"]', 'Pelanggan CRM Uji');
+	// A short NIK and one starting with 0 are refused at the field, with the reason under it and in the save bar.
+	if (value('Boolean(document.querySelector("#name-error"))')) throw new Error('A fixed field must clear its error');
+	run('fill', '.identity input[inputmode="numeric"]', '032135468484');
+	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan perubahan').click()`);
+	run('wait', '--text', 'NIK harus 16 digit; yang diisi 12 digit.');
+	if (!value('document.activeElement?.getAttribute("inputmode") === "numeric" && document.activeElement.getAttribute("aria-invalid") === "true" && document.querySelector(".save-bar p").textContent.endsWith("NIK harus 16 digit; yang diisi 12 digit.")')) throw new Error('Short NIK must be marked, focused and named in the save bar');
+	run('fill', '.identity input[inputmode="numeric"]', '0321354684840001');
+	run('wait', '--text', 'NIK tidak diawali angka 0. Periksa kembali dari KTP.');
+	if (!value('document.querySelector(".profile-heading").textContent.includes("Belum disimpan")')) throw new Error('Filled but unsaved identity must say so');
 	run('fill', '.identity input[inputmode="numeric"]', nik);
 	if (!value('document.querySelector(".consent blockquote")?.textContent ?? ""').startsWith('Apakah Bapak/Ibu bersedia dihubungi Safar Gold')) throw new Error('Standard WhatsApp wording missing');
 	run('click', '.consent input[value="yes"]');
-	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan').click()`);
+	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan perubahan').click()`);
 	run('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan:') && document.querySelector('.save-bar p').textContent.includes('profil pelanggan')`);
 	if (value('document.querySelector(".session-title .customer")?.textContent ?? ""') !== 'Pelanggan CRM Uji') throw new Error('Saved customer name must show in the session header');
 	if (!value('document.querySelector(".consent").textContent').includes('Dicatat')) throw new Error('Consent not recorded: ' + value('JSON.stringify([...document.querySelectorAll(".identity input")].map((i) => [i.type, i.value, i.checked, i.validity.valid]))'));
 	run('eval', `(() => { const form = [...document.querySelectorAll('form.intake')].find((f) => f.querySelector('h2')?.textContent.startsWith('Data awal')); const [source, ownership] = form.querySelectorAll('select'); source.value = 'Lainnya'; source.dispatchEvent(new Event('change', { bubbles: true })); ownership.value = 'Warisan'; ownership.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
 	run('wait', 'input[placeholder^="Contoh: pameran"]');
 	run('fill', 'input[placeholder^="Contoh: pameran"]', 'Pameran uji');
-	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan').click()`);
+	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan perubahan').click()`);
 	run('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan:') && document.querySelector('.save-bar p').textContent.includes('data awal')`);
 	const intake = graphql('query($t: ID!) { serviceIntake(ticketId: $t) { discovery_source gold_ownership } }', { t: first.id }).serviceIntake;
 	if (intake.discovery_source !== 'Lainnya: Pameran uji' || intake.gold_ownership !== 'Warisan') throw new Error(`Unexpected intake ${JSON.stringify(intake)}`);
@@ -88,7 +99,7 @@ try {
 	openSession(second.id);
 	run('fill', '.identity input[maxlength="200"]', 'Pelanggan CRM Uji');
 	run('fill', '.identity input[type="tel"]', international);
-	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan').click()`);
+	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan perubahan').click()`);
 	run('wait', '--text', 'Kunjungan sebelumnya');
 	run('wait', '--text', 'Jawaban pada kunjungan sebelumnya');
 	if (!value('document.querySelector(".profile-heading").textContent').includes('Pelanggan kembali')) throw new Error('Returning customer badge missing');

@@ -74,7 +74,7 @@ describe.skipIf(!local)('session cancellation and payout account', () => {
 			const writes = async (ticket: string, itemId: string) => [
 				() => addServiceItem(authPool, ticket, cs.id, randomUUID(), 'Cincin uji'),
 				() => assignDesk(authPool, ticket, cs.id, randomUUID(), `Meja ${randomUUID().slice(0, 8)}`).then((desk) => { if (!desk) throw new Error('Desk unavailable'); }),
-				async () => saveServiceStage(authPool, ticket, cs.id, randomUUID(), 'inspection', await version(ticket, 'stage_version')),
+				async () => saveServiceStage(authPool, ticket, cs.id, randomUUID(), 'inspection', await version(ticket, 'stage_version'), 'Koreksi uji'),
 				async () => saveTransactionIntent(authPool, ticket, cs.id, 'customer_sells', await version(ticket, 'intake_version')),
 				async () => saveServiceIntake(authPool, ticket, cs.id, { discovery_source: null, gold_ownership: null, item_count: 1, intake_version: await version(ticket, 'intake_version') }),
 				() => openDraftOrder(authPool, ticket, cs.id),

@@ -2,11 +2,11 @@
 	import { onMount } from 'svelte';
 	import DeviceStatus from './DeviceStatus.svelte';
 	import { serviceDate as day } from '../../lib/customer-format';
-	import { displayStage, displayStages, serviceStages } from '../../lib/service-stage';
-	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean }) => { const shown = displayStage(service.service_stage, service.agreed, false); return shown ? displayStages[shown] : 'Belum dimulai'; };
+	import { displayStage, serviceStages, stageName, type Intent } from '../../lib/service-stage';
+	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean; transaction_intent?: Intent }) => { const shown = displayStage(service.service_stage, service.agreed, false); return shown ? stageName(shown, service.transaction_intent ?? null) : 'Belum dimulai'; };
 	// Store-wide services in progress: the CS desk's "Pelayanan aktif" for every CS, without customer identity.
 	type Lane = 'lm' | 'perhiasan';
-	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; cs_name: string | null; session_started: boolean; desk_label: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; since: string | null };
+	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; cs_name: string | null; session_started: boolean; desk_label: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; transaction_intent: Intent; since: string | null };
 	// Pengalihan sesi shows the list without device status and asks for a refresh after a transfer.
 	let { onTransfer, devices = true, refresh = 0 }: { onTransfer: (request: { date: string; lane: Lane; number: number }) => void; devices?: boolean; refresh?: number } = $props();
 	let services = $state<Service[]>([]), truncated = $state(false), loading = $state(true), error = $state(false), refreshing = false;
@@ -26,7 +26,7 @@
 	async function load(background = false) {
 		if (background) { if (refreshing || loading) return; refreshing = true; } else loading = true;
 		try {
-			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(8000), body: JSON.stringify({ query: '{ adminActiveServices { services { ticket_id lane number service_date cs_name session_started desk_label tablet_connected service_stage agreed since } truncated } }' }) });
+			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, signal: AbortSignal.timeout(8000), body: JSON.stringify({ query: '{ adminActiveServices { services { ticket_id lane number service_date cs_name session_started desk_label tablet_connected service_stage agreed transaction_intent since } truncated } }' }) });
 			const result = await response.json();
 			if (!response.ok || result.errors || !result.data?.adminActiveServices) throw new Error('Unavailable');
 			({ services, truncated } = result.data.adminActiveServices); error = false; now = Date.now();

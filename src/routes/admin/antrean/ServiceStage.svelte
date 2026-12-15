@@ -2,48 +2,59 @@
 	import { sessionReadonly } from '../../../lib/session-readonly';
 	const readonly = sessionReadonly();
 	import { onMount, untrack } from 'svelte';
-	import { displayStage, displayStages, serviceStages, type DisplayStage, type ServiceStage } from '../../../lib/service-stage';
+	import { correctionProblem, displayStage, serviceStages, stageName, stageTrack, type Intent, type ServiceStage } from '../../../lib/service-stage';
 	let { ticketId, graphql, revision = 0 }: { ticketId: string; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>; revision?: number } = $props();
-	type Pending = { id: string; stage: ServiceStage; version: number };
+	type Pending = { id: string; stage: ServiceStage; version: number; reason: string };
 	let stage = $state<ServiceStage | null>(null);
 	let version = $state(0), ready = $state(false), loading = $state(true), busy = $state(false), storageError = $state(false);
 	let auto = $state(false), agreed = $state(false), completed = $state(false), correcting = $state(false);
+	// What the correction may pick: the intent's steps, each allowed only once the session has reached it.
+	let intent = $state<Intent>(null), hasItem = $state(false), reviewReady = $state(false);
+	let choice = $state<ServiceStage | ''>(''), reason = $state(''), tried = $state(false);
 	let pending = $state<Pending | null>(null), message = $state(''), error = $state(''), loadFailed = $state(false);
 	let key = $derived(`safar-service-stage-${ticketId}`);
-	const stageKeys = Object.keys(serviceStages) as ServiceStage[];
-	// The track shows six steps; Persetujuan and Selesai come from the signed agreement and completion, never from Koreksi.
-	const trackKeys = Object.keys(displayStages) as DisplayStage[];
+	// The track shows the intent's steps (five when the customer buys); Persetujuan and Selesai come from the signed
+	// agreement and completion, never from Koreksi.
+	const trackKeys = $derived(stageTrack(intent));
+	const stageKeys = $derived((Object.keys(serviceStages) as ServiceStage[]).filter((key) => trackKeys.includes(key)));
+	const reasonProblem = $derived(reason.trim().length < 3 ? 'Tulis alasan koreksi (minimal 3 karakter).' : reason.trim().length > 200 ? 'Alasan maksimal 200 karakter.' : '');
 	const shown = $derived(displayStage(stage, agreed, completed));
 	const stageIndex = $derived(shown ? trackKeys.indexOf(shown) : -1);
 	// The stage follows saves from other tabs and automatic advances (desk tablet, items, inspections) by itself; a failed load is the only time a manual reload is offered.
 	async function refresh(quiet = false) {
 		if (!quiet) loading = true;
 		try {
-			const state = (await graphql('query($ticketId: ID!) { serviceStage(ticketId: $ticketId) { stage version auto agreed completed } }', { ticketId })).serviceStage;
+			const state = (await graphql('query($ticketId: ID!) { serviceStage(ticketId: $ticketId) { stage version auto agreed completed intent has_item review_ready } }', { ticketId })).serviceStage;
 			if (!state) throw new Error('Unavailable');
 			if (ready && state.version !== version && !busy) message = '';
 			stage = state.stage; version = state.version; auto = state.auto; agreed = state.agreed; completed = state.completed; ready = true;
+			intent = state.intent; hasItem = state.has_item; reviewReady = state.review_ready;
 			if (loadFailed) { loadFailed = false; error = ''; }
 		} catch { if (!quiet || !ready) { ready = false; loadFailed = true; error = 'Tahap tidak dapat dimuat. Periksa koneksi atau sesi Anda, lalu muat ulang.'; } }
 		finally { loading = false; }
 	}
-	async function save(choice?: ServiceStage) {
-		if (busy || storageError || loading || (!pending && (!ready || !choice || choice === stage))) return;
+	function openCorrection() { correcting = !correcting; message = ''; choice = ''; reason = ''; tried = false; }
+	async function save() {
+		if (!pending) {
+			tried = true;
+			if (!choice || choice === stage || reasonProblem || correctionProblem(choice, intent, hasItem, reviewReady)) return;
+		}
+		if (busy || storageError || loading || (!pending && !ready)) return;
 		error = ''; message = '';
 		try {
 			if (!pending) {
-				const next = { id: crypto.randomUUID(), stage: choice as ServiceStage, version };
+				const next = { id: crypto.randomUUID(), stage: choice as ServiceStage, version, reason: reason.trim() };
 				sessionStorage.setItem(key, JSON.stringify(next)); pending = next;
 			}
 		} catch { error = 'Penyimpanan browser tidak tersedia. Perubahan belum dikirim.'; return; }
 		busy = true;
 		try {
-			const result = (await graphql('mutation($ticketId: ID!, $id: ID!, $stage: ServiceStage!, $version: Int!) { saveServiceStage(ticketId: $ticketId, id: $id, stage: $stage, version: $version) { status stage version } }', { ticketId, ...pending })).saveServiceStage;
-			if (!['saved', 'conflict'].includes(result.status)) throw new Error('Invalid result');
+			const result = (await graphql('mutation($ticketId: ID!, $id: ID!, $stage: ServiceStage!, $version: Int!, $reason: String!) { saveServiceStage(ticketId: $ticketId, id: $id, stage: $stage, version: $version, reason: $reason) { status stage version } }', { ticketId, ...pending })).saveServiceStage;
+			if (!['saved', 'conflict', 'not_allowed'].includes(result.status)) throw new Error('Invalid result');
 			sessionStorage.removeItem(key); pending = null;
 			await refresh(true);
-			if (result.status === 'saved') correcting = false;
-			message = result.status === 'saved' ? 'Tersimpan' : 'Tahap sudah berubah lebih dulu, dari tab lain atau dari pencatatan otomatis. Periksa tahap terbaru, lalu pilih kembali bila perlu.';
+			if (result.status === 'saved') { correcting = false; choice = ''; reason = ''; tried = false; }
+			message = result.status === 'saved' ? 'Koreksi tersimpan' : result.status === 'conflict' ? 'Tahap sudah berubah lebih dulu, dari tab lain atau dari pencatatan otomatis. Periksa tahap terbaru, lalu pilih kembali bila perlu.' : 'Tahap itu belum dapat dipilih karena data sesi berubah. Periksa pilihan yang tersedia.';
 		} catch { error = 'Hasil perubahan belum dapat dipastikan. Gunakan Coba lagi.'; }
 		finally { busy = false; }
 	}
@@ -55,7 +66,7 @@
 			const saved = sessionStorage.getItem(key);
 			if (saved) {
 				const value = JSON.parse(saved);
-				if (typeof value.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.id) || typeof value.stage !== 'string' || !Object.hasOwn(serviceStages, value.stage) || !Number.isInteger(value.version) || value.version < 0 || value.version >= 2147483647) throw new Error('Invalid pending stage');
+				if (typeof value.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.id) || typeof value.stage !== 'string' || !Object.hasOwn(serviceStages, value.stage) || !Number.isInteger(value.version) || value.version < 0 || value.version >= 2147483647 || typeof value.reason !== 'string' || value.reason.trim().length < 3 || value.reason.length > 200) throw new Error('Invalid pending stage');
 				pending = value;
 			}
 		} catch { storageError = true; error = 'Permintaan tahap sebelumnya tidak dapat dibaca. Hubungi administrator.'; }
@@ -65,30 +76,40 @@
 	});
 </script>
 
-<!-- The stage runs by itself from the CS's work; the steps only show it. "Koreksi" opens the four steps for the rare
-     case the CS must set it by hand, and closes again once the correction is saved. -->
+<!-- The stage runs by itself from the CS's work; the steps only show it. "Koreksi" opens a small panel for the rare
+     case the CS must set it by hand: a target step the session has reached and a reason, saved with one button. -->
 <div class="stage" data-unsaved={Boolean(pending)}>
 	<span class="title" id="stage-title-{ticketId}">Tahap pelayanan</span>
 	<ol class="track" aria-labelledby="stage-title-{ticketId}">
 		{#each trackKeys as value, index (value)}
 			<li class:done={index < stageIndex} class:current={index === stageIndex} aria-current={index === stageIndex ? 'step' : undefined}>
 				<span class="marker" aria-hidden="true">{#if index < stageIndex}<svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 7" /></svg>{:else}{index + 1}{/if}</span>
-				<span class="name">{displayStages[value]}</span>{#if index < stageIndex}<span class="visually-hidden"> (selesai)</span>{:else if index === stageIndex}<span class="visually-hidden"> (tahap saat ini)</span>{/if}
+				<span class="name">{stageName(value, intent)}</span>{#if index < stageIndex}<span class="visually-hidden"> (selesai)</span>{:else if index === stageIndex}<span class="visually-hidden"> (tahap saat ini)</span>{/if}
 			</li>
 		{/each}
 	</ol>
-	{#if shown}<span class="caption" aria-hidden="true">Tahap {stageIndex + 1} dari {trackKeys.length}: {displayStages[shown]}</span>{/if}
+	{#if shown}<span class="caption" aria-hidden="true">Tahap {stageIndex + 1} dari {trackKeys.length}: {stageName(shown, intent)}</span>{/if}
 	<span class="state" role="status">{#if loading}Memuat tahap…{:else if busy}Menyimpan…{:else if message}{message}{:else if ready && !shown}Belum dimulai{:else if ready && shown === 'agreement'}dari tanda tangan pelanggan{:else if ready && shown === 'done'}pelayanan diselesaikan{:else if ready}<span class="source" class:manual={!auto}>{auto ? 'otomatis' : 'manual'}</span>{/if}</span>
-	{#if ready && !readonly() && !agreed && !completed}<button type="button" class="secondary link" aria-expanded={correcting} aria-controls="stage-fix-{ticketId}" disabled={busy || !!pending || storageError} onclick={() => { correcting = !correcting; message = ''; }}>{correcting ? 'Tutup koreksi' : 'Koreksi'}</button>{/if}
+	{#if ready && !readonly() && !agreed && !completed}<button type="button" class="secondary link" aria-expanded={correcting} aria-controls="stage-fix-{ticketId}" disabled={busy || !!pending || storageError} onclick={openCorrection}>{correcting ? 'Tutup koreksi' : 'Koreksi'}</button>{/if}
 	{#if correcting && !agreed && !completed}
-		<div class="steps" id="stage-fix-{ticketId}" role="group" aria-label="Koreksi tahap pelayanan" aria-describedby="stage-hint-{ticketId}">
-			{#each stageKeys as value (value)}
-				<button type="button" class="secondary" aria-pressed={stage === value} class:sending={busy && pending?.stage === value} disabled={busy || loading || !!pending || !ready || storageError || readonly()} onclick={() => save(value)}>{serviceStages[value]}</button>
-			{/each}
-		</div>
-		<span class="hint" id="stage-hint-{ticketId}">Tahap biasanya berjalan sendiri dari pencatatan barang dan pemeriksaan. Pilih tahap hanya untuk mengoreksi. Tahap tetap maju saat ada pencatatan berikutnya, tetapi tidak dimundurkan dari pilihan Anda. Penanda ini bukan bukti persetujuan, pemeriksaan selesai, atau pembayaran.</span>
+		<form class="fix" id="stage-fix-{ticketId}" aria-label="Koreksi tahap pelayanan" onsubmit={(event) => { event.preventDefault(); void save(); }}>
+			<fieldset disabled={busy || loading || !!pending || !ready || storageError || readonly()}>
+				<legend>Ubah tahap ke</legend>
+				<p class="hint">Tahap biasanya berjalan otomatis dan tampil di tablet pelanggan. Koreksi dicatat bersama alasan Anda.</p>
+				<div class="options">
+					{#each stageKeys as value (value)}
+						{@const problem = value === stage ? 'Tahap saat ini.' : correctionProblem(value, intent, hasItem, reviewReady)}
+						<label class="option" class:off={!!problem}><input type="radio" name="stage-{ticketId}" bind:group={choice} {value} disabled={!!problem} /><span><strong>{stageName(value, intent)}</strong>{#if problem}<small>{problem}</small>{/if}</span></label>
+					{/each}
+				</div>
+				{#if tried && !choice}<p class="invalid">Pilih tahap tujuan.</p>{/if}
+				<label class="reason">Alasan koreksi<input bind:value={reason} maxlength="200" placeholder="Contoh: barang sudah ditimbang sebelum dicatat" aria-invalid={tried && reasonProblem ? 'true' : undefined} aria-describedby="stage-reason-{ticketId}" /></label>
+				{#if tried && reasonProblem}<p class="invalid" id="stage-reason-{ticketId}">{reasonProblem}</p>{/if}
+				<div class="fix-actions"><button type="submit" class="secondary save">{busy ? 'Menyimpan…' : 'Simpan koreksi'}</button><button type="button" class="secondary cancel" onclick={openCorrection}>Batal</button></div>
+			</fieldset>
+		</form>
 	{/if}
-	{#if pending && !busy}<p class="error" role="alert">Hasil permintaan tahap {serviceStages[pending.stage]} belum dipastikan. <button type="button" class="secondary retry" disabled={storageError || readonly()} onclick={() => save()}>Coba lagi</button></p>
+	{#if pending && !busy}<p class="error" role="alert">Hasil koreksi ke tahap {stageName(pending.stage, intent)} belum dipastikan. <button type="button" class="secondary retry" disabled={storageError || readonly()} onclick={() => save()}>Coba lagi</button></p>
 	{:else if error}<p class="error" role="alert">{error}{#if loadFailed} <button type="button" class="secondary retry" disabled={loading} onclick={() => refresh()}>Muat ulang tahap</button>{/if}</p>{/if}
 </div>
 
@@ -112,13 +133,27 @@
 	.stage button.secondary.link { min-height: 36px; padding: 4px 10px; border: 0; background: transparent; color: #71520b; font: inherit; font-size: .85rem; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 	.stage button.secondary.link:hover:not(:disabled) { background: transparent; color: #182332; }
 	.stage button.secondary.link:disabled { opacity: .55; cursor: not-allowed; }
-	.steps { display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 3px; border: 1px solid #e2d9c6; border-radius: 10px; background: #f6f1e6; }
-	.stage .steps button.secondary { min-height: 40px; padding: 6px 12px; border: 0; border-radius: 7px; background: transparent; color: #3f4b5a; font: inherit; font-size: .9rem; font-weight: 650; cursor: pointer; white-space: nowrap; }
-	.stage .steps button.secondary:hover:not(:disabled) { background: #ece3cf; color: #182332; }
-	.stage .steps button.secondary[aria-pressed='true'] { background: #182332; color: #fff9ef; }
-	.stage .steps button.secondary.sending { background: #ece3cf; color: #182332; }
-	.stage .steps button.secondary:disabled { cursor: not-allowed; } .stage .steps button.secondary:disabled:not([aria-pressed='true']) { opacity: .6; }
-	.hint { flex-basis: 100%; color: #526070; font-size: .8rem; }
+	/* The correction panel: target steps as radio cards (unavailable ones say why), a required reason, one save button. */
+	.fix { flex-basis: 100%; max-width: 760px; padding: 14px 16px; border: 1px solid #e2d9c6; border-radius: 12px; background: #fffcf6; }
+	.fix fieldset { display: grid; gap: 10px; margin: 0; padding: 0; border: 0; min-width: 0; }
+	.fix legend { padding: 0; color: #182332; font-weight: 700; }
+	.hint { margin: 0; color: #526070; font-size: .85rem; }
+	.options { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+	.option { display: flex; align-items: flex-start; gap: 8px; min-height: 44px; padding: 10px 12px; border: 1px solid #d9cfba; border-radius: 10px; background: #fff; cursor: pointer; }
+	.option:has(input:checked) { border: 2px solid #182332; padding: 9px 11px; }
+	.option.off { background: #f6f3ec; color: #66707c; cursor: not-allowed; }
+	.option input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: #182332; }
+	.option span { display: grid; gap: 2px; } .option strong { font-size: .92rem; } .option small { color: #66707c; font-size: .78rem; line-height: 1.35; }
+	.reason { display: grid; gap: 6px; color: #182332; font-size: .9rem; font-weight: 650; }
+	.reason input { min-height: 44px; padding: 8px 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; font-weight: 400; }
+	.reason input[aria-invalid='true'] { border: 2px solid #b42318; background: #fff8f7; }
+	.invalid { margin: 0; color: #8e1e1e; font-size: .85rem; font-weight: 600; }
+	.fix-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+	.stage .fix-actions button.secondary { min-height: 44px; padding: 8px 16px; border-radius: 8px; font: inherit; font-weight: 650; cursor: pointer; }
+	.stage .fix-actions button.secondary.save { border: 1px solid #182332; background: #182332; color: #fff9ef; }
+	.stage .fix-actions button.secondary.cancel { border: 1px solid #c9c5bb; background: #fff; color: #182332; }
+	.stage .fix-actions button:disabled { opacity: .55; cursor: not-allowed; }
+	.reason input:focus-visible, .option:has(input:focus-visible) { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.error { flex-basis: 100%; margin: 0; padding: 10px 12px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }
 	.stage .retry { min-height: 36px; margin-left: 6px; padding: 4px 12px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; color: #182332; font: inherit; font-weight: 650; cursor: pointer; }
 	button:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
@@ -130,7 +165,7 @@
 		/* Six names do not fit under the markers: one line names the current step (the list keeps them for screen readers). */
 		.track .name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 		.caption { display: block; flex-basis: 100%; color: #182332; font-size: .85rem; font-weight: 700; }
-		.steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+		.options { grid-template-columns: 1fr; }
 	}
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 </style>

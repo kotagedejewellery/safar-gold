@@ -43,7 +43,7 @@ describe.skipIf(!local)('automatic service stage', () => {
 			await note(items[0], 'initial', 'magnet', 'pending');
 			await note(items[0], 'validation', 'weight');
 			expect(await state()).toMatchObject({ stage: 'validation', version: 3 });
-			expect((await saveServiceStage(authPool, tickets[0], owner, randomUUID(), 'review', 2)).status).toBe('conflict');
+			expect((await saveServiceStage(authPool, tickets[0], owner, randomUUID(), 'review', 2, 'Koreksi uji')).status).toBe('conflict');
 
 			// One of the two declared items is still missing: no review yet, even with every result recorded.
 			await note(items[0], 'initial', 'magnet');
@@ -76,13 +76,13 @@ describe.skipIf(!local)('automatic service stage', () => {
 			expect((await authPool.query('SELECT item_count FROM service_sessions WHERE ticket_id = $1', [tickets[0]])).rows[0].item_count).toBe(3);
 
 			// A review the CS chose stays when new work arrives; a replayed request is not new work.
-			expect((await saveServiceStage(authPool, tickets[0], owner, randomUUID(), 'review', 10)).status).toBe('saved');
+			expect((await saveServiceStage(authPool, tickets[0], owner, randomUUID(), 'review', 10, 'Koreksi uji')).status).toBe('saved');
 			await addServiceItem(authPool, tickets[0], owner, items[3], 'Bros uji');
 			await addServiceItem(authPool, tickets[0], owner, items[3], 'Bros uji');
 			expect(await state()).toMatchObject({ stage: 'review', version: 11, auto: false });
 
 			// An earlier step the CS chose moves forward again with the next activity.
-			expect((await saveServiceStage(authPool, tickets[0], owner, randomUUID(), 'welcome', 11)).status).toBe('saved');
+			expect((await saveServiceStage(authPool, tickets[0], owner, randomUUID(), 'welcome', 11, 'Koreksi uji')).status).toBe('saved');
 			await note(items[3], 'initial', 'weight');
 			expect(await state()).toMatchObject({ stage: 'inspection', version: 13, auto: true });
 			expect((await authPool.query('SELECT source FROM service_stage_events WHERE ticket_id = $1 ORDER BY result_version', [tickets[0]])).rows.map((row) => row.source))

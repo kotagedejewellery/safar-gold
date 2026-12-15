@@ -6,6 +6,7 @@
 	import { onMount, untrack } from 'svelte';
 	import { intentLabels, serviceDate, ticketNumber } from '../../../lib/customer-format';
 	import { whatsappConsentWording } from '../../../lib/whatsapp-consent';
+	import { nikProblem } from '../../../lib/nik';
 	type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; transaction_intent: string | null; cancelled: boolean };
 	let { ticketId, onDirtyChange, onNameChange, open, onConfirmationRequested }: { ticketId: string; onDirtyChange: (dirty: boolean) => void; onNameChange?: (name: string) => void; open: (ticketId: string) => void; onConfirmationRequested?: () => void } = $props();
 	let visits = $state<Visit[] | null>(null), moreVisits = $state(false);
@@ -18,6 +19,18 @@
 	let saved = $state({ name: '', phone: '', nik: '', consent: '' });
 	const changed = () => name !== saved.name || phone !== saved.phone || nik !== saved.nik || consent !== saved.consent;
 	const phoneDigits = (value: string) => { const digits = value.replace(/\D/g, ''); return digits.startsWith('0') ? `62${digits.slice(1)}` : digits.startsWith('8') ? `62${digits}` : digits; };
+	// Field errors appear once a save was tried and follow the input live, so fixing a field clears its message.
+	let attempted = $state(false);
+	let nameInput = $state<HTMLInputElement>(), phoneInput = $state<HTMLInputElement>(), nikInput = $state<HTMLInputElement>();
+	const fieldErrors = () => ({
+		name: name.trim() ? '' : 'Nama wajib diisi.',
+		phone: !phone.trim() ? 'Nomor HP wajib diisi.' : /^\d{9,15}$/.test(phoneDigits(phone)) ? '' : 'Periksa nomor HP. Contoh: 0812 3456 7890 atau +62 812 3456 7890.',
+		nik: nikProblem(nik) ?? ''
+	});
+	let errors = $derived(attempted ? fieldErrors() : { name: '', phone: '', nik: '' });
+	let failure = '';
+	/** The reason the last save failed, for the tab's save bar. */
+	export function problem() { return failure; }
 	const recordedAt = (value: string) => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 	let url = $derived(`/api/customer-identity?ticketId=${encodeURIComponent(ticketId)}`);
 	$effect(() => { onDirtyChange(version !== null && changed()); });
@@ -33,7 +46,7 @@
 			const data = await response.json();
 			name = data.name ?? ''; phone = data.phone ?? ''; nik = data.nik ?? ''; version = data.version;
 			consent = data.whatsapp_consent === true ? 'yes' : data.whatsapp_consent === false ? 'no' : ''; consentAt = data.whatsapp_consent_at;
-			saved = { name, phone, nik, consent }; history = data.whatsapp_history ?? [];
+			saved = { name, phone, nik, consent }; history = data.whatsapp_history ?? []; attempted = false;
 			void loadVisits();
 		} catch { version = null; name = ''; phone = ''; nik = ''; message = 'Data pelanggan tidak dapat dimuat. Periksa koneksi atau akses sesi, lalu coba lagi.'; }
 		finally { busy = false; }
@@ -50,19 +63,25 @@
 	export async function save(): Promise<'saved' | 'skipped' | 'failed'> {
 		if (busy) return 'failed';
 		if (version === null || !changed()) return 'skipped';
-		if (!name.trim() || !phone.trim()) { message = 'Nama dan nomor HP wajib diisi.'; return 'failed'; }
-		if (!/^\d{9,15}$/.test(phoneDigits(phone))) { message = 'Periksa nomor HP. Contoh: 0812 3456 7890 atau +62 812 3456 7890.'; return 'failed'; }
-		if (nik && !/^[0-9]{16}$/.test(nik)) { message = 'NIK harus 16 digit angka, atau kosongkan.'; return 'failed'; }
-		busy = true; message = '';
+		failure = ''; message = '';
+		const found = fieldErrors();
+		if (found.name || found.phone || found.nik) {
+			// Each wrong field is outlined with its reason beneath it, and the first one takes focus.
+			attempted = true;
+			failure = [found.name, found.phone, found.nik].filter(Boolean).join(' ');
+			(found.name ? nameInput : found.phone ? phoneInput : nikInput)?.focus();
+			return 'failed';
+		}
+		busy = true;
 		try {
 			const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, phone, nik, version, whatsapp_consent: consent === 'yes' ? true : consent === 'no' ? false : null }) });
 			if (!response.ok) throw new Error();
 			version = (await response.json()).version;
 			if (consent !== saved.consent) consentAt = consent ? new Date().toISOString() : null;
-			name = name.trim(); phone = phone.trim(); saved = { name, phone, nik, consent };
+			name = name.trim(); phone = phone.trim(); saved = { name, phone, nik, consent }; attempted = false;
 			void loadVisits(); void loadHistory();
 			return 'saved';
-		} catch { message = 'Profil pelanggan belum dapat dipastikan tersimpan atau data telah berubah. Muat ulang dan periksa sebelum menyimpan kembali.'; return 'failed'; }
+		} catch { message = 'Profil pelanggan belum dapat dipastikan tersimpan atau data telah berubah. Buang perubahan untuk memuat data terbaru, lalu periksa sebelum menyimpan kembali.'; failure = 'Data mungkin telah berubah; lihat keterangan pada profil.'; return 'failed'; }
 		finally { busy = false; }
 	}
 	// Earlier sessions of this customer (same NIK or phone) that the same CS handled.
@@ -120,7 +139,7 @@
 </script>
 
 <section class="identity">
-	<div class="profile-heading"><h3>Profil pelanggan</h3>{#if visits && visits.length}<span class="badge">Pelanggan kembali</span>{/if}{#if version !== null && (!saved.name || !saved.phone)}<span class="badge warn">Identitas belum lengkap</span>{/if}</div>
+	<div class="profile-heading"><h3>Profil pelanggan</h3>{#if visits && visits.length}<span class="badge">Pelanggan kembali</span>{/if}{#if version !== null && (!saved.name || !saved.phone)}<span class="badge warn">{name.trim() && phone.trim() ? 'Belum disimpan' : 'Identitas belum lengkap'}</span>{/if}</div>
 	<p>Nama dan nomor HP wajib diisi; NIK opsional. Data ini hanya tersedia bagi CS penanggung jawab sesi. Kunjungan sebelumnya dicocokkan dari NIK atau nomor HP yang sama pada sesi Anda.</p>
 	{#if visits && visits.length}
 		<div class="visits"><strong>Kunjungan sebelumnya</strong><ol>{#each visits.slice(0, 5) as visit (visit.ticket_id)}<li><span class="ticket">{ticketNumber(visit)}</span><span>{serviceDate(visit.service_date)}</span><span>{visit.transaction_intent ? intentLabels[visit.transaction_intent] : 'Keperluan belum dicatat'}{#if visit.cancelled}<span class="cancelled-pill">Dibatalkan</span>{/if}</span><button type="button" class="secondary" disabled={busy} onclick={() => open(visit.ticket_id)} aria-label={`Buka sesi ${ticketNumber(visit)} tanggal ${serviceDate(visit.service_date)}`}>Buka sesi</button></li>{/each}</ol>{#if moreVisits || visits.length > 5}<p>Kunjungan lainnya ada di menu Pelanggan.</p>{/if}</div>
@@ -129,10 +148,12 @@
 	{#if version !== null}
 	<form onsubmit={(event) => event.preventDefault()}>
 		<div class="fields">
-			<label><span>Nama <span class="req">(wajib)</span></span><input bind:value={name} required maxlength="200" autocomplete="off" disabled={busy || readonly()} /></label>
-			<label><span>Nomor HP <span class="req">(wajib)</span></span><input bind:value={phone} required type="tel" maxlength="32" autocomplete="off" disabled={busy || readonly()} /></label>
-			<div><label>NIK<input bind:value={nik} inputmode="numeric" pattern={'[0-9]{16}'} maxlength="16" autocomplete="off" disabled={busy || readonly()} aria-describedby="nik-help" /></label>
-			<p id="nik-help">Jika diisi, masukkan 16 digit NIK.</p></div>
+			<div><label><span>Nama <span class="req">(wajib)</span></span><input bind:this={nameInput} bind:value={name} required maxlength="200" autocomplete="off" disabled={busy || readonly()} aria-invalid={errors.name ? 'true' : undefined} aria-describedby={errors.name ? 'name-error' : undefined} /></label>
+			{#if errors.name}<p id="name-error" class="field-error">{errors.name}</p>{/if}</div>
+			<div><label><span>Nomor HP <span class="req">(wajib)</span></span><input bind:this={phoneInput} bind:value={phone} required type="tel" maxlength="32" autocomplete="off" disabled={busy || readonly()} aria-invalid={errors.phone ? 'true' : undefined} aria-describedby={errors.phone ? 'phone-error' : undefined} /></label>
+			{#if errors.phone}<p id="phone-error" class="field-error">{errors.phone}</p>{/if}</div>
+			<div><label>NIK<input bind:this={nikInput} bind:value={nik} inputmode="numeric" pattern={'[1-9][0-9]{15}'} maxlength="16" autocomplete="off" disabled={busy || readonly()} aria-invalid={errors.nik ? 'true' : undefined} aria-describedby="nik-help" /></label>
+			<p id="nik-help" class:field-error={errors.nik}>{errors.nik || 'Jika diisi, masukkan 16 digit NIK sesuai KTP.'}</p></div>
 		</div>
 		<fieldset class="consent" disabled={busy || readonly()}>
 			<legend>Bersedia dihubungi lewat WhatsApp?</legend>
@@ -152,7 +173,7 @@
 		<div class="tablet-confirm" aria-live="polite">
 			<div><strong>Konfirmasi pelanggan di tablet</strong>
 				<p class:ok={confirmation?.state === 'confirmed'} class:warn={confirmation && confirmation.state !== 'confirmed' && confirmation.state !== 'pending'}>{confirmation ? confirmationText(confirmation) : 'Pelanggan belum memeriksa data ini di tablet. Pelanggan juga menjawab izin WhatsApp sendiri di tablet.'}</p>
-				{#if confirmMessage}<p class="note">{confirmMessage}</p>{/if}
+				{#if confirmMessage}<p class="note">{confirmMessage}</p>{:else if !readonly() && (!saved.name || !saved.phone)}<p class="note">Simpan profil pelanggan (nama dan nomor HP) dulu untuk meminta konfirmasi di tablet.</p>{:else if !readonly() && changed()}<p class="note">Simpan perubahan profil dulu, lalu minta konfirmasi di tablet.</p>{/if}
 			</div>
 			<button type="button" class="secondary" disabled={confirmBusy || busy || readonly() || !saved.name || !saved.phone} onclick={requestConfirmation}>{confirmBusy ? 'Mengirim…' : confirmation?.state === 'pending' ? 'Kirim ulang ke tablet' : 'Minta konfirmasi di tablet'}</button>
 		</div>
@@ -189,6 +210,8 @@
 	form, label { display: grid; gap: 12px; }
 	label { gap: 6px; font-weight: 600; }
 	input { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; }
+	input[aria-invalid='true'] { border: 2px solid #b42318; background: #fff8f7; }
+	.fields .field-error, .fields #nik-help.field-error { margin: 0; color: #8e1e1e; font-size: .85rem; font-weight: 600; }
 	button { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }
 	button:disabled { opacity: .55; cursor: not-allowed; }
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }

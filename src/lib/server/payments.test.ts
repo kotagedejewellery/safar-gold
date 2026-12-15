@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
 import { yoga } from './graphql';
 import { addServiceItem } from './service-items';
+import { adjustStock, createStockItem } from './manual-stock';
 import { addInspectionNote } from './inspection';
 import { openDraftOrder } from './order-drafts';
 import { cancelServiceSession, completeServiceSession, saveServiceIntake, saveTransactionIntent } from './service-session';
@@ -30,6 +31,15 @@ function pdfContent(bytes: Uint8Array) {
 }
 const hex = (text: string) => Buffer.from(text, 'latin1').toString('hex').toUpperCase();
 import { cancelPaymentConfirmation, cashDay, closeCashDay, confirmPayment, financeDashboard, getPayment, listCashClosings, listPayments, paymentSummary, sessionPayment, submitPayment } from './payments';
+
+// A customer buys from stock: each product is a stock item with a balance, sold one at a time.
+const stocks: string[] = [];
+async function fromStock(actor: string, ticket: string, itemId: string, name: string) {
+	const stock = randomUUID(); stocks.push(stock);
+	await createStockItem(authPool, actor, stock, name, 'keping');
+	await adjustStock(authPool, actor, randomUUID(), stock, 'in', '5', 'Stok uji');
+	return addServiceItem(authPool, ticket, actor, itemId, '', { itemId: stock, quantity: '1' });
+}
 
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
@@ -73,7 +83,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			// Customer buying: one LM product at a manual amount, saved as version 1.
 			await saveTransactionIntent(authPool, buys, owner.id, 'customer_buys', 0);
 			await openDraftOrder(authPool, buys, owner.id);
-			await addServiceItem(authPool, buys, owner.id, items[0], 'LM 1 gram');
+			await fromStock(owner.id, buys, items[0], 'LM 1 gram');
 			expect(await saveTransactionVersion(authPool, buys, owner.id, randomUUID(), 0, [{ itemId: items[0], amount: '2813000' }])).toEqual({ status: 'saved', version: 1 });
 			const v1 = await version(buys);
 			expect(await submitPayment(authPool, buys, owner.id, randomUUID(), v1.id)).toEqual({ status: 'agreement_required', request_id: null, invoice_number: null });
@@ -117,11 +127,11 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect(await cancelPaymentConfirmation(authPool, requestId, finance.id, cancellation, 'Salah metode')).toEqual({ status: 'cancelled' });
 			expect(await cancelPaymentConfirmation(authPool, requestId, finance.id, randomUUID(), 'Salah metode')).toEqual({ status: 'not_paid' });
 			const detail = await getPayment(authPool, requestId, 'finance');
-			expect(detail).toMatchObject({ status: 'pending', items: [{ description: 'LM 1 gram', amount_rupiah: '2813000' }] });
+			expect(detail).toMatchObject({ status: 'pending', items: [{ description: 'LM 1 gram, 1 keping', amount_rupiah: '2813000' }] });
 			expect(detail!.events.map((event: { action: string; method: string | null; reason: string | null }) => [event.action, event.method, event.reason])).toEqual([['cancelled', null, 'Salah metode'], ['confirmed', 'cash', null]]);
 
 			// A changed session makes the request outdated; the CS submits the new version and the old request is replaced.
-			await addServiceItem(authPool, buys, owner.id, items[1], 'LM 2 gram');
+			await fromStock(owner.id, buys, items[1], 'LM 2 gram');
 			expect((await getPayment(authPool, requestId, 'finance'))!.status).toBe('outdated');
 			expect(await confirmPayment(authPool, requestId, finance.id, randomUUID(), { method: 'cash' })).toEqual({ status: 'outdated' });
 			expect(await saveTransactionVersion(authPool, buys, owner.id, randomUUID(), 1, [{ itemId: items[0], amount: '2813000' }, { itemId: items[1], amount: '5600000' }])).toEqual({ status: 'saved', version: 2 });
@@ -196,7 +206,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			// Once today is closed, no confirmation is recorded today.
 			await saveTransactionIntent(authPool, late, owner.id, 'customer_buys', 0);
 			await openDraftOrder(authPool, late, owner.id);
-			await addServiceItem(authPool, late, owner.id, items[3], 'LM 3 gram');
+			await fromStock(owner.id, late, items[3], 'LM 3 gram');
 			await saveTransactionVersion(authPool, late, owner.id, randomUUID(), 0, [{ itemId: items[3], amount: '8000000' }]);
 			await agree(late, (await version(late)).id);
 			const lateRequest = await submitPayment(authPool, late, owner.id, randomUUID(), (await version(late)).id);
@@ -252,6 +262,8 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			await authPool.query('DELETE FROM order_drafts WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM inspection_notes WHERE item_id = ANY($1::uuid[])', [items]);
 			await authPool.query('DELETE FROM service_items WHERE ticket_id = ANY($1::uuid[])', [tickets]);
+			await authPool.query('DELETE FROM stock_movements WHERE item_id = ANY($1::uuid[])', [stocks]);
+			await authPool.query('DELETE FROM stock_items WHERE id = ANY($1::uuid[])', [stocks]);
 			await authPool.query('DELETE FROM service_stage_events WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM service_sessions WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM queue_tickets WHERE id = ANY($1::uuid[])', [tickets]);
@@ -301,7 +313,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			const v = await version(sells);
 			await saveTransactionIntent(authPool, buys, owner.id, 'customer_buys', 0);
 			await openDraftOrder(authPool, buys, owner.id);
-			await addServiceItem(authPool, buys, owner.id, items[1], 'LM 1 gram');
+			await fromStock(owner.id, buys, items[1], 'LM 1 gram');
 			await saveTransactionVersion(authPool, buys, owner.id, randomUUID(), 0, [{ itemId: items[1], amount: '2813000' }]);
 			const b1 = await version(buys);
 
@@ -446,7 +458,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			requests.push(buy.id);
 			expect(await createSaleAgreementRequest(authPool, owner.id, buy)).toEqual({ status: 'sent' });
 			expect((await customerView(authPool, otherToken)).sale_agreement).toMatchObject({ id: buy.id, intent: 'customer_buys', declaration: null });
-			await addServiceItem(authPool, buys, owner.id, items[2], 'LM 2 gram');
+			await fromStock(owner.id, buys, items[2], 'LM 2 gram');
 			expect((await customerView(authPool, otherToken)).sale_agreement).toBeNull();
 			await expect(decideSaleAgreement(authPool, otherToken, buy.id, 'agree', false, signature)).rejects.toThrow('Version changed');
 			await saveTransactionVersion(authPool, buys, owner.id, randomUUID(), 1, [{ itemId: items[1], amount: '2813000' }, { itemId: items[2], amount: '5600000' }]);
@@ -473,7 +485,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect((await graphql('query($t: ID!) { serviceStage(ticketId: $t) { agreed completed } }', { t: buys }, owner.cookie)).data.serviceStage).toEqual({ agreed: true, completed: false });
 			expect((await graphql('{ myQueueDesk { active { ticket_id agreed } } }', {}, owner.cookie)).data.myQueueDesk.active).toContainEqual({ ticket_id: buys, agreed: true });
 			const extra = randomUUID(); items.push(extra);
-			await addServiceItem(authPool, buys, owner.id, extra, 'LM 5 gram');
+			await fromStock(owner.id, buys, extra, 'LM 5 gram');
 			expect(await getServiceStage(authPool, buys, owner.id)).toMatchObject({ agreed: false });
 			expect((await customerView(authPool, otherToken)).agreed).toBe(false);
 		} finally {
@@ -489,6 +501,8 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			await authPool.query('DELETE FROM order_drafts WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM inspection_notes WHERE item_id = ANY($1::uuid[])', [items]);
 			await authPool.query('DELETE FROM service_items WHERE ticket_id = ANY($1::uuid[])', [tickets]);
+			await authPool.query('DELETE FROM stock_movements WHERE item_id = ANY($1::uuid[])', [stocks]);
+			await authPool.query('DELETE FROM stock_items WHERE id = ANY($1::uuid[])', [stocks]);
 			await authPool.query('DELETE FROM service_stage_events WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM service_sessions WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM queue_tickets WHERE id = ANY($1::uuid[])', [tickets]);

@@ -47,6 +47,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Pelayanan berjalan semua CS (nomor, nama CS, meja, tablet, tahap, durasi; tanpa identitas pelanggan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Meja kerja dashboard: nomor berikutnya per jalur dan pelayanan aktif | Ya, melalui GraphQL (dashboard admin tidak menampilkannya) | Ya; pelayanan aktif hanya milik sendiri | Tidak | Tidak | Tidak | Tidak |
 | Kelola stok manual dan lihat riwayat | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Lihat nama, satuan dan saldo barang stok bersaldo untuk dipilih saat pelanggan membeli (`saleStockItems`) | Ya | Ya | Tidak | Tidak | Tidak | Tidak |
 | Simpan, lihat, dan tetapkan naskah persetujuan pemeriksaan, akad jual beli dan pernyataan asal barang (halaman Naskah persetujuan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Siapkan penjelasan pemeriksaan untuk tablet | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tidak | Tidak |
 | Lihat keputusan pemeriksaan dan tanda tangan pelanggan | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tablet yang terpasang (tanpa tanda tangan) | Tidak |
@@ -70,7 +71,7 @@ Pada 2 Desember 2026, pengujian lokal dengan data sintetis memeriksa bahwa admin
 
 - Hak akses dan koreksi transaksi, tanda tangan, dokumen final dan konfirmasi pembayaran masih memerlukan keputusan Safar. Nama dan nomor HP wajib saat identitas disimpan, NIK opsional; ketiganya hanya dapat dibaca dan diubah CS pemilik, dan pengalihan sesi memindahkan akses kepada CS pengganti. Keputusan Safar (Desember 2026): CS hanya melihat pelanggan dari sesinya sendiri; data pelanggan bersama antar-CS tidak dibuat.
 - Safar telah menyetujui review bernilai 1–5 dengan komentar opsional dan hasil hanya dapat dilihat admin. Review belum diimplementasikan dan menunggu penyelesaian pelayanan yang sah. Hak akses laporan transaksi/stok belum ditentukan. Role Finance ada, tetapi fitur Finance belum tersedia.
-- Stok manual tersedia sebagai fondasi terpisah: sesuai keputusan Safar, admin menetapkan satuan setiap barang dan mencatat penambahan/pengurangan dengan riwayat; saldo tidak boleh negatif. Koreksi manual menyimpan pembalik dan pengganti dengan riwayat dan pratinjau. Pergerakan belum terhubung transaksi; aturan penggunaan, ketelitian per satuan dan kesiapan operasional tetap perlu ditinjau.
+- Stok manual tersedia sebagai fondasi terpisah: sesuai keputusan Safar, admin menetapkan satuan setiap barang dan mencatat penambahan/pengurangan dengan riwayat; saldo tidak boleh negatif. Koreksi manual menyimpan pembalik dan pengganti dengan riwayat dan pratinjau. Pelayanan pelanggan membeli kini mengurangi stok saat pelayanan berbayar diselesaikan (pergerakan "Penjualan" yang tidak dapat dikoreksi dari halaman Stok); pergerakan lain belum terhubung transaksi; aturan penggunaan, ketelitian per satuan dan kesiapan operasional tetap perlu ditinjau.
 - Admin dapat mengalihkan sesi ke CS lain dengan riwayat dan pemasangan tablet ulang; cakupan dan kriteria pengujian dicatat di [spesifikasi pengalihan](../specs/session-transfer.md). Akses umum admin terhadap detail sesi milik orang lain belum tersedia.
 - Tinjau ulang autentikasi, pencabutan sesi, pembatasan percobaan dan perlindungan terhadap penyalahgunaan pada lingkungan produksi. Keberadaan pemeriksaan akses di kode bukan bukti audit keamanan menyeluruh.
 

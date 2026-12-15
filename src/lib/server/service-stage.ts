@@ -1,25 +1,28 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
-import { serviceStages } from '../service-stage';
+import { correctionProblem, serviceStages, type ServiceStage } from '../service-stage';
 import { agreedSql } from './sale-agreements';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Tinjau informasi is reached when the declared items are all recorded, each has a validation result and none of
-// the latest results is pending.
-export const reviewReadySql = (s: string) => `(EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id)
+// Tinjau informasi is reached when the customer buys, once an item is chosen and the draft order is prepared; otherwise
+// when the declared items are all recorded, each has a validation result and none of the latest results is pending.
+export const reviewReadySql = (s: string) => `(CASE WHEN ${s}.transaction_intent = 'customer_buys' THEN EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id)
+	AND EXISTS (SELECT 1 FROM order_drafts o WHERE o.ticket_id = ${s}.ticket_id) ELSE (EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id)
 	AND (${s}.item_count IS NULL OR (SELECT count(*) FROM service_items i WHERE i.ticket_id = ${s}.ticket_id) >= ${s}.item_count)
 	AND NOT EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id AND NOT EXISTS (SELECT 1 FROM inspection_notes n WHERE n.item_id = i.id AND n.phase = 'validation'))
 	AND NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (n.item_id, n.phase, n.kind) n.status FROM inspection_notes n JOIN service_items i ON i.id = n.item_id
-	  WHERE i.ticket_id = ${s}.ticket_id ORDER BY n.item_id, n.phase, n.kind, n.created_at DESC, n.id DESC) latest WHERE latest.status = 'pending'))`;
+	  WHERE i.ticket_id = ${s}.ticket_id ORDER BY n.item_id, n.phase, n.kind, n.created_at DESC, n.id DESC) latest WHERE latest.status = 'pending')) END)`;
 const latestAutoSql = (s: string) => `COALESCE((SELECT e.source = 'auto' FROM service_stage_events e WHERE e.ticket_id = ${s}.ticket_id ORDER BY e.result_version DESC, e.created_at DESC LIMIT 1), false)`;
 
 // auto: the latest change was made automatically (otherwise the CS corrected it). agreed and completed add the two
-// steps shown after Tinjau informasi (see displayStage); neither is stored in service_stage.
+// steps shown after Tinjau informasi (see displayStage); neither is stored in service_stage. intent, has_item and
+// review_ready tell the correction which steps the session has reached (see correctionProblem).
 export async function getServiceStage(pool: Pool, ticketId: string, actorId: string) {
 	if (!uuid.test(ticketId)) throw new Error('Invalid session');
 	const result = await pool.query(`SELECT s.service_stage AS stage, s.stage_version AS version, ${latestAutoSql('s')} AS auto,
-		${agreedSql('s')} AS agreed, s.completed_at IS NOT NULL AS completed
+		${agreedSql('s')} AS agreed, s.completed_at IS NOT NULL AS completed, s.transaction_intent AS intent,
+		EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = s.ticket_id) AS has_item, ${reviewReadySql('s')} AS review_ready
 		FROM service_sessions s WHERE s.ticket_id = $1 AND s.owner_id = $2`, [ticketId, actorId]);
 	return result.rows[0] ?? null;
 }
@@ -59,17 +62,23 @@ export async function advanceStageNow(pool: Pool, ticketId: string, actorId: str
 	finally { client.release(); }
 }
 
-export async function saveServiceStage(pool: Pool, ticketId: string, actorId: string, id: string, stage: string, version: number) {
-	if (!uuid.test(ticketId) || !uuid.test(id) || !Object.hasOwn(serviceStages, stage) || !Number.isInteger(version) || version < 0 || version >= 2147483647) throw new Error('Invalid stage request');
+// A correction by hand names its reason and only picks a step the session has reached: Validasi ulang (never when the
+// customer buys) needs an item, Tinjau informasi a ready review. Otherwise the result is "not_allowed".
+export async function saveServiceStage(pool: Pool, ticketId: string, actorId: string, id: string, stage: string, version: number, reason: string) {
+	if (!uuid.test(ticketId) || !uuid.test(id) || !Object.hasOwn(serviceStages, stage) || !Number.isInteger(version) || version < 0 || version >= 2147483647 ||
+		typeof reason !== 'string' || reason.trim().length < 3 || reason.trim().length > 200) throw new Error('Invalid stage request');
+	const note = reason.trim();
 	const client = await pool.connect();
 	try {
 		await client.query('BEGIN');
-		const session = await client.query('SELECT service_stage, stage_version FROM service_sessions WHERE ticket_id = $1 AND owner_id = $2 AND cancelled_at IS NULL AND completed_at IS NULL FOR UPDATE', [ticketId, actorId]);
+		const session = await client.query(`SELECT s.service_stage, s.stage_version, s.transaction_intent AS intent, ${reviewReadySql('s')} AS ready,
+			EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = s.ticket_id) AS has_item
+			FROM service_sessions s WHERE s.ticket_id = $1 AND s.owner_id = $2 AND s.cancelled_at IS NULL AND s.completed_at IS NULL FOR UPDATE OF s`, [ticketId, actorId]);
 		if (!session.rows.length) throw new Error('Session unavailable');
-		const existing = await client.query('SELECT ticket_id, actor_id, stage, expected_version, result_version FROM service_stage_events WHERE id = $1', [id]);
+		const existing = await client.query('SELECT ticket_id, actor_id, stage, expected_version, result_version, reason FROM service_stage_events WHERE id = $1', [id]);
 		if (existing.rows.length) {
 			const event = existing.rows[0];
-			if (event.ticket_id !== ticketId || event.actor_id !== actorId || event.stage !== stage || event.expected_version !== version) throw new Error('Request identifier already used');
+			if (event.ticket_id !== ticketId || event.actor_id !== actorId || event.stage !== stage || event.expected_version !== version || event.reason !== note) throw new Error('Request identifier already used');
 			await client.query('COMMIT');
 			return { status: 'saved', stage: event.stage, version: event.result_version };
 		}
@@ -77,8 +86,13 @@ export async function saveServiceStage(pool: Pool, ticketId: string, actorId: st
 			await client.query('COMMIT');
 			return { status: 'conflict', stage: session.rows[0].service_stage, version: session.rows[0].stage_version };
 		}
+		const { intent, ready, has_item: hasItem } = session.rows[0];
+		if (correctionProblem(stage as ServiceStage, intent, hasItem, ready)) {
+			await client.query('COMMIT');
+			return { status: 'not_allowed', stage: session.rows[0].service_stage, version: session.rows[0].stage_version };
+		}
 		await client.query('UPDATE service_sessions SET service_stage = $3, stage_version = stage_version + 1 WHERE ticket_id = $1 AND owner_id = $2', [ticketId, actorId, stage]);
-		await client.query('INSERT INTO service_stage_events (id, ticket_id, actor_id, stage, expected_version, result_version) VALUES ($1, $2, $3, $4, $5, $5 + 1)', [id, ticketId, actorId, stage, version]);
+		await client.query('INSERT INTO service_stage_events (id, ticket_id, actor_id, stage, expected_version, result_version, reason) VALUES ($1, $2, $3, $4, $5, $5 + 1, $6)', [id, ticketId, actorId, stage, version, note]);
 		await client.query('COMMIT');
 		return { status: 'saved', stage, version: version + 1 };
 	} catch (error) { await client.query('ROLLBACK'); throw error; }

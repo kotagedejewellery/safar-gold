@@ -73,6 +73,8 @@ export async function addInspectionNote(pool: Pool, ticketId: string, actorId: s
 	try {
 	await client.query('BEGIN');
 	await refuseWhenPaid(client, ticketId);
+	// Nothing is checked when the customer buys from stock.
+	if ((await client.query("SELECT 1 FROM service_sessions WHERE ticket_id = $1 AND transaction_intent = 'customer_buys'", [ticketId])).rowCount) throw new Error('Inspection unavailable');
 	const result = await client.query(
 		`WITH owned AS MATERIALIZED (SELECT ticket_id FROM service_sessions WHERE ticket_id = $3 AND owner_id = $4 AND cancelled_at IS NULL AND completed_at IS NULL FOR NO KEY UPDATE)
 		 INSERT INTO inspection_notes (id, item_id, actor_id, phase, kind, status, note, weight_grams, customer_result, purity_percent)

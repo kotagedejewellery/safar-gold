@@ -165,7 +165,9 @@ try {
 	setField(cs, 'Nama bank', 'BCA');
 	setField(cs, 'Nomor rekening', '9876543210');
 	setField(cs, 'Nama pemilik rekening', 'Pelanggan Perjalanan Uji');
-	pressText(cs, '.save-bar', 'Simpan & lanjut');
+	pressText(cs, '.save-bar', 'Simpan perubahan');
+	cs('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan:')`, '--timeout', '15000');
+	pressText(cs, '.save-bar', 'Lanjut ke Barang');
 	cs('wait', '--fn', 'document.querySelector("#tab-items")?.getAttribute("aria-selected") === "true"', '--timeout', '15000');
 	openTab('customer', 'Profil pelanggan');
 	cs('wait', '.history summary');

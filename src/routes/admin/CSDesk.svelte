@@ -4,18 +4,18 @@
 	import { ABSENT_AFTER_RECALLS, REMIND_SECONDS, callSummary, waitedSeconds } from '../../lib/queue-call';
 	import { goto } from '$app/navigation';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
-	import { displayStage, displayStages, serviceStages } from '../../lib/service-stage';
-	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean }) => { const shown = displayStage(service.service_stage, service.agreed, false); return shown ? displayStages[shown] : 'Belum dimulai'; };
+	import { displayStage, serviceStages, stageName, type Intent } from '../../lib/service-stage';
+	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean; transaction_intent?: Intent }) => { const shown = displayStage(service.service_stage, service.agreed, false); return shown ? stageName(shown, service.transaction_intent ?? null) : 'Belum dimulai'; };
 	type Lane = 'lm' | 'perhiasan';
 	type DeskLane = { lane: Lane; waiting: number; next_id: string | null; next_number: number | null };
-	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; session_started: boolean; desk_label: string | null; called_desk: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; identity_complete: boolean; recall_count: number | null; called_seconds_ago: number | null };
+	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; session_started: boolean; desk_label: string | null; called_desk: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; transaction_intent: Intent; identity_complete: boolean; recall_count: number | null; called_seconds_ago: number | null };
 	type Absent = { ticket_id: string; lane: Lane; number: number };
 	type Session = { ticket_id: string; lane: Lane; number: number; service_date: string; cancelled: boolean; completed: boolean };
 	type Inspection = { id: string; ticket_id: string; lane: Lane; number: number; service_date: string; description: string; phase: 'initial' | 'revalidation'; kind: string };
 	type Called = { ticket_id: string; label: string; desk: string | null };
 	type ServiceDesk = { id: string; label: string; has_tablet: boolean; held_by: string | null; showing: string | null };
 
-	const query = `{ myQueueDesk { lanes { lane waiting next_id next_number } active { ticket_id lane number service_date session_started desk_label called_desk tablet_connected service_stage agreed identity_complete recall_count called_seconds_ago } absent { ticket_id lane number } }
+	const query = `{ myQueueDesk { lanes { lane waiting next_id next_number } active { ticket_id lane number service_date session_started desk_label called_desk tablet_connected service_stage agreed transaction_intent identity_complete recall_count called_seconds_ago } absent { ticket_id lane number } }
 		myServiceSessions { sessions { ticket_id lane number service_date cancelled completed } nextCursor }
 		myPendingInspections { inspections { id ticket_id lane number service_date description phase kind } nextCursor } }`;
 	const kinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };

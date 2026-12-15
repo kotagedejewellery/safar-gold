@@ -34,26 +34,37 @@ try {
 	run('wait', `button[aria-label^="Buka sesi ${ticket} tanggal "]`);
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, `button "Buka sesi ${ticket} tanggal `));
-	// The stage strip is a read-only stepper that runs by itself; "Koreksi" opens the steps for a manual correction,
-	// one tap saves it and the correction closes again. There is no manual reload while the stage loads fine.
+	// The stage strip is a read-only stepper that runs by itself; "Koreksi" opens a correction panel,
+	// saving it with a reason closes it again. There is no manual reload while the stage loads fine.
 	run('wait', '--fn', 'Boolean(document.querySelector(".stage .link:not(:disabled)"))');
 	snapshot = run('snapshot', '-i');
 	if (snapshot.includes('button "Sambutan"')) throw new Error('Stage buttons shown without opening the correction');
 	const text = (js) => { const value = JSON.parse(run('eval', `JSON.stringify(${js})`).trim()); return value.startsWith('"') ? JSON.parse(value) : value; };
 	const active = () => text('document.querySelector(".stage [aria-current=\\"step\\"] .name")?.textContent ?? ""');
 	const source = () => text('document.querySelector(".stage .source")?.textContent ?? ""');
-	const correct = (label) => {
+	// The correction is a panel: pick the target step, write the required reason, save with "Simpan koreksi".
+	const pick = (label) => run('eval', `[...document.querySelectorAll('.stage form.fix .option')].find((o) => o.querySelector('strong').textContent === '${label}').querySelector('input').click()`);
+	const correct = (label, checkReason = false) => {
 		let snap = run('snapshot', '-i');
 		run('click', ref(snap, 'button "Koreksi"'));
+		run('wait', '--fn', 'Boolean(document.querySelector(".stage form.fix"))');
+		pick(label);
 		snap = run('snapshot', '-i');
-		run('click', ref(snap, `button "${label}"`));
-		run('wait', '--text', 'Tersimpan');
+		if (checkReason) {
+			run('click', ref(snap, 'button "Simpan koreksi"'));
+			run('wait', '--text', 'Tulis alasan koreksi');
+			if (active() === label) throw new Error('Correction saved without a reason');
+			snap = run('snapshot', '-i');
+		}
+		run('fill', ref(snap, 'textbox "Alasan koreksi"'), 'Uji koreksi tahap');
+		run('click', ref(snap, 'button "Simpan koreksi"'));
+		run('wait', '--text', 'Koreksi tersimpan');
 	};
 	if (snapshot.includes('button "Muat ulang tahap"')) throw new Error('Manual stage reload shown while the stage loaded');
 	const label = active() === 'Sambutan' ? 'Pemeriksaan' : 'Sambutan';
-	correct(label);
+	correct(label, true);
 	if (active() !== label) throw new Error('Corrected stage is not marked current');
-	if (run('snapshot', '-i').includes(`button "${label === 'Sambutan' ? 'Pemeriksaan' : 'Sambutan'}"`)) throw new Error('Correction stays open after saving');
+	if (text('String(Boolean(document.querySelector(".stage form.fix")))') === 'true') throw new Error('Correction stays open after saving');
 	run('reload');
 	run('wait', '--fn', 'Boolean(document.querySelector(".stage .source"))');
 	if (active() !== label || source() !== 'manual') throw new Error('Corrected stage did not survive a reload as manual');
@@ -85,7 +96,7 @@ try {
 	// Declaring one more item than recorded steps the automatic review back at once, without waiting for the poll.
 	run('click', '#tab-customer');
 	run('eval', `(() => { const input = [...document.querySelectorAll('#panel-customer form.intake label')].find((l) => l.textContent.includes('Jumlah barang yang dibawa')).querySelector('input'); input.value = '${itemTotal + 1}'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan').click()`);
+	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan perubahan').click()`);
 	run('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan:') && document.querySelector('.save-bar p').textContent.includes('data awal')`);
 	waitFor('Validasi ulang', 4000, 'Stepper did not follow the changed "Barang dibawa" at once');
 	console.log(`CS stage UI passed: read-only stepper, correction to ${label} saved and kept as manual after a reload; a recorded item moved the stage to Pemeriksaan at once, marked otomatis; validated items reached Tinjau informasi and a higher "Barang dibawa" stepped it back to Validasi ulang at once.`);

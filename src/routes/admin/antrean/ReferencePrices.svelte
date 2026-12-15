@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { formatAmount } from '../../tv/price-format';
 	import { onMount } from 'svelte';
 	type Prices = { published_at: string; entries: { name: string; amount: string; unit: string }[] };
 	let prices = $state<Prices | null>(null);
@@ -29,7 +30,7 @@
 	{:else if !prices}<p>Harga acuan belum dipublikasikan.</p>
 	{:else}
 		<p>Diterbitkan {new Date(prices.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p>
-		<ul>{#each prices.entries as entry}<li><span>{entry.name}</span><strong>Rp {entry.amount} / {entry.unit}</strong></li>{/each}</ul>
+		<ul>{#each prices.entries as entry}<li><span>{entry.name}</span><strong>Rp {formatAmount(entry.amount)} / {entry.unit}</strong></li>{/each}</ul>
 	{/if}
 </div>
 

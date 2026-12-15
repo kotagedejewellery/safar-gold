@@ -4,7 +4,7 @@ import { auth, authPool } from './auth';
 import { connectTablet, customerView, tabletToken } from './customer-pairing';
 import { answerCustomerConfirmation, customerConfirmationStatus, requestCustomerConfirmation } from './customer-confirmations';
 import { actions } from '../../routes/pelanggan/+page.server';
-import { GET as getIdentity } from '../../routes/api/customer-identity/+server';
+import { GET as getIdentity, POST as saveIdentity } from '../../routes/api/customer-identity/+server';
 
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
@@ -80,6 +80,9 @@ describe.skipIf(!local)('customer confirmation on the desk tablet', () => {
 			const identityUrl = new URL(`http://localhost:5173/api/customer-identity?ticketId=${tickets[0]}`);
 			const identity = await (await getIdentity({ request: new Request(identityUrl, { headers: { cookie: cookies[0] } }), url: identityUrl } as Parameters<typeof getIdentity>[0])).json();
 			expect(identity.whatsapp_history).toMatchObject([{ consent: true, wording_version: '2026-12-v1', on_tablet: true }]);
+			// A NIK never starts with 0 (its first two digits are a province code), so saving one is refused.
+			const leadingZero = { request: new Request(identityUrl, { method: 'POST', headers: { cookie: cookies[0], origin: identityUrl.origin, 'content-type': 'application/json' }, body: JSON.stringify({ name: 'Pelanggan Uji', phone: '081234567890', nik: '0321354684840001', version: identity.version }) }), url: identityUrl } as Parameters<typeof saveIdentity>[0];
+			await expect(saveIdentity(leadingZero)).rejects.toMatchObject({ status: 400 });
 			expect((await customerConfirmationStatus(authPool, owner, tickets[0]))).toMatchObject({ version: 4, confirmation: { state: 'confirmed', whatsapp_consent: true } });
 			const answered = await customerView(authPool, token);
 			expect(answered.customer_confirmation).toEqual({ id: requests[0], status: 'answered', identity_correct: true, whatsapp_consent: true });

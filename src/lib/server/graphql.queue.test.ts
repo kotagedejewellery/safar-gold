@@ -8,6 +8,7 @@ const testDesks = new Set<string>();
 import { openServiceSession, saveTransactionIntent } from './service-session';
 import { openDraftOrder } from './order-drafts';
 import { addServiceItem } from './service-items';
+import { adjustStock, createStockItem } from './manual-stock';
 import { addInspectionNote } from './inspection';
 import { connectTablet, customerView, tabletToken } from './customer-pairing';
 import { assignDesk, releaseDesk, renameDesk, selectMyDesk, setDeskTablet } from './service-desks';
@@ -679,8 +680,9 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		await addServiceItem(authPool, id, actor!.user.id, addedId, 'Barang berikutnya');
 		expect((await graphql(draftItemsQuery, { ticketId: id }, owner)).data.draftOrderItems).toEqual([{ id: itemId, description: 'Barang draf' }, { id: addedId, description: 'Barang berikutnya' }]);
 		expect((await graphql(reviewQuery, { ticketId: id }, owner)).data.draftOrderReview.items).toHaveLength(2);
-		expect((await graphql(intentMutation, { ticketId: id, intent: 'customer_buys', version: 4 }, owner)).data.saveTransactionIntent.intake_version).toBe(5);
-		expect((await graphql(reviewQuery, { ticketId: id }, owner)).data.draftOrderReview.intent).toBe('customer_buys');
+		// Items are never removed, so a seller's session with items cannot turn into buying from stock.
+		expect((await graphql(intentMutation, { ticketId: id, intent: 'customer_buys', version: 4 }, owner)).errors).toBeDefined();
+		expect((await graphql(reviewQuery, { ticketId: id }, owner)).data.draftOrderReview.intent).toBe('customer_sells');
 		await addInspectionNote(authPool, id, actor!.user.id, { id: randomUUID(), itemId, phase: 'initial', kind: 'weight', status: 'recorded', note: 'Internal', weight_grams: '1.1234567890123456789', customer_result: 'Ditimbang' });
 		await addInspectionNote(authPool, id, actor!.user.id, { id: randomUUID(), itemId: addedId, phase: 'validation', kind: 'xrf', status: 'pending', note: '' });
 		const inspectionsQuery = 'query($ticketId: ID!) { draftOrderReview(ticketId: $ticketId) { items { id inspections { phase kind status weight_grams purity_percent customer_result } } } }';
@@ -697,6 +699,8 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		// Transaction detail: only the session's CS reads and saves versions; Finance has no access yet.
 		const detailQuery = 'query($ticketId: ID!) { transactionDetail(ticketId: $ticketId) { ready latest_version versions { version status total_rupiah amount_source items { item_id amount_rupiah } } } }';
 		const saveDetail = 'mutation($ticketId: ID!, $id: ID!, $expectedVersion: Int!, $amounts: [TransactionAmountInput!]!) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: $expectedVersion, amounts: $amounts) { status version } }';
+		// The seller's version needs a validation result for every item.
+		await addInspectionNote(authPool, id, actor!.user.id, { id: randomUUID(), itemId, phase: 'validation', kind: 'weight', status: 'recorded', note: 'Validasi', weight_grams: '1.1' });
 		const detailVars = { ticketId: id, id: randomUUID(), expectedVersion: 0, amounts: [{ itemId, amount: '2813000' }, { itemId: addedId, amount: '1407000' }] };
 		for (const cookie of ['', other, finance]) expect((await graphql(saveDetail, detailVars, cookie)).errors).toBeDefined();
 		expect((await graphql(saveDetail, detailVars, owner)).data.saveTransactionVersion).toEqual({ status: 'saved', version: 1 });
@@ -867,7 +871,12 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 			await openServiceSession(authPool, tickets[index], actor!.user.id);
 			await saveTransactionIntent(authPool, tickets[index], actor!.user.id, index === 0 ? 'customer_buys' : 'customer_sells', 0);
 			await openDraftOrder(authPool, tickets[index], actor!.user.id);
-			await addServiceItem(authPool, tickets[index], actor!.user.id, randomUUID(), index === 0 ? 'Barang sesi pertama' : 'Barang sesi kedua');
+			if (index === 0) {
+				const stock = randomUUID();
+				await createStockItem(authPool, actor!.user.id, stock, `Barang sesi pertama ${stock.slice(0, 8)}`, 'keping');
+				await adjustStock(authPool, actor!.user.id, randomUUID(), stock, 'in', '1', 'Stok uji');
+				await addServiceItem(authPool, tickets[index], actor!.user.id, randomUUID(), '', { itemId: stock, quantity: '1' });
+			} else await addServiceItem(authPool, tickets[index], actor!.user.id, randomUUID(), 'Barang sesi kedua');
 			expect((await assignDesk(authPool, tickets[index], actor!.user.id, assignments[index], `M-${randomUUID()}`))!.id).toBe(assignments[index]);
 			const token = randomBytes(32).toString('base64url');
 			await connectTablet(authPool, assignments[index], token, actor!.user.id);
@@ -875,11 +884,11 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		}
 		const first = await customerView(authPool, tokens[0]);
 		const second = await customerView(authPool, tokens[1]);
-		// Recording the first item moved each session to inspection by itself.
-		expect(first.service_stage).toBe('inspection');
+		// The first item moved each session on by itself: the buyer with a prepared draft to Tinjau informasi, the seller to inspection.
+		expect(first.service_stage).toBe('review');
 		expect(second.service_stage).toBe('inspection');
 		const stageQuery = 'query($ticketId: ID!) { serviceStage(ticketId: $ticketId) { stage version } }';
-		const stageMutation = 'mutation($ticketId: ID!, $id: ID!, $stage: ServiceStage!, $version: Int!) { saveServiceStage(ticketId: $ticketId, id: $id, stage: $stage, version: $version) { status stage version } }';
+		const stageMutation = 'mutation($ticketId: ID!, $id: ID!, $stage: ServiceStage!, $version: Int!) { saveServiceStage(ticketId: $ticketId, id: $id, stage: $stage, version: $version, reason: "Koreksi uji") { status stage version } }';
 		const finance = await signIn('finance');
 		for (const cookie of ['', finance]) {
 			expect((await graphql(stageQuery, { ticketId: tickets[0] }, cookie)).errors).toBeDefined();
@@ -887,18 +896,18 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		}
 		expect((await graphql(stageQuery, { ticketId: tickets[0] }, staff[1])).data.serviceStage).toBeNull();
 		expect((await graphql(stageMutation, { ticketId: tickets[0], id: randomUUID(), stage: 'inspection', version: 0 }, staff[1])).errors).toBeDefined();
-		const attempts = ['validation', 'review'].map((stage) => ({ ticketId: tickets[0], id: randomUUID(), stage, version: 1 }));
+		const attempts = ['welcome', 'inspection'].map((stage) => ({ ticketId: tickets[0], id: randomUUID(), stage, version: 1 }));
 		const results = await Promise.all(attempts.map((input) => graphql(stageMutation, input, staff[0])));
 		expect(results.map((result) => result.data.saveServiceStage.status).sort()).toEqual(['conflict', 'saved']);
 		const winner = results.findIndex((result) => result.data.saveServiceStage.status === 'saved');
 		expect((await graphql(stageMutation, attempts[winner], staff[0])).data.saveServiceStage).toEqual(results[winner].data.saveServiceStage);
-		expect((await graphql(stageMutation, { ...attempts[winner], stage: 'welcome' }, staff[0])).errors).toBeDefined();
+		expect((await graphql(stageMutation, { ...attempts[winner], stage: 'review' }, staff[0])).errors).toBeDefined();
 		expect((await authPool.query('SELECT count(*)::int AS count FROM service_stage_events WHERE ticket_id = $1', [tickets[0]])).rows[0].count).toBe(2);
 		expect((await customerView(authPool, tokens[0])).service_stage).toBe(attempts[winner].stage);
 		expect((await customerView(authPool, tokens[1])).service_stage).toBe('inspection');
 		expect(first.draft_order).toEqual({ intent: 'customer_buys' });
 		expect(second.draft_order).toEqual({ intent: 'customer_sells' });
-		expect(first.items.map((item: { description: string }) => item.description)).toEqual(['Barang sesi pertama']);
+		expect(first.items.map((item: { description: string }) => item.description)).toEqual([expect.stringMatching(/^Barang sesi pertama \S+, 1 keping$/)]);
 		expect(second.items.map((item: { description: string }) => item.description)).toEqual(['Barang sesi kedua']);
 		const release = 'mutation($ticketId: ID!, $id: ID!) { releaseDesk(ticketId: $ticketId, id: $id) { id } }';
 		await graphql(release, { ticketId: tickets[0], id: assignments[0] }, staff[0]);
@@ -947,6 +956,7 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect((await customerView(authPool, token)).draft_order).toEqual({ intent: 'customer_sells' });
 		await saveTransactionIntent(authPool, ticketId, ownerId, 'customer_buys', 1);
 		expect((await customerView(authPool, token)).draft_order).toEqual({ intent: 'customer_buys' });
+		await saveTransactionIntent(authPool, ticketId, ownerId, 'customer_sells', 2);
 		const itemId = randomUUID();
 		await addServiceItem(authPool, ticketId, ownerId, itemId, 'Cincin pelanggan');
 		await addInspectionNote(authPool, ticketId, ownerId, { id: randomUUID(), itemId, phase: 'initial', kind: 'weight', status: 'recorded', note: 'Catatan internal rahasia', weight_grams: '1.1234567890123456789' });

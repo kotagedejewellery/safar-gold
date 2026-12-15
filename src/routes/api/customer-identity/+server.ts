@@ -2,6 +2,7 @@ import { error, json } from '@sveltejs/kit';
 import { auth, authPool } from '../../../lib/server/auth';
 import { phoneKey } from '../../../lib/server/customer-profile';
 import { whatsappConsentWording } from '../../../lib/whatsapp-consent';
+import { nikProblem } from '../../../lib/nik';
 import type { RequestHandler } from './$types';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -36,7 +37,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	if (!input || typeof input !== 'object') error(400, 'Data tidak valid.');
 	const { name, phone, nik, version, whatsapp_consent: consent } = input as Record<string, unknown>;
 	// Name and phone are mandatory (Safar decision); the phone must be a plausible number once normalised.
-	if (typeof name !== 'string' || !name.trim() || name.length > 200 || typeof phone !== 'string' || phone.length > 32 || !/^\d{9,15}$/.test(phoneKey(phone) ?? '') || (consent !== undefined && consent !== null && typeof consent !== 'boolean') || typeof nik !== 'string' || (nik !== '' && !/^[0-9]{16}$/.test(nik)) || !Number.isInteger(version) || (version as number) < 0 || (version as number) >= 2147483647) error(400, 'Nama dan nomor HP wajib diisi. Periksa nomor HP dan NIK 16 digit.');
+	if (typeof name !== 'string' || !name.trim() || name.length > 200 || typeof phone !== 'string' || phone.length > 32 || !/^\d{9,15}$/.test(phoneKey(phone) ?? '') || (consent !== undefined && consent !== null && typeof consent !== 'boolean') || typeof nik !== 'string' || nikProblem(nik) !== null || !Number.isInteger(version) || (version as number) < 0 || (version as number) >= 2147483647) error(400, 'Nama dan nomor HP wajib diisi. Periksa nomor HP dan NIK 16 digit yang tidak diawali 0.');
 	// WhatsApp consent: keep its timestamp and recorder while the answer is unchanged; omitted means unchanged.
 	// Every changed answer is also appended to whatsapp_consent_events in the same statement.
 	const result = await authPool.query(`WITH previous AS (

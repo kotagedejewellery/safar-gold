@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import { isSessionPaid, refuseWhenPaid } from './payment-lock';
 import { advanceStage } from './service-stage';
+import { deductSoldStock, StockShortError } from './sold-stock';
 import { discoverySources, goldOwnerships, validChoice } from '../intake-options';
 
 export async function openServiceSession(pool: Pool, ticketId: string, ownerId: string) {
@@ -66,12 +67,19 @@ export async function saveTransactionIntent(pool: Pool, ticketId: string, ownerI
 	try {
 		await client.query('BEGIN');
 		await refuseWhenPaid(client, ticketId);
+		// Buying takes items from stock and selling records the customer's items, and items are never removed: once an
+		// item is recorded, the intent cannot move into or out of buying.
+		const current = await client.query(`SELECT transaction_intent AS intent, EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = s.ticket_id) AS has_item
+			FROM service_sessions s WHERE ticket_id = $1 AND owner_id = $2 FOR NO KEY UPDATE`, [ticketId, ownerId]);
+		if (current.rows[0]?.has_item && (current.rows[0].intent === 'customer_buys') !== (intent === 'customer_buys')) throw new Error('Items recorded');
 		const result = await client.query(
 			`UPDATE service_sessions SET transaction_intent = $3, intake_version = intake_version + 1
 			 WHERE ticket_id = $1 AND owner_id = $2 AND intake_version = $4 AND cancelled_at IS NULL AND completed_at IS NULL
 			 RETURNING transaction_intent, intake_version`, [ticketId, ownerId, intent, version]
 		);
 		if (!result.rows.length) throw new Error('Session unavailable or changed');
+		// The intent decides when Tinjau informasi is ready.
+		await advanceStage(client, ticketId, ownerId, null);
 		await client.query('COMMIT');
 		return result.rows[0];
 	} catch (error) { await client.query('ROLLBACK'); throw error; }
@@ -129,7 +137,8 @@ export async function cancelServiceSession(pool: Pool, ticketId: string, ownerId
 
 // The session's CS completes a service once Finance has confirmed its payment. The session becomes read-only like a
 // cancelled one, its desk is released (ending the customer tablet's access) and the confirmation can no longer be
-// cancelled. Repeating the request after it succeeded returns the same result.
+// cancelled. Repeating the request after it succeeded returns the same result. When the customer bought from stock,
+// the sold quantities leave the stock in the same transaction; a shortage stops the completion ("stock_short").
 export async function completeServiceSession(pool: Pool, ticketId: string, ownerId: string) {
 	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ticketId)) throw new Error('Invalid ticket identifier');
 	const client = await pool.connect();
@@ -139,6 +148,12 @@ export async function completeServiceSession(pool: Pool, ticketId: string, owner
 		if (!session.rows.length || session.rows[0].cancelled_at) throw new Error('Session unavailable');
 		if (session.rows[0].completed_at) { await client.query('COMMIT'); return { status: 'completed', completed_at: session.rows[0].completed_at }; }
 		if (!(await isSessionPaid(client, ticketId))) { await client.query('COMMIT'); return { status: 'not_paid', completed_at: null }; }
+		try { await deductSoldStock(client, ticketId, ownerId); }
+		catch (error) {
+			if (!(error instanceof StockShortError)) throw error;
+			await client.query('ROLLBACK');
+			return { status: 'stock_short', completed_at: null, short_items: error.items };
+		}
 		const result = await client.query('UPDATE service_sessions SET completed_at = now(), completed_by = $2 WHERE ticket_id = $1 RETURNING completed_at::text AS completed_at', [ticketId, ownerId]);
 		await client.query('UPDATE service_desk_assignments SET released_at = now() WHERE ticket_id = $1 AND released_at IS NULL', [ticketId]);
 		await client.query('COMMIT');

@@ -6,7 +6,7 @@
 	import SignaturePad from '#lib/SignaturePad.svelte';
 	import CameraStream from '#lib/CameraStream.svelte';
 	import { checkKinds, checkStatus, inspectionComparison, inspectionValue, type CheckStatus, type CustomerInspection } from '../../lib/customer-inspection';
-	import { displayStage, displayStages, type DisplayStage, type ServiceStage } from '../../lib/service-stage';
+	import { displayStage, stageName, stageTrack, type ServiceStage } from '../../lib/service-stage';
 	import { watchCustomerSession } from '../../lib/customer-session-refresh';
 	import { customerNow } from '../../lib/customer-now';
 	import type { ActionData, PageData } from './$types';
@@ -30,7 +30,7 @@
 	let reconnecting = $state(false);
 	function ticketNumber(lane: string, number: number) { return `${lane === 'lm' ? 'LM' : 'P'}-${String(number).padStart(3, '0')}`; }
 	const kind = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
-	const stageKeys = Object.keys(displayStages) as DisplayStage[];
+
 	const dateFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 	function longDate(value: string) {
 		const date = new Date(`${String(value).slice(0, 10)}T00:00:00Z`);
@@ -40,6 +40,8 @@
 	let identityChoice = $state(''), whatsappChoice = $state(''), choiceFor = $state('');
 	$effect(() => { const id = view?.customer_confirmation?.id ?? ''; if (id !== choiceFor) { choiceFor = id; identityChoice = ''; whatsappChoice = ''; } });
 	// The tablet shows an active service only, so Selesai never lights here: completing it opens the review screen.
+	// When the customer buys, the steps skip Validasi ulang and the item step reads "Pilih barang".
+	const stageKeys = $derived(stageTrack(view?.transaction_intent ?? null));
 	const stage = $derived(view ? displayStage(view.service_stage, view.agreed, false) : null);
 	const stageIndex = $derived(stage ? stageKeys.indexOf(stage) : -1);
 	const centered = $derived(verifying || offline || !view);
@@ -185,13 +187,13 @@
 				{#each stageKeys as key, index (key)}
 					<li class:done={index < stageIndex} class:current={index === stageIndex} aria-current={index === stageIndex ? 'step' : undefined}>
 						<span class="segment" aria-hidden="true"></span>
-						<span class="stage-label"><span class="step-no" aria-hidden="true">{#if index < stageIndex}<svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 7" /></svg>{:else}{index + 1}{/if}</span><span class="stage-name">{displayStages[key]}{#if index < stageIndex}<span class="visually-hidden"> (selesai)</span>{:else if index === stageIndex}<span class="visually-hidden"> (tahap saat ini)</span>{/if}</span></span>
+						<span class="stage-label"><span class="step-no" aria-hidden="true">{#if index < stageIndex}<svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 7" /></svg>{:else}{index + 1}{/if}</span><span class="stage-name">{stageName(key, view.transaction_intent)}{#if index < stageIndex}<span class="visually-hidden"> (selesai)</span>{:else if index === stageIndex}<span class="visually-hidden"> (tahap saat ini)</span>{/if}</span></span>
 						{#if index === stageIndex}<span class="stage-now" aria-hidden="true">Sedang berlangsung</span>{/if}
 					</li>
 				{/each}
 			</ol>
 			<!-- Portrait tablets and phones: six names do not fit under the segments, so one line names the current step (the list above keeps them for screen readers). -->
-			{#if stage}<p class="stage-caption" aria-hidden="true">Tahap {stageIndex + 1} dari {stageKeys.length}: {displayStages[stage]}</p>{/if}
+			{#if stage}<p class="stage-caption" aria-hidden="true">Tahap {stageIndex + 1} dari {stageKeys.length}: {stageName(stage, view.transaction_intent)}</p>{/if}
 		{/if}
 	</header>
 	<section>

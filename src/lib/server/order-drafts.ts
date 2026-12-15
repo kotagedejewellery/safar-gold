@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
+import { advanceStageNow } from './service-stage';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -43,5 +44,7 @@ export async function openDraftOrder(pool: Pool, ticketId: string, ownerId: stri
 		ON CONFLICT (ticket_id) DO UPDATE SET ticket_id = order_drafts.ticket_id
 		RETURNING id, ticket_id, created_at::text AS created_at`, [randomUUID(), ticketId, ownerId]);
 	if (!result.rows.length) throw new Error('Draft unavailable');
+	// When the customer buys, a prepared draft with a chosen item is Tinjau informasi.
+	await advanceStageNow(pool, ticketId, ownerId, null);
 	return result.rows[0];
 }

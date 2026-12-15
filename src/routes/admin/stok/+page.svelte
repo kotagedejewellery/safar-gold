@@ -19,7 +19,8 @@
 	// Display only: quantities stay exactly as typed and stored; they are grouped with the decimal comma like prices.
 	const qty = (value: string) => formatAmount(value);
 	const when = (value: string) => new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-	const kinds: Record<string, string> = { reversal: 'Pembalik koreksi', replacement: 'Pengganti koreksi' };
+	// A sale leaves the stock when the CS completes a paid service; it is corrected through that session, not here.
+	const kinds: Record<string, string> = { reversal: 'Pembalik koreksi', replacement: 'Pengganti koreksi', sale: 'Penjualan' };
 	function corrects(originalId: string) {
 		const original = movements.find((movement) => movement.id === originalId);
 		return original ? `Mengoreksi pergerakan ${when(original.created_at)}` : 'Mengoreksi pergerakan sebelumnya';
@@ -148,7 +149,7 @@
 				<span class="move-balance">Saldo {qty(movement.balance)} {selected.unit}</span>
 			</div>
 			<div class="move-sub"><span>{movement.reason}, {movement.actor_name}{#if movement.correction_original_id}. {corrects(movement.correction_original_id)}{/if}</span>
-				{#if movement.kind !== 'reversal' && !movement.corrected && correcting?.id !== movement.id}<button type="button" class="secondary small" disabled={busy || !!pending || storageError} aria-label={`Koreksi pergerakan ${when(movement.created_at)}`} onclick={() => { correcting = movement; correctionQuantity = movement.quantity; correctionReason = ''; preview = null; if (messageAt === 'correct') message = ''; }}>Koreksi</button>{/if}</div>
+				{#if movement.kind !== 'reversal' && movement.kind !== 'sale' && !movement.corrected && correcting?.id !== movement.id}<button type="button" class="secondary small" disabled={busy || !!pending || storageError} aria-label={`Koreksi pergerakan ${when(movement.created_at)}`} onclick={() => { correcting = movement; correctionQuantity = movement.quantity; correctionReason = ''; preview = null; if (messageAt === 'correct') message = ''; }}>Koreksi</button>{/if}</div>
 			{#if correcting?.id === movement.id}
 				<form class="correct" onsubmit={(event) => { event.preventDefault(); void prepareCorrection(); }}><h4>Koreksi pergerakan ini</h4><p class="quiet">Jumlah awal {qty(correcting.quantity)} {selected.unit}; riwayat lama tetap tersimpan.</p>{@render note('correct')}<label>Jumlah pengganti<input bind:value={correctionQuantity} required maxlength="30" inputmode="decimal" disabled={busy || !!pending} /></label><label>Alasan koreksi<input bind:value={correctionReason} required maxlength="500" disabled={busy || !!pending} /></label><div class="actions"><button class:secondary={correctionReady} disabled={busy || !!pending}>Tinjau koreksi</button><button type="button" class="secondary" disabled={busy || !!pending} onclick={() => { correcting = null; preview = null; }}>Batalkan</button></div></form>
 				{#if correctionReady && preview}

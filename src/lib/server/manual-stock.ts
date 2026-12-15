@@ -82,7 +82,7 @@ export async function previewStockCorrection(pool: Pool, itemId: string, origina
 	const result = await pool.query(`SELECT s.balance::text AS current_balance, s.version::text AS version, m.quantity::text AS original_quantity, m.direction,
 		(s.balance + CASE WHEN m.direction = 'in' THEN $3::numeric - m.quantity ELSE m.quantity - $3::numeric END)::text AS resulting_balance,
 		(s.balance + CASE WHEN m.direction = 'in' THEN $3::numeric - m.quantity ELSE m.quantity - $3::numeric END >= 0 AND m.quantity <> $3::numeric) AS allowed
-		FROM stock_items s JOIN stock_movements m ON m.item_id = s.id WHERE s.id = $1 AND m.id = $2
+		FROM stock_items s JOIN stock_movements m ON m.item_id = s.id WHERE s.id = $1 AND m.id = $2 AND m.ticket_id IS NULL
 		AND NOT EXISTS (SELECT 1 FROM stock_corrections c WHERE c.original_id = m.id OR c.reversal_id = m.id)`, [itemId, originalId, quantity.replace(',', '.')]);
 	return result.rows[0] ?? null;
 }
@@ -104,7 +104,7 @@ export async function correctStockMovement(pool: Pool, actor: string, input: { i
 		const item = await client.query('SELECT id, version::text AS version FROM stock_items WHERE id = $1 FOR UPDATE', [itemId]);
 		if (!item.rowCount || item.rows[0].version !== expectedVersion) throw new Error('Stock unavailable or changed');
 		const original = await client.query(`SELECT m.direction, m.quantity::text AS quantity, m.quantity = $3::numeric AS unchanged FROM stock_movements m
-			WHERE m.id = $1 AND m.item_id = $2 AND NOT EXISTS (SELECT 1 FROM stock_corrections c WHERE c.original_id = m.id OR c.reversal_id = m.id)`, [originalId, itemId, amount]);
+			WHERE m.id = $1 AND m.item_id = $2 AND m.ticket_id IS NULL AND NOT EXISTS (SELECT 1 FROM stock_corrections c WHERE c.original_id = m.id OR c.reversal_id = m.id)`, [originalId, itemId, amount]);
 		if (!original.rowCount || original.rows[0].unchanged) throw new Error('Movement unavailable or unchanged');
 		const previous = original.rows[0];
 		const final = await client.query(`SELECT balance + CASE WHEN $2 = 'in' THEN $3::numeric - $4::numeric ELSE $4::numeric - $3::numeric END >= 0 AS allowed FROM stock_items WHERE id = $1`, [itemId, previous.direction, amount, previous.quantity]);
@@ -146,7 +146,7 @@ export async function resolveStockCorrection(pool: Pool, actor: string, id: stri
 export async function stockHistory(pool: Pool, itemId: string, after: string | null) {
 	if (!uuid.test(itemId) || (after !== null && !uuid.test(after))) throw new Error('Invalid history');
 	const result = await pool.query(`SELECT m.id, m.direction, m.quantity::text AS quantity, m.reason, m.resulting_balance::text AS balance,
-		CASE WHEN EXISTS (SELECT 1 FROM stock_corrections c WHERE c.reversal_id = m.id) THEN 'reversal' WHEN EXISTS (SELECT 1 FROM stock_corrections c WHERE c.replacement_id = m.id) THEN 'replacement' ELSE 'manual' END AS kind,
+		CASE WHEN m.ticket_id IS NOT NULL THEN 'sale' WHEN EXISTS (SELECT 1 FROM stock_corrections c WHERE c.reversal_id = m.id) THEN 'reversal' WHEN EXISTS (SELECT 1 FROM stock_corrections c WHERE c.replacement_id = m.id) THEN 'replacement' ELSE 'manual' END AS kind,
 		EXISTS (SELECT 1 FROM stock_corrections c WHERE c.original_id = m.id) AS corrected,
 		(SELECT c.original_id FROM stock_corrections c WHERE c.reversal_id = m.id OR c.replacement_id = m.id LIMIT 1) AS correction_original_id,
 		m.created_at::text AS created_at, u.name AS actor_name FROM stock_movements m JOIN "user" u ON u.id = m.actor_id
