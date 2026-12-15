@@ -10,7 +10,7 @@ const jakartaDate = `(now() AT TIME ZONE 'Asia/Jakarta')::date`;
 // A request's status: "paid" while its latest event is a confirmation; otherwise "replaced" when the CS submitted
 // a newer request, "outdated" when its transaction version is no longer the session's current one (or the session
 // was cancelled), else "pending". Only a pending request can be confirmed.
-const requestSql = `SELECT r.id, r.ticket_id, r.invoice_number, r.direction, r.total_rupiah::text AS total_rupiah, r.submitted_at, r.submitted_at::text AS submitted_at_text,
+export const requestSql =`SELECT r.id, r.ticket_id, r.invoice_number, r.direction, r.total_rupiah::text AS total_rupiah, r.submitted_at, r.submitted_at::text AS submitted_at_text,
 	t.lane, t.number, t.service_date::text AS service_date, v.id AS version_id, v.version, su.name AS submitter_name, ou.name AS owner_name,
 	s.completed_at::text AS completed_at, s.customer_name, s.payout_bank, s.payout_account_number, s.payout_account_name, s.payout_version,
 	le.action AS last_action, le.method, le.reference, le.note, le.reason, le.created_at AS last_event_at, le.created_at::text AS last_event_at_text, le.actor_name,

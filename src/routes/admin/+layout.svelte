@@ -47,6 +47,7 @@
 		{ href: '/admin/pelanggan', label: 'Pelanggan', roles: ['cs'] },
 		{ href: '/admin/pembayaran', label: 'Pembayaran', roles: ['finance', 'admin'] },
 		{ href: '/admin/tutup-kas', label: 'Tutup kas', roles: ['finance', 'admin'] },
+		{ href: '/admin/ringkasan-harian', label: 'Ringkasan harian', roles: ['admin'] },
 		{ href: '/admin/users', label: 'Pengguna', roles: ['admin'] },
 		{ href: '/admin/meja', label: 'Meja & tablet', roles: ['admin'] },
 		{ href: '/admin/harga', label: 'Harga acuan', roles: ['admin'] },
@@ -63,6 +64,7 @@
 		{ label: 'Pelanggan', paths: ['/admin/pelanggan'] },
 		{ label: 'Pembayaran', paths: ['/admin/pembayaran'] },
 		{ label: 'Tutup kas', paths: ['/admin/tutup-kas'] },
+		{ label: 'Ringkasan harian', paths: ['/admin/ringkasan-harian'] },
 		{ label: 'Pengelolaan', paths: ['/admin/harga', '/admin/stok', '/admin/naskah-persetujuan'] },
 		{ label: 'Media', paths: ['/admin/video'] },
 		{ label: 'Administrasi', paths: ['/admin/users', '/admin/meja'] }
@@ -117,6 +119,7 @@
 						{:else if href === '/admin/harga'}<path d="M20 13 13 20a2 2 0 0 1-2.8 0L4 13.8V4h9.8L20 10.2a2 2 0 0 1 0 2.8Z"/><circle cx="8.5" cy="8.5" r="1"/>
 						{:else if href === '/admin/stok'}<path d="m12 2 9 5v10l-9 5-9-5V7zM3 7l9 5 9-5M12 12v10"/>
 						{:else if href === '/admin/tutup-kas'}<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h4"/><path d="m14 16.5 1.5 1.5 3-3"/>
+						{:else if href === '/admin/ringkasan-harian'}<path d="M3 20h18"/><rect x="5" y="12" width="3" height="6" rx="1"/><rect x="10.5" y="7" width="3" height="11" rx="1"/><rect x="16" y="4" width="3" height="14" rx="1"/>
 						{:else if href === '/admin/pembayaran'}<rect x="2.5" y="6" width="19" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 9.5v5M18 9.5v5"/>
 						{:else if href === '/admin/pengalihan-sesi'}<path d="M4 8h14l-3-3M20 16H6l3 3"/>
 						{:else if href === '/admin/penilaian-cs'}<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/>

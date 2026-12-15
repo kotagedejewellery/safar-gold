@@ -30,6 +30,8 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Selesaikan pelayanan yang sudah dibayar (sesi menjadi hanya-baca, meja dilepas, konfirmasi tidak dapat dibatalkan lagi) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
 | Tutup kas harian (rekap tetap, tidak dapat dibuka kembali; setelahnya konfirmasi pada tanggal itu tidak dapat dicatat atau dibatalkan) | Tidak | Tidak | Ya | Tidak | Tidak | Tidak |
 | Lihat rekap dan riwayat tutup kas, cetak dan unduh CSV (tanpa data pelanggan) | Hanya-baca | Tidak | Ya | Tidak | Tidak | Tidak |
+| Lihat Ringkasan harian: omzet penjualan, buyback, gramasi, rata-rata per gram, selisih tunai, pelayanan, per CS dan tren 30 hari (tanpa data pelanggan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Isi dan ubah GP per transaksi yang sudah dibayar, serta melihat GP, margin dan riwayatnya (Ringkasan harian) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Batalkan pelayanan dengan alasan (sesi menjadi hanya-baca, meja dilepas) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
 | Hapus identitas pelanggan atas permintaan | Tidak | Sesi milik CS sendiri; dengan alasan, diaudit tanpa data pribadi | Tidak | Tidak | Tidak | Tidak |
 | Unggah dan lihat foto barang | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
