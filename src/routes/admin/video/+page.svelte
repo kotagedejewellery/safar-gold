@@ -3,48 +3,96 @@
 	import { getContext, onMount } from 'svelte';
 	import '../../../lib/video-tokens.css';
 	import logo from '#lib/assets/safar-logo.webp';
+	import { defaultDuration, durationRange, maxItemsPerZone, maxLayouts, maxVideoZones, playsVideo, template, templates, zonePixels, type ItemKind, type TemplateId } from '../../../lib/tv-layouts';
+	import { linkLabels, linkThumbnail, parseLink, type LinkKind } from '../../../lib/tv-links';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
-	type Video = { id: string; filename: string; size_bytes: number; uploaded_at?: string; active: boolean };
-	type Pending = { id: string; name: string; size: number };
-	const limit = 50 * 1024 * 1024;
-	let videos = $state<Video[]>([]), current = $state<{ id: string; version: number; published_at?: string } | null>(null);
+	type Kind = 'video' | 'image';
+	type Media = { id: string; source: 'file' | 'link'; kind: ItemKind; content_type: string | null; filename: string; size_bytes: number | null; url: string | null; uploaded_at?: string; on_air: boolean; layouts: string[] };
+	type Item = { id: string; source: 'file' | 'link'; kind: ItemKind; filename: string; url: string | null; duration: number | null; enabled: boolean };
+	type Layout = { id: string; name: string; template: TemplateId; version: number; updated_at?: string; zones: Item[][] };
+	type Publication = { version: number; paused: boolean; published_at: string | null; template: TemplateId; layout_id: string | null; layout_name: string | null; layout_version: number | null; zones: Item[][] };
+	type Pending = { id: string; name: string; size: number; type: string };
+	const types: Record<string, Kind> = { 'video/mp4': 'video', 'image/jpeg': 'image', 'image/png': 'image', 'image/webp': 'image' };
+	const limits: Record<Kind, number> = { video: 50 * 1024 * 1024, image: 10 * 1024 * 1024 };
+	let media = $state<Media[]>([]), layouts = $state<Layout[]>([]), publication = $state<Publication | null>(null);
+	// The layout being edited: a copy of a saved layout (or a new one, version 0) until it is saved.
+	let draft = $state<Layout | null>(null), target = $state(0);
 	let selected = $state<File | null>(null), busy = $state(false), loading = $state(true), ready = $state(false);
-	// Messages sit beside what caused them: uploading on the left, the list and publishing on the right.
-	let uploadMessage = $state(''), uploadProblem = $state(''), listMessage = $state(''), listProblem = $state('');
+	// Messages sit beside what caused them: uploading, the screen status, the layout editor and the library.
+	let uploadMessage = $state(''), uploadProblem = $state(''), statusMessage = $state(''), statusProblem = $state(''), editorMessage = $state(''), editorProblem = $state(''), libraryMessage = $state(''), libraryProblem = $state('');
 	let pending = $state<Pending | null>(null), storageError = $state(false);
 	let uploading = $state(false), progress = $state(0);
 	let fileInput = $state<HTMLInputElement>();
+	// Adding a link: read as it is typed; the id makes a repeated request return the same link.
+	let linkUrl = $state(''), linkTitle = $state(''), linkMessage = $state(''), linkProblem = $state(''), linkRequest = $state(crypto.randomUUID());
+	const link = $derived(linkUrl.trim() ? parseLink(linkUrl) : null);
+	// Dragging: a row from a zone, or a card from the library; `over` marks where it would land.
+	let dragging = $state<{ zone: number; index: number } | { media: string } | null>(null), over = $state<{ zone: number; index: number } | null>(null);
 	const pendingKey = 'safar-video-upload-pending';
-	const active = $derived(current ? videos.find((video) => video.id === current?.id) : undefined);
 
-	// Sizes in MB as people read them (the limit stays 50 × 1024 × 1024 bytes); dates in WIB.
+	const copy = (layout: Layout): Layout => ({ ...layout, zones: layout.zones.map((items) => items.map((item) => ({ ...item }))) });
+	const shape = (layout: Layout | null) => layout && JSON.stringify({ name: layout.name, template: layout.template, zones: layout.zones.map((items) => items.map(({ id, duration, enabled }) => ({ id, duration, enabled }))) });
+	const saved = $derived(draft ? layouts.find((layout) => layout.id === draft?.id) ?? null : null);
+	const changed = $derived(Boolean(draft && (!saved || shape(draft) !== shape(saved))));
+	const boxes = $derived(draft ? template(draft.template).zones : []);
+	// The library adds to this zone; it falls back to zone 1 whenever the draft has fewer zones (undo, another layout).
+	const goal = $derived(draft && target < draft.zones.length ? target : 0);
+	const durationOk = (item: Item) => { const range = durationRange(item.kind); return !range || (Number.isInteger(item.duration) && item.duration! >= range[0] && item.duration! <= range[1]); };
+	const videoZones = $derived(draft ? draft.zones.filter((items) => items.some((item) => item.enabled && playsVideo(item.kind))).length : 0);
+	const problems = $derived(draft ? [
+		...(!draft.name.trim() || draft.name.trim().length > 60 ? ['Isi nama tata letak, maksimal 60 karakter.'] : []),
+		...(draft.zones.some((items) => items.some((item) => !durationOk(item))) ? ['Durasi gambar harus 5–120 detik, YouTube dan Vimeo 5–3600 detik.'] : []),
+		...(videoZones > maxVideoZones ? [`Video tampil di ${videoZones} zona. Maksimal ${maxVideoZones} zona berisi video agar TV tetap lancar; sembunyikan atau pindahkan video lainnya.`] : [])] : []);
+	const emptyZones = $derived(draft ? draft.zones.map((items, zone) => items.length ? 0 : zone + 1).filter(Boolean) : []);
+	const onAir = $derived(publication?.version && !publication.paused ? publication.layout_id : null);
+	const newer = $derived(Boolean(draft && publication?.layout_id === draft.id && saved && publication.layout_version !== saved.version));
+
+	// Sizes in MB as people read them (limits stay 50 and 10 × 1024 × 1024 bytes); dates in WIB.
 	const mb = (bytes: number) => (bytes / 1024 / 1024).toLocaleString('id-ID', { maximumFractionDigits: 1 });
 	const size = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024)).toLocaleString('id-ID')} KB` : `${mb(bytes)} MB`;
-	const parse = (text?: string) => { if (!text) return null; const date = new Date(text.replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')); return Number.isNaN(date.getTime()) ? null : date; };
+	const parse = (text?: string | null) => { if (!text) return null; const date = new Date(text.replace(' ', 'T').replace(/([+-]\d\d)$/, '$1:00')); return Number.isNaN(date.getTime()) ? null : date; };
 	const day = (text?: string) => { const date = parse(text); return date ? new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'Asia/Jakarta' }).format(date) : ''; };
-	const moment = (text?: string) => { const date = parse(text); if (!date) return ''; const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', ...options }).format(date); return `${part({ day: 'numeric', month: 'long', year: 'numeric' })} pukul ${part({ hour: '2-digit', minute: '2-digit', hour12: false }).replace(':', '.')} WIB`; };
+	const moment = (text?: string | null) => { const date = parse(text); if (!date) return ''; const part = (options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', ...options }).format(date); return `${part({ day: 'numeric', month: 'long', year: 'numeric' })} pukul ${part({ hour: '2-digit', minute: '2-digit', hour12: false }).replace(':', '.')} WIB`; };
+	const kindLabel = (item: { kind: ItemKind; source: 'file' | 'link' }) => item.source === 'link' ? linkLabels[item.kind as LinkKind] : item.kind === 'video' ? 'Video' : 'Gambar';
+	const playNote = (item: Item) => item.kind === 'video' ? ', diputar sampai selesai' : '';
+	const host = (url: string | null) => { try { return url ? new URL(url).hostname.replace(/^www\./, '') : ''; } catch { return ''; } };
+	const reasons: Record<string, string> = {
+		name: 'Isi nama tata letak, maksimal 60 karakter.', template: 'Pilih salah satu templat.', zones: 'Isi zona tidak sesuai templat atau melebihi 30 konten per zona.',
+		missing: 'Ada konten yang tidak lagi tersedia di pustaka. Keluarkan dari zona, lalu simpan lagi.', duration: 'Durasi gambar harus 5–120 detik, YouTube dan Vimeo 5–3600 detik.',
+		video_zones: `Maksimal ${maxVideoZones} zona berisi video.` };
 
 	function clearFile() { selected = null; if (fileInput) fileInput.value = ''; }
 	// The file is checked as soon as it is chosen; a new choice clears the previous problem.
 	function choose(file: File | null) {
 		uploadProblem = ''; uploadMessage = '';
 		if (!file) { selected = null; return; }
-		const reason = file.type !== 'video/mp4' ? `${file.name} bukan video MP4.` : !file.size ? `${file.name} kosong.` : file.size > limit ? `Ukuran ${mb(file.size)} MB melebihi batas 50 MB.` : pending && (file.name !== pending.name || file.size !== pending.size) ? `Pilih file yang sama dengan unggahan sebelumnya (${pending.name}), atau periksa dan hentikan permintaan tersebut.` : '';
+		const kind = types[file.type];
+		const reason = !kind ? `${file.name} bukan video MP4 atau gambar JPG, PNG atau WebP.` : !file.size ? `${file.name} kosong.`
+			: file.size > limits[kind] ? `Ukuran ${mb(file.size)} MB melebihi batas ${kind === 'video' ? '50' : '10'} MB untuk ${kind === 'video' ? 'video' : 'gambar'}.`
+			: pending && (file.name !== pending.name || file.size !== pending.size || file.type !== pending.type) ? `Pilih file yang sama dengan unggahan sebelumnya (${pending.name}), atau periksa dan hentikan permintaan tersebut.` : '';
 		if (reason) { clearFile(); uploadProblem = reason; return; }
 		selected = file;
 	}
-	async function load() {
-		loading = true; listProblem = '';
-		try { const res = await fetch('/api/portrait-videos', { cache: 'no-store' }); if (!res.ok) throw new Error(); const body = await res.json(); videos = body.videos; current = body.current; ready = true; }
-		catch { ready = false; listProblem = 'Daftar video tidak dapat dimuat. Periksa koneksi dan coba lagi.'; }
+	// Loading never throws away an edited draft; otherwise the selected layout (or the one on air, or the first) is opened.
+	async function load(reset = false) {
+		loading = true; statusProblem = ''; libraryProblem = '';
+		try {
+			const res = await fetch('/api/portrait-videos', { cache: 'no-store' }); if (!res.ok) throw new Error();
+			const body = await res.json(); const keep = !reset && changed;
+			media = body.media; layouts = body.layouts; publication = body.publication; ready = true;
+			if (!keep) {
+				const open = layouts.find((layout) => layout.id === draft?.id) ?? layouts.find((layout) => layout.id === publication?.layout_id) ?? layouts[0];
+				draft = open ? copy(open) : null;
+			}
+		} catch { ready = false; statusProblem = 'Tata letak dan pustaka tidak dapat dimuat. Periksa koneksi dan coba lagi.'; }
 		finally { loading = false; }
 	}
-	// XMLHttpRequest reports upload progress, which fetch does not; the request itself is unchanged.
+	// XMLHttpRequest reports upload progress, which fetch does not.
 	function send(url: string, file: File) {
 		return new Promise<number>((resolve, reject) => {
 			const request = new XMLHttpRequest();
 			request.open('POST', url);
-			request.setRequestHeader('content-type', 'video/mp4');
+			request.setRequestHeader('content-type', file.type);
 			request.upload.onprogress = (event) => { if (event.lengthComputable) progress = Math.round((event.loaded / event.total) * 100); };
 			request.onload = () => resolve(request.status);
 			request.onerror = request.onabort = request.ontimeout = () => reject(new Error('Upload failed'));
@@ -53,17 +101,17 @@
 	}
 	async function upload() {
 		if (!selected || busy || storageError) return;
-		uploadProblem = ''; uploadMessage = ''; listMessage = '';
+		uploadProblem = ''; uploadMessage = '';
 		try {
-			if (!pending) { pending = { id: crypto.randomUUID(), name: selected.name, size: selected.size }; sessionStorage.setItem(pendingKey, JSON.stringify(pending)); }
-		} catch { pending = null; storageError = true; uploadProblem = 'Penyimpanan browser tidak tersedia. Video belum dikirim.'; return; }
+			if (!pending) { pending = { id: crypto.randomUUID(), name: selected.name, size: selected.size, type: selected.type }; sessionStorage.setItem(pendingKey, JSON.stringify(pending)); }
+		} catch { pending = null; storageError = true; uploadProblem = 'Penyimpanan browser tidak tersedia. File belum dikirim.'; return; }
 		busy = true; uploading = true; progress = 0;
 		const name = selected.name;
 		try {
 			const status = await send(`/api/portrait-videos?name=${encodeURIComponent(pending.name)}&id=${pending.id}`, selected);
 			if (status < 200 || status >= 300) throw new Error();
 			sessionStorage.removeItem(pendingKey); pending = null; clearFile(); await load();
-			uploadMessage = `${name} tersimpan. Periksa pratinjaunya di daftar sebelum diterbitkan.`;
+			uploadMessage = `${name} tersimpan di pustaka. Tambahkan ke zona tata letak, simpan, lalu terbitkan.`;
 		} catch { uploadProblem = 'Hasil unggahan belum dapat dipastikan. Coba lagi dengan file yang sama, atau periksa dan hentikan permintaan.'; }
 		finally { busy = false; uploading = false; }
 	}
@@ -77,22 +125,145 @@
 			if (!['saved', 'cancelled'].includes(result.status)) throw new Error();
 			const name = pending.name;
 			sessionStorage.removeItem(pendingKey); pending = null; clearFile();
-			await load(); uploadMessage = result.status === 'saved' ? `${name} sudah tersimpan. Periksa sebelum diterbitkan.` : 'Permintaan unggah yang belum tersimpan telah dihentikan.';
+			await load(); uploadMessage = result.status === 'saved' ? `${name} sudah tersimpan di pustaka.` : 'Permintaan unggah yang belum tersimpan telah dihentikan.';
 		} catch { uploadProblem = 'Status unggahan belum dapat dipastikan. Periksa koneksi dan coba lagi pada tab ini.'; }
 		finally { busy = false; }
 	}
-	async function publish(video: Video) {
-		if (busy || !ready) return;
-		// Publishing replaces what the store TV plays right away, so it is confirmed first.
-		if (!(await confirmAction(active ? `Ganti video di TV dari ${active.filename} ke ${video.filename}? TV langsung menayangkan video baru.` : `Tayangkan ${video.filename} di TV?`))) return;
-		busy = true; listProblem = ''; listMessage = ''; uploadMessage = '';
+	async function addLink() {
+		if (!link || busy) return;
+		busy = true; linkProblem = ''; linkMessage = '';
 		try {
-			const response = await fetch('/api/portrait-videos?publish=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: video.id, version: current?.version ?? 0 }) });
-			if (!response.ok) throw new Error();
-			const result = await response.json(); await load();
-			if (result.published) listMessage = `${video.filename} kini tayang di TV.`;
-			else listProblem = 'Video aktif telah berubah. Periksa kembali sebelum menerbitkan.';
-		} catch { ready = false; listProblem = 'Hasil penerbitan belum dapat dipastikan. Muat ulang daftar untuk memeriksa.'; }
+			const result = await post('link=1', { id: linkRequest, url: linkUrl, title: linkTitle });
+			if (result.status === 'saved') {
+				linkMessage = `${linkTitle.trim() || link.title} ditambahkan ke pustaka.`;
+				linkUrl = ''; linkTitle = ''; linkRequest = crypto.randomUUID(); await load();
+			} else linkProblem = result.reason === 'title' ? 'Judul maksimal 200 karakter.' : 'Link tidak dikenali. Gunakan link https YouTube, Vimeo, atau link langsung berakhiran .jpg, .png, .webp atau .mp4.';
+		} catch { linkProblem = 'Hasil penambahan link belum dapat dipastikan. Coba lagi; link yang sama tidak akan tersimpan dua kali.'; }
+		finally { busy = false; }
+	}
+	const post = async (query: string, body: unknown) => {
+		const response = await fetch(`/api/portrait-videos?${query}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+		if (!response.ok) throw new Error();
+		return response.json();
+	};
+	const clearEditor = () => { editorMessage = ''; editorProblem = ''; libraryMessage = ''; };
+
+	// Choosing layouts: unsaved changes are confirmed before they are left.
+	async function leave() { return !changed || await confirmAction('Perubahan tata letak ini belum disimpan. Tinggalkan dan buang perubahan?'); }
+	async function open(layout: Layout) {
+		if (draft?.id === layout.id || !(await leave())) return;
+		draft = copy(layout); target = 0; clearEditor();
+	}
+	async function create() {
+		if (layouts.length >= maxLayouts || !(await leave())) return;
+		draft = { id: crypto.randomUUID(), name: `Tata letak ${layouts.length + 1}`, template: 'full', version: 0, zones: [[]] }; target = 0; clearEditor();
+	}
+	// A template with fewer zones drops the content of the zones it no longer has, after confirming.
+	async function pick(id: TemplateId) {
+		if (!draft || draft.template === id) return;
+		const count = template(id).zones.length;
+		const dropped = draft.zones.slice(count).reduce((sum, items) => sum + items.length, 0);
+		if (dropped && !(await confirmAction(`Templat ${template(id).label} hanya punya ${count} zona. ${dropped} konten di zona ${count + 1}${draft.zones.length > count + 1 ? `–${draft.zones.length}` : ''} akan dikeluarkan. Lanjutkan?`))) return;
+		draft.zones = Array.from({ length: count }, (_, zone) => draft?.zones[zone] ?? []);
+		draft.template = id;
+	}
+
+	// Editing zones: nothing is saved until "Simpan tata letak", nothing reaches the TV until it is published.
+	function add(item: Media, zone = goal, index?: number) {
+		if (!draft || draft.zones[zone].length >= maxItemsPerZone) return;
+		const entry = { id: item.id, source: item.source, kind: item.kind, filename: item.filename, url: item.url, duration: defaultDuration(item.kind), enabled: true };
+		const items = [...draft.zones[zone]]; items.splice(index ?? items.length, 0, entry); draft.zones[zone] = items;
+		editorProblem = ''; libraryMessage = `${item.filename} ditambahkan ke zona ${zone + 1}. Simpan tata letak agar tersimpan.`;
+	}
+	function move(fromZone: number, from: number, toZone: number, to: number) {
+		if (!draft) return;
+		if (fromZone === toZone) {
+			if (to < 0 || to >= draft.zones[fromZone].length || from === to) return;
+			const items = [...draft.zones[fromZone]]; const [item] = items.splice(from, 1); items.splice(to, 0, item); draft.zones[fromZone] = items;
+			return;
+		}
+		if (draft.zones[toZone].length >= maxItemsPerZone) { editorProblem = `Zona ${toZone + 1} sudah berisi ${maxItemsPerZone} konten.`; return; }
+		const source = [...draft.zones[fromZone]]; const [item] = source.splice(from, 1);
+		const destination = [...draft.zones[toZone]]; destination.splice(Math.min(to, destination.length), 0, item);
+		draft.zones[fromZone] = source; draft.zones[toZone] = destination;
+	}
+	function drop(zone: number, index: number) {
+		const source = dragging;
+		dragging = null; over = null;
+		if (!source || !draft) return;
+		if ('media' in source) { const item = media.find((entry) => entry.id === source.media); if (item) add(item, zone, index); return; }
+		move(source.zone, source.index, zone, source.zone === zone && source.index < index ? index - 1 : index);
+	}
+	function dragOver(event: DragEvent, zone: number, index: number) { event.preventDefault(); over = { zone, index }; }
+
+	async function save() {
+		if (!draft || busy || !ready || problems.length || !changed) return;
+		busy = true; clearEditor(); statusMessage = '';
+		try {
+			const result = await post('save=1', { id: draft.id, version: draft.version, layout: { name: draft.name, template: draft.template, zones: draft.zones.map((items) => items.map(({ id, duration, enabled }) => ({ id, duration, enabled }))) } });
+			if (result.status === 'saved') {
+				const name = draft.name.trim(); await load(true);
+				editorMessage = publication?.layout_id === draft?.id ? `${name} tersimpan. Terbitkan ke TV agar perubahan tampil.` : `${name} tersimpan.`;
+			} else if (result.status === 'conflict') editorProblem = 'Tata letak ini baru saja diubah atau dihapus admin lain. Muat ulang untuk melihat versi terbaru; perubahan Anda tetap di sini sampai dibatalkan.';
+			else if (result.status === 'limit') editorProblem = `Sudah ada ${maxLayouts} tata letak. Hapus salah satu sebelum menyimpan yang baru.`;
+			else editorProblem = reasons[result.reason] ?? 'Tata letak belum dapat disimpan. Periksa isinya, lalu coba lagi.';
+		} catch { editorProblem = 'Hasil penyimpanan belum dapat dipastikan. Muat ulang untuk memeriksa.'; }
+		finally { busy = false; }
+	}
+	async function publish() {
+		if (!draft || !saved || changed || busy || !ready || !publication) return;
+		const count = draft.zones.reduce((sum, items) => sum + items.filter((item) => item.enabled).length, 0);
+		if (!(await confirmAction(`Terbitkan ${draft.name} (${template(draft.template).label}, ${count} konten tampil) ke TV? TV berganti dalam 10 detik.`))) return;
+		busy = true; clearEditor(); statusMessage = ''; statusProblem = '';
+		try {
+			const result = await post('publish=1', { id: draft.id, layoutVersion: saved.version, version: publication.version });
+			if (result.status === 'published') { const name = draft.name; await load(); editorMessage = `${name} terbit. TV berganti dalam 10 detik.`; }
+			else if (result.status === 'conflict') { await load(); editorProblem = 'Tayangan TV baru saja diubah admin lain. Periksa statusnya, lalu terbitkan lagi bila perlu.'; }
+			else if (result.status === 'stale') editorProblem = 'Tata letak ini baru saja diubah admin lain. Muat ulang untuk melihat versi terbaru sebelum menerbitkan.';
+			else editorProblem = reasons[result.reason] ?? 'Tata letak belum dapat diterbitkan.';
+		} catch { editorProblem = 'Hasil penerbitan belum dapat dipastikan. Muat ulang untuk memeriksa.'; }
+		finally { busy = false; }
+	}
+	async function removeLayout() {
+		if (!draft || busy || !ready) return;
+		const live = publication?.layout_id === draft.id;
+		if (!(await confirmAction(`Hapus tata letak ${draft.name}?${live ? ' TV tetap menayangkan versi yang sudah terbit sampai tata letak lain diterbitkan.' : ''}`))) return;
+		if (!saved) { draft = null; await load(true); editorMessage = 'Tata letak baru dibatalkan.'; return; }
+		busy = true; clearEditor();
+		try {
+			const name = draft.name;
+			const result = await post('removeLayout=1', { id: draft.id, version: saved.version });
+			if (result.status === 'conflict') editorProblem = 'Tata letak ini baru saja diubah admin lain. Muat ulang untuk memeriksa sebelum menghapus.';
+			else { draft = null; await load(true); editorMessage = `${name} dihapus.`; }
+		} catch { editorProblem = 'Penghapusan belum dapat dipastikan. Muat ulang untuk memeriksa.'; }
+		finally { busy = false; }
+	}
+	async function togglePause() {
+		if (busy || !ready || !publication) return;
+		const pause = !publication.paused;
+		if (!(await confirmAction(pause ? 'Jeda tayangan? TV menampilkan logo Safar Gold sampai tayangan dilanjutkan.' : 'Lanjutkan tayangan di TV?'))) return;
+		busy = true; statusProblem = ''; statusMessage = '';
+		try {
+			const result = await post('pause=1', { paused: pause, version: publication.version });
+			await load();
+			if (result.status === 'saved') statusMessage = pause ? 'Tayangan dijeda. TV menampilkan logo dalam 10 detik.' : 'Tayangan dilanjutkan. TV kembali memutar tata letak dalam 10 detik.';
+			else statusProblem = 'Tayangan baru saja diubah admin lain. Periksa statusnya, lalu coba lagi.';
+		} catch { statusProblem = 'Status tayangan belum dapat dipastikan. Muat ulang untuk memeriksa.'; }
+		finally { busy = false; }
+	}
+	async function remove(item: Media) {
+		if (busy || !ready || item.on_air || item.layouts.length) return;
+		if (!(await confirmAction(`Hapus ${item.filename} dari pustaka? File dihapus permanen dari server.`))) return;
+		busy = true; libraryProblem = ''; libraryMessage = '';
+		try {
+			const result = await post('delete=1', { id: item.id });
+			if (result.status === 'in_use') libraryProblem = `${item.filename} masih dipakai${result.on_air ? ' di tayangan TV' : ''}${result.layouts?.length ? `${result.on_air ? ' dan' : ''} di tata letak ${result.layouts.join(', ')}` : ''}. Keluarkan dulu, lalu hapus.`;
+			else {
+				if (draft) draft.zones = draft.zones.map((items) => items.filter((entry) => entry.id !== item.id));
+				libraryMessage = `${item.filename} dihapus dari pustaka.`;
+			}
+			await load();
+		} catch { libraryProblem = 'Penghapusan belum dapat dipastikan. Muat ulang untuk memeriksa.'; }
 		finally { busy = false; }
 	}
 	onMount(() => {
@@ -100,45 +271,174 @@
 			const saved = sessionStorage.getItem(pendingKey);
 			if (saved) {
 				const value = JSON.parse(saved);
-				if (typeof value.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.id) || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 200 || !Number.isSafeInteger(value.size) || value.size < 1 || value.size > limit) throw new Error();
+				// Requests saved before images were allowed have no type and are MP4.
+				value.type ??= 'video/mp4';
+				const kind = types[value.type];
+				if (!kind || typeof value.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.id) || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 200 || !Number.isSafeInteger(value.size) || value.size < 1 || value.size > limits[kind]) throw new Error();
 				pending = value;
 			}
 		} catch { storageError = true; uploadProblem = 'Permintaan tersimpan tidak dapat dibaca. Hubungi administrator.'; }
 		void load();
 	});
 </script>
+{#snippet diagram(id: TemplateId)}
+	<span class="mini" aria-hidden="true">{#each template(id).zones as box, index (index)}<span style={`left:${box.x}%;top:${box.y}%;width:${box.w}%;height:${box.h}%`}></span>{/each}</span>
+{/snippet}
+{#snippet thumb(item: { id: string; kind: ItemKind; source: 'file' | 'link'; url: string | null }, className: string)}
+	{#if item.source === 'link'}
+		{@const picture = linkThumbnail(item.kind as LinkKind, item.url ?? '')}
+		{#if picture}<img class={className} src={picture} alt="" loading="lazy" referrerpolicy="no-referrer" />
+		{:else}<span class={`${className} link-tile`}>{linkLabels[item.kind as LinkKind]}</span>{/if}
+	{:else if item.kind === 'image'}<img class={className} src={`/api/portrait-video/${item.id}`} alt="" loading="lazy" />
+	{:else}<!-- svelte-ignore a11y_media_has_caption: A silent thumbnail; the library holds the playable preview. -->
+	<video class={className} preload="metadata" muted poster={logo} src={`/api/portrait-video/${item.id}#t=0.5`}></video>{/if}
+{/snippet}
 <svelte:head><title>Video TV | Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main data-unsaved={Boolean(selected || pending)}><section class="admin-workspace">
-	<h1>Video TV</h1><p>Unggah video berdiri (portrait) MP4 hingga 50 MB, periksa pratinjaunya, lalu terbitkan. TV menayangkan satu video pada satu waktu.</p>
-	<div class="page-grid"><div class="page-panel upload-panel"><h2>Unggah video</h2>{#if pending}<p class="notice">Unggahan {pending.name} belum dipastikan. Pilih file yang sama untuk mencoba ulang, atau periksa dan hentikan permintaan.</p>{/if}
-	<div class="picker">
-		<input bind:this={fileInput} id="video-file" class="visually-hidden" type="file" accept="video/mp4" disabled={busy || storageError} aria-describedby="video-file-info" onchange={(e) => choose(e.currentTarget.files?.[0] ?? null)} />
-		<label for="video-file" class="pick" class:disabled={busy || storageError}>{selected ? 'Ganti video' : 'Pilih video'}</label>
-		<p class="chosen" id="video-file-info">{#if selected}<strong>{selected.name}</strong>, {size(selected.size)}{:else}Belum ada file dipilih. MP4, maksimal 50&nbsp;MB.{/if}</p>
+<main data-unsaved={Boolean(selected || pending || changed)}><section class="admin-workspace">
+	<h1>Video TV</h1><p>Unggah video MP4 (maksimal 50 MB) atau gambar JPG, PNG, WebP (maksimal 10 MB), atau tambahkan link YouTube, Vimeo dan link langsung ke pustaka, susun tata letak untuk TV mendatar, lalu terbitkan. Setiap zona memutar kontennya bergantian: video sampai selesai, gambar dan YouTube/Vimeo sesuai durasinya.</p>
+	<div class="page-grid">
+		<div class="page-panel upload-panel"><h2>Unggah konten</h2>{#if pending}<p class="notice">Unggahan {pending.name} belum dipastikan. Pilih file yang sama untuk mencoba ulang, atau periksa dan hentikan permintaan.</p>{/if}
+			<div class="picker">
+				<input bind:this={fileInput} id="video-file" class="visually-hidden" type="file" accept="video/mp4,image/jpeg,image/png,image/webp" disabled={busy || storageError} aria-describedby="video-file-info" onchange={(e) => choose(e.currentTarget.files?.[0] ?? null)} />
+				<label for="video-file" class="pick" class:disabled={busy || storageError}>{selected ? 'Ganti file' : 'Pilih file'}</label>
+				<p class="chosen" id="video-file-info">{#if selected}<strong>{selected.name}</strong>, {size(selected.size)}{:else}Belum ada file dipilih. Video MP4 maksimal 50&nbsp;MB, gambar JPG, PNG atau WebP maksimal 10&nbsp;MB.{/if}</p>
+			</div>
+			{#if uploading}<div class="progress"><progress max="100" value={progress} aria-label="Kemajuan unggah"></progress><span aria-live="polite">Mengunggah… {progress}%</span></div>{/if}
+			<div class="actions"><button onclick={upload} disabled={!selected || busy || storageError}>{uploading ? 'Mengunggah…' : pending ? 'Coba unggah lagi' : 'Unggah ke pustaka'}</button>
+			{#if pending}<button class="secondary" onclick={resolve} disabled={busy || storageError}>Periksa dan hentikan jika belum tersimpan</button>{/if}</div>
+			{#if uploadProblem}<p role="alert" class="error">{uploadProblem}</p>{/if}{#if uploadMessage}<p role="status" class="success">{uploadMessage}</p>{/if}
+			<form class="link-form" onsubmit={(event) => { event.preventDefault(); void addLink(); }}>
+				<h3>Tambah dari link</h3>
+				<p class="link-help" id="link-help">YouTube, Vimeo, atau link langsung https ke gambar (.jpg, .png, .webp) atau video (.mp4). File tidak diunduh; TV memuatnya dari internet.</p>
+				<label>Link<input type="url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="2000" bind:value={linkUrl} placeholder="https://www.youtube.com/watch?v=…" aria-describedby="link-help link-read" aria-invalid={Boolean(linkUrl.trim() && !link)} oninput={() => { linkProblem = ''; linkMessage = ''; }} /></label>
+				<p class="link-read" id="link-read" aria-live="polite">{#if link}Terbaca: <strong>{linkLabels[link.kind]}</strong>{link.kind === 'youtube' || link.kind === 'vimeo' ? ', tampil sesuai durasi yang diatur' : ''}{:else if linkUrl.trim()}Link belum dikenali.{/if}</p>
+				<label>Judul <span class="optional">(opsional)</span><input maxlength="200" bind:value={linkTitle} placeholder={link?.title ?? 'Contoh: Promo cincin Desember'} /></label>
+				<div class="actions"><button disabled={!link || busy}>Tambah link ke pustaka</button></div>
+				{#if linkProblem}<p role="alert" class="error">{linkProblem}</p>{/if}{#if linkMessage}<p role="status" class="success">{linkMessage}</p>{/if}
+			</form>
+		</div>
+		<div class="page-panel status-panel">
+			<div class="panel-heading"><div><h2>Tayangan TV</h2><p>TV memeriksa perubahan setiap 10 detik.</p></div><button class="secondary" onclick={() => load()} disabled={loading || busy}>Muat ulang</button></div>
+			{#if publication}
+				<div class="on-air" class:paused={publication.paused} class:idle={!publication.version}>
+					<div><span class="live">{publication.paused ? 'Tayangan dijeda' : publication.version ? 'Sedang tayang di TV' : 'Belum pernah diterbitkan'}</span>
+					{#if publication.version}
+						<span class="current">{@render diagram(publication.template)}<strong>{publication.paused ? 'TV menampilkan logo Safar Gold' : publication.layout_name ?? 'Tata letak terbit'}</strong></span>
+						<span>{template(publication.template).label}{#if publication.published_at}, diubah {moment(publication.published_at)}{/if}</span>
+					{:else}<span>Simpan tata letak, lalu terbitkan ke TV.</span>{/if}</div>
+					{#if publication.version}<button class="secondary" onclick={togglePause} disabled={busy || !ready}>{publication.paused ? 'Lanjutkan tayangan' : 'Jeda tayangan'}</button>{/if}
+				</div>
+			{/if}
+			{#if statusProblem}<p role="alert" class="error">{statusProblem}</p>{/if}{#if statusMessage}<p role="status" class="success">{statusMessage}</p>{/if}
+		</div>
 	</div>
-	{#if uploading}<div class="progress"><progress max="100" value={progress} aria-label="Kemajuan unggah"></progress><span aria-live="polite">Mengunggah… {progress}%</span></div>{/if}
-	<div class="actions"><button onclick={upload} disabled={!selected || busy || storageError}>{uploading ? 'Mengunggah…' : pending ? 'Coba unggah lagi' : 'Unggah video'}</button>
-	{#if pending}<button class="secondary" onclick={resolve} disabled={busy || storageError}>Periksa dan hentikan jika belum tersimpan</button>{/if}</div>
-	{#if uploadProblem}<p role="alert" class="error">{uploadProblem}</p>{/if}{#if uploadMessage}<p role="status" class="success">{uploadMessage}</p>{/if}
-	</div><div class="page-panel list-panel"><div class="panel-heading"><h2>Video tersimpan</h2><button class="secondary" onclick={load} disabled={loading || busy}>Muat ulang daftar</button></div>
-	{#if listProblem}<p role="alert" class="error">{listProblem}</p>{/if}{#if listMessage}<p role="status" class="success">{listMessage}</p>{/if}
-	{#if loading}<p>Memuat video…</p>{:else if ready && !videos.length}<p class="empty">Belum ada video yang diunggah.</p>{:else if ready}
-		{#if current}<div class="on-air"><span class="live">Sedang tayang di TV</span><strong title={active?.filename}>{active?.filename ?? 'Video aktif'}</strong>{#if current.published_at}<span>Diterbitkan {moment(current.published_at)}</span>{/if}</div>{/if}
-		<ul class="videos">{#each videos as video (video.id)}<li class:active={video.active}>
-			<!-- svelte-ignore a11y_media_has_caption: Captions are provided in the uploaded content when available. -->
-			<video controls preload="metadata" poster={logo} src={`/api/portrait-video/${video.id}`} aria-label={`Pratinjau ${video.filename}`}></video>
-			<h3 title={video.filename}>{video.filename}</h3>
-			<p class="meta">{size(video.size_bytes)}{#if day(video.uploaded_at)}, {day(video.uploaded_at)}{/if}</p>
-			{#if video.active}<span class="pill">Sedang tayang</span>{:else}<button disabled={busy || !ready} aria-label={`Terbitkan ${video.filename} untuk TV`} onclick={() => publish(video)}>Terbitkan</button>{/if}
+
+	<div class="page-panel layouts-panel">
+		<div class="panel-heading"><div><h2>Tata letak</h2><p>Simpan hingga {maxLayouts} tata letak; satu yang terbit tampil di TV. Setiap zona maksimal {maxItemsPerZone} konten, dan video hanya di {maxVideoZones} zona agar TV tetap lancar.</p></div>
+			<button class="secondary" onclick={create} disabled={busy || !ready || layouts.length >= maxLayouts}>Tata letak baru</button></div>
+		{#if editorProblem}<p role="alert" class="error">{editorProblem}</p>{/if}{#if editorMessage}<p role="status" class="success">{editorMessage}</p>{/if}
+		{#if loading && !ready}<p>Memuat tata letak…</p>{:else if ready}
+			{#if layouts.length || (draft && !saved)}
+			<ul class="layout-list">
+				{#each layouts as layout (layout.id)}<li><button class="secondary layout-card" aria-pressed={draft?.id === layout.id} onclick={() => open(layout)}>
+					{@render diagram(layout.template)}<span class="layout-text"><strong>{layout.name}</strong><span>{template(layout.template).label}</span></span>
+					{#if publication?.layout_id === layout.id}<span class="pill" class:muted={publication.paused}>{publication.paused ? 'Dijeda' : 'Tayang'}</span>{/if}</button></li>{/each}
+				{#if draft && !saved}<li><button class="secondary layout-card" aria-pressed="true">{@render diagram(draft.template)}<span class="layout-text"><strong>{draft.name || 'Tanpa nama'}</strong><span>Baru, belum disimpan</span></span></button></li>{/if}
+			</ul>
+			{/if}
+			{#if layouts.length >= maxLayouts}<p class="hint">Sudah ada {maxLayouts} tata letak, batas maksimal. Hapus salah satu untuk membuat yang baru.</p>{/if}
+			{#if !draft}<p class="empty">Belum ada tata letak. Buat tata letak baru untuk mulai menyusun tayangan.</p>{:else}
+			<div class="editor">
+				<div class="settings">
+					<label class="name">Nama tata letak<input maxlength="60" bind:value={draft.name} aria-invalid={!draft.name.trim()} /></label>
+					<fieldset class="templates"><legend>Templat</legend>
+						{#each templates as entry (entry.id)}<label class="template-option"><input type="radio" name="template" value={entry.id} checked={draft.template === entry.id} onchange={() => pick(entry.id)} />{@render diagram(entry.id)}<span>{entry.label}<small>{entry.zones.length} zona</small></span></label>{/each}
+					</fieldset>
+				</div>
+				<div class="preview-wrap">
+					<p class="preview-title">Pratinjau layar TV <span>pilih zona untuk menambah konten dari pustaka</span></p>
+					<div class="preview">
+						{#each boxes as box, zone (zone)}<button class="secondary preview-zone" class:target={goal === zone} style={`left:${box.x}%;top:${box.y}%;width:${box.w}%;height:${box.h}%`} aria-pressed={goal === zone} onclick={() => { target = zone; }}
+							aria-label={`Zona ${zone + 1}, ${draft.zones[zone].length} konten${goal === zone ? ', zona tujuan' : ''}`}>
+							{#if draft.zones[zone][0]}{@render thumb(draft.zones[zone][0], 'zone-thumb')}{/if}
+							<span class="zone-label"><strong>Zona {zone + 1}</strong><span>{draft.zones[zone].length} konten</span></span></button>{/each}
+					</div>
+				</div>
+			</div>
+			<div class="zones">
+				{#each draft.zones as items, zone (zone)}
+				<section class="zone" class:target={goal === zone} aria-labelledby={`zone-${zone}`}>
+					<div class="zone-head"><h3 id={`zone-${zone}`}>Zona {zone + 1}</h3><span>{zonePixels(boxes[zone])}, {items.length}/{maxItemsPerZone} konten</span>
+						{#if goal !== zone}<button class="secondary small" onclick={() => { target = zone; }}>Jadikan tujuan</button>{:else}<span class="pill">Tujuan pustaka</span>{/if}</div>
+					<ol class="playlist" ondragover={(event) => dragOver(event, zone, items.length)} ondrop={(event) => { event.preventDefault(); drop(zone, over?.zone === zone ? over.index : items.length); }}>
+						{#each items as item, index (`${item.id}:${index}`)}
+						<li class:off={!item.enabled} class:dragging={dragging && 'zone' in dragging && dragging.zone === zone && dragging.index === index} class:over={over?.zone === zone && over.index === index} draggable="true"
+							ondragstart={(event) => { dragging = { zone, index }; event.dataTransfer?.setData('text/plain', item.id); }}
+							ondragover={(event) => { event.stopPropagation(); dragOver(event, zone, index); }} ondrop={(event) => { event.preventDefault(); event.stopPropagation(); drop(zone, index); }} ondragend={() => { dragging = null; over = null; }}>
+							<span class="grip" aria-hidden="true"><svg viewBox="0 0 12 20" width="12" height="20"><g fill="currentColor"><circle cx="3" cy="4" r="1.6"/><circle cx="9" cy="4" r="1.6"/><circle cx="3" cy="10" r="1.6"/><circle cx="9" cy="10" r="1.6"/><circle cx="3" cy="16" r="1.6"/><circle cx="9" cy="16" r="1.6"/></g></svg></span>
+							<span class="order">{index + 1}</span>
+							{@render thumb(item, 'thumb')}
+							<div class="item-text"><strong title={item.filename}>{item.filename}</strong><span class="meta">{kindLabel(item)}{playNote(item)}</span></div>
+							<div class="item-controls">
+								{#if durationRange(item.kind)}<label class="duration">Durasi<span><input type="number" min="5" max={durationRange(item.kind)?.[1]} step="1" inputmode="numeric" value={item.duration ?? ''} aria-invalid={!durationOk(item)}
+									oninput={(event) => { const value = event.currentTarget.value; if (draft) draft.zones[zone][index].duration = value === '' ? null : Number(value); }} aria-label={`Durasi ${item.filename} dalam detik`} />detik</span></label>{/if}
+								<label class="toggle"><input type="checkbox" bind:checked={draft.zones[zone][index].enabled} aria-label={`Tampilkan ${item.filename}`} />Tampil</label>
+								{#if draft.zones.length > 1}<label class="move-zone">Zona<select value={zone} aria-label={`Pindahkan ${item.filename} ke zona`} onchange={(event) => move(zone, index, Number(event.currentTarget.value), Infinity)}>
+									{#each draft.zones as _, option (option)}<option value={option}>{option + 1}</option>{/each}</select></label>{/if}
+								<span class="moves">
+									<button class="secondary icon" onclick={() => move(zone, index, zone, index - 1)} disabled={index === 0} aria-label={`Naikkan ${item.filename}`}><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M5 12l5-5 5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+									<button class="secondary icon" onclick={() => move(zone, index, zone, index + 1)} disabled={index === items.length - 1} aria-label={`Turunkan ${item.filename}`}><svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+								</span>
+								<button class="secondary small" onclick={() => { if (draft) draft.zones[zone] = draft.zones[zone].filter((_, i) => i !== index); }} aria-label={`Keluarkan ${item.filename} dari zona ${zone + 1}`}>Keluarkan</button>
+							</div>
+						</li>{/each}
+						<li class="drop-end" class:over={over?.zone === zone && over.index === items.length} aria-hidden={items.length > 0}>{items.length ? 'Seret ke sini untuk menaruh di akhir zona' : 'Zona kosong. Seret konten ke sini, atau jadikan tujuan lalu tekan "Tambah ke zona" di pustaka. TV menampilkan logo di zona kosong.'}</li>
+					</ol>
+				</section>{/each}
+			</div>
+			{#if problems.length}<ul class="field-error" role="alert">{#each problems as text (text)}<li>{text}</li>{/each}</ul>{/if}
+			{#if emptyZones.length && !problems.length}<p class="hint">Zona {emptyZones.join(', ')} kosong; TV menampilkan logo di sana.</p>{/if}
+			{#if newer && !changed}<p class="hint">Versi tersimpan ini belum tayang. Terbitkan ke TV agar perubahan tampil.</p>{/if}
+			<div class="actions publish">
+				<button onclick={save} disabled={busy || !changed || problems.length > 0}>Simpan tata letak</button>
+				<button class="secondary" onclick={publish} disabled={busy || changed || !saved}>{publication?.layout_id === draft.id && !newer ? 'Terbitkan ulang ke TV' : 'Terbitkan ke TV'}</button>
+				{#if changed && saved}<button class="secondary" onclick={() => { if (saved) draft = copy(saved); clearEditor(); }} disabled={busy}>Batalkan perubahan</button>{/if}
+				<button class="secondary danger" onclick={removeLayout} disabled={busy}>Hapus tata letak</button>
+				{#if changed}<span class="unsaved">Ada perubahan yang belum disimpan.</span>{/if}
+			</div>
+			{/if}
+		{/if}
+	</div>
+
+	<div class="page-panel library-panel">
+		<div class="panel-heading"><div><h2>Pustaka</h2><p>Seret kartu ke zona, atau tekan "Tambah ke zona". Konten yang tayang atau dipakai tata letak tidak dapat dihapus.</p></div></div>
+		{#if libraryProblem}<p role="alert" class="error">{libraryProblem}</p>{/if}{#if libraryMessage}<p role="status" class="success">{libraryMessage}</p>{/if}
+		{#if loading && !ready}<p>Memuat pustaka…</p>{:else if ready && !media.length}<p class="empty">Pustaka masih kosong. Unggah video atau gambar di atas.</p>{:else if ready}
+		<ul class="media">{#each media as item (item.id)}<li class:active={item.on_air} draggable={Boolean(draft)} ondragstart={(event) => { dragging = { media: item.id }; event.dataTransfer?.setData('text/plain', item.id); }} ondragend={() => { dragging = null; over = null; }}>
+			{#if item.source === 'link' && item.kind === 'video'}<!-- svelte-ignore a11y_media_has_caption: Captions are provided in the linked content when available. -->
+			<video controls preload="metadata" poster={logo} src={item.url} aria-label={`Pratinjau ${item.filename}`}></video>
+			{:else if item.source === 'link'}{@render thumb(item, 'preview')}
+			{:else if item.kind === 'image'}<img src={`/api/portrait-video/${item.id}`} alt={`Pratinjau ${item.filename}`} loading="lazy" />
+			{:else}<!-- svelte-ignore a11y_media_has_caption: Captions are provided in the uploaded content when available. -->
+			<video controls preload="metadata" poster={logo} src={`/api/portrait-video/${item.id}`} aria-label={`Pratinjau ${item.filename}`}></video>{/if}
+			<h3 title={item.filename}>{item.filename}</h3>
+			<p class="meta">{kindLabel(item)}, {item.source === 'link' ? host(item.url) : size(item.size_bytes ?? 0)}{#if day(item.uploaded_at)}, {day(item.uploaded_at)}{/if}</p>
+			{#if item.source === 'link' && item.url}<a class="source" href={item.url} target="_blank" rel="noopener noreferrer">Buka link<span class="visually-hidden"> {item.filename} di tab baru</span></a>{/if}
+			{#if item.on_air}<span class="pill">Sedang tayang</span>{/if}
+			{#if item.layouts.length}<p class="used" title={item.layouts.join(', ')}>Dipakai di {item.layouts.join(', ')}</p>{/if}
+			<div class="card-actions">
+				{#if draft}<button onclick={() => add(item)} disabled={busy || draft.zones[goal].length >= maxItemsPerZone} aria-label={`Tambahkan ${item.filename} ke zona ${goal + 1}`}>Tambah ke zona {goal + 1}</button>{/if}
+				{#if !item.on_air && !item.layouts.length}<button class="secondary danger" onclick={() => remove(item)} disabled={busy} aria-label={`Hapus ${item.filename} dari pustaka`}>Hapus</button>{/if}
+			</div>
 		</li>{/each}</ul>
-	{/if}
-	</div></div>
+		{/if}
+	</div>
 </section></main>
 <style>
 	:global(body) { margin: 0; background: var(--video-paper); color: var(--video-ink); font-family: 'Safar Manrope', system-ui, sans-serif; }
-	section { max-width: 1050px; padding: 40px clamp(20px,4vw,48px); } h1, h2 { font-family: 'Safar Playfair', Georgia, serif; text-wrap: balance; } p { line-height: 1.5; color: var(--video-muted); }
-	button { min-height: 44px; padding: 12px 16px; background: var(--video-gold); border: 1px solid var(--video-focus); border-radius: 8px; font: inherit; cursor: pointer; } button:disabled { opacity: .55; cursor: not-allowed; } button:active { opacity: .8; }
-	button:focus-visible { outline: 3px solid var(--video-focus); outline-offset: 3px; } .secondary { background: var(--video-surface); }
+	section { max-width: 1240px; padding: 40px clamp(20px,4vw,48px); } h1, h2 { font-family: 'Safar Playfair', Georgia, serif; text-wrap: balance; } p { line-height: 1.5; color: var(--video-muted); }
+	button { min-height: 44px; padding: 12px 16px; background: var(--video-gold); border: 1px solid var(--video-focus); border-radius: 8px; color: var(--video-ink); font: inherit; cursor: pointer; } button:disabled { opacity: .55; cursor: not-allowed; } button:active { opacity: .8; }
+	button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--video-focus); outline-offset: 3px; } .secondary { background: var(--video-surface); }
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	/* The file picker reads in Indonesian: a bordered button like the ivory secondary controls, then the chosen file. */
 	.picker { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 16px 0; }
@@ -148,28 +448,132 @@
 	input:focus-visible + .pick { outline: 3px solid var(--video-focus); outline-offset: 3px; }
 	.chosen { flex: 1 1 14rem; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 	.chosen strong { color: var(--video-ink); }
-	.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+	.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 	.progress { display: grid; gap: 6px; margin: 0 0 12px; color: #202b3a; font-weight: 650; font-variant-numeric: tabular-nums; }
 	progress { width: 100%; height: 10px; accent-color: #c89116; }
 	.notice { padding: 12px 14px; border: 1px solid #e2c873; border-radius: 8px; background: #fdf6e3; color: #4a3a12; }
 	.error.error, .success.success { margin: 12px 0 0; padding: 12px 14px; border-radius: 8px; }
 	.error.error { border: 1px solid #dca8a8; color: var(--video-error); background: #fff7f7; }
 	.success.success { border: 1px solid #a9c5ab; color: #28542e; background: #f4fbf4; }
-	.list-panel { container: videos / inline-size; }
-	.list-panel .success, .list-panel .error { margin: 0 0 16px; }
-	.on-air { display: grid; gap: 4px; margin-bottom: 20px; padding: 14px 16px; border: 1px solid #a9c5ab; border-radius: 12px; background: #f4fbf4; }
-	.on-air strong { overflow: hidden; color: var(--video-ink); text-overflow: ellipsis; white-space: nowrap; }
+	.status-panel .success, .status-panel .error, .layouts-panel .success, .layouts-panel .error, .library-panel .success, .library-panel .error { margin: 0 0 16px; }
+	/* Template diagrams: the screen in 16:9 with its zones, drawn the same everywhere they appear. */
+	.mini { position: relative; flex: none; display: block; width: 56px; aspect-ratio: 16 / 9; border-radius: 4px; background: #2a241c; overflow: hidden; }
+	.mini span { position: absolute; box-sizing: border-box; border: 1.5px solid #2a241c; border-radius: 3px; background: #d9b65a; }
+	/* Status of the screen: green while on air, amber while paused, neutral before the first publish. */
+	.on-air { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-bottom: 16px; padding: 14px 16px; border: 1px solid #a9c5ab; border-radius: 12px; background: #f4fbf4; }
+	.on-air > div { display: grid; gap: 4px; min-width: 0; }
+	.on-air strong { color: var(--video-ink); }
 	.on-air span:not(.live) { color: #3d5a40; font-size: .875rem; }
+	.on-air .current { display: flex; align-items: center; gap: 10px; }
+	.on-air.paused { border-color: #e2c873; background: #fdf6e3; }
+	.on-air.paused span:not(.live) { color: #4a3a12; }
+	.on-air.idle { border-color: var(--video-border); background: var(--video-surface); }
+	.on-air.idle span:not(.live) { color: var(--video-muted); }
 	.live { color: #22543a; font-size: .75rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; }
-	/* Cards: two per row on narrow screens, more as the panel widens. */
-	.videos { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 16px; margin: 0; padding: 0; list-style: none; }
-	@container videos (min-width: 560px) { .videos { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
-	@container videos (min-width: 760px) { .videos { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
-	.videos li { display: grid; align-content: start; gap: 6px; min-width: 0; }
-	.videos li.active video { outline: 3px solid #4f8a5b; outline-offset: 2px; }
-	video { display: block; width: 100%; height: auto; aspect-ratio: 9 / 16; object-fit: contain; border-radius: 8px; background: var(--video-dark); }
-	h3 { margin: 4px 0 0; overflow: hidden; font-size: .9375rem; text-overflow: ellipsis; white-space: nowrap; }
-	.meta { margin: 0; font-size: .8125rem; font-variant-numeric: tabular-nums; }
-	.videos button { justify-self: start; min-height: 40px; padding: 8px 12px; font-size: .875rem; }
-	.pill { justify-self: start; padding: 4px 10px; border-radius: 99px; background: #dcefe0; color: #22543a; font-size: .8125rem; font-weight: 700; }
+	.on-air.paused .live { color: #6b4f1d; } .on-air.idle .live { color: var(--video-muted); }
+	/* Saved layouts as selectable cards; the open one is outlined in gold. */
+	.layouts-panel { margin-top: 24px; container: layouts / inline-size; }
+	.layout-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin: 0 0 20px; padding: 0; list-style: none; }
+	.layout-card { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 64px; padding: 10px 12px; border: 1px solid var(--video-border); background: var(--video-surface); text-align: left; }
+	.layout-list .layout-card.secondary[aria-pressed='true'] { border-color: var(--video-focus); box-shadow: 0 0 0 2px var(--video-focus) inset; background: #fffaf0; }
+	.layout-text { display: grid; gap: 2px; flex: 1; min-width: 0; }
+	.layout-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.layout-text span { color: var(--video-muted); font-size: .8125rem; }
+	/* Editor: name and template on the left, the screen preview on the right; stacked on narrow panels. */
+	.editor { display: grid; gap: 20px; margin-bottom: 20px; }
+	@container layouts (min-width: 860px) { .editor { grid-template-columns: minmax(300px, .9fr) minmax(0, 1.1fr); align-items: start; } }
+	.settings { display: grid; gap: 16px; }
+	.name { display: grid; gap: 6px; font-weight: 650; }
+	.name input { min-height: 44px; padding: 8px 12px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; font: inherit; }
+	.name input[aria-invalid='true'] { border-color: var(--video-error); }
+	.settings { container: settings / inline-size; }
+	.templates { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; margin: 0; padding: 0; border: 0; }
+	@container settings (min-width: 380px) { .templates { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+	.templates legend { margin-bottom: 6px; padding: 0; font-weight: 650; }
+	.template-option { position: relative; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 10px; border: 1px solid var(--video-border); border-radius: 10px; background: var(--video-surface); cursor: pointer; }
+	.template-option input { position: absolute; opacity: 0; pointer-events: none; }
+	.template-option:has(input:checked) { border-color: var(--video-focus); box-shadow: 0 0 0 2px var(--video-focus) inset; background: #fffaf0; }
+	.template-option:has(input:focus-visible) { outline: 3px solid var(--video-focus); outline-offset: 2px; }
+	.template-option > span:last-child { display: grid; font-size: .875rem; font-weight: 650; }
+	.template-option small { color: var(--video-muted); font-size: .75rem; font-weight: 500; }
+	.preview-title { margin: 0 0 8px; color: var(--video-ink); font-weight: 650; }
+	.preview-title span { display: block; color: var(--video-muted); font-size: .8125rem; font-weight: 500; }
+	.preview { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; background: var(--video-dark); overflow: hidden; }
+	/* Zones stay dark like the screen itself (the workspace styles every button light or gold, hence the stronger selector). */
+	.preview .preview-zone.secondary, .preview .preview-zone.secondary:hover:not(:disabled) { border: 2px solid var(--video-dark); background: #2a241c; color: #f8f6f0; }
+	.preview .preview-zone.secondary.target { border-color: #e2b84a; }
+	.preview-zone { position: absolute; box-sizing: border-box; display: grid; place-items: end start; min-height: 0; padding: 0; border: 2px solid var(--video-dark); border-radius: 6px; background: #2a241c; overflow: hidden; }
+	.zone-thumb { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .7; }
+	.zone-label { position: relative; display: grid; margin: 6px; padding: 4px 8px; border-radius: 6px; background: rgba(23, 19, 15, .78); color: #f8f6f0; font-size: .75rem; text-align: left; }
+	.zone-label span { color: #d8d2c4; }
+	.preview-zone.target .zone-label { background: #e2b84a; color: #17130f; } .preview-zone.target .zone-label span { color: #3a2c0c; }
+	/* Zone lists: rows as in the playlist; the zone chosen as the library target is outlined. */
+	.zones { display: grid; gap: 16px; }
+	.zone { padding: 14px; border: 1px solid var(--video-border); border-radius: 12px; background: #fffdf8; container: zone / inline-size; }
+	.zone.target { border-color: #d9b65a; }
+	.zone-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-bottom: 10px; }
+	.zone-head h3 { margin: 0; font-size: 1rem; }
+	.zone-head > span:not(.pill) { flex: 1; color: var(--video-muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+	.playlist { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+	.playlist li:not(.drop-end) { display: grid; grid-template-columns: auto auto 96px minmax(0, 1fr); align-items: center; gap: 10px 12px; padding: 10px 12px; border: 1px solid var(--video-border); border-radius: 12px; background: var(--video-surface); cursor: grab; }
+	.playlist li.dragging { opacity: .5; }
+	.playlist li.over { border-color: var(--video-focus); box-shadow: 0 -3px 0 var(--video-focus) inset; }
+	.playlist li.off .thumb, .playlist li.off .item-text { opacity: .5; }
+	.drop-end { padding: 10px 12px; border: 1px dashed #cfc6b2; border-radius: 10px; color: var(--video-muted); font-size: .8125rem; }
+	.drop-end.over { border-color: var(--video-focus); background: #fffaf0; color: var(--video-ink); }
+	.grip { color: #8a8476; display: flex; }
+	.order { min-width: 1.5em; color: var(--video-muted); font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+	.thumb { display: block; width: 96px; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 6px; background: var(--video-dark); }
+	.item-text { display: grid; gap: 2px; min-width: 0; }
+	.item-text strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+	.item-controls { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+	@container zone (min-width: 760px) { .playlist li:not(.drop-end) { grid-template-columns: auto auto 96px minmax(0, 1fr) auto; } .item-controls { grid-column: auto; justify-content: flex-end; } }
+	.duration, .move-zone { display: flex; align-items: center; gap: 6px; font-size: .875rem; font-weight: 650; }
+	.duration span { display: flex; align-items: center; gap: 6px; color: var(--video-muted); font-weight: 500; }
+	.duration input { width: 4.5em; min-height: 40px; padding: 6px 8px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; font: inherit; font-variant-numeric: tabular-nums; }
+	.duration input[aria-invalid='true'] { border-color: var(--video-error); }
+	.move-zone select { min-height: 40px; padding: 6px 8px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; font: inherit; }
+	.toggle { display: flex; align-items: center; gap: 6px; min-height: 40px; font-size: .875rem; font-weight: 650; cursor: pointer; }
+	.toggle input { width: 18px; height: 18px; accent-color: #9b7110; }
+	.moves { display: flex; gap: 4px; }
+	.icon { display: grid; place-items: center; width: 40px; min-height: 40px; padding: 0; }
+	.small { min-height: 40px; padding: 8px 12px; font-size: .875rem; }
+	.field-error { margin: 16px 0 0; padding: 0 0 0 1.2em; color: var(--video-error); font-weight: 650; }
+	.publish { margin-top: 16px; }
+	.unsaved { color: #6b4f1d; font-size: .875rem; font-weight: 650; }
+	.danger { color: var(--video-error); border-color: #dca8a8; }
+	.empty { margin: 0 0 16px; }
+	.hint { margin: 12px 0 0; font-size: .875rem; }
+	/* The library sits under the editor, full width: 16:9 previews, more per row as the panel widens. */
+	.library-panel { margin-top: 24px; container: media / inline-size; }
+	.media { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 16px; margin: 0; padding: 0; list-style: none; }
+	@container media (min-width: 640px) { .media { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+	@container media (min-width: 900px) { .media { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+	.media li { display: grid; align-content: start; gap: 6px; min-width: 0; }
+	.media li[draggable='true'] { cursor: grab; }
+	.media li.active :is(video, img) { outline: 3px solid #4f8a5b; outline-offset: 2px; }
+	.media :is(video, img) { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 8px; background: var(--video-dark); }
+	.media h3 { margin: 4px 0 0; overflow: hidden; font-size: .9375rem; text-overflow: ellipsis; white-space: nowrap; }
+	.meta { margin: 0; color: var(--video-muted); font-size: .8125rem; font-variant-numeric: tabular-nums; }
+	.used { margin: 0; overflow: hidden; color: #6b4f1d; font-size: .8125rem; text-overflow: ellipsis; white-space: nowrap; }
+	.card-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+	.card-actions button { min-height: 40px; padding: 8px 12px; font-size: .875rem; }
+	/* Adding a link sits under the file upload, separated by a rule. */
+	.link-form { display: grid; gap: 10px; margin-top: 24px; padding-top: 20px; border-top: 1px solid var(--video-border); }
+	.link-form h3 { margin: 0; font-size: 1rem; }
+	.link-form p { margin: 0; }
+	.link-help { font-size: .875rem; }
+	.link-form label { display: grid; gap: 6px; font-weight: 650; }
+	.link-form input { min-height: 44px; padding: 8px 12px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; font: inherit; font-weight: 400; min-width: 0; }
+	.link-form input[aria-invalid='true'] { border-color: var(--video-error); }
+	.optional { color: var(--video-muted); font-weight: 500; }
+	.link-read { min-height: 1.5em; font-size: .875rem; }
+	.link-read strong { color: var(--video-ink); }
+	/* Links without a picture (Vimeo) show their service on the dark tile. */
+	.link-tile { display: grid; place-items: center; aspect-ratio: 16 / 9; border-radius: 8px; background: var(--video-dark); color: #d9b65a; font-size: .8125rem; font-weight: 700; }
+	.media .preview { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: contain; border-radius: 8px; background: var(--video-dark); }
+	.source { justify-self: start; color: #6b4f1d; font-size: .8125rem; font-weight: 650; text-underline-offset: 3px; }
+	.source:focus-visible { outline: 3px solid var(--video-focus); outline-offset: 2px; border-radius: 2px; }
+	.pill { justify-self: start; padding: 4px 10px; border-radius: 99px; background: #dcefe0; color: #22543a; font-size: .8125rem; font-weight: 700; white-space: nowrap; }
+	.pill.muted { background: #f5ead0; color: #6b4f1d; }
 </style>

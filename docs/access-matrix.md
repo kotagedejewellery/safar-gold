@@ -53,8 +53,8 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Lihat riwayat permintaan dan naskah pemeriksaan | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tidak | Tidak |
 | Berikan keputusan pemeriksaan (setuju hanya dengan tanda tangan di tablet) | Tidak | Tidak | Tidak | Tidak | Tablet yang terpasang | Tidak |
 | Unggah dan unduh salinan nota sementara | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tidak | Tidak |
-| Unggah dan terbitkan video TV | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
-| Lihat video TV yang diterbitkan | Ya | Ya | Ya | Ya | Ya | Ya |
+| Unggah video/gambar TV, tambah konten link, simpan dan terbitkan tata letak TV, jeda tayangan, hapus konten | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Lihat tayangan TV yang diterbitkan | Ya | Ya | Ya | Ya | Ya | Ya |
 | Lihat ringkasan pemeriksaan tertunda seluruh sesi | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Lihat tampilan dan suara antrean TV | Ya | Ya | Ya | Ya | Ya | Ya |
 

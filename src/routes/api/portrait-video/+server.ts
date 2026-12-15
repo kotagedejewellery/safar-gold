@@ -1,7 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { authPool } from '../../../lib/server/auth';
-import { currentVideo } from '../../../lib/server/portrait-video';
+import { legacyVideo } from '../../../lib/server/portrait-video';
+// Kept for screens still running the single-video page: they get the first enabled video until they reload.
 export async function GET() {
-	const current = await currentVideo(authPool);
-	return json(current ? { id: current.id, version: current.version } : null, { headers: { 'cache-control': 'no-store' } });
+	return json(await legacyVideo(authPool), { headers: { 'cache-control': 'no-store' } });
 }

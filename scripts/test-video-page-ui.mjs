@@ -1,7 +1,9 @@
-// Browser check for Video TV (/admin/video) with the synthetic admin account. The video list is answered by the
-// browser, files are only chosen (never uploaded) and publishing is either cancelled at its confirmation or
-// stopped in the browser, so nothing is stored or published. Covers the Indonesian file picker, checks on choosing
-// a file, the "on air" card, card details, the publish confirmation and message placement, and the 390px layout.
+// Browser check for Video TV (/admin/video) with the synthetic admin account. The library, saved layouts and the screen
+// status are answered by the browser; files are only chosen (never uploaded), and saving, publishing, pausing and
+// deleting are either cancelled at their confirmation or stopped in the browser, so nothing is stored or published.
+// Covers the screen status, the layout list and editor (templates, preview zones, the library target zone, adding by
+// button and by dragging, moving between zones, the two-video-zone limit, the template confirmation, unsaved state and
+// undo), confirmations and message placement, delete protection, file checks, and layouts at four widths.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -22,17 +24,33 @@ function run(...args) {
 const value = (script) => { let parsed = JSON.parse(run('eval', `JSON.stringify(${script})`).trim()); if (typeof parsed === 'string') { try { parsed = JSON.parse(parsed); } catch { /* plain text */ } } return parsed; };
 function assert(condition, message) { if (!condition) throw new Error(message); }
 const clickText = (scope, text) => run('eval', `[...document.querySelectorAll(${JSON.stringify(scope)})].find((b) => b.textContent.trim() === ${JSON.stringify(text)}).click()`);
+const clickLabel = (label) => run('eval', `document.querySelector('[aria-label=${JSON.stringify(label)}]').click()`);
+const zoneRows = () => value(`[...document.querySelectorAll('.zones .zone')].map((zone) => [...zone.querySelectorAll('.playlist li:not(.drop-end) .item-text strong')].map((s) => s.textContent))`);
+const dialog = () => { run('wait', 'dialog[open]'); return value(`document.querySelector('dialog[open]').textContent`); };
 
-const mock = { videos: [
-	{ id: '11111111-1111-4111-8111-111111111111', filename: 'promo-desember-2026.mp4', size_bytes: 18874368, uploaded_at: '2026-12-13 09:15:00+07', active: false },
-	{ id: '22222222-2222-4222-8222-222222222222', filename: 'harga-emas-minggu-ini.mp4', size_bytes: 9437184, uploaded_at: '2026-12-10 14:02:00+07', active: true },
-	{ id: '33333333-3333-4333-8333-333333333333', filename: 'safar-gold-profil-toko-versi-panjang-final-revisi.mp4', size_bytes: 47185920, uploaded_at: '2026-11-28 08:40:00+07', active: false }],
-	current: { id: '22222222-2222-4222-8222-222222222222', size_bytes: 9437184, version: 3, published_at: '2026-12-10 15:00:00+07' } };
+const A = '11111111-1111-4111-8111-111111111111', B = '22222222-2222-4222-8222-222222222222', C = '33333333-3333-4333-8333-333333333333', D = '44444444-4444-4444-8444-444444444444', E = '55555555-5555-4555-8555-555555555555';
+const L1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', L2 = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const item = (id, kind, filename, duration = kind === 'image' ? 10 : null) => ({ id, source: 'file', kind, filename, url: null, duration, enabled: true });
+const Y = '66666666-6666-4666-8666-666666666666', V = '77777777-7777-4777-8777-777777777777';
+const mock = {
+	media: [
+		{ id: A, kind: 'image', content_type: 'image/png', filename: 'promo-desember.png', size_bytes: 1258291, uploaded_at: '2026-12-13 09:15:00+07', on_air: true, layouts: ['Harian', 'Promo akhir tahun'], source: 'file', url: null },
+		{ id: B, kind: 'video', content_type: 'video/mp4', filename: 'harga-emas-minggu-ini.mp4', size_bytes: 9437184, uploaded_at: '2026-12-10 14:02:00+07', on_air: true, layouts: ['Promo akhir tahun'], source: 'file', url: null },
+		{ id: C, kind: 'video', content_type: 'video/mp4', filename: 'profil-toko.mp4', size_bytes: 47185920, uploaded_at: '2026-11-28 08:40:00+07', on_air: false, layouts: [], source: 'file', url: null },
+		{ id: D, kind: 'image', content_type: 'image/jpeg', filename: 'cincin-baru.jpg', size_bytes: 524288, uploaded_at: '2026-11-20 10:00:00+07', on_air: false, layouts: [], source: 'file', url: null },
+		{ id: E, kind: 'video', content_type: 'video/mp4', filename: 'gelang.mp4', size_bytes: 2097152, uploaded_at: '2026-11-18 10:00:00+07', on_air: false, layouts: [], source: 'file', url: null },
+		{ id: Y, source: 'link', kind: 'youtube', content_type: null, filename: 'Iklan YouTube', size_bytes: null, url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', uploaded_at: '2026-11-10 10:00:00+07', on_air: false, layouts: [] },
+		{ id: V, source: 'link', kind: 'vimeo', content_type: null, filename: 'Vimeo 76979871', size_bytes: null, url: 'https://vimeo.com/76979871', uploaded_at: '2026-11-09 10:00:00+07', on_air: false, layouts: [] }],
+	layouts: [
+		{ id: L1, name: 'Promo akhir tahun', template: 'main-side', version: 2, updated_at: '2026-12-14 10:00:00+07', zones: [[item(B, 'video', 'harga-emas-minggu-ini.mp4'), item(A, 'image', 'promo-desember.png', 8)], []] },
+		{ id: L2, name: 'Harian', template: 'full', version: 1, updated_at: '2026-12-01 10:00:00+07', zones: [[item(A, 'image', 'promo-desember.png')]] }],
+	publication: { version: 3, paused: false, published_at: '2026-12-14 15:00:00+07', template: 'main-side', layout_id: L1, layout_name: 'Promo akhir tahun', layout_version: 1,
+		zones: [[item(B, 'video', 'harga-emas-minggu-ini.mp4')], []] } };
 // Local files to choose; only their names, types and sizes are read by the page.
 const folder = mkdtempSync(join(tmpdir(), 'safar-video-files-'));
-const text = join(folder, 'catatan.txt'), video = join(folder, 'promo-uji.mp4');
+const text = join(folder, 'catatan.txt'), image = join(folder, 'promo-uji.png');
 writeFileSync(text, 'bukan video');
-writeFileSync(video, Buffer.alloc(2048));
+writeFileSync(image, Buffer.alloc(2048));
 
 try {
 	run('open', new URL('/login', origin).href);
@@ -44,52 +62,145 @@ try {
 	run('click', field('button "Masuk"'));
 	run('wait', '--url', '**/admin');
 	run('network', 'route', '**/api/portrait-videos', '--body', JSON.stringify(mock));
-	run('network', 'route', '**/api/portrait-videos?publish=1', '--abort');
+	for (const query of ['link', 'save', 'publish', 'removeLayout', 'pause', 'delete']) run('network', 'route', `**/api/portrait-videos?${query}=1`, '--abort');
 	run('set', 'viewport', '1440', '900');
 	run('open', new URL('/admin/video', origin).href);
-	run('wait', '.videos');
+	run('wait', '.zones');
 
-	// Title, wording and the "on air" card.
-	const top = value(`({ title: document.querySelector('h1').textContent, intro: document.querySelector('h1 + p').textContent, air: document.querySelector('.on-air')?.innerText.replace(/\\s+/g, ' ').trim() })`);
-	assert(top.title === 'Video TV' && top.intro.includes('50 MB') && !top.intro.includes('MiB'), `Title or wording wrong: ${JSON.stringify(top)}`);
-	assert(/^Sedang tayang di TV harga-emas-minggu-ini\.mp4 Diterbitkan 10 Desember 2026 pukul 15\.00 WIB$/i.test(top.air ?? ''), `On-air card wrong: ${top.air}`);
+	// Screen status and the layout list: the layout on air is opened first and marked.
+	const top = value(`({ intro: document.querySelector('h1 + p').textContent, air: document.querySelector('.on-air').innerText.replace(/\\s+/g, ' ').trim(), cards: [...document.querySelectorAll('.layout-card')].map((card) => [card.innerText.replace(/\\s+/g, ' ').trim(), card.getAttribute('aria-pressed')]) })`);
+	assert(top.intro.includes('50 MB') && top.intro.includes('10 MB') && top.intro.includes('mendatar'), `Wording wrong: ${top.intro}`);
+	assert(top.air.toLowerCase() === 'sedang tayang di tv promo akhir tahun utama + samping, diubah 14 desember 2026 pukul 15.00 wib jeda tayangan', `On-air card wrong: ${top.air}`);
+	assert(JSON.stringify(top.cards) === JSON.stringify([['Promo akhir tahun Utama + samping Tayang', 'true'], ['Harian Penuh', 'false']]), `Layout list wrong: ${JSON.stringify(top.cards)}`);
 
-	// Cards: four across at 1440px, size and date, the active one marked instead of a faded button, long names cut.
-	const cards = value(`(() => { const items = [...document.querySelectorAll('.videos li')]; const tops = items.map((li) => Math.round(li.getBoundingClientRect().top)); return { perRow: tops.filter((t) => t === tops[0]).length, meta: items.map((li) => li.querySelector('.meta').textContent), active: items[1].querySelector('.pill')?.textContent, activeButton: !!items[1].querySelector('button'), cut: getComputedStyle(items[2].querySelector('h3')).textOverflow, title: items[2].querySelector('h3').title }; })()`);
-	assert(cards.perRow === 3 && JSON.stringify(cards.meta) === JSON.stringify(['18 MB, 13 Des 2026', '9 MB, 10 Des 2026', '45 MB, 28 Nov 2026']), `Cards wrong: ${JSON.stringify(cards)}`);
-	assert(cards.active === 'Sedang tayang' && !cards.activeButton && cards.cut === 'ellipsis' && cards.title.endsWith('revisi.mp4'), `Active card or long name wrong: ${JSON.stringify(cards)}`);
+	// Editor: name, the chosen template, the preview zones, zone sizes on a 1920 × 1080 screen, and the newer-version hint.
+	const editor = value(`({ name: document.querySelector('.name input').value, template: document.querySelector('.templates input:checked').value, options: document.querySelectorAll('.template-option').length, preview: [...document.querySelectorAll('.preview-zone')].map((zone) => zone.getAttribute('aria-label')), sizes: [...document.querySelectorAll('.zone-head > span:not(.pill)')].map((s) => s.textContent), hint: [...document.querySelectorAll('.layouts-panel .hint')].map((h) => h.textContent).join(' '), publish: [...document.querySelectorAll('.publish button')].map((b) => [b.textContent.trim(), b.disabled]) })`);
+	assert(editor.name === 'Promo akhir tahun' && editor.template === 'main-side' && editor.options === 6, `Editor wrong: ${JSON.stringify(editor)}`);
+	assert(JSON.stringify(editor.preview) === JSON.stringify(['Zona 1, 2 konten, zona tujuan', 'Zona 2, 0 konten']) && JSON.stringify(editor.sizes) === JSON.stringify(['1344 × 1080 px, 2/30 konten', '576 × 1080 px, 0/30 konten']), `Zones wrong: ${JSON.stringify(editor)}`);
+	assert(editor.hint.includes('Zona 2 kosong') && editor.hint.includes('Versi tersimpan ini belum tayang'), `Hints wrong: ${editor.hint}`);
+	assert(JSON.stringify(editor.publish) === JSON.stringify([['Simpan tata letak', true], ['Terbitkan ke TV', false], ['Hapus tata letak', false]]), `Actions wrong: ${JSON.stringify(editor.publish)}`);
 
-	// Choosing a file: checked at once with its name; a good file replaces the problem and shows name and size.
-	const picker = value(`({ label: document.querySelector('label.pick').textContent, info: document.querySelector('#video-file-info').textContent.trim() })`);
-	assert(picker.label === 'Pilih video' && picker.info === 'Belum ada file dipilih. MP4, maksimal 50\u00a0MB.', `Picker wrong: ${JSON.stringify(picker)}`);
-	run('upload', '#video-file', text);
-	assert(value(`document.querySelector('.upload-panel .error')?.textContent`) === 'catatan.txt bukan video MP4.' && value(`document.querySelector('.upload-panel button').disabled`), 'Wrong file not refused on choosing');
-	run('upload', '#video-file', video);
-	const chosen = value(`({ error: !!document.querySelector('.upload-panel .error'), info: document.querySelector('#video-file-info').textContent.trim(), label: document.querySelector('label.pick').textContent, ready: !document.querySelector('.upload-panel button').disabled, unsaved: document.querySelector('main').dataset.unsaved })`);
-	assert(!chosen.error && chosen.info === 'promo-uji.mp4, 2 KB' && chosen.label === 'Ganti video' && chosen.ready && chosen.unsaved === 'true', `Chosen file wrong: ${JSON.stringify(chosen)}`);
+	// Library: used items are marked and cannot be deleted; the add button follows the target zone chosen in the preview.
+	const library = value(`[...document.querySelectorAll('.media li')].map((li) => [li.querySelector('.used')?.textContent ?? '', !!li.querySelector('.danger'), li.querySelector('.card-actions button').textContent])`);
+	assert(library[0][0] === 'Dipakai di Harian, Promo akhir tahun' && !library[0][1] && library[2][1] && library[2][2] === 'Tambah ke zona 1', `Library wrong: ${JSON.stringify(library)}`);
+	run('eval', `document.querySelectorAll('.preview-zone')[1].click()`);
+	assert(value(`document.querySelector('.media .card-actions button').textContent`) === 'Tambah ke zona 2', 'Target zone not followed');
+	clickLabel('Tambahkan profil-toko.mp4 ke zona 2');
+	assert(JSON.stringify(zoneRows()) === JSON.stringify([['harga-emas-minggu-ini.mp4', 'promo-desember.png'], ['profil-toko.mp4']]), `Add wrong: ${JSON.stringify(zoneRows())}`);
+	const dirty = value(`({ unsaved: document.querySelector('main').dataset.unsaved, note: document.querySelector('.unsaved')?.textContent, buttons: [...document.querySelectorAll('.publish button')].map((b) => [b.textContent.trim(), b.disabled]) })`);
+	assert(dirty.unsaved === 'true' && dirty.note === 'Ada perubahan yang belum disimpan.' && JSON.stringify(dirty.buttons.slice(0, 3)) === JSON.stringify([['Simpan tata letak', false], ['Terbitkan ke TV', true], ['Batalkan perubahan', false]]), `Dirty state wrong: ${JSON.stringify(dirty)}`);
 
-	// Publishing asks first; cancelling sends nothing. Continuing (stopped in the browser) reports in the list panel.
-	clickText('.videos button', 'Terbitkan');
-	run('wait', 'dialog[open]');
-	assert(value(`document.querySelector('dialog[open]').textContent`).includes('Ganti video di TV dari harga-emas-minggu-ini.mp4 ke promo-desember-2026.mp4?'), 'Publish confirmation wrong');
+	// More zones: grid 2 × 2 keeps the content; a video in a third zone is refused until it is hidden.
+	run('eval', `document.querySelector('.templates input[value="grid"]').click()`);
+	run('wait', '200');
+	assert(value(`document.querySelectorAll('.preview-zone').length`) === 4, 'Grid template not applied');
+	run('eval', `document.querySelectorAll('.preview-zone')[2].click()`);
+	clickLabel('Tambahkan gelang.mp4 ke zona 3');
+	const limit = value(`({ errors: document.querySelector('.field-error')?.textContent ?? '', save: document.querySelector('.publish button').disabled })`);
+	assert(limit.errors.includes('Video tampil di 3 zona. Maksimal 2 zona berisi video') && limit.save, `Video zone limit wrong: ${JSON.stringify(limit)}`);
+	clickLabel('Tampilkan gelang.mp4');
+	assert(!value(`!!document.querySelector('.field-error')`), 'Hidden video still counted');
+
+	// Dragging a library card into zone 4, and moving a row to another zone with its zone select.
+	run('eval', `(() => { const card = [...document.querySelectorAll('.media li')].find((li) => li.querySelector('h3').textContent === 'cincin-baru.jpg'); const list = document.querySelectorAll('.zones .playlist')[3]; const data = new DataTransfer(); card.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data })); list.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data })); list.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data })); })()`);
+	run('wait', '200');
+	run('eval', `(() => { const select = document.querySelector('[aria-label="Pindahkan promo-desember.png ke zona"]'); select.value = '3'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+	run('wait', '200');
+	assert(JSON.stringify(zoneRows()) === JSON.stringify([['harga-emas-minggu-ini.mp4'], ['profil-toko.mp4'], ['gelang.mp4'], ['cincin-baru.jpg', 'promo-desember.png']]), `Drag or zone move wrong: ${JSON.stringify(zoneRows())}`);
+	// Dragging a row within a zone puts it before the row it is dropped on.
+	run('eval', `(() => { const rows = document.querySelectorAll('.zones .zone')[3].querySelectorAll('.playlist li:not(.drop-end)'); const data = new DataTransfer(); rows[1].dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: data })); rows[0].dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: data })); rows[0].dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data })); })()`);
+	run('wait', '200');
+	assert(JSON.stringify(zoneRows()[3]) === JSON.stringify(['promo-desember.png', 'cincin-baru.jpg']), `Row drag wrong: ${JSON.stringify(zoneRows())}`);
+
+	// Fewer zones ask before dropping content; cancelling keeps the grid.
+	run('eval', `document.querySelector('.templates input[value="full"]').click()`);
+	assert(dialog().includes('Templat Penuh hanya punya 1 zona. 4 konten di zona 2–4 akan dikeluarkan.'), 'Template confirmation wrong');
 	clickText('dialog[open] button', 'Batal');
-	assert(!value(`!!document.querySelector('.list-panel .error, .list-panel .success')`), 'Cancelled publish still did something');
-	clickText('.videos button', 'Terbitkan');
-	run('wait', 'dialog[open]');
-	clickText('dialog[open] button', 'Lanjutkan');
-	run('wait', '.list-panel .error');
-	assert(!value(`!!document.querySelector('.upload-panel .error, .upload-panel .success')`), 'Publish result shown in the upload panel');
+	run('wait', '200');
+	assert(value(`document.querySelectorAll('.preview-zone').length`) === 4, 'Cancelled template change still applied');
 
-	// 390px: two cards per row, no horizontal overflow.
-	run('set', 'viewport', '390', '844');
+	// Saving (stopped in the browser) reports in the editor and keeps the draft; undo returns to the saved layout.
+	clickText('.publish button', 'Simpan tata letak');
+	run('wait', '.layouts-panel .error');
+	assert(value(`document.querySelector('.layouts-panel .error').textContent`).includes('Hasil penyimpanan belum dapat dipastikan') && value(`document.querySelector('main').dataset.unsaved`) === 'true', 'Save failure handling wrong');
+	assert(!value(`!!document.querySelector('.upload-panel .error, .library-panel .error, .status-panel .error')`), 'Save result shown outside the editor');
+	clickText('.publish button', 'Batalkan perubahan');
+	assert(JSON.stringify(zoneRows()) === JSON.stringify([['harga-emas-minggu-ini.mp4', 'promo-desember.png'], []]) && value(`document.querySelector('main').dataset.unsaved`) === 'false', `Undo wrong: ${JSON.stringify(zoneRows())}`);
+	// The target zone was zone 3 of the grid; after undo to two zones the library adds to zone 1 again.
+	assert(value(`document.querySelector('.media .card-actions button').textContent`) === 'Tambah ke zona 1', 'Target zone not reset after undo');
+
+	// Publishing, pausing, deleting a layout and deleting a library item ask first.
+	clickText('.publish button', 'Terbitkan ke TV');
+	assert(dialog().includes('Terbitkan Promo akhir tahun (Utama + samping, 2 konten tampil) ke TV?'), 'Publish confirmation wrong');
+	clickText('dialog[open] button', 'Batal');
+	clickText('.publish button', 'Hapus tata letak');
+	assert(dialog().includes('Hapus tata letak Promo akhir tahun? TV tetap menayangkan versi yang sudah terbit'), 'Layout delete confirmation wrong');
+	clickText('dialog[open] button', 'Batal');
+	clickText('.on-air button', 'Jeda tayangan');
+	assert(dialog().includes('Jeda tayangan? TV menampilkan logo Safar Gold'), 'Pause confirmation wrong');
+	clickText('dialog[open] button', 'Batal');
+	clickLabel('Hapus cincin-baru.jpg dari pustaka');
+	assert(dialog().includes('Hapus cincin-baru.jpg dari pustaka? File dihapus permanen'), 'Delete confirmation wrong');
+	clickText('dialog[open] button', 'Batal');
+
+	// Opening another layout, then starting a new one.
+	run('eval', `[...document.querySelectorAll('.layout-card')].find((card) => card.querySelector('strong').textContent === 'Harian').click()`);
+	run('wait', '200');
+	assert(value(`document.querySelector('.name input').value`) === 'Harian' && value(`document.querySelector('.templates input:checked').value`) === 'full', 'Opening a layout failed');
+	clickText('.layouts-panel .panel-heading button', 'Tata letak baru');
+	run('wait', '200');
+	const fresh = value(`({ name: document.querySelector('.name input').value, card: [...document.querySelectorAll('.layout-card')].at(-1).innerText.replace(/\\s+/g, ' ').trim(), publish: [...document.querySelectorAll('.publish button')].find((b) => b.textContent.includes('Terbitkan')).disabled })`);
+	assert(fresh.name === 'Tata letak 3' && fresh.card === 'Tata letak 3 Baru, belum disimpan' && fresh.publish, `New layout wrong: ${JSON.stringify(fresh)}`);
+	// A new layout counts as unsaved until it is saved; dropping it asks nothing more.
+	clickText('.publish button', 'Hapus tata letak');
+	dialog(); clickText('dialog[open] button', 'Lanjutkan');
 	run('wait', '300');
-	run('eval', `document.querySelector('.list-panel button').click()`);
-	run('wait', '.videos');
-	const narrow = value(`(() => { const tops = [...document.querySelectorAll('.videos li')].map((li) => Math.round(li.getBoundingClientRect().top)); return { width: document.documentElement.scrollWidth, perRow: tops.filter((t) => t === tops[0]).length }; })()`);
-	assert(narrow.width <= 390 && narrow.perRow === 2, `390px layout wrong: ${JSON.stringify(narrow)}`);
-	// Clear the chosen file so leaving the page does not ask.
+
+	// Adding a link: read as it is typed, refused until it is recognised, and the result reported under the form.
+	const typeLink = (url) => run('eval', `(() => { const input = document.querySelector('.link-form input[type=url]'); input.value = ${JSON.stringify(url)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+	typeLink('https://www.instagram.com/p/abc/');
+	const unknown = value(`({ read: document.querySelector('.link-read').textContent.trim(), disabled: document.querySelector('.link-form button').disabled, invalid: document.querySelector('.link-form input[type=url]').getAttribute('aria-invalid') })`);
+	assert(unknown.read === 'Link belum dikenali.' && unknown.disabled && unknown.invalid === 'true', `Unknown link wrong: ${JSON.stringify(unknown)}`);
+	typeLink('https://youtu.be/dQw4w9WgXcQ');
+	const known = value(`({ read: document.querySelector('.link-read').textContent.trim(), disabled: document.querySelector('.link-form button').disabled, placeholder: document.querySelectorAll('.link-form input')[1].placeholder })`);
+	assert(known.read === 'Terbaca: YouTube, tampil sesuai durasi yang diatur' && !known.disabled && known.placeholder === 'YouTube dQw4w9WgXcQ', `Known link wrong: ${JSON.stringify(known)}`);
+	clickText('.link-form button', 'Tambah link ke pustaka');
+	run('wait', '.link-form .error');
+	assert(value(`document.querySelector('.link-form .error').textContent`).includes('Hasil penambahan link belum dapat dipastikan') && value(`document.querySelector('.link-form input[type=url]').value`) === 'https://youtu.be/dQw4w9WgXcQ', 'Link failure handling wrong');
+	typeLink('');
+
+	// Link cards: YouTube with its picture, Vimeo on a dark tile, the host and a link to open it.
+	const links = value(`[...document.querySelectorAll('.media li')].slice(-2).map((li) => ({ meta: li.querySelector('.meta').textContent, picture: li.querySelector('img')?.getAttribute('src') ?? null, tile: li.querySelector('.link-tile')?.textContent ?? null, open: li.querySelector('a.source')?.getAttribute('href'), rel: li.querySelector('a.source')?.rel }))`);
+	assert(links[0].meta === 'YouTube, youtube.com, 10 Nov 2026' && links[0].picture === 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg' && links[0].open === 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' && links[0].rel === 'noopener noreferrer', `YouTube card wrong: ${JSON.stringify(links[0])}`);
+	assert(links[1].meta === 'Vimeo, vimeo.com, 9 Nov 2026' && links[1].tile === 'Vimeo', `Vimeo card wrong: ${JSON.stringify(links[1])}`);
+	// In a zone a YouTube link shows for 60 seconds by default, up to an hour, and counts as a video zone.
+	run('eval', `document.querySelectorAll('.preview-zone')[1].click()`);
+	clickLabel('Tambahkan Iklan YouTube ke zona 2');
+	const youtubeRow = value(`(() => { const row = [...document.querySelectorAll('.zones .zone')[1].querySelectorAll('.playlist li:not(.drop-end)')].at(-1); const input = row.querySelector('.duration input'); return { meta: row.querySelector('.meta').textContent, duration: input?.value, max: input?.max }; })()`);
+	assert(youtubeRow.meta === 'YouTube' && youtubeRow.duration === '60' && youtubeRow.max === '3600', `YouTube row wrong: ${JSON.stringify(youtubeRow)}`);
+	run('eval', `document.querySelector('.templates input[value="main-two"]').click()`);
+	run('wait', '200');
+	run('eval', `document.querySelectorAll('.preview-zone')[2].click()`);
+	clickLabel('Tambahkan Vimeo 76979871 ke zona 3');
+	assert(value(`document.querySelector('.field-error')?.textContent ?? ''`).includes('Video tampil di 3 zona'), 'Embedded players not counted as video zones');
+	clickText('.publish button', 'Batalkan perubahan');
+
+	// Choosing a file: checked at once with its name; an image is accepted with name and size.
+	run('upload', '#video-file', text);
+	assert(value(`document.querySelector('.upload-panel .error')?.textContent`) === 'catatan.txt bukan video MP4 atau gambar JPG, PNG atau WebP.', 'Wrong file not refused on choosing');
+	run('upload', '#video-file', image);
+	assert(value(`document.querySelector('#video-file-info').textContent.trim()`) === 'promo-uji.png, 2 KB' && !value(`!!document.querySelector('.upload-panel .error')`), 'Chosen image wrong');
 	run('eval', `const input = document.querySelector('#video-file'); input.value = ''; input.dispatchEvent(new Event('change', { bubbles: true }))`);
-	console.log('Video page UI passed: title and wording, on-air card, card details, file checks on choosing, publish confirmation and result placement, 390px.');
+
+	// Widths: no horizontal overflow and nothing outside the zone lists; two library cards per row at 390px.
+	for (const [width, perRow] of [[1440, 4], [1024, 3], [768, null], [390, 2]]) {
+		run('set', 'viewport', String(width), '900');
+		run('wait', '300');
+		const layout = value(`(() => { const tops = [...document.querySelectorAll('.media li')].map((li) => Math.round(li.getBoundingClientRect().top)); const outside = [...document.querySelectorAll('.zones .zone')].flatMap((zone) => [...zone.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > zone.getBoundingClientRect().right + 1)).length; return { width: document.documentElement.scrollWidth, perRow: tops.filter((t) => t === tops[0]).length, outside }; })()`);
+		assert(layout.width <= width && (perRow === null || layout.perRow === perRow) && layout.perRow >= 2 && layout.outside === 0, `${width}px layout wrong: ${JSON.stringify(layout)}`);
+		if (process.env.SAFAR_UI_SCREENSHOT_DIR) run('screenshot', '--full', `${process.env.SAFAR_UI_SCREENSHOT_DIR}/admin-video-${width}.png`);
+	}
+	console.log('Video page UI passed: screen status, layout list and editor, adding links and link cards, YouTube rows and their video-zone count, templates and preview zones, target zone, add by button and drag, zone moves and row drag, two-video-zone limit, template confirmation, save failure and undo, confirmations, new layout, file checks, widths 1440/1024/768/390.');
 } finally {
 	spawnSync(process.env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', session, 'close'], { windowsHide: true });
 	rmSync(folder, { recursive: true, force: true });

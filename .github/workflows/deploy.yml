@@ -35,8 +35,8 @@ jobs:
       BETTER_AUTH_SECRET: test-only-local-a4b83d7f48c2938e6d7f539b180ad45f
       PGPASSWORD: safar_system_local_only
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
           node-version: 24
           cache: npm
@@ -83,7 +83,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.sha }}
       - name: Configure SSH

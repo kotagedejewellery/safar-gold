@@ -1,116 +1,299 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, rmdir, unlink } from 'node:fs/promises';
+import { rm, unlink } from 'node:fs/promises';
 import path from 'node:path';
-import type { Pool } from 'pg';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
-import { currentVideo, listVideos, publishVideo, resolveVideoUpload, uploadVideo, videoLimit, videoPath } from './portrait-video';
+import { addLink, currentPublication, deleteLayout, deleteMedia, imageLimit, isOnAir, legacyVideo, listLayouts, listMedia, mediaPath, publicPlaylist, publishLayout, resolveVideoUpload, saveLayout, setPaused, uploadVideo, videoLimit } from './portrait-video';
 import { GET, POST } from '../../routes/api/portrait-videos/+server';
-import { GET as videoFile } from '../../routes/api/portrait-video/[id]/+server';
+import { GET as mediaFile } from '../../routes/api/portrait-video/[id]/+server';
+import { GET as playlistApi } from '../../routes/api/tv-playlist/+server';
+import { GET as legacyApi } from '../../routes/api/portrait-video/+server';
 
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
-describe.skipIf(!local)('portrait video publication', () => {
+const mp4 = new Uint8Array([0, 0, 0, 12, 102, 116, 121, 112, 105, 115, 111, 109]);
+const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0, 16, 74, 70, 73, 70, 0, 1]);
+const webp = new Uint8Array([82, 73, 70, 70, 4, 0, 0, 0, 87, 69, 66, 80]);
+const body = (bytes: Uint8Array) => new Response(new Blob([bytes as Uint8Array<ArrayBuffer>])).body!;
+
+async function admin(role: 'admin' | 'cs' | 'finance' | 'kiosk' = 'admin') {
+	const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
+	const user = await auth.api.createUser({ body: { email, password, name: 'Video Test', role } });
+	const signed = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
+	return { id: user.user.id, cookie: signed.headers.getSetCookie().map((value) => value.split(';')[0]).join('; ') };
+}
+// Each test uploads into its own folder and removes its own rows; the published playlist is global, so tests that
+// publish skip when one already exists (only the disposable test database is used).
+async function withFolder<T>(run: () => Promise<T>) {
+	const previous = process.env.PORTRAIT_VIDEO_DIR;
+	const directory = path.resolve('.tmp', `video-test-${randomUUID()}`);
+	process.env.PORTRAIT_VIDEO_DIR = directory;
+	try { return await run(); } finally {
+		await rm(directory, { recursive: true, force: true });
+		if (previous === undefined) delete process.env.PORTRAIT_VIDEO_DIR; else process.env.PORTRAIT_VIDEO_DIR = previous;
+	}
+}
+async function cleanUp(actor: string) {
+	await authPool.query('DELETE FROM tv_layouts WHERE created_by = $1', [actor]);
+	await authPool.query('DELETE FROM tv_playlist_items WHERE media_id IN (SELECT id FROM portrait_videos WHERE uploaded_by = $1)', [actor]);
+	await authPool.query('DELETE FROM tv_playlist_items WHERE link_id IN (SELECT id FROM tv_links WHERE created_by = $1)', [actor]);
+	await authPool.query('DELETE FROM tv_playlist_publication WHERE published_by = $1', [actor]);
+	await authPool.query('DELETE FROM tv_links WHERE created_by = $1', [actor]);
+	await authPool.query('DELETE FROM portrait_video_upload_cancellations WHERE actor_id = $1', [actor]);
+	await authPool.query('DELETE FROM portrait_videos WHERE uploaded_by = $1', [actor]);
+	await authPool.query('DELETE FROM "user" WHERE id = $1', [actor]);
+}
+
+describe.skipIf(!local)('TV playlist', () => {
 	afterAll(async () => { await authPool.end(); });
-	it('restricts management to admin and rejects cross-origin uploads', async () => {
+
+	it('restricts management to admin and rejects cross-origin requests', async () => {
 		const accounts: string[] = [];
 		const url = new URL('http://localhost:5173/api/portrait-videos?name=test.mp4');
-		const event = (cookie: string, origin: string) => ({ request: new Request(url, { method: 'POST', headers: { cookie, origin, 'content-type': 'video/mp4' }, body: 'test' }), url }) as Parameters<typeof POST>[0];
+		const event = (cookie: string, origin: string, target = url) => ({ request: new Request(target, { method: 'POST', headers: { cookie, origin, 'content-type': 'video/mp4' }, body: 'test' }), url: target }) as Parameters<typeof POST>[0];
 		try {
 			await expect(POST(event('', url.origin))).rejects.toMatchObject({ status: 401 });
 			for (const role of ['admin', 'cs', 'finance', 'kiosk'] as const) {
-				const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
-				const user = await auth.api.createUser({ body: { email, password, name: 'Video Test', role } }); accounts.push(user.user.id);
-				const signed = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
-				const cookie = signed.headers.getSetCookie().map((value) => value.split(';')[0]).join('; ');
-				if (role === 'admin') await expect(POST(event(cookie, 'https://invalid.example'))).rejects.toMatchObject({ status: 403 });
-				else {
-					await expect(POST(event(cookie, url.origin))).rejects.toMatchObject({ status: 403 });
-					await expect(GET({ request: new Request(url, { headers: { cookie } }) } as Parameters<typeof GET>[0])).rejects.toMatchObject({ status: 403 });
+				const account = await admin(role); accounts.push(account.id);
+				if (role === 'admin') {
+					await expect(POST(event(account.cookie, 'https://invalid.example'))).rejects.toMatchObject({ status: 403 });
+					const remove = new URL('http://localhost:5173/api/portrait-videos?delete=1');
+					await expect(POST(event(account.cookie, 'https://invalid.example', remove))).rejects.toMatchObject({ status: 403 });
+				} else {
+					for (const target of ['?name=test.mp4', '?link=1', '?save=1', '?publish=1', '?removeLayout=1', '?pause=1', '?delete=1'].map((query) => new URL(`http://localhost:5173/api/portrait-videos${query}`)))
+						await expect(POST(event(account.cookie, url.origin, target))).rejects.toMatchObject({ status: 403 });
+					await expect(GET({ request: new Request(url, { headers: { cookie: account.cookie } }) } as Parameters<typeof GET>[0])).rejects.toMatchObject({ status: 403 });
 				}
 			}
 		} finally { for (const id of accounts) await authPool.query('DELETE FROM "user" WHERE id = $1', [id]); }
 	}, 30000);
-	it('serves only the published video to the public and supports byte ranges', async ({ skip }) => {
-		const previous = process.env.PORTRAIT_VIDEO_DIR;
-		const directory = path.resolve('.tmp', `video-http-test-${randomUUID()}`);
-		process.env.PORTRAIT_VIDEO_DIR = directory;
-		const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
-		const actor = await auth.api.createUser({ body: { email, password, name: 'Video HTTP Test', role: 'admin' } });
-		let id = '', retryId = '';
-		const cancellationId = randomUUID();
-		try {
-			if (await currentVideo(authPool)) skip();
-			const login = await auth.api.signInEmail({ body: { email, password }, asResponse: true });
-			const cookie = login.headers.getSetCookie().map((value) => value.split(';')[0]).join('; ');
-			const requestId = randomUUID();
-			const url = new URL(`http://localhost:5173/api/portrait-videos?name=fixture.mp4&id=${requestId}`);
-			const bytes = new Uint8Array([0, 0, 0, 12, 102, 116, 121, 112, 105, 115, 111, 109]);
-			const req = new Request(url, { method: 'POST', headers: { cookie, origin: url.origin, 'content-type': 'video/mp4' }, body: bytes });
-			id = (await (await POST({ request: req, url } as Parameters<typeof POST>[0])).json()).id;
-			const retry = new Request(url, { method: 'POST', headers: { cookie, origin: url.origin, 'content-type': 'video/mp4' }, body: bytes });
-			retryId = (await (await POST({ request: retry, url } as Parameters<typeof POST>[0])).json()).id;
-			expect(retryId).toBe(id);
-			const attempts = await Promise.all([uploadVideo(authPool, actor.user.id, 'fixture.mp4', new Response(bytes).body!, requestId), uploadVideo(authPool, actor.user.id, 'fixture.mp4', new Response(bytes).body!, requestId)]);
-			expect(attempts.map((attempt) => attempt.id)).toEqual([id, id]);
-			const mismatch = new Request(url, { method: 'POST', headers: { cookie, origin: url.origin, 'content-type': 'video/mp4' }, body: new Uint8Array([...bytes, 1]) });
-			await expect(POST({ request: mismatch, url } as Parameters<typeof POST>[0])).rejects.toMatchObject({ status: 400 });
-			expect(await resolveVideoUpload(authPool, actor.user.id, requestId)).toEqual({ status: 'saved', id });
-			await expect(resolveVideoUpload(authPool, randomUUID(), requestId)).rejects.toThrow('Request unavailable');
-			let controller!: ReadableStreamDefaultController<Uint8Array>;
-			const stream = new ReadableStream<Uint8Array>({ start(c) { controller = c; c.enqueue(bytes); } });
-			const uploading = uploadVideo(authPool, actor.user.id, 'pending.mp4', stream, cancellationId);
-			expect(await resolveVideoUpload(authPool, actor.user.id, cancellationId)).toEqual({ status: 'cancelled', id: null });
-			controller.close();
-			await expect(uploading).rejects.toThrow('Upload cancelled');
-			const get = (headers: Record<string, string> = {}) => videoFile({ params: { id }, request: new Request(`http://localhost:5173/api/portrait-video/${id}`, { headers }) } as Parameters<typeof videoFile>[0]);
-			await expect(get()).rejects.toMatchObject({ status: 404 });
-			expect((await get({ cookie })).status).toBe(200);
-			expect(await publishVideo(authPool, actor.user.id, id, 0)).toBe(true);
-			const part = await get({ range: 'bytes=4-7' });
-			expect(part.status).toBe(206);
-			expect(part.headers.get('content-range')).toBe('bytes 4-7/12');
-			expect(new Uint8Array(await part.arrayBuffer())).toEqual(bytes.slice(4, 8));
-			expect((await get({ range: 'bytes=999-' })).status).toBe(416);
-		} finally {
-			await authPool.query('DELETE FROM portrait_video_upload_cancellations WHERE request_id = $1 AND actor_id = $2', [cancellationId, actor.user.id]);
-			if (retryId && retryId !== id) { await authPool.query('DELETE FROM portrait_videos WHERE id = $1 AND uploaded_by = $2', [retryId, actor.user.id]); await unlink(videoPath(retryId)); }
-			if (id) {
-				await authPool.query('DELETE FROM portrait_video_publication WHERE video_id = $1 AND published_by = $2', [id, actor.user.id]);
-				await authPool.query('DELETE FROM portrait_videos WHERE id = $1 AND uploaded_by = $2', [id, actor.user.id]);
-				await unlink(videoPath(id)); await rmdir(directory);
-			}
-			await authPool.query('DELETE FROM "user" WHERE id = $1', [actor.user.id]);
-			if (previous === undefined) delete process.env.PORTRAIT_VIDEO_DIR; else process.env.PORTRAIT_VIDEO_DIR = previous;
-		}
+
+	it('stores videos and images, checks their content and size, and keeps uploads idempotent', async () => {
+		const actor = await admin();
+		await withFolder(async () => {
+			try {
+				await expect(uploadVideo(authPool, actor.id, 'bad.mp4', body(png))).rejects.toThrow('Invalid file');
+				await expect(uploadVideo(authPool, actor.id, 'bad.png', body(mp4), randomUUID(), 'image/png')).rejects.toThrow('Invalid file');
+				await expect(uploadVideo(authPool, actor.id, 'large.mp4', body(new Uint8Array(videoLimit + 1)))).rejects.toThrow('File too large');
+				await expect(uploadVideo(authPool, actor.id, 'large.png', body(new Uint8Array(imageLimit + 1)), randomUUID(), 'image/png')).rejects.toThrow('File too large');
+				await expect(uploadVideo(authPool, actor.id, 'x.gif', body(png), randomUUID(), 'image/gif')).rejects.toThrow('Invalid request');
+				const video = await uploadVideo(authPool, actor.id, 'promo.mp4', body(mp4));
+				const requestId = randomUUID();
+				const image = await uploadVideo(authPool, actor.id, 'poster.png', body(png), requestId, 'image/png');
+				expect((await uploadVideo(authPool, actor.id, 'poster.png', body(png), requestId, 'image/png')).id).toBe(image.id);
+				await expect(uploadVideo(authPool, actor.id, 'poster.png', body(jpeg), requestId, 'image/jpeg')).rejects.toThrow('Upload does not match');
+				await uploadVideo(authPool, actor.id, 'foto.jpg', body(jpeg), randomUUID(), 'image/jpeg');
+				await uploadVideo(authPool, actor.id, 'foto.webp', body(webp), randomUUID(), 'image/webp');
+				const media = (await listMedia(authPool)).filter((item) => [video.id, image.id].includes(item.id));
+				expect(media).toEqual(expect.arrayContaining([
+					expect.objectContaining({ id: video.id, kind: 'video', content_type: 'video/mp4', filename: 'promo.mp4', size_bytes: 12, on_air: false, layouts: [] }),
+					expect.objectContaining({ id: image.id, kind: 'image', content_type: 'image/png', filename: 'poster.png', on_air: false, layouts: [] })]));
+				expect(mediaPath(image.id, 'image')).toMatch(/\.image$/);
+				expect(await resolveVideoUpload(authPool, actor.id, requestId)).toEqual({ status: 'saved', id: image.id });
+			} finally { await cleanUp(actor.id); }
+		});
 	}, 30000);
-	it('keeps uploads unpublished until an admin publishes and detects stale versions', async () => {
-		const directory = path.resolve('.tmp', `video-test-${randomUUID()}`);
-		const previous = process.env.PORTRAIT_VIDEO_DIR;
-		process.env.PORTRAIT_VIDEO_DIR = directory;
-		await mkdir(directory, { recursive: true });
-		const client = await authPool.connect();
-		const pool = { query: client.query.bind(client), connect: async () => ({ query: client.query.bind(client), release: () => {} }) } as unknown as Pool;
-		let videoId = '';
+
+	it('saves layouts per template with checks, publishes a copy, pauses it, and protects media in use', async ({ skip }) => {
+		if ((await currentPublication(authPool)).version) skip();
+		const actor = await admin();
+		await withFolder(async () => {
+			try {
+				const video = await uploadVideo(authPool, actor.id, 'promo.mp4', body(mp4));
+				const second = await uploadVideo(authPool, actor.id, 'kedua.mp4', body(mp4), randomUUID());
+				const third = await uploadVideo(authPool, actor.id, 'ketiga.mp4', body(mp4), randomUUID());
+				const image = await uploadVideo(authPool, actor.id, 'poster.png', body(png), randomUUID(), 'image/png');
+				const spare = await uploadVideo(authPool, actor.id, 'lama.png', body(png), randomUUID(), 'image/png');
+				expect(await currentPublication(authPool)).toMatchObject({ version: 0, paused: false, template: 'full', layout_id: null, zones: [[]] });
+				expect(await publicPlaylist(authPool)).toEqual({ version: 0, paused: false, template: 'full', zones: [{ items: [] }], items: [] });
+
+				// Invalid layouts are refused with a reason: name, template, zone count per template, at most 30 per zone,
+				// known media, durations (images 5–120 s, videos none), and videos in at most two zones.
+				const v = (id: string, enabled = true) => ({ id, duration: null, enabled }), i = (id: string, duration: number | null = 10, enabled = true) => ({ id, duration, enabled });
+				const cases: [unknown, string][] = [
+					[{ name: ' ', template: 'full', zones: [[]] }, 'name'], [{ name: 'x'.repeat(61), template: 'full', zones: [[]] }, 'name'],
+					[{ name: 'A', template: 'carousel', zones: [[]] }, 'template'], [{ name: 'A', template: 'grid', zones: [[], []] }, 'zones'],
+					[{ name: 'A', template: 'full', zones: [Array.from({ length: 31 }, () => i(image.id))] }, 'zones'],
+					[{ name: 'A', template: 'full', zones: [[v(randomUUID())]] }, 'missing'],
+					[{ name: 'A', template: 'full', zones: [[i(image.id, 4)]] }, 'duration'], [{ name: 'A', template: 'full', zones: [[i(video.id, 10)]] }, 'duration'],
+					[{ name: 'A', template: 'main-two', zones: [[v(video.id)], [v(second.id)], [v(third.id)]] }, 'video_zones']];
+				for (const [layout, reason] of cases) expect(await saveLayout(authPool, actor.id, randomUUID(), layout as never, 0)).toEqual({ status: 'invalid', reason });
+				// A hidden video does not count towards the two video zones.
+				const promo = randomUUID();
+				const layout = { name: ' Promo akhir tahun ', template: 'main-two', zones: [[v(video.id), i(image.id, 8)], [v(second.id)], [v(third.id, false), i(spare.id, 15)]] };
+				expect(await saveLayout(authPool, actor.id, promo, layout, 0)).toEqual({ status: 'saved', version: 1 });
+				expect(await saveLayout(authPool, actor.id, promo, layout, 0)).toEqual({ status: 'conflict', version: 1 });
+				expect((await listLayouts(authPool)).find((entry) => entry.id === promo)).toMatchObject({ name: 'Promo akhir tahun', template: 'main-two', version: 1, zones: [
+					[{ id: video.id, kind: 'video', filename: 'promo.mp4', duration: null, enabled: true }, { id: image.id, kind: 'image', duration: 8 }],
+					[{ id: second.id }], [{ id: third.id, enabled: false }, { id: spare.id, duration: 15 }]] });
+
+				// Publishing copies the saved version; an older layout version or publication version is refused.
+				expect(await publishLayout(authPool, actor.id, promo, 2, 0)).toEqual({ status: 'stale' });
+				expect(await publishLayout(authPool, actor.id, promo, 1, 0)).toEqual({ status: 'published', version: 1 });
+				expect(await publishLayout(authPool, actor.id, promo, 1, 0)).toEqual({ status: 'conflict', version: 1 });
+				expect(await currentPublication(authPool)).toMatchObject({ version: 1, template: 'main-two', layout_id: promo, layout_name: 'Promo akhir tahun', layout_version: 1 });
+				expect(await publicPlaylist(authPool)).toEqual({ version: 1, paused: false, template: 'main-two', zones: [
+					{ items: [{ id: video.id, kind: 'video', duration: null, src: `/api/portrait-video/${video.id}` }, { id: image.id, kind: 'image', duration: 8, src: `/api/portrait-video/${image.id}` }] },
+					{ items: [{ id: second.id, kind: 'video', duration: null, src: `/api/portrait-video/${second.id}` }] }, { items: [{ id: spare.id, kind: 'image', duration: 15, src: `/api/portrait-video/${spare.id}` }] }],
+					items: [{ id: video.id, kind: 'video', duration: null, src: `/api/portrait-video/${video.id}` }, { id: image.id, kind: 'image', duration: 8, src: `/api/portrait-video/${image.id}` }] });
+				expect(await legacyVideo(authPool)).toEqual({ id: video.id, version: 1 });
+				// Editing the saved layout leaves the screen as published.
+				expect(await saveLayout(authPool, actor.id, promo, { name: 'Promo akhir tahun', template: 'full', zones: [[i(image.id)]] }, 1)).toEqual({ status: 'saved', version: 2 });
+				expect((await publicPlaylist(authPool)).template).toBe('main-two');
+
+				// Media on air or in a saved layout cannot be deleted; the answer says where it is used.
+				expect(await deleteMedia(authPool, spare.id)).toEqual({ status: 'in_use', on_air: true, layouts: [] });
+				expect(await deleteMedia(authPool, image.id)).toEqual({ status: 'in_use', on_air: true, layouts: ['Promo akhir tahun'] });
+				expect(await publishLayout(authPool, actor.id, promo, 2, 1)).toEqual({ status: 'published', version: 2 });
+				expect(await deleteMedia(authPool, spare.id)).toEqual({ status: 'deleted' });
+				expect(await deleteMedia(authPool, spare.id)).toEqual({ status: 'missing' });
+				await expect(unlink(mediaPath(spare.id, 'image'))).rejects.toMatchObject({ code: 'ENOENT' });
+
+				// Pausing hides everything without changing the copy; publishing keeps the pause.
+				expect(await setPaused(authPool, actor.id, true, 1)).toEqual({ status: 'conflict', version: 2 });
+				expect(await setPaused(authPool, actor.id, true, 2)).toEqual({ status: 'saved', version: 3 });
+				expect(await publicPlaylist(authPool)).toEqual({ version: 3, paused: true, template: 'full', zones: [{ items: [] }], items: [] });
+				expect(await legacyVideo(authPool)).toBeNull();
+				expect(await publishLayout(authPool, actor.id, promo, 2, 3)).toEqual({ status: 'published', version: 4 });
+				expect((await currentPublication(authPool)).paused).toBe(true);
+				expect(await setPaused(authPool, actor.id, false, 4)).toEqual({ status: 'saved', version: 5 });
+				expect((await publicPlaylist(authPool)).zones[0].items).toHaveLength(1);
+
+				// Deleting a saved layout keeps the screen; the copy just loses its link.
+				expect(await deleteLayout(authPool, promo, 1)).toEqual({ status: 'conflict', version: 2 });
+				expect(await deleteLayout(authPool, promo, 2)).toEqual({ status: 'deleted' });
+				expect(await deleteLayout(authPool, promo, 2)).toEqual({ status: 'missing' });
+				expect(await currentPublication(authPool)).toMatchObject({ layout_id: null, layout_name: 'Promo akhir tahun', zones: [[{ id: image.id }]] });
+			} finally { await cleanUp(actor.id); }
+		});
+	}, 30000);
+
+	it('adds links to the library and plays them from layouts with their own rules', async ({ skip }) => {
+		if ((await currentPublication(authPool)).version) skip();
+		const actor = await admin();
+		await withFolder(async () => {
+			try {
+				const video = await uploadVideo(authPool, actor.id, 'promo.mp4', body(mp4));
+				const youtubeId = randomUUID();
+				// Links are read and normalised; anything else is refused; a repeated request returns the same link.
+				expect(await addLink(authPool, actor.id, youtubeId, 'https://youtu.be/dQw4w9WgXcQ?si=x', '  Iklan YouTube ')).toEqual({ status: 'saved', id: youtubeId, kind: 'youtube' });
+				expect(await addLink(authPool, actor.id, youtubeId, 'https://youtu.be/dQw4w9WgXcQ', '')).toEqual({ status: 'saved', id: youtubeId, kind: 'youtube' });
+				await expect(addLink(authPool, actor.id, youtubeId, 'https://vimeo.com/76979871', '')).rejects.toThrow('Request identifier already used');
+				for (const url of ['http://cdn.example.com/a.jpg', 'https://cdn.example.com/page.html', 'javascript:alert(1)'])
+					expect(await addLink(authPool, actor.id, randomUUID(), url, '')).toEqual({ status: 'invalid', reason: 'url' });
+				expect(await addLink(authPool, actor.id, randomUUID(), 'https://cdn.example.com/a.jpg', 'x'.repeat(201))).toEqual({ status: 'invalid', reason: 'title' });
+				const vimeo = (await addLink(authPool, actor.id, randomUUID(), 'https://vimeo.com/76979871', '')).id as string;
+				const picture = (await addLink(authPool, actor.id, randomUUID(), 'https://cdn.example.com/promo/cincin.webp', '')).id as string;
+				const clip = (await addLink(authPool, actor.id, randomUUID(), 'https://cdn.example.com/iklan.mp4', '')).id as string;
+				const listed = (await listMedia(authPool)).filter((item) => [youtubeId, picture].includes(item.id));
+				expect(listed).toEqual(expect.arrayContaining([
+					expect.objectContaining({ id: youtubeId, source: 'link', kind: 'youtube', filename: 'Iklan YouTube', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', size_bytes: null, on_air: false, layouts: [] }),
+					expect.objectContaining({ id: picture, source: 'link', kind: 'image', filename: 'cincin.webp', url: 'https://cdn.example.com/promo/cincin.webp' })]));
+
+				// Durations: YouTube/Vimeo 5–3600 s, linked images 5–120 s, linked videos play to their end.
+				const layoutId = randomUUID();
+				const save = (zones: unknown[][], version = 0) => saveLayout(authPool, actor.id, layoutId, { name: 'Link', template: 'main-two', zones } as never, version);
+				expect(await save([[{ id: youtubeId, duration: 3601, enabled: true }], [], []])).toEqual({ status: 'invalid', reason: 'duration' });
+				expect(await save([[{ id: youtubeId, duration: null, enabled: true }], [], []])).toEqual({ status: 'invalid', reason: 'duration' });
+				expect(await save([[{ id: picture, duration: 121, enabled: true }], [], []])).toEqual({ status: 'invalid', reason: 'duration' });
+				expect(await save([[{ id: clip, duration: 10, enabled: true }], [], []])).toEqual({ status: 'invalid', reason: 'duration' });
+				// Embedded players count as video zones.
+				expect(await save([[{ id: video.id, duration: null, enabled: true }], [{ id: youtubeId, duration: 60, enabled: true }], [{ id: vimeo, duration: 60, enabled: true }]])).toEqual({ status: 'invalid', reason: 'video_zones' });
+				const zones = [[{ id: video.id, duration: null, enabled: true }, { id: clip, duration: null, enabled: true }], [{ id: youtubeId, duration: 3600, enabled: true }], [{ id: picture, duration: 12, enabled: true }, { id: vimeo, duration: 30, enabled: false }]];
+				expect(await save(zones)).toEqual({ status: 'saved', version: 1 });
+				expect((await listLayouts(authPool)).find((entry) => entry.id === layoutId)?.zones).toEqual([
+					[{ id: video.id, source: 'file', kind: 'video', filename: 'promo.mp4', url: null, duration: null, enabled: true }, { id: clip, source: 'link', kind: 'video', filename: 'iklan.mp4', url: 'https://cdn.example.com/iklan.mp4', duration: null, enabled: true }],
+					[{ id: youtubeId, source: 'link', kind: 'youtube', filename: 'Iklan YouTube', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', duration: 3600, enabled: true }],
+					[{ id: picture, source: 'link', kind: 'image', filename: 'cincin.webp', url: 'https://cdn.example.com/promo/cincin.webp', duration: 12, enabled: true }, { id: vimeo, source: 'link', kind: 'vimeo', filename: 'Vimeo 76979871', url: 'https://vimeo.com/76979871', duration: 30, enabled: false }]]);
+
+				// On the screen each item carries what to load: the file, the player, or the direct link.
+				expect(await publishLayout(authPool, actor.id, layoutId, 1, 0)).toEqual({ status: 'published', version: 1 });
+				expect((await publicPlaylist(authPool)).zones).toEqual([
+					{ items: [{ id: video.id, kind: 'video', duration: null, src: `/api/portrait-video/${video.id}` }, { id: clip, kind: 'video', duration: null, src: 'https://cdn.example.com/iklan.mp4' }] },
+					{ items: [{ id: youtubeId, kind: 'youtube', duration: 3600, src: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&mute=1&controls=0&loop=1&playlist=dQw4w9WgXcQ&playsinline=1&rel=0&modestbranding=1&iv_load_policy=3' }] },
+					{ items: [{ id: picture, kind: 'image', duration: 12, src: 'https://cdn.example.com/promo/cincin.webp' }] }]);
+				// Screens still on the single-video page only get uploaded videos.
+				expect(await legacyVideo(authPool)).toEqual({ id: video.id, version: 1 });
+				expect(await isOnAir(authPool, youtubeId)).toBe(true);
+
+				// Links in use cannot be deleted; unused ones can.
+				expect(await deleteMedia(authPool, youtubeId)).toEqual({ status: 'in_use', on_air: true, layouts: ['Link'] });
+				expect(await deleteMedia(authPool, vimeo)).toEqual({ status: 'in_use', on_air: true, layouts: ['Link'] });
+				const spare = (await addLink(authPool, actor.id, randomUUID(), 'https://cdn.example.com/lama.png', '')).id as string;
+				expect(await deleteMedia(authPool, spare)).toEqual({ status: 'deleted' });
+				expect(await deleteMedia(authPool, spare)).toEqual({ status: 'missing' });
+			} finally { await cleanUp(actor.id); }
+		});
+	}, 30000);
+
+	it('keeps at most ten saved layouts', async () => {
+		const actor = await admin();
 		try {
-			await client.query('CREATE TEMP TABLE portrait_videos (id uuid PRIMARY KEY, filename text, size_bytes bigint, uploaded_by text, uploaded_at timestamptz DEFAULT now(), request_id uuid UNIQUE, content_sha256 text)');
-			await client.query('CREATE TEMP TABLE portrait_video_upload_cancellations (request_id uuid PRIMARY KEY, actor_id text)');
-			await client.query('CREATE TEMP TABLE portrait_video_publication (singleton boolean PRIMARY KEY, video_id uuid, published_by text, published_at timestamptz DEFAULT now(), version integer)');
-			const bytes = new Uint8Array([0, 0, 0, 12, 102, 116, 121, 112, 105, 115, 111, 109]);
-			const body = () => new Response(bytes).body!;
-			await expect(uploadVideo(pool, 'admin', 'bad.mp4', new Response('invalid').body!)).rejects.toThrow();
-			await expect(uploadVideo(pool, 'admin', 'large.mp4', new Response(new Uint8Array(videoLimit + 1)).body!)).rejects.toThrow('Video too large');
-			videoId = (await uploadVideo(pool, 'admin', 'example.mp4', body())).id;
-			expect(await currentVideo(pool)).toBeNull();
-			expect(await listVideos(pool)).toEqual([expect.objectContaining({ id: videoId, filename: 'example.mp4', size_bytes: 12 })]);
-			expect(await publishVideo(pool, 'admin', videoId, 0)).toBe(true);
-			expect(await currentVideo(pool)).toMatchObject({ id: videoId, version: 1 });
-			expect(await publishVideo(pool, 'admin', videoId, 0)).toBe(false);
-			expect((await currentVideo(pool)).version).toBe(1);
-		} finally {
-			client.release();
-			if (videoId) await unlink(videoPath(videoId));
-			await rmdir(directory);
-			if (previous === undefined) delete process.env.PORTRAIT_VIDEO_DIR; else process.env.PORTRAIT_VIDEO_DIR = previous;
-		}
+			const existing = (await listLayouts(authPool)).length;
+			for (let index = existing; index < 10; index++)
+				expect(await saveLayout(authPool, actor.id, randomUUID(), { name: `Tata letak ${index + 1}`, template: 'grid', zones: [[], [], [], []] }, 0)).toEqual({ status: 'saved', version: 1 });
+			expect(await saveLayout(authPool, actor.id, randomUUID(), { name: 'Kesebelas', template: 'full', zones: [[]] }, 0)).toEqual({ status: 'limit' });
+		} finally { await cleanUp(actor.id); }
+	}, 30000);
+
+	it('serves only media on air to the public, with byte ranges and its own content type', async ({ skip }) => {
+		if ((await currentPublication(authPool)).version) skip();
+		const actor = await admin();
+		await withFolder(async () => {
+			try {
+				const video = await uploadVideo(authPool, actor.id, 'promo.mp4', body(mp4));
+				const image = await uploadVideo(authPool, actor.id, 'poster.png', body(png), randomUUID(), 'image/png');
+				const get = (id: string, headers: Record<string, string> = {}) => mediaFile({ params: { id }, request: new Request(`http://localhost:5173/api/portrait-video/${id}`, { headers }) } as Parameters<typeof mediaFile>[0]);
+				await expect(get(image.id)).rejects.toMatchObject({ status: 404 });
+				expect((await get(image.id, { cookie: actor.cookie })).headers.get('content-type')).toBe('image/png');
+				const layout = randomUUID();
+				await saveLayout(authPool, actor.id, layout, { name: 'Uji', template: 'split', zones: [[{ id: image.id, duration: 10, enabled: true }], [{ id: video.id, duration: null, enabled: false }]] }, 0);
+				expect(await publishLayout(authPool, actor.id, layout, 1, 0)).toMatchObject({ status: 'published' });
+				expect((await get(image.id)).status).toBe(200);
+				await expect(get(video.id)).rejects.toMatchObject({ status: 404 });
+				await saveLayout(authPool, actor.id, layout, { name: 'Uji', template: 'full', zones: [[{ id: video.id, duration: null, enabled: true }]] }, 1);
+				expect(await publishLayout(authPool, actor.id, layout, 2, 1)).toMatchObject({ status: 'published' });
+				const part = await get(video.id, { range: 'bytes=4-7' });
+				expect(part.status).toBe(206);
+				expect(part.headers.get('content-type')).toBe('video/mp4');
+				expect(part.headers.get('content-range')).toBe('bytes 4-7/12');
+				expect(new Uint8Array(await part.arrayBuffer())).toEqual(mp4.slice(4, 8));
+				expect((await get(video.id, { range: 'bytes=999-' })).status).toBe(416);
+				expect(await (await playlistApi()).json()).toEqual({ version: 2, paused: false, template: 'full', zones: [{ items: [{ id: video.id, kind: 'video', duration: null, src: `/api/portrait-video/${video.id}` }] }], items: [{ id: video.id, kind: 'video', duration: null, src: `/api/portrait-video/${video.id}` }] });
+				expect(await (await legacyApi()).json()).toEqual({ id: video.id, version: 2 });
+				expect(await setPaused(authPool, actor.id, true, 2)).toMatchObject({ status: 'saved' });
+				await expect(get(video.id)).rejects.toMatchObject({ status: 404 });
+			} finally { await cleanUp(actor.id); }
+		});
+	}, 30000);
+
+	it('answers admin save, publish, pause and delete requests with their outcome', async ({ skip }) => {
+		if ((await currentPublication(authPool)).version) skip();
+		const actor = await admin();
+		await withFolder(async () => {
+			try {
+				const post = async (query: string, json: unknown) => {
+					const url = new URL(`http://localhost:5173/api/portrait-videos?${query}`);
+					return POST({ request: new Request(url, { method: 'POST', headers: { cookie: actor.cookie, origin: url.origin, 'content-type': 'application/json' }, body: JSON.stringify(json) }), url } as Parameters<typeof POST>[0]);
+				};
+				const upload = new URL(`http://localhost:5173/api/portrait-videos?name=poster.png&id=${randomUUID()}`);
+				const saved = await POST({ request: new Request(upload, { method: 'POST', headers: { cookie: actor.cookie, origin: upload.origin, 'content-type': 'image/png' }, body: new Blob([png]) }), url: upload } as Parameters<typeof POST>[0]);
+				const { id } = await saved.json();
+				const layout = randomUUID();
+				expect(await (await post('save=1', { id: layout, layout: { name: 'Utama', template: 'full', zones: [[{ id, duration: 10, enabled: true }]] }, version: 0 })).json()).toEqual({ status: 'saved', version: 1 });
+				expect(await (await post('save=1', { id: layout, layout: { name: '', template: 'full', zones: [[]] }, version: 1 })).json()).toEqual({ status: 'invalid', reason: 'name' });
+				await expect(post('save=1', { id: 'x', layout: {}, version: 0 })).rejects.toMatchObject({ status: 400 });
+				expect(await (await post('publish=1', { id: layout, layoutVersion: 1, version: 0 })).json()).toEqual({ status: 'published', version: 1 });
+				expect(await (await post('publish=1', { id: layout, layoutVersion: 1, version: 0 })).json()).toEqual({ status: 'conflict', version: 1 });
+				expect(await (await post('pause=1', { paused: true, version: 1 })).json()).toEqual({ status: 'saved', version: 2 });
+				expect(await (await post('delete=1', { id })).json()).toEqual({ status: 'in_use', on_air: true, layouts: ['Utama'] });
+				await expect(post('delete=1', { id: 'x' })).rejects.toMatchObject({ status: 400 });
+				const list = await (await GET({ request: new Request('http://localhost:5173/api/portrait-videos', { headers: { cookie: actor.cookie } }) } as Parameters<typeof GET>[0])).json();
+				expect(list.publication).toMatchObject({ version: 2, paused: true, template: 'full', layout_id: layout, layout_name: 'Utama', zones: [[{ id, kind: 'image', duration: 10, enabled: true }]] });
+				expect(list.layouts).toEqual(expect.arrayContaining([expect.objectContaining({ id: layout, name: 'Utama', version: 1 })]));
+				expect(list.media).toEqual(expect.arrayContaining([expect.objectContaining({ id, on_air: true, layouts: ['Utama'] })]));
+				expect(await (await post('removeLayout=1', { id: layout, version: 1 })).json()).toEqual({ status: 'deleted' });
+			} finally { await cleanUp(actor.id); }
+		});
 	}, 30000);
 });
