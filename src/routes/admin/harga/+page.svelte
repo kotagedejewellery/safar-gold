@@ -73,14 +73,11 @@
 		finally { refreshing = null; }
 	}
 	const key = 'safar-reference-prices-pending';
-	// Fills the draft from the latest Antam data. Matching rows get the new amount, other rows stay; nothing is published:
-	// the admin adjusts the rows to Safar's own prices, then reviews and publishes as usual.
+	// Fills the draft from the latest Antam or world-gold data. Matching rows get the new amount, other rows stay; nothing is
+	// published: the admin adjusts the rows to Safar's own prices, then reviews and publishes as usual.
 	const antamRows = ['Harga beli emas Antam', 'Buyback emas Antam'];
 	let antamNote = $state('');
-	function fillFromAntam() {
-		const antam = market?.antam;
-		if (!antam) return;
-		const rows = [{ name: antamRows[0], unit: 'gram', amount: antam.idr_per_gram }, ...(antam.buyback_idr_per_gram ? [{ name: antamRows[1], unit: 'gram', amount: antam.buyback_idr_per_gram }] : [])];
+	function fillRows(rows: { name: string; unit: string; amount: string }[], note: string) {
 		const next = entries.filter((entry) => entry.name || entry.unit || entry.amount);
 		for (const row of rows) {
 			const index = next.findIndex((entry) => entry.name.trim() === row.name);
@@ -88,7 +85,19 @@
 			else if (next.length < 20) next.push(row);
 		}
 		entries = next;
-		antamNote = `Diisi dari data Antam yang diambil ${wib(antam.fetched_at)}. Sesuaikan nama dan harga dengan harga Safar sebelum meninjau.`;
+		antamNote = note;
+	}
+	function fillFromAntam() {
+		const antam = market?.antam;
+		if (!antam) return;
+		fillRows([{ name: antamRows[0], unit: 'gram', amount: antam.idr_per_gram }, ...(antam.buyback_idr_per_gram ? [{ name: antamRows[1], unit: 'gram', amount: antam.buyback_idr_per_gram }] : [])],
+			`Diisi dari data Antam yang diambil ${wib(antam.fetched_at)}. Sesuaikan nama dan harga dengan harga Safar sebelum meninjau.`);
+	}
+	function fillFromGold() {
+		const gold = market?.gold;
+		if (!gold) return;
+		fillRows([{ name: 'Harga emas dunia', unit: 'gram', amount: gold.idr_per_gram }],
+			`Diisi dari data emas dunia yang diambil ${wib(gold.fetched_at)}. Sesuaikan nama dan harga dengan harga Safar sebelum meninjau.`);
 	}
 	// Amounts stay exactly as typed; these helpers only display them (grouped, decimal comma) and compare them.
 	const amountPattern = /^(\d+)(?:[.,](\d+))?$/;
@@ -251,7 +260,8 @@
 				<p id="amount-help">Gunakan angka dan titik atau koma desimal, tanpa pemisah ribuan. Nilai tidak dibulatkan.</p>
 				{#if antamNote}<p role="status" class="market-notice">{antamNote}</p>{/if}
 				{#if market && !market.antam}<p class="hint">"Isi dari harga Antam terbaru" tersedia setelah data Antam berhasil diambil.</p>{/if}
-				<div class="actions"><button type="button" class="secondary" disabled={!market?.antam} onclick={fillFromAntam}>Isi dari harga Antam terbaru</button><button type="button" class="secondary" disabled={entries.length >= 20} onclick={() => entries = [...entries, { name: '', unit: '', amount: '' }]}>Tambah harga</button><button disabled={loading || storageError || !currentReady}>Tinjau harga</button></div>
+				{#if market && !market.gold}<p class="hint">"Isi dari harga emas dunia terbaru" tersedia setelah data emas dunia berhasil diambil.</p>{/if}
+				<div class="actions"><button type="button" class="secondary" disabled={!market?.antam} onclick={fillFromAntam}>Isi dari harga Antam terbaru</button><button type="button" class="secondary" disabled={!market?.gold} onclick={fillFromGold}>Isi dari harga emas dunia terbaru</button><button type="button" class="secondary" disabled={entries.length >= 20} onclick={() => entries = [...entries, { name: '', unit: '', amount: '' }]}>Tambah harga</button><button disabled={loading || storageError || !currentReady}>Tinjau harga</button></div>
 			</form>
 		{/if}
 		</div></div><div class="page-panel history-panel"><div class="panel-heading"><div><h2>Riwayat publikasi</h2>

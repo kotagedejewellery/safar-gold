@@ -85,6 +85,12 @@ try {
 	assert(JSON.stringify(rows()) === JSON.stringify(['Harga beli emas Antam|gram|2510000', 'Buyback emas Antam|gram|2235000']), `Antam fill wrong: ${JSON.stringify(rows())}`);
 	fill();
 	assert(rows().length === 2, `Filling twice duplicated rows: ${JSON.stringify(rows())}`);
+	// World gold fills its own row next to Antam's, and filling it twice updates that row.
+	const fillGold = () => run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Isi dari harga emas dunia terbaru').click()`);
+	fillGold();
+	run('wait', '--text', 'Diisi dari data emas dunia');
+	fillGold();
+	assert(JSON.stringify(rows()) === JSON.stringify(['Harga beli emas Antam|gram|2510000', 'Buyback emas Antam|gram|2235000', 'Harga emas dunia|gram|2148478']), `World gold fill wrong: ${JSON.stringify(rows())}`);
 	// The amount field reads the typed value back grouped (never rounded); on a wide form each price is one line.
 	run('eval', `(() => { const input = document.querySelectorAll('form fieldset input')[2]; input.value = '1320000.50'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 	const form = value(`({ read: document.querySelector('.amount-read')?.textContent, oneLine: new Set([...document.querySelector('.price-row').querySelectorAll('input')].map((input) => Math.round(input.getBoundingClientRect().top))).size === 1, prefix: document.querySelector('.money > span')?.textContent })`);
@@ -102,10 +108,10 @@ try {
 	run('network', 'route', '**/api/graphql', '--body', JSON.stringify(mock));
 	run('open', new URL('/admin/harga', origin).href);
 	run('wait', '--text', 'Admin contoh');
-	const published = value(`({ current: document.querySelector('.page-grid .page-panel .price-rows')?.innerText.replace(/\\s+/g, ' '), history: document.querySelector('.history')?.innerText.replace(/\\s+/g, ' '), hint: document.querySelector('.hint')?.textContent ?? '' })`);
+	const published = value(`({ current: document.querySelector('.page-grid .page-panel .price-rows')?.innerText.replace(/\\s+/g, ' '), history: document.querySelector('.history')?.innerText.replace(/\\s+/g, ' '), hint: [...document.querySelectorAll('.hint')].map((hint) => hint.textContent).join(' ') })`);
 	assert(published.current?.includes('Rp 1.450.000 per gram') && published.current.includes('Rp 1.320.000,50 per gram'), `Published list not grouped: ${published.current}`);
 	assert(published.history?.includes('Senin, 14 Desember pukul 09.10 WIB, Admin contoh') && published.history.includes('Berlaku') && !published.history.includes('·'), `History heading wrong: ${published.history}`);
-	assert(published.hint.includes('tersedia setelah data Antam berhasil diambil'), `Antam fill hint missing: ${published.hint}`);
+	assert(published.hint.includes('tersedia setelah data Antam berhasil diambil') && published.hint.includes('tersedia setelah data emas dunia berhasil diambil'), `Fill hints missing: ${published.hint}`);
 	run('eval', `(() => { const add = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tambah harga'); add.click(); add.click(); })()`);
 	run('wait', '400');
 	run('eval', `(() => { const rows = [['Emas 24 karat', 'gram', '1465000'], ['Emas 22 karat', 'gram', '1320000,50'], ['Emas 18 karat', 'gram', '990000']]; document.querySelectorAll('form fieldset').forEach((f, i) => f.querySelectorAll('input').forEach((input, j) => { input.value = rows[i][j]; input.dispatchEvent(new Event('input', { bubbles: true })); })); [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tinjau harga').click(); })()`);
