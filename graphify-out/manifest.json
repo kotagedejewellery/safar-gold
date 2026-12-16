@@ -6,9 +6,9 @@
     "semantic_hash": ""
   },
   "DESIGN.md": {
-    "mtime": 1797329828.8265948,
-    "seen": 1797329861.3559666,
-    "ast_hash": "ae465d434fbf11175642ad3384a4bcd9",
+    "mtime": 1797409048.0324085,
+    "seen": 1797409100.9648488,
+    "ast_hash": "cf03a4959bd66bf523677829cb64ecfb",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260903_045738_analisa_codegraph_dan_graphify_untuk_project_ini_d.md": {
@@ -210,9 +210,9 @@
     "semantic_hash": ""
   },
   "src/lib/server/graphql.ts": {
-    "mtime": 1797328014.955119,
-    "seen": 1797329861.355068,
-    "ast_hash": "2c0c35428388d9afc19dba6cbf0a7c1d",
+    "mtime": 1797407814.8286693,
+    "seen": 1797409100.9640982,
+    "ast_hash": "a6a543b3d8bcab7fc67ba947a46e09ed",
     "semantic_hash": ""
   },
   "src/lib/server/queue.test.ts": {
@@ -252,9 +252,9 @@
     "semantic_hash": ""
   },
   "SAFAR-STATUS.md": {
-    "mtime": 1797393851.3289475,
-    "seen": 1797394109.6752934,
-    "ast_hash": "60ee298ca47e0d92107e9f3754b51484",
+    "mtime": 1797409061.75616,
+    "seen": 1797409100.964861,
+    "ast_hash": "66788ddcd486fb71f6e09f4a68bd3aa7",
     "semantic_hash": ""
   },
   "compose.local.yml": {
@@ -672,15 +672,15 @@
     "semantic_hash": ""
   },
   "src/lib/server/reference-prices.test.ts": {
-    "mtime": 1796708295.179346,
-    "seen": 1796710189.403112,
-    "ast_hash": "38bd6e0d8a5d01dc2f642865dbee56fd",
+    "mtime": 1797407840.8089764,
+    "seen": 1797409100.9642177,
+    "ast_hash": "8b65193f59731a46bdf6c82c8f4039fb",
     "semantic_hash": ""
   },
   "src/lib/server/reference-prices.ts": {
-    "mtime": 1796090327.3995523,
-    "seen": 1796090758.4445117,
-    "ast_hash": "8871fe9485e7620f93a40151697188ab",
+    "mtime": 1797407797.582109,
+    "seen": 1797409100.964221,
+    "ast_hash": "059fbe2df93c5b665704ed7608a4079b",
     "semantic_hash": ""
   },
   "src/routes/admin/harga/+page.server.ts": {
@@ -690,9 +690,9 @@
     "semantic_hash": ""
   },
   "src/routes/admin/harga/+page.svelte": {
-    "mtime": 1797304012.2442994,
-    "seen": 1797304181.7509801,
-    "ast_hash": "2ba5fe81b531b3fd65ff0520ee816f9c",
+    "mtime": 1797408764.1455433,
+    "seen": 1797409100.9645102,
+    "ast_hash": "64bf314cf0e12b5e8a0e1a413edcf342",
     "semantic_hash": ""
   },
   "src/routes/api/reference-prices/+server.ts": {
@@ -702,9 +702,9 @@
     "semantic_hash": ""
   },
   "src/routes/admin/antrean/ReferencePrices.svelte": {
-    "mtime": 1797320881.0889294,
-    "seen": 1797321484.418386,
-    "ast_hash": "11454411dad4a9ecde5f0e51d7de57c5",
+    "mtime": 1797408386.566594,
+    "seen": 1797409100.9644773,
+    "ast_hash": "b87417187b88004a54ee932252530217",
     "semantic_hash": ""
   },
   "src/lib/server/queue-summary.test.ts": {
@@ -792,9 +792,9 @@
     "semantic_hash": ""
   },
   "docs/access-matrix.md": {
-    "mtime": 1797329828.8304484,
-    "seen": 1797329861.3560035,
-    "ast_hash": "8ff9fbc5944e382743cfe0b49ae397e0",
+    "mtime": 1797409061.7168124,
+    "seen": 1797409100.9648855,
+    "ast_hash": "1b2986f8c25c02c787873de633f26041",
     "semantic_hash": ""
   },
   "docs/device-acceptance.md": {
@@ -1170,9 +1170,9 @@
     "semantic_hash": ""
   },
   "scripts/test-admin-ui.mjs": {
-    "mtime": 1796709456.1795297,
-    "seen": 1796710189.402977,
-    "ast_hash": "b893ef17dd8b7b34466283dcf06f5f74",
+    "mtime": 1797408462.6973784,
+    "seen": 1797409100.963697,
+    "ast_hash": "a343cd740a98a3223107acc4f03617f5",
     "semantic_hash": ""
   },
   "scripts/test-cs-stage-ui.mjs": {
@@ -1902,9 +1902,9 @@
     "semantic_hash": ""
   },
   "scripts/test-market-prices-ui.mjs": {
-    "mtime": 1797304020.3779984,
-    "seen": 1797304181.747732,
-    "ast_hash": "8ea0184d4936171178d5b063f1ab7dd5",
+    "mtime": 1797408480.2960832,
+    "seen": 1797409100.9638224,
+    "ast_hash": "8a46c121af2d574009ad252b3af5007c",
     "semantic_hash": ""
   },
   "src/lib/server/market-prices.test.ts": {
@@ -2517,6 +2517,24 @@
     "mtime": 1797393693.7022302,
     "seen": 1797394109.6730793,
     "ast_hash": "a8d39d5673bd4db17cf5bc32490138c4",
+    "semantic_hash": ""
+  },
+  "migrations/068_reference_price_formula.sql": {
+    "mtime": 1797407777.494386,
+    "seen": 1797409100.96364,
+    "ast_hash": "5d177083562f890950cb7dd1c6109c4d",
+    "semantic_hash": ""
+  },
+  "src/lib/reference-price-formula.test.ts": {
+    "mtime": 1797407741.9845624,
+    "seen": 1797409100.9640217,
+    "ast_hash": "6dcd558198afb821e1954d0e8e8a6ae3",
+    "semantic_hash": ""
+  },
+  "src/lib/reference-price-formula.ts": {
+    "mtime": 1797407722.5726585,
+    "seen": 1797409100.9640255,
+    "ast_hash": "e479eed055fb59e48756020a8c3352de",
     "semantic_hash": ""
   }
 }

@@ -40,6 +40,8 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Tampilkan sesi pada tablet pelanggan di meja | Sesi sendiri di meja yang dipilih | Sesi sendiri di meja yang dipilih | Tidak | Tidak | Akun tablet yang terikat ke meja; tanpa kode. Tablet melihat nomor, meja, nama CS pemilik sesi, tahap, keperluan, jumlah barang dibawa, barang dan hasil pemeriksaan | Tidak |
 | Cari dan alihkan penanggung jawab sesi (halaman Pengalihan sesi) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Terbitkan dan lihat riwayat harga acuan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Ubah pengaturan rumus harga acuan dan terbitkan harga dari empat harga dasar (dihitung ulang di server) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Lihat tabel lengkap harga acuan hasil rumus (semua karat, jenis dan berat logam mulia) | Ya | Ya, di panel harga sesi | Tidak | Tidak | Tidak | Tidak |
 | Lihat dan perbarui data pasar (emas dunia, Antam) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Lihat harga pasar terakhir (angka dan waktunya saja, maksimal tiga hari) di landing page | Ya | Ya | Ya | Ya | Ya | Ya |
 | Lihat harga acuan terbaru | Ya | Ya | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya |

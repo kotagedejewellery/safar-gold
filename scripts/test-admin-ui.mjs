@@ -81,15 +81,18 @@ try {
 	const geometry = typeof sticky === 'string' ? JSON.parse(sticky) : sticky;
 	if (geometry.scroll < 100 || Math.abs(geometry.top - 12) > 1 || Math.abs(geometry.height - 876) > 1 || geometry.overflow) throw new Error('Sticky header or full-height sidebar geometry failed');
 	run('open', new URL('/admin/harga', base).href);
+	run('wait', '.base input[required]');
+	// The first "Harga baru" field holds the last published base price (or is empty before the first formula publication).
+	const original = JSON.parse(run('eval', `document.querySelector('.base input[required]').value`).trim());
 	snapshot = run('snapshot', '-i');
-	run('fill', ref(snapshot, 'textbox "Nama"'), 'Harga uji belum disimpan');
+	run('fill', ref(snapshot, 'textbox "Harga baru"'), '1234567');
 	run('click', ref(snapshot, 'link "Dashboard"'));
 	const blocked = browser('snapshot', '-i');
 	if (!blocked.output.includes('Ada isian yang belum disimpan')) throw new Error('Unsaved price did not trigger a confirmation');
 	run('dialog', 'dismiss');
 	snapshot = run('snapshot', '-i');
-	if (!snapshot.includes('Harga uji belum disimpan')) throw new Error('Unsaved price was lost after cancelling navigation');
-	run('fill', ref(snapshot, 'textbox "Nama"'), '');
+	if (!snapshot.includes('1234567')) throw new Error('Unsaved price was lost after cancelling navigation');
+	run('fill', ref(snapshot, 'textbox "Harga baru"'), original);
 	run('set', 'viewport', '768', '1024');
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Buka menu"'));

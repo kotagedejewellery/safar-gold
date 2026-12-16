@@ -1,10 +1,11 @@
-// Browser check for the "Data pasar" panel on /admin/harga, opened by the synthetic admin account.
+// Browser check for the "Data pasar" panel and the formula form on /admin/harga, opened by the synthetic admin account.
 // It adds five market snapshots directly in the local database (two world-gold values, two Antam values and one
 // failed Antam attempt) and deletes exactly those rows afterwards; run it only against the local database.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { waitForLoginHydration } from './ui-login-hydration.mjs';
+import { computePriceTable, defaultParameters, publicEntries } from '../src/lib/reference-price-formula.ts';
 
 const origin = new URL(process.env.SAFAR_UI_TEST_URL ?? 'http://127.0.0.1:4178');
 if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(origin.hostname)) throw new Error('Loopback test server required');
@@ -76,49 +77,37 @@ try {
 		assert(panel.outside === 0, `Elements outside the viewport at ${width}px`);
 		if (process.env.SAFAR_UI_SCREENSHOT_DIR) run('screenshot', `${process.env.SAFAR_UI_SCREENSHOT_DIR}/market-${width}.png`);
 	}
-	// The draft can be filled from the latest Antam data; filling twice updates the same rows. Nothing is published.
+	// Harga hari ini, with browser-only data so nothing is published: the last formula publication (the sheet's example)
+	// prefills the four base prices; "Naik" 25.000 on the LM sell price moves only the LM sell prices, the review compares
+	// the public list, and the history names the base prices.
 	run('set', 'viewport', '1440', '900');
-	const fill = () => run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Isi dari harga Antam terbaru').click()`);
-	const rows = () => value(`[...document.querySelectorAll('form fieldset')].filter((f) => f.querySelector('legend')?.textContent.startsWith('Harga ')).map((f) => [...f.querySelectorAll('input')].map((i) => i.value).join('|'))`);
-	fill();
-	run('wait', '--text', 'Sesuaikan nama dan harga dengan harga Safar');
-	assert(JSON.stringify(rows()) === JSON.stringify(['Harga beli emas Antam|gram|2510000', 'Buyback emas Antam|gram|2235000']), `Antam fill wrong: ${JSON.stringify(rows())}`);
-	fill();
-	assert(rows().length === 2, `Filling twice duplicated rows: ${JSON.stringify(rows())}`);
-	// World gold fills its own row next to Antam's, and filling it twice updates that row.
-	const fillGold = () => run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Isi dari harga emas dunia terbaru').click()`);
-	fillGold();
-	run('wait', '--text', 'Diisi dari data emas dunia');
-	fillGold();
-	assert(JSON.stringify(rows()) === JSON.stringify(['Harga beli emas Antam|gram|2510000', 'Buyback emas Antam|gram|2235000', 'Harga emas dunia|gram|2148478']), `World gold fill wrong: ${JSON.stringify(rows())}`);
-	// The amount field reads the typed value back grouped (never rounded); on a wide form each price is one line.
-	run('eval', `(() => { const input = document.querySelectorAll('form fieldset input')[2]; input.value = '1320000.50'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-	const form = value(`({ read: document.querySelector('.amount-read')?.textContent, oneLine: new Set([...document.querySelector('.price-row').querySelectorAll('input')].map((input) => Math.round(input.getBoundingClientRect().top))).size === 1, prefix: document.querySelector('.money > span')?.textContent })`);
-	assert(form.read === 'Terbaca: Rp 1.320.000,50' && form.prefix === 'Rp' && form.oneLine, `Amount field or row layout wrong: ${JSON.stringify(form)}`);
-
-	// Review against a published list, with browser-only data so nothing is published: grouped amounts, a mark per row,
-	// removed rows listed, Indonesian dates and the live publication marked in the history.
-	const entries = [{ name: 'Emas 24 karat', unit: 'gram', amount: '1450000' }, { name: 'Emas 22 karat', unit: 'gram', amount: '1320000.50' }, { name: 'Perak', unit: 'gram', amount: '15000' }];
+	const inputs = { jewelryBuyback: '2100000', jewelryPure: '1800000', lmBuyback: '2900000', lmSell: '2980000' };
+	const table = computePriceTable(inputs, defaultParameters), entries = publicEntries(table, defaultParameters);
 	const status = { configured: true, last_attempt_at: null, last_status: null, last_error: null, next_run_at: null, behind: false };
+	const publication = { id: '11111111-1111-4111-8111-111111111111', published_at: '2026-12-14T02:10:00Z', entries, inputs };
 	const mock = { data: { adminMarketPrices: { gold: null, antam: null, goldStatus: status, antamStatus: status },
-		adminReferencePrices: { id: '11111111-1111-4111-8111-111111111111', published_at: '2026-12-14T02:10:00Z', entries },
-		adminReferencePriceHistory: { publications: [{ id: '11111111-1111-4111-8111-111111111111', published_at: '2026-12-14T02:10:00Z', publisher_name: 'Admin contoh', entries }], nextCursor: null } } };
-	// Empty the draft first so leaving the page does not ask to discard it.
-	run('eval', `document.querySelectorAll('form fieldset input').forEach((input) => { input.value = ''; input.dispatchEvent(new Event('input', { bubbles: true })); })`);
+		adminReferenceFormula: { id: null, saved_at: null, saved_by_name: null, parameters: defaultParameters },
+		adminReferencePrices: { ...publication, price_table: table },
+		adminReferencePriceHistory: { publications: [{ ...publication, publisher_name: 'Admin contoh' }], nextCursor: null } } };
 	run('network', 'route', '**/api/graphql', '--body', JSON.stringify(mock));
 	run('open', new URL('/admin/harga', origin).href);
 	run('wait', '--text', 'Admin contoh');
-	const published = value(`({ current: document.querySelector('.page-grid .page-panel .price-rows')?.innerText.replace(/\\s+/g, ' '), history: document.querySelector('.history')?.innerText.replace(/\\s+/g, ' '), hint: [...document.querySelectorAll('.hint')].map((hint) => hint.textContent).join(' ') })`);
-	assert(published.current?.includes('Rp 1.450.000 per gram') && published.current.includes('Rp 1.320.000,50 per gram'), `Published list not grouped: ${published.current}`);
-	assert(published.history?.includes('Senin, 14 Desember pukul 09.10 WIB, Admin contoh') && published.history.includes('Berlaku') && !published.history.includes('·'), `History heading wrong: ${published.history}`);
-	assert(published.hint.includes('tersedia setelah data Antam berhasil diambil') && published.hint.includes('tersedia setelah data emas dunia berhasil diambil'), `Fill hints missing: ${published.hint}`);
-	run('eval', `(() => { const add = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tambah harga'); add.click(); add.click(); })()`);
-	run('wait', '400');
-	run('eval', `(() => { const rows = [['Emas 24 karat', 'gram', '1465000'], ['Emas 22 karat', 'gram', '1320000,50'], ['Emas 18 karat', 'gram', '990000']]; document.querySelectorAll('form fieldset').forEach((f, i) => f.querySelectorAll('input').forEach((input, j) => { input.value = rows[i][j]; input.dispatchEvent(new Event('input', { bubbles: true })); })); [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tinjau harga').click(); })()`);
-	run('wait', '--text', 'Tinjau harga');
-	run('wait', '.mark');
-	const marks = value(`[...document.querySelectorAll('.price-rows .mark')].map((mark) => mark.textContent)`);
-	assert(JSON.stringify(marks) === JSON.stringify(['Naik Rp 15.000', 'Tetap', 'Baru', 'Dihapus']), `Review marks wrong: ${JSON.stringify(marks)}`);
+	run('wait', '.results');
+	const before = value(`({ cards: [...document.querySelectorAll('.base')].map((f) => f.querySelector('legend').textContent + '|' + f.querySelector('.base-last strong').textContent + '|' + f.querySelector('input[required]').value), history: document.querySelector('.history')?.innerText.replace(/\\s+/g, ' ') })`);
+	assert(JSON.stringify(before.cards) === JSON.stringify(['Jual logam mulia 1 gram|Rp 2.980.000|2980000', 'Buyback logam mulia per gram|Rp 2.900.000|2900000', 'Dasar buyback perhiasan|Rp 2.100.000|2100000', 'Buyback perhiasan 99,99%|Rp 1.800.000|1800000']), `Base cards wrong: ${JSON.stringify(before.cards)}`);
+	assert(before.history?.includes('Senin, 14 Desember pukul 09.10 WIB, Admin contoh') && before.history.includes('Harga dasar: jual LM Rp 2.980.000, buyback LM Rp 2.900.000') && !before.history.includes('·'), `History wrong: ${before.history}`);
+	run('eval', `(() => { const change = document.querySelector('.base .change-row input:not([type=radio])'); change.value = '25.000'; change.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+	const after = value(`({ value: document.querySelector('.base input[required]').value, read: document.querySelector('.base-read').textContent, cell: document.querySelector('.lm-tables tbody tr:nth-child(2) td').innerText.replace(/\\s+/g, ' '), buyback: document.querySelectorAll('.lm-tables table')[1].querySelector('tbody tr:nth-child(2) td').innerText.replace(/\\s+/g, ' ') })`);
+	assert(after.value === '3005000' && after.read === 'Naik Rp 25.000 dari terbitan terakhir.', `Change field wrong: ${JSON.stringify(after)}`);
+	assert(after.cell.startsWith('Rp 3.005.000') && after.cell.includes('+') && after.cell.includes('25.000') && after.buyback === 'Rp 2.900.000 (tampil di website dan TV)', `Preview wrong: ${JSON.stringify(after)}`);
+	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tinjau harga').click()`);
+	run('wait', '.review-box .mark');
+	const marks = value(`[...document.querySelectorAll('.review-box .mark')].map((mark) => mark.textContent)`);
+	assert(marks.length === 16 && marks[0] === 'Naik Rp 25.000' && marks.slice(4).every((mark) => mark === 'Tetap'), `Review marks wrong: ${JSON.stringify(marks)}`);
+	const outside = value(`[...document.querySelectorAll('main *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && !el.closest('.table-wrap'); }).length`);
+	assert(outside === 0, 'Elements outside the viewport on the formula form');
+	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Ubah harga dasar').click()`);
+	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Kembalikan ke terbitan terakhir').click()`);
 	run('network', 'unroute', '**/api/graphql');
 	console.log('Market data panel: ok');
 } finally {

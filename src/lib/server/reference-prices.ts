@@ -1,4 +1,5 @@
 import type { Pool } from 'pg';
+import { computePriceTable, defaultParameters, inputsProblem, parametersProblem, publicEntries, type FormulaInputs, type FormulaParameters } from '../reference-price-formula';
 
 type Entry = { name: string; unit: string; amount: string };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -27,17 +28,86 @@ export async function publishReferencePrices(pool: Pool, actorId: string, id: st
 }
 
 export async function currentReferencePrices(pool: Pool) {
-	const result = await pool.query(`SELECT id, published_at::text AS published_at, entries FROM reference_price_publications ORDER BY published_at DESC, id DESC LIMIT 1`);
+	const result = await pool.query(`SELECT id, published_at::text AS published_at, entries, inputs, price_table FROM reference_price_publications ORDER BY published_at DESC, id DESC LIMIT 1`);
 	return result.rows[0] ?? null;
 }
 
 export async function referencePriceHistory(pool: Pool, after: string | null) {
 	if (after !== null && !uuid.test(after)) throw new Error('Invalid history cursor');
 	const result = await pool.query(`
-		SELECT p.id, p.published_at::text AS published_at, p.entries, u.name AS publisher_name
+		SELECT p.id, p.published_at::text AS published_at, p.entries, p.inputs, u.name AS publisher_name
 		FROM reference_price_publications p JOIN "user" u ON u.id = p.published_by
 		WHERE $1::uuid IS NULL OR (p.published_at, p.id) < (SELECT published_at, id FROM reference_price_publications WHERE id = $1::uuid)
 		ORDER BY p.published_at DESC, p.id DESC LIMIT 21`, [after]);
 	const publications = result.rows.slice(0, 20);
 	return { publications, nextCursor: result.rows.length > 20 ? publications[publications.length - 1].id : null };
+}
+
+const lock = "SELECT pg_advisory_xact_lock(hashtextextended('safar-reference-price-publication', 0))";
+const latestFormula = 'SELECT f.id, f.saved_at::text AS saved_at, f.parameters, u.name AS saved_by_name FROM reference_price_formulas f JOIN "user" u ON u.id = f.saved_by ORDER BY f.saved_at DESC, f.id DESC LIMIT 1';
+// Only the known fields, so stored parameters never carry anything the browser added.
+function cleanParameters(p: FormulaParameters): FormulaParameters {
+	return {
+		jewelryPercent: p.jewelryPercent.replace(',', '.'), jewelryRoundTo: p.jewelryRoundTo, pureLabel: p.pureLabel.trim(), weights: [...p.weights], buybackAdjust: [...p.buybackAdjust],
+		lmTypes: p.lmTypes.map((t) => ({ id: t.id, label: t.label.trim(), buybackOffset: t.buybackOffset, sellOffset: t.sellOffset, sellAdjust: [...t.sellAdjust] })),
+		public: [...p.public]
+	};
+}
+
+/** The formula in force: the latest saved one, or the sheet's values (id null) before the first save. */
+export async function currentReferenceFormula(pool: Pool) {
+	const row = (await pool.query(latestFormula)).rows[0];
+	return row ?? { id: null, saved_at: null, saved_by_name: null, parameters: defaultParameters };
+}
+
+export async function saveReferenceFormula(pool: Pool, actorId: string, id: string, expectedId: string | null, parameters: FormulaParameters) {
+	if (!uuid.test(id) || (expectedId !== null && !uuid.test(expectedId))) throw new Error('Invalid formula');
+	const problem = parametersProblem(parameters);
+	if (problem) throw new Error(problem);
+	const clean = cleanParameters(parameters);
+	const client = await pool.connect();
+	try {
+		await client.query('BEGIN');
+		await client.query(lock);
+		const existing = await client.query('SELECT id FROM reference_price_formulas WHERE id = $1 AND saved_by = $2 AND parameters = $3::jsonb', [id, actorId, JSON.stringify(clean)]);
+		if (!existing.rows.length) {
+			const latest = await client.query('SELECT id FROM reference_price_formulas ORDER BY saved_at DESC, id DESC LIMIT 1');
+			if ((latest.rows[0]?.id ?? null) !== expectedId) { await client.query('COMMIT'); return { status: 'conflict', formula: await currentReferenceFormula(pool) }; }
+			await client.query('INSERT INTO reference_price_formulas (id, saved_by, parameters) VALUES ($1, $2, $3::jsonb)', [id, actorId, JSON.stringify(clean)]);
+		}
+		await client.query('COMMIT');
+	} catch (error) { await client.query('ROLLBACK'); throw error; }
+	finally { client.release(); }
+	return { status: 'saved', formula: await currentReferenceFormula(pool) };
+}
+
+/**
+ * Publishes prices computed here from the four base prices and the formula in force. formulaId is the formula the admin
+ * previewed (null for the sheet's values); a different formula in force answers formula_changed, a newer publication
+ * conflict. A retry with the same id and inputs returns the stored publication.
+ */
+export async function publishFormulaPrices(pool: Pool, actorId: string, id: string, expectedId: string | null, formulaId: string | null, inputs: FormulaInputs) {
+	if (!uuid.test(id) || (expectedId !== null && !uuid.test(expectedId)) || (formulaId !== null && !uuid.test(formulaId))) throw new Error('Invalid price list');
+	const problem = inputsProblem(inputs);
+	if (problem) throw new Error(problem);
+	const cleanInputs: FormulaInputs = { jewelryBuyback: inputs.jewelryBuyback, jewelryPure: inputs.jewelryPure, lmBuyback: inputs.lmBuyback, lmSell: inputs.lmSell };
+	const select = 'SELECT id, published_at::text AS published_at, entries, inputs, price_table FROM reference_price_publications';
+	const client = await pool.connect();
+	try {
+		await client.query('BEGIN');
+		await client.query(lock);
+		const existing = await client.query(`${select} WHERE id = $1 AND published_by = $2 AND inputs = $3::jsonb`, [id, actorId, JSON.stringify(cleanInputs)]);
+		if (existing.rows.length) { await client.query('COMMIT'); return { status: 'published', publication: existing.rows[0] }; }
+		const latest = await client.query('SELECT id FROM reference_price_publications ORDER BY published_at DESC, id DESC LIMIT 1');
+		if ((latest.rows[0]?.id ?? null) !== expectedId) { await client.query('COMMIT'); return { status: 'conflict', publication: null }; }
+		const formula = (await client.query('SELECT id, parameters FROM reference_price_formulas ORDER BY saved_at DESC, id DESC LIMIT 1')).rows[0];
+		if ((formula?.id ?? null) !== formulaId) { await client.query('COMMIT'); return { status: 'formula_changed', publication: null }; }
+		const parameters: FormulaParameters = formula?.parameters ?? defaultParameters;
+		const table = computePriceTable(cleanInputs, parameters);
+		const result = await client.query(`INSERT INTO reference_price_publications (id, published_by, entries, inputs, parameters, price_table) VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb) RETURNING id, published_at::text AS published_at, entries, inputs, price_table`,
+			[id, actorId, JSON.stringify(publicEntries(table, parameters)), JSON.stringify(cleanInputs), JSON.stringify(parameters), JSON.stringify(table)]);
+		await client.query('COMMIT');
+		return { status: 'published', publication: result.rows[0] };
+	} catch (error) { await client.query('ROLLBACK'); throw error; }
+	finally { client.release(); }
 }

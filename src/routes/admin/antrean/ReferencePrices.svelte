@@ -4,6 +4,25 @@
 	type Prices = { published_at: string; entries: { name: string; amount: string; unit: string }[] };
 	let prices = $state<Prices | null>(null);
 	let priceState = $state<'loading' | 'ready' | 'offline'>('loading');
+	// The full table of a formula publication, loaded when the CS opens it and again after a new publication.
+	type Table = { weights: string[]; jewelry: { key: string; label: string; purity: string; amount: string }[]; lm: { typeId: string; label: string; sell: string[]; buyback: string[] }[] };
+	let tableOpen = $state(false), table = $state<Table | null>(null), tableFor = $state(''), tableState = $state<'idle' | 'loading' | 'ready' | 'none' | 'error'>('idle');
+	let typeId = $state('');
+	const lmType = $derived(table?.lm.find((type) => type.typeId === typeId) ?? table?.lm[0] ?? null);
+	const weightLabel = (weight: string) => `${weight.replace('.', ',')} gr`;
+	async function loadTable(publishedAt: string) {
+		tableState = 'loading'; tableFor = publishedAt;
+		try {
+			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'query { staffReferencePrices { published_at price_table { weights jewelry { key label purity amount } lm { typeId label sell buyback } } } }' }) });
+			const body = await response.json();
+			if (!response.ok || body.errors) throw new Error('Unavailable');
+			const result = body.data.staffReferencePrices;
+			table = result?.price_table ?? null; tableState = table ? 'ready' : 'none';
+		} catch { tableState = 'error'; }
+	}
+	$effect(() => {
+		if (tableOpen && prices && tableFor !== prices.published_at && tableState !== 'loading') void loadTable(prices.published_at);
+	});
 
 	onMount(() => {
 		let stopped = false;
@@ -31,6 +50,25 @@
 	{:else}
 		<p>Diterbitkan {new Date(prices.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p>
 		<ul>{#each prices.entries as entry}<li><span>{entry.name}</span><strong>Rp {formatAmount(entry.amount)} / {entry.unit}</strong></li>{/each}</ul>
+		<details class="full" bind:open={tableOpen}>
+			<summary>Tabel lengkap</summary>
+			{#if tableState === 'loading' && !table}<p>Memuat tabel…</p>
+			{:else if tableState === 'error'}<p role="alert">Tabel tidak dapat dimuat.</p><button class="retry" onclick={() => prices && loadTable(prices.published_at)}>Coba lagi</button>
+			{:else if tableState === 'none'}<p>Harga ini diterbitkan tanpa rumus, jadi tidak ada tabel lengkap.</p>
+			{:else if table}
+				{#if lmType}
+					<label class="type">Logam mulia<select bind:value={typeId}>{#each table.lm as type (type.typeId)}<option value={type.typeId}>{type.label}</option>{/each}</select></label>
+					<table><caption>{lmType.label}, per keping</caption>
+						<thead><tr><th scope="col">Berat</th><th scope="col">Jual</th><th scope="col">Buyback</th></tr></thead>
+						<tbody>{#each table.weights as weight, index (weight)}<tr><th scope="row">{weightLabel(weight)}</th><td>{formatAmount(lmType.sell[index])}</td><td>{formatAmount(lmType.buyback[index])}</td></tr>{/each}</tbody>
+					</table>
+				{/if}
+				<table><caption>Buyback perhiasan, per gram</caption>
+					<thead><tr><th scope="col">Karat</th><th scope="col">Harga</th></tr></thead>
+					<tbody>{#each table.jewelry as row (row.key)}<tr><th scope="row">{row.label}</th><td>{formatAmount(row.amount)}</td></tr>{/each}</tbody>
+				</table>
+			{/if}
+		</details>
 	{/if}
 </div>
 
@@ -41,4 +79,16 @@
 	ul { padding: 0; list-style: none; }
 	li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-top: 1px solid #e8e4d8; overflow-wrap: anywhere; }
 	strong { font-variant-numeric: tabular-nums; }
+	.full { border-top: 1px solid #e8e4d8; padding-top: 12px; }
+	.full summary { min-height: 44px; display: flex; align-items: center; color: #182332; font-weight: 650; cursor: pointer; }
+	.full summary:focus-visible, .type select:focus-visible, .retry:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	.type { display: grid; gap: 6px; margin: 8px 0 4px; color: #182332; font-size: .875rem; font-weight: 650; }
+	.type select { min-height: 44px; padding: 8px 10px; border: 1px solid #bfc6ce; border-radius: 8px; background: #fff; font: inherit; }
+	table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; }
+	caption { padding-bottom: 6px; color: #182332; font-weight: 650; text-align: left; }
+	th, td { padding: 7px 4px; border-top: 1px solid #eee7d9; text-align: right; }
+	th:first-child { text-align: left; }
+	thead th { color: #526070; font-size: .75rem; font-weight: 650; }
+	tbody th { color: #182332; font-weight: 650; }
+	.retry { min-height: 40px; padding: 6px 12px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fffdf6; font: inherit; cursor: pointer; }
 </style>

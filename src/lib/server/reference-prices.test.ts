@@ -3,6 +3,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
 import { yoga } from './graphql';
 import { GET as publicPrices } from '../../routes/api/reference-prices/+server';
+import { defaultParameters } from '../reference-price-formula';
 
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 async function signIn(role: 'admin' | 'cs' | 'finance') {
@@ -66,6 +67,53 @@ describe.skipIf(!local)('reference prices', () => {
 			expect(second.publications[0].id).toBe(ids[20]);
 		} finally {
 			for (const id of [anchor, ...ids]) await authPool.query('DELETE FROM reference_price_publications WHERE id = $1 AND published_by = $2', [id, actor]);
+		}
+	}, 30000);
+	it('keeps the formula for administrators and publishes prices computed on the server from four base prices', async () => {
+		const admin = await signIn('admin'), cs = await signIn('cs'), finance = await signIn('finance');
+		const actor = (await auth.api.getSession({ headers: new Headers({ cookie: admin }) }))!.user.id;
+		const formulaQuery = 'query { adminReferenceFormula { id parameters { jewelryPercent public lmTypes { id label sellAdjust } } } }';
+		const save = 'mutation($id: ID!, $expectedId: ID, $parameters: ReferenceFormulaInput!) { saveReferenceFormula(id: $id, expectedId: $expectedId, parameters: $parameters) { status formula { id parameters { jewelryPercent } } } }';
+		const publish = 'mutation($id: ID!, $expectedId: ID, $formulaId: ID, $inputs: ReferencePriceInputsInput!) { publishFormulaPrices(id: $id, expectedId: $expectedId, formulaId: $formulaId, inputs: $inputs) { status publication { id entries { name unit amount } inputs { lmSell } } } }';
+		const staff = 'query { staffReferencePrices { id inputs { jewelryBuyback } price_table { weights jewelry { label amount } lm { label sell buyback } } } }';
+		const inputs = { jewelryBuyback: '2100000', jewelryPure: '1800000', lmBuyback: '2900000', lmSell: '2980000' };
+		const formulaIds = [randomUUID(), randomUUID()], publicationIds = [randomUUID(), randomUUID()];
+		try {
+			const before = (await graphql(formulaQuery, {}, admin)).data.adminReferenceFormula;
+			for (const cookie of ['', cs, finance]) {
+				expect((await graphql(formulaQuery, {}, cookie)).errors).toBeDefined();
+				expect((await graphql(save, { id: formulaIds[0], expectedId: before.id, parameters: defaultParameters }, cookie)).errors).toBeDefined();
+				expect((await graphql(publish, { id: publicationIds[0], expectedId: null, formulaId: before.id, inputs }, cookie)).errors).toBeDefined();
+			}
+			for (const cookie of ['', finance]) expect((await graphql(staff, {}, cookie)).errors).toBeDefined();
+			expect((await graphql(save, { id: formulaIds[0], expectedId: before.id, parameters: { ...defaultParameters, public: [] } }, admin)).errors).toBeDefined();
+			const parameters = { ...defaultParameters, jewelryPercent: '75' };
+			const saved = (await graphql(save, { id: formulaIds[0], expectedId: before.id, parameters }, admin)).data.saveReferenceFormula;
+			expect(saved).toEqual({ status: 'saved', formula: { id: formulaIds[0], parameters: { jewelryPercent: '75' } } });
+			expect((await graphql(save, { id: formulaIds[0], expectedId: before.id, parameters }, admin)).data.saveReferenceFormula.status).toBe('saved');
+			expect((await graphql(save, { id: formulaIds[1], expectedId: before.id, parameters }, admin)).data.saveReferenceFormula.status).toBe('conflict');
+			const latest = (await graphql('query { adminReferencePrices { id } }', {}, admin)).data.adminReferencePrices?.id ?? null;
+			for (const bad of ['0', '2.100.000', '-5']) expect((await graphql(publish, { id: publicationIds[0], expectedId: latest, formulaId: formulaIds[0], inputs: { ...inputs, lmSell: bad } }, admin)).errors).toBeDefined();
+			expect((await graphql(publish, { id: publicationIds[0], expectedId: latest, formulaId: before.id, inputs }, admin)).data.publishFormulaPrices).toEqual({ status: 'formula_changed', publication: null });
+			const published = (await graphql(publish, { id: publicationIds[0], expectedId: latest, formulaId: formulaIds[0], inputs }, admin)).data.publishFormulaPrices;
+			expect(published.status).toBe('published');
+			expect(published.publication.inputs).toEqual({ lmSell: '2980000' });
+			expect(published.publication.entries).toHaveLength(16);
+			// 18/24 × 2.100.000 × 75% = 1.181.250, rounded up to 1.182.000.
+			expect(published.publication.entries).toContainEqual({ name: 'Buyback perhiasan K18', unit: 'gram', amount: '1182000' });
+			expect(published.publication.entries[0]).toEqual({ name: 'Jual LM Antam 2025–2026 1 gr', unit: 'keping', amount: '2980000' });
+			expect((await graphql(publish, { id: publicationIds[0], expectedId: latest, formulaId: formulaIds[0], inputs }, admin)).data.publishFormulaPrices).toEqual(published);
+			expect((await graphql(publish, { id: publicationIds[1], expectedId: latest, formulaId: formulaIds[0], inputs }, admin)).data.publishFormulaPrices.status).toBe('conflict');
+			const table = (await graphql(staff, {}, cs)).data.staffReferencePrices;
+			expect(table.id).toBe(publicationIds[0]);
+			expect(table.inputs).toEqual({ jewelryBuyback: '2100000' });
+			expect(table.price_table.lm[3]).toEqual({ label: 'LM lainnya 99,9%', sell: ['1440000', '2560000', '4880000', '7170000', '11950000', '23200000', '57750000', '115500000', '231000000'], buyback: ['1237500', '2475000', '4950000', '7425000', '12125000', '23450000', '58125000', '116250000', '232500000'] });
+			const payload = await (await publicPrices({} as Parameters<typeof publicPrices>[0])).json();
+			expect(Object.keys(payload).sort()).toEqual(['entries', 'published_at']);
+			expect(payload.entries).toEqual(published.publication.entries);
+		} finally {
+			for (const id of publicationIds) await authPool.query('DELETE FROM reference_price_publications WHERE id = $1 AND published_by = $2', [id, actor]);
+			for (const id of formulaIds) await authPool.query('DELETE FROM reference_price_formulas WHERE id = $1 AND saved_by = $2', [id, actor]);
 		}
 	}, 30000);
 });
