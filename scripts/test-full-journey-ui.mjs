@@ -176,6 +176,14 @@ try {
 	const history = text(cs, '.history');
 	expect(history.includes('Bersedia') && history.includes('Dicatat') && history.includes('kalimat versi'), `Consent history incomplete: ${history}`);
 	if (shots) { cs('eval', 'document.querySelector(".consent").scrollIntoView({ block: "center" })'); cs('wait', '300'); shot(cs, 'journey-cs-consent-history.png'); }
+	// The customer confirms the saved identity on the tablet; the agreement cannot be sent without it.
+	pressText(cs, 'body', 'Minta konfirmasi di tablet');
+	tablet('wait', '--text', 'Periksa data Anda');
+	tablet('click', ref(tablet('snapshot', '-i'), 'radio "Data saya sudah benar"'));
+	tablet('click', ref(tablet('snapshot', '-i'), 'radio "Bersedia"'));
+	tablet('click', ref(tablet('snapshot', '-i'), 'button "Kirim jawaban"'));
+	tablet('wait', '--text', 'Data Anda sudah dikonfirmasi');
+	cs('wait', '--text', 'Dikonfirmasi pelanggan');
 
 	// 6. Item, validation and amount, through the CS page's own session.
 	const itemId = randomUUID();
@@ -189,11 +197,13 @@ try {
 	cs('reload');
 	openTab('draft', 'Persetujuan pelanggan');
 	cs('wait', '--text', `Akad ${marker}`);
+	// The CS chooses how Safar pays: transfer to the recorded account.
+	cs('click', '.agreement input[value="transfer"]');
 	pressText(cs, '.agreement', 'Kirim ke tablet');
 	cs('wait', '--text', 'Menunggu jawaban pelanggan di tablet');
 	tablet('wait', '--text', 'Persetujuan transaksi');
 	const offer = text(tablet);
-	for (const expected of ['Gelang perjalanan uji', 'Rp 6.250.000', 'BCA •••• 3210']) expect(offer.includes(expected), `Tablet misses "${expected}": ${offer}`);
+	for (const expected of ['Gelang perjalanan uji', 'Rp 6.250.000', 'BCA •••• 3210', 'Transfer ke rekening Anda']) expect(offer.includes(expected), `Tablet misses "${expected}": ${offer}`);
 	sign();
 	tablet('wait', '--text', 'Tanda tangan siap dikirim.');
 	tablet('eval', 'document.querySelector(".declare").scrollIntoView({ block: "center" })');
@@ -215,13 +225,17 @@ try {
 	finance('wait', '--text', 'Konfirmasi Rp 6.250.000');
 	const sheet = text(finance, 'dialog.sheet');
 	expect(sheet.includes('Gelang perjalanan uji') && sheet.includes('9876543210'), `Payment sheet misses the item or account: ${sheet}`);
-	// A payout to a recorded account starts on Transfer.
-	expect(read(finance, 'document.querySelector("dialog.sheet input[value=\\"transfer\\"]").checked') === true, 'A payout with a recorded account must default to transfer');
+	// The method the customer agreed to (transfer) is chosen and the others are locked.
+	expect(read(finance, 'document.querySelector("dialog.sheet input[value=\\"transfer\\"]").checked') === true, 'The agreed transfer must be chosen');
+	expect(read(finance, 'document.querySelector("dialog.sheet input[value=\\"cash\\"]").disabled') === true, 'Cash must be locked when the customer agreed to a transfer');
+	expect(text(finance, 'dialog.sheet').includes('Disetujui pelanggan'), 'The agreed method note is missing');
 	finance('click', 'dialog.sheet input[value="transfer"]');
 	finance('fill', ref(finance('snapshot', '-i'), 'textbox "Nomor referensi transfer"'), `TRF-${run.slice(0, 8)}`);
 	finance('click', ref(finance('snapshot', '-i'), 'button "Konfirmasi Rp 6.250.000"'));
 	confirmDialog(finance);
 	finance('wait', '--text', 'Pembayaran dikonfirmasi.');
+	// The tablet follows the payment: who paid whom and how much.
+	tablet('wait', '--text', 'Pembayaran Rp 6.250.000 kepada Anda sudah dilakukan.');
 
 	// 9. CS completes the service: the header shows Selesai and the tablet asks for a review.
 	cs('reload');
@@ -248,6 +262,7 @@ try {
 	tablet('fill', '#review-comment', comment);
 	pressText(tablet, 'main', 'Kirim penilaian');
 	tablet('wait', '--text', 'Penilaian Anda sudah kami terima');
+	expect(text(tablet).includes('Invoice dan berita acara serah terima dikirim CS ke WhatsApp Anda.'), 'The thank-you screen does not say how the documents reach the customer');
 	shot(tablet, 'journey-tablet-thanks.png');
 	login(admin, accounts.admin, '/admin');
 	admin('open', new URL('/admin/penilaian-cs', origin).href);

@@ -24,6 +24,21 @@ if (!env.DATABASE_URL) throw new Error('Provide DATABASE_URL for the customer ag
 const pool = new pg.Pool({ connectionString: env.DATABASE_URL });
 // The customer's signed agreement is set up directly: the tablet flow itself is checked by test-sale-agreement-ui.mjs.
 const agreement = { draft: randomUUID(), publication: randomUUID(), assignment: randomUUID(), request: randomUUID() };
+// The customer buys from manual stock: one unit of a test stock item is put in first (completing the service takes it out).
+const stockName = 'LM uji pembayaran 1 gram';
+async function stockForSale(actor) {
+	const client = await pool.connect();
+	try {
+		await client.query('BEGIN');
+		let item = (await client.query('SELECT id FROM stock_items WHERE name = $1 FOR UPDATE', [stockName])).rows[0];
+		if (!item) item = (await client.query("INSERT INTO stock_items (id, name, unit, created_by) VALUES ($1, $2, 'keping', $3) RETURNING id", [randomUUID(), stockName, actor])).rows[0];
+		const updated = (await client.query('UPDATE stock_items SET balance = balance + 1, version = version + 1 WHERE id = $1 RETURNING balance::text AS balance', [item.id])).rows[0];
+		await client.query("INSERT INTO stock_movements (id, item_id, actor_id, direction, quantity, reason, resulting_balance, sequence) VALUES ($1, $2, $3, 'in', 1, 'Uji otomatis pembayaran', $4::numeric, (SELECT coalesce(max(sequence), 0) + 1 FROM stock_movements WHERE item_id = $2))", [randomUUID(), item.id, actor, updated.balance]);
+		await client.query('COMMIT');
+		return item.id;
+	} catch (error) { await client.query('ROLLBACK'); throw error; }
+	finally { client.release(); }
+}
 
 function browser(who, ...args) {
 	const result = spawnSync(env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', sessions[who], ...args], { encoding: 'utf8', windowsHide: true });
@@ -69,12 +84,15 @@ try {
 	cs('wait', `button[aria-label^="Buka sesi ${ticket} tanggal "]`);
 	click(cs, `button "Buka sesi ${ticket} tanggal `);
 	cs('wait', '.stage [id^="stage-title-"]');
+	const owner = (await pool.query('SELECT s.owner_id FROM queue_tickets t JOIN service_sessions s ON s.ticket_id = t.id WHERE t.service_date = (now() AT TIME ZONE \'Asia/Jakarta\')::date AND t.lane = $1 AND t.number = $2',
+		[ticket.startsWith('LM') ? 'lm' : 'perhiasan', Number(ticket.replace(/\D/g, ''))])).rows[0];
+	if (!owner) throw new Error(`No open session today for ${ticket}`);
+	const stockItemId = await stockForSale(owner.owner_id);
 	call(`const { serviceIntake } = await call('query($ticketId: ID!) { serviceIntake(ticketId: $ticketId) { intake_version } }', { ticketId });
 		await call('mutation($ticketId: ID!, $intent: TransactionIntent, $version: Int!) { saveTransactionIntent(ticketId: $ticketId, intent: $intent, version: $version) { intake_version } }', { ticketId, intent: 'customer_buys', version: serviceIntake.intake_version });
 		const itemId = '${randomUUID()}';
-		await call('mutation($ticketId: ID!, $id: ID!, $description: String!) { addServiceItem(ticketId: $ticketId, id: $id, description: $description) { id } }', { ticketId, id: itemId, description: 'Kalung uji pembayaran' });
+		await call('mutation($ticketId: ID!, $id: ID!, $stockItemId: ID!) { addServiceItem(ticketId: $ticketId, id: $id, description: "", stockItemId: $stockItemId, quantity: "1") { id } }', { ticketId, id: itemId, stockItemId: '${stockItemId}' });
 		await call('mutation($ticketId: ID!) { openDraftOrder(ticketId: $ticketId) { id } }', { ticketId });
-		await call('mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id } }', { ticketId, input: { id: crypto.randomUUID(), itemId, phase: 'validation', kind: 'magnet', status: 'recorded', note: 'Uji pembayaran' } });
 		const saved = await call('mutation($ticketId: ID!, $id: ID!, $amounts: [TransactionAmountInput!]!) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: 0, amounts: $amounts) { status } }', { ticketId, id: crypto.randomUUID(), amounts: [{ itemId, amount: '4250000' }] });
 		if (saved.saveTransactionVersion.status !== 'saved') throw new Error('Version not saved: ' + saved.saveTransactionVersion.status);`);
 
@@ -131,7 +149,7 @@ try {
 	if (read(finance, `document.querySelector('button[aria-label="Konfirmasi ${invoice}"]').classList.contains('secondary')`)) throw new Error('Konfirmasi must be the gold row action');
 	finance('click', `button[aria-label="Konfirmasi ${invoice}"]`);
 	finance('wait', '--text', 'Konfirmasi Rp 4.250.000');
-	if (!sheetText(finance).includes('Kalung uji pembayaran')) throw new Error('Item missing in the payment sheet');
+	if (!sheetText(finance).includes(stockName)) throw new Error('Item missing in the payment sheet');
 	// A receipt from the customer starts on cash; the amount column is right-aligned and the row action is gold.
 	if (read(finance, 'document.querySelector("dialog.sheet input[value=\\"cash\\"]").checked') !== true) throw new Error('A receipt must default to cash');
 	finance('click', 'dialog.sheet input[value="transfer"]');

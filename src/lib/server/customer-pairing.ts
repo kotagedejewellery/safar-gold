@@ -53,6 +53,10 @@ export async function customerView(pool: Pool, token: string) {
 		  WHERE r.assignment_id = d.id AND r.device_hash = p.device_hash AND r.created_by = s.owner_id) AS inspection_consent_request,
 		 ${confirmationViewSql('d', 'p', 's')} AS customer_confirmation,
 		 ${saleAgreementViewSql('d', 'p', 's')} AS sale_agreement,
+		 -- Where the money stands for the customer: the newest request to Finance and whether it was confirmed.
+		 (SELECT jsonb_build_object('direction', q.direction, 'total_rupiah', q.total_rupiah::text,
+		   'paid', COALESCE((SELECT e.action FROM payment_events e WHERE e.request_id = q.id ORDER BY e.sequence DESC LIMIT 1) = 'confirmed', false))
+		  FROM payment_requests q WHERE q.ticket_id = d.ticket_id ORDER BY q.submitted_at DESC, q.id DESC LIMIT 1) AS payment,
 		 CASE WHEN EXISTS (SELECT 1 FROM order_drafts o WHERE o.ticket_id = d.ticket_id)
 		 THEN jsonb_build_object('intent', s.transaction_intent) ELSE NULL END AS draft_order,
 		 COALESCE((SELECT jsonb_agg(jsonb_build_object('description', i.description,

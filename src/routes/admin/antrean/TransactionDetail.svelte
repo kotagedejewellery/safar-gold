@@ -2,6 +2,7 @@
 	import { getContext, onMount } from 'svelte';
 	import { sessionCompleted, sessionReadonly } from '../../../lib/session-readonly';
 	import SignatureImage from '#lib/SignatureImage.svelte';
+	import { paymentMethodText, paymentMethods, type PaymentMethod } from '../../../lib/payment-method';
 	const readonly = sessionReadonly();
 	const onCompleted = sessionCompleted();
 	const confirmAction = getContext<((message: string) => Promise<boolean>) | undefined>('safar-admin-confirm') ?? (async (message: string) => confirm(message));
@@ -11,14 +12,14 @@
 		items: { item_id: string; description: string; amount_rupiah: string; inspections: Inspection[] }[] };
 	type PaymentEvent = { action: 'confirmed' | 'cancelled'; method: 'cash' | 'transfer' | null; reference: string | null; note: string | null; reason: string | null; actor_name: string; created_at: string };
 	type Payment = { id: string; invoice_number: string; version: number; status: 'pending' | 'paid' | 'outdated' | 'replaced'; submitted_at: string; completed_at: string | null; last_event: PaymentEvent | null };
-	type AgreementRequest = { id: string; version_id: string; version: number; created_at: string; with_declaration: boolean; decision: 'agree' | 'decline' | null; declared: boolean | null; decided_at: string | null; signature: string | null; connected: boolean; payout_bank: string | null; payout_account_number: string | null; payout_account_name: string | null; payout_current: boolean };
-	type Agreement = { akad: { id: string; body: string } | null; declaration: { id: string; body: string } | null; request: AgreementRequest | null };
+	type AgreementRequest = { id: string; version_id: string; version: number; created_at: string; with_declaration: boolean; decision: 'agree' | 'decline' | null; declared: boolean | null; decided_at: string | null; signature: string | null; connected: boolean; payout_bank: string | null; payout_account_number: string | null; payout_account_name: string | null; payout_current: boolean; payment_method: 'cash' | 'transfer' | null };
+	type Agreement = { akad: { id: string; body: string } | null; declaration: { id: string; body: string } | null; identity_confirmed: boolean; has_payout_account: boolean; request: AgreementRequest | null };
 	type ShareLink = { id: string; kind: 'agreement' | 'invoice'; document_id: string; created_at: string; expires_at: string; expired: boolean; access_count: number; last_accessed_at: string | null; created_by_name: string };
 	type Detail = { ready: boolean; latest_version: number; versions: Version[]; payment: Payment | null; agreement: Agreement | null; sharing: { whatsapp_ready: boolean; links: ShareLink[] } | null };
 	type Pending = { id: string; expectedVersion: number; amounts: { itemId: string; amount: string }[] };
 	let { ticketId, intent, items, revision, graphql }: { ticketId: string; intent: 'customer_buys' | 'customer_sells' | null; items: Item[]; revision: number; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
 
-	const query = 'query($ticketId: ID!) { transactionDetail(ticketId: $ticketId) { ready latest_version versions { id version intent total_rupiah created_at author status items { item_id description amount_rupiah inspections { phase kind status weight_grams purity_percent } } } payment { id invoice_number version status submitted_at completed_at last_event { action method reference note reason actor_name created_at } } agreement { akad { id body } declaration { id body } request { id version_id version created_at with_declaration decision declared decided_at signature connected payout_bank payout_account_number payout_account_name payout_current } } sharing { whatsapp_ready links { id kind document_id created_at expires_at expired access_count last_accessed_at created_by_name } } } }';
+	const query = 'query($ticketId: ID!) { transactionDetail(ticketId: $ticketId) { ready latest_version versions { id version intent total_rupiah created_at author status items { item_id description amount_rupiah inspections { phase kind status weight_grams purity_percent } } } payment { id invoice_number version status submitted_at completed_at last_event { action method reference note reason actor_name created_at } } agreement { akad { id body } declaration { id body } identity_confirmed has_payout_account request { id version_id version created_at with_declaration decision declared decided_at signature connected payout_bank payout_account_number payout_account_name payout_current payment_method } } sharing { whatsapp_ready links { id kind document_id created_at expires_at expired access_count last_accessed_at created_by_name } } } }';
 	const submitMutation = 'mutation($ticketId: ID!, $id: ID!, $versionId: ID!) { submitPayment(ticketId: $ticketId, id: $id, versionId: $versionId) { status invoice_number } }';
 	const when = (value: string) => new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }) + ' WIB';
 	const method = (value: string | null) => value === 'transfer' ? 'transfer' : 'tunai';
@@ -51,14 +52,20 @@
 	let agreedCurrent = $derived(agreementRequest?.decision === 'agree');
 	let needsDeclaration = $derived(current?.intent === 'customer_sells');
 	let textsReady = $derived(Boolean(agreement?.akad && (!needsDeclaration || agreement.declaration)));
+	// The agreement names how the money moves; the CS chooses it with the customer before sending, and Finance confirms
+	// the same way. A payout by transfer needs the customer's account; the identity must be confirmed on the tablet first.
+	let payMethod = $state<PaymentMethod | ''>('');
+	let transferBlocked = $derived(needsDeclaration && !agreement?.has_payout_account);
+	$effect(() => { if (payMethod === 'transfer' && transferBlocked) payMethod = ''; });
+	let sendProblem = $derived(!agreement?.identity_confirmed ? 'Minta pelanggan mengonfirmasi datanya di tablet (tab Pelanggan) terlebih dahulu.' : !payMethod ? 'Pilih cara pembayaran terlebih dahulu.' : '');
 	let sendId: string | null = null, sending = $state(false), agreementMessage = $state(''), agreementError = $state('');
 	async function sendAgreement() {
-		if (!current || !agreement?.akad || sending || readonly()) return;
+		if (!current || !agreement?.akad || sending || readonly() || sendProblem || !payMethod) return;
 		sending = true; agreementMessage = ''; agreementError = '';
 		sendId ??= crypto.randomUUID();
 		try {
-			const result = (await graphql('mutation($id: ID!, $ticketId: ID!, $versionId: ID!, $akad: ID!, $declaration: ID) { createSaleAgreementRequest(id: $id, ticketId: $ticketId, versionId: $versionId, akadPublicationId: $akad, declarationPublicationId: $declaration) { status } }',
-				{ id: sendId, ticketId, versionId: current.id, akad: agreement.akad.id, declaration: needsDeclaration ? agreement.declaration?.id ?? null : null })).createSaleAgreementRequest as { status: string };
+			const result = (await graphql('mutation($id: ID!, $ticketId: ID!, $versionId: ID!, $akad: ID!, $declaration: ID, $method: String!) { createSaleAgreementRequest(id: $id, ticketId: $ticketId, versionId: $versionId, akadPublicationId: $akad, declarationPublicationId: $declaration, paymentMethod: $method) { status } }',
+				{ id: sendId, ticketId, versionId: current.id, akad: agreement.akad.id, declaration: needsDeclaration ? agreement.declaration?.id ?? null : null, method: payMethod })).createSaleAgreementRequest as { status: string };
 			sendId = null;
 			await refresh();
 			const messages: Record<string, string> = {
@@ -67,7 +74,9 @@
 				text_changed: 'Admin baru saja menetapkan naskah baru. Baca naskah yang tampil sekarang, lalu kirim lagi.',
 				no_text: 'Naskah belum ditetapkan admin, jadi persetujuan belum dapat diminta.',
 				no_device: 'Tablet pelanggan belum terhubung ke meja ini. Tempatkan sesi di meja yang memiliki tablet, lalu kirim lagi.',
-				paid: 'Pembayaran sudah dikonfirmasi Finance.'
+				paid: 'Pembayaran sudah dikonfirmasi Finance.',
+				identity_unconfirmed: 'Pelanggan belum mengonfirmasi data yang tersimpan sekarang. Minta konfirmasi di tab Pelanggan, lalu kirim lagi.',
+				account_missing: 'Rekening pelanggan belum dicatat. Isi rekening di tab Pelanggan atau pilih Tunai.'
 			};
 			if (result.status === 'sent') agreementMessage = messages.sent; else agreementError = messages[result.status] ?? 'Permintaan belum dapat dipastikan. Coba lagi.';
 		} catch { agreementError = 'Permintaan belum dapat dipastikan. Coba lagi; sistem tidak akan membuat permintaan ganda.'; }
@@ -260,6 +269,7 @@
 					{#if needsDeclaration && !agreement.declaration}<p class="hint">Pernyataan asal barang belum ditetapkan admin. Penjualan barang pelanggan kepada Safar belum dapat ditandatangani.</p>{/if}
 				{/if}
 				{#if agreementRequest?.decision === 'agree'}
+					{#if agreementRequest.payment_method}<p>Cara pembayaran yang disetujui: {paymentMethodText(agreementRequest.payment_method, needsDeclaration)}</p>{/if}
 					{#if agreementRequest.payout_account_number}<p>Rekening yang disetujui: {agreementRequest.payout_bank} {agreementRequest.payout_account_number} a.n. {agreementRequest.payout_account_name}</p>{/if}
 					<p class="pay-status paid"><strong>Disetujui dan ditandatangani</strong> · versi {agreementRequest.version}{agreementRequest.decided_at ? ` · ${when(agreementRequest.decided_at)}` : ''}{agreementRequest.declared ? ' · pernyataan asal barang dicentang' : ''}</p>
 					<SignatureImage value={agreementRequest.signature} label="Tanda tangan pelanggan untuk versi {agreementRequest.version}" />
@@ -273,7 +283,15 @@
 				{:else if payoutChanged}<p>Rekening pelanggan berubah setelah persetujuan versi {agreement?.request?.version} dikirim, jadi persetujuan itu tidak berlaku. Kirim ulang agar pelanggan melihat dan menandatangani rekening terbaru.</p>
 				{:else if agreement?.request}<p>Persetujuan sebelumnya untuk versi {agreement.request.version} tidak berlaku untuk rincian terbaru.</p>{/if}
 				{#if !readonly() && !agreedCurrent && textsReady}
-					<button type="button" class="submit" disabled={sending || busy || !!pending} onclick={sendAgreement}>{sending ? 'Mengirim…' : agreementRequest ? `Kirim ulang ke tablet (versi ${current.version})` : `Kirim ke tablet untuk ditandatangani (versi ${current.version})`}</button>
+					<fieldset class="method">
+						<legend>Cara pembayaran</legend>
+						{#each paymentMethods as value (value)}
+							<label><input type="radio" name="method-{ticketId}" {value} bind:group={payMethod} disabled={sending || (value === 'transfer' && transferBlocked)} />{paymentMethodText(value, needsDeclaration)}</label>
+						{/each}
+						{#if transferBlocked}<p class="hint">Transfer memerlukan rekening pelanggan. Isi rekening di tab Pelanggan untuk memilih transfer.</p>{/if}
+					</fieldset>
+					{#if sendProblem}<p class="hint">{sendProblem}</p>{/if}
+					<button type="button" class="submit" disabled={sending || busy || !!pending || Boolean(sendProblem)} onclick={sendAgreement}>{sending ? 'Mengirim…' : agreementRequest ? `Kirim ulang ke tablet (versi ${current.version})` : `Kirim ke tablet untuk ditandatangani (versi ${current.version})`}</button>
 				{/if}
 				{#if agreementMessage && agreementRequest && !agreementRequest.decision}<p class="message" role="status">{agreementMessage}</p>{/if}
 				{#if agreementError}<p class="error" role="alert">{agreementError}</p>{/if}
@@ -387,6 +405,10 @@
 	.secondary-action { margin: 0; min-height: 48px; padding: 10px 18px; background: #fff; border: 1px solid #c9c5bb; }
 	.share-status { color: #4a4f57; font-size: .9rem; }
 	.doc:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; border-radius: 4px; }
+	.method { display: grid; gap: 8px; margin: 0; padding: 12px 14px; border: 1px solid #e3d9c3; border-radius: 10px; justify-self: stretch; }
+	.method legend { padding: 0 4px; font-weight: 650; }
+	.method label { display: flex; align-items: center; gap: 10px; min-height: 40px; font-weight: 600; } .method input { width: 18px; height: 18px; margin: 0; accent-color: #182332; }
+	.method .hint { margin: 0; }
 	.agreement, .report { margin-top: 20px; display: grid; gap: 10px; justify-items: start; }
 	.report > * { margin-top: 0; }
 	.agreement > * { margin-top: 0; }

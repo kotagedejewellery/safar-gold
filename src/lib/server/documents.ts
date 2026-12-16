@@ -1,6 +1,7 @@
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import type { Pool } from 'pg';
 import { parseSignature, signatureHeight, signatureWidth } from '../signature';
+import { paymentMethodText } from '../payment-method';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type Inspection = { phase: string; kind: string; status: string; weight_grams: string | null; purity_percent: string | null };
@@ -139,7 +140,7 @@ export async function agreementPdf(pool: Pool, requestId: string, ownerId: strin
 	if (!uuid.test(requestId)) return null;
 	const result = await pool.query(`SELECT r.id, dec.created_at AS signed_at, dec.signature, dec.declared, v.id AS version_id, v.version, v.intent, v.total_rupiah::text AS total_rupiah,
 		akad.body AS akad, decl.body AS declaration, t.lane, t.number, s.customer_name, u.name AS cs_name, d.desk_label,
-		r.payout_bank, r.payout_account_number, r.payout_account_name
+		r.payout_bank, r.payout_account_number, r.payout_account_name, r.payment_method
 		FROM sale_agreement_requests r JOIN sale_agreement_decisions dec ON dec.request_id = r.id AND dec.decision = 'agree'
 		JOIN transaction_versions v ON v.id = r.version_id JOIN service_sessions s ON s.ticket_id = r.ticket_id JOIN queue_tickets t ON t.id = r.ticket_id
 		JOIN "user" u ON u.id = r.created_by JOIN service_desk_assignments d ON d.id = r.assignment_id
@@ -161,6 +162,8 @@ export async function agreementPdf(pool: Pool, requestId: string, ownerId: strin
 	for (const line of await versionLines(pool, row.version_id)) out.row(line.description, rupiah(line.amount_rupiah), { note: sells ? basis(line.inspections) : '' });
 	out.rule();
 	out.row(sells ? 'Total yang Safar bayarkan kepada pelanggan' : 'Total yang dibayar pelanggan', rupiah(row.total_rupiah), { bold: true, size: 11 });
+	// The method the customer agreed to (agreements from before it was asked have none).
+	if (row.payment_method) out.row('Cara pembayaran', paymentMethodText(row.payment_method, sells));
 	if (sells && row.payout_account_number) out.row('Rekening tujuan pembayaran', `${row.payout_bank} ${row.payout_account_number}`, { note: `Atas nama ${row.payout_account_name}` });
 	out.space(10);
 	out.text('Akad jual beli', { bold: true, size: 11 });

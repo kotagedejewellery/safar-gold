@@ -94,7 +94,7 @@
 		} catch { visits = null; previousWhatsapp = null; }
 	}
 	// Confirmation on the customer tablet: the customer checks the saved identity and answers the WhatsApp question.
-	type Confirmation = { state: 'pending' | 'confirmed' | 'needs_fix' | 'stale' | 'changed'; whatsapp_consent: boolean | null; answered_at: string | null; requested_at: string } | null;
+	type Confirmation = { state: 'pending' | 'confirmed' | 'needs_fix' | 'stale' | 'changed'; whatsapp_consent: boolean | null; answered_at: string | null; requested_at: string; fix_fields?: string[] | null } | null;
 	let confirmation = $state<Confirmation>(null), confirmBusy = $state(false), confirmMessage = $state('');
 	let confirmUrl = $derived(`/api/customer-identity/confirmation?ticketId=${encodeURIComponent(ticketId)}`);
 	async function loadConfirmation() {
@@ -132,7 +132,7 @@
 	const confirmationText = (value: NonNullable<Confirmation>) => ({
 		pending: 'Menunggu jawaban pelanggan di tablet.',
 		confirmed: `Dikonfirmasi pelanggan${value.answered_at ? ` ${recordedAt(value.answered_at)}` : ''}. Izin WhatsApp: ${value.whatsapp_consent ? 'Bersedia' : 'Tidak bersedia'}.`,
-		needs_fix: 'Pelanggan meminta perbaikan data. Perbaiki bersama pelanggan, simpan, lalu minta konfirmasi ulang.',
+		needs_fix: `Pelanggan meminta perbaikan ${value.fix_fields?.length ? value.fix_fields.map((field) => ({ name: 'nama', phone: 'nomor HP', nik: 'NIK' })[field] ?? field).join(', ') : 'data'}. Perbaiki bersama pelanggan, simpan, lalu minta konfirmasi ulang.`,
 		stale: 'Permintaan sebelumnya tidak berlaku lagi karena data atau tablet berubah. Minta konfirmasi ulang.',
 		changed: 'Data berubah setelah dikonfirmasi pelanggan. Minta konfirmasi ulang.'
 	})[value.state];
@@ -172,7 +172,7 @@
 	</form>
 		<div class="tablet-confirm" aria-live="polite">
 			<div><strong>Konfirmasi pelanggan di tablet</strong>
-				<p class:ok={confirmation?.state === 'confirmed'} class:warn={confirmation && confirmation.state !== 'confirmed' && confirmation.state !== 'pending'}>{confirmation ? confirmationText(confirmation) : 'Pelanggan belum memeriksa data ini di tablet. Pelanggan juga menjawab izin WhatsApp sendiri di tablet.'}</p>
+				<p class:ok={confirmation?.state === 'confirmed'} class:warn={confirmation && confirmation.state !== 'confirmed' && confirmation.state !== 'pending'}>{confirmation ? confirmationText(confirmation) : 'Pelanggan belum memeriksa data ini di tablet. Pelanggan juga menjawab izin WhatsApp sendiri di tablet. Konfirmasi ini wajib sebelum persetujuan transaksi dikirim.'}</p>
 				{#if confirmMessage}<p class="note">{confirmMessage}</p>{:else if !readonly() && (!saved.name || !saved.phone)}<p class="note">Simpan profil pelanggan (nama dan nomor HP) dulu untuk meminta konfirmasi di tablet.</p>{:else if !readonly() && changed()}<p class="note">Simpan perubahan profil dulu, lalu minta konfirmasi di tablet.</p>{/if}
 			</div>
 			<button type="button" class="secondary" disabled={confirmBusy || busy || readonly() || !saved.name || !saved.phone} onclick={requestConfirmation}>{confirmBusy ? 'Mengirim…' : confirmation?.state === 'pending' ? 'Kirim ulang ke tablet' : 'Minta konfirmasi di tablet'}</button>

@@ -11,6 +11,7 @@ import { listTransactionVersions, saveTransactionVersion } from './transaction-v
 import { connectTablet, customerView, tabletToken } from './customer-pairing';
 import { currentInspectionConsentPublication, listInspectionConsentDrafts, publishInspectionConsentDraft, saveInspectionConsentDraft } from './inspection-consent-drafts';
 import { createSaleAgreementRequest, decideSaleAgreement, saleAgreementState } from './sale-agreements';
+import { answerCustomerConfirmation, requestCustomerConfirmation } from './customer-confirmations';
 import { getServiceStage } from './service-stage';
 import { actions } from '../../routes/pelanggan/+page.server';
 import { inflateSync } from 'node:zlib';
@@ -317,7 +318,14 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			await saveTransactionVersion(authPool, buys, owner.id, randomUUID(), 0, [{ itemId: items[1], amount: '2813000' }]);
 			const b1 = await version(buys);
 
-			const input = { id: randomUUID(), ticketId: sells, versionId: v.id, akadPublicationId: akad, declarationPublicationId: declaration };
+			// The customer confirms the identity saved now on the tablet at the session's desk (answering No to WhatsApp).
+			const confirmIdentity = async (ticket: string, deviceToken: string, deviceId: string) => {
+				await authPool.query("UPDATE service_sessions SET customer_name = COALESCE(customer_name, 'Pelanggan Uji'), customer_phone = COALESCE(customer_phone, '081200000099') WHERE ticket_id = $1", [ticket]);
+				const id = randomUUID(), { identity_version } = (await authPool.query('SELECT identity_version FROM service_sessions WHERE ticket_id = $1', [ticket])).rows[0];
+				await requestCustomerConfirmation(authPool, owner.id, { id, ticketId: ticket, version: identity_version });
+				await answerCustomerConfirmation(authPool, deviceToken, deviceId, id, 'correct', 'no');
+			};
+			const input = { id: randomUUID(), ticketId: sells, versionId: v.id, akadPublicationId: akad, declarationPublicationId: declaration, paymentMethod: 'transfer' };
 			requests.push(input.id);
 			// Without a tablet at the desk nothing is sent; only the session's CS sends, the texts read aloud must be in force.
 			expect(await createSaleAgreementRequest(authPool, owner.id, input)).toEqual({ status: 'no_device' });
@@ -329,6 +337,13 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect(await createSaleAgreementRequest(authPool, owner.id, { ...input, declarationPublicationId: null })).toEqual({ status: 'text_changed' });
 			expect(await createSaleAgreementRequest(authPool, owner.id, { ...input, versionId: randomUUID() })).toEqual({ status: 'outdated' });
 			expect(await submitPayment(authPool, sells, owner.id, randomUUID(), v.id)).toMatchObject({ status: 'agreement_required' });
+			// The signed agreement carries the identity, so the customer confirms it on the tablet first; a payout by
+			// transfer needs the account, and a method must be named.
+			expect(await createSaleAgreementRequest(authPool, owner.id, input)).toEqual({ status: 'identity_unconfirmed' });
+			expect((await saleAgreementState(authPool, sells, owner.id))!.identity_confirmed).toBe(false);
+			await confirmIdentity(sells, token, tablet.id);
+			expect(await createSaleAgreementRequest(authPool, owner.id, input)).toEqual({ status: 'account_missing' });
+			await expect(createSaleAgreementRequest(authPool, owner.id, { ...input, id: randomUUID(), paymentMethod: 'qris' })).rejects.toThrow('Invalid request');
 			// The payout account recorded now is the one the customer sees and signs.
 			await authPool.query("UPDATE service_sessions SET payout_bank = 'BCA', payout_account_number = '1234567890', payout_account_name = 'Pelanggan Uji' WHERE ticket_id = $1", [sells]);
 			expect(await createSaleAgreementRequest(authPool, owner.id, input)).toEqual({ status: 'sent' });
@@ -337,17 +352,22 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect(await getServiceStage(authPool, sells, owner.id)).toMatchObject({ agreed: false, completed: false });
 			expect((await customerView(authPool, token)).agreed).toBe(false);
 			await expect(createSaleAgreementRequest(authPool, owner.id, { ...input, versionId: b1.id })).rejects.toThrow('Request unavailable');
+			await expect(createSaleAgreementRequest(authPool, owner.id, { ...input, paymentMethod: 'cash' })).rejects.toThrow('Request unavailable');
 
 			// The tablet shows the version's lines, total, akad and declaration.
 			expect((await customerView(authPool, token)).sale_agreement).toMatchObject({ id: input.id, intent: 'customer_sells', version: 1, total_rupiah: '1500000',
 				items: [{ description: 'Cincin uji', amount_rupiah: '1500000' }], akad: 'Akad uji: bukan redaksi resmi.', declaration: 'Pernyataan uji: bukan redaksi resmi.', decision: null,
-				payout: { bank: 'BCA', account: '•••• 7890', name: 'Pelanggan Uji' } });
+				payout: { bank: 'BCA', account: '•••• 7890', name: 'Pelanggan Uji' }, payment_method: 'transfer' });
 			expect(await customerView(authPool, otherToken)).toBeNull();
 
 			// Agreeing needs this tablet, a real signature and the declaration ticked.
 			await expect(decideSaleAgreement(authPool, otherToken, input.id, 'agree', true, signature)).rejects.toThrow('Request unavailable');
 			await expect(decideSaleAgreement(authPool, token, input.id, 'agree', true, '[[[0,0],[10,0]]]')).rejects.toThrow('Signature required');
 			await expect(decideSaleAgreement(authPool, token, input.id, 'agree', false, signature)).rejects.toThrow('Declaration required');
+			// An identity changed after sending can no longer be signed for.
+			await authPool.query('UPDATE service_sessions SET identity_version = identity_version + 1 WHERE ticket_id = $1', [sells]);
+			await expect(decideSaleAgreement(authPool, token, input.id, 'agree', true, signature)).rejects.toThrow('Identity changed');
+			await authPool.query('UPDATE service_sessions SET identity_version = identity_version - 1 WHERE ticket_id = $1', [sells]);
 			const agreeForm = (decision: string, extra: Record<string, string>, cookie: string) => actions.agree!({ request: new Request('http://localhost/pelanggan?/agree', { method: 'POST', body: new URLSearchParams({ requestId: input.id, decision, ...extra }), headers: { cookie } }) } as any);
 			expect(await agreeForm('agree', { signature }, tablet.cookie)).toMatchObject({ status: 400, data: { agreementMessage: expect.stringContaining('Centang pernyataan') } });
 			expect(await agreeForm('agree', { declared: 'yes' }, tablet.cookie)).toMatchObject({ status: 400, data: { agreementMessage: expect.stringContaining('tanda tangan') } });
@@ -359,7 +379,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect(await getServiceStage(authPool, sells, owner.id)).toMatchObject({ agreed: true, completed: false });
 			expect((await customerView(authPool, token)).agreed).toBe(true);
 			const state = await saleAgreementState(authPool, sells, owner.id);
-			expect(state).toMatchObject({ akad: { id: akad }, declaration: { id: declaration }, request: { id: input.id, version: 1, decision: 'agree', declared: true, with_declaration: true, connected: true } });
+			expect(state).toMatchObject({ akad: { id: akad }, declaration: { id: declaration }, identity_confirmed: true, has_payout_account: true, request: { id: input.id, version: 1, decision: 'agree', declared: true, with_declaration: true, connected: true, payment_method: 'transfer' } });
 			expect(JSON.parse(state!.request.signature)).toEqual(JSON.parse(signature));
 			expect(await saleAgreementState(authPool, sells, other.id)).toBeNull();
 			expect(state!.request).toMatchObject({ payout_bank: 'BCA', payout_account_number: '1234567890', payout_account_name: 'Pelanggan Uji', payout_current: true });
@@ -379,18 +399,24 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect(agreementDoc!.filename).toBe(`persetujuan-P-${String(number).padStart(3, '0')}-versi-1.pdf`);
 			expect((await PDFDocument.load(agreementDoc!.bytes)).getPageCount()).toBeGreaterThanOrEqual(1);
 			const agreementText = pdfContent(agreementDoc!.bytes);
-			for (const phrase of ['Persetujuan transaksi', 'Cincin uji', 'Rp 1.500.000', 'Rekening tujuan pembayaran', 'BCA 1234567890', 'Atas nama Pelanggan Uji', 'Akad uji: bukan redaksi resmi.', 'Pelanggan mencentang pernyataan ini.', 'Pelanggan Uji ?', 'Dokumen ini belum dibubuhi e-Meterai.'])
+			for (const phrase of ['Persetujuan transaksi', 'Cincin uji', 'Rp 1.500.000', 'Cara pembayaran', 'Transfer ke rekening pelanggan', 'Rekening tujuan pembayaran', 'BCA 1234567890', 'Atas nama Pelanggan Uji', 'Akad uji: bukan redaksi resmi.', 'Pelanggan mencentang pernyataan ini.', 'Pelanggan Uji ?', 'Dokumen ini belum dibubuhi e-Meterai.'])
 				expect(agreementText, phrase).toContain(hex(phrase));
 			expect(await agreementPdf(authPool, input.id, other.id)).toBeNull();
 			expect(await agreementPdf(authPool, randomUUID(), owner.id)).toBeNull();
 			expect(await agreementPdf(authPool, 'bukan-id', owner.id)).toBeNull();
 			expect(await invoicePdf(authPool, sale.request_id!, owner.id)).toBeNull();
 			expect(await handoverPdf(authPool, sale.request_id!, owner.id)).toBeNull();
-			expect(await confirmPayment(authPool, sale.request_id!, finance.id, randomUUID(), { method: 'cash' })).toEqual({ status: 'confirmed' });
+			// Finance confirms with the method the customer signed for.
+			expect((await getPayment(authPool, sale.request_id!, 'finance'))!.agreed_method).toBe('transfer');
+			expect(await confirmPayment(authPool, sale.request_id!, finance.id, randomUUID(), { method: 'cash' })).toEqual({ status: 'method_mismatch' });
+			expect((await customerView(authPool, token)).payment).toEqual({ direction: 'pay', total_rupiah: '1500000', paid: false });
+			const payoutVersion = (await authPool.query('SELECT payout_version FROM service_sessions WHERE ticket_id = $1', [sells])).rows[0].payout_version;
+			expect(await confirmPayment(authPool, sale.request_id!, finance.id, randomUUID(), { method: 'transfer', reference: 'TRF-UJI-1', expectedPayoutVersion: payoutVersion })).toEqual({ status: 'confirmed' });
+			expect((await customerView(authPool, token)).payment).toEqual({ direction: 'pay', total_rupiah: '1500000', paid: true });
 			const invoiceDoc = await invoicePdf(authPool, sale.request_id!, owner.id);
 			expect(invoiceDoc!.filename).toBe(`invoice-${sale.invoice_number}.pdf`);
 			const invoiceText = pdfContent(invoiceDoc!.bytes);
-			for (const phrase of ['Invoice pelanggan', sale.invoice_number!, 'Total dibayarkan Safar kepada pelanggan', 'Rp 1.500.000', 'Lunas', 'Tunai']) expect(invoiceText, phrase).toContain(hex(phrase));
+			for (const phrase of ['Invoice pelanggan', sale.invoice_number!, 'Total dibayarkan Safar kepada pelanggan', 'Rp 1.500.000', 'Lunas', 'Transfer, ref. TRF-UJI-1']) expect(invoiceText, phrase).toContain(hex(phrase));
 			expect(await invoicePdf(authPool, sale.request_id!, other.id)).toBeNull();
 			// The handover record (BAST) of the paid sale: the customer hands over, Safar receives; boxes to sign by hand.
 			const handoverDoc = await handoverPdf(authPool, sale.request_id!, owner.id);
@@ -454,7 +480,8 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 
 			// Buying needs no declaration. A version that changes before the answer drops off the tablet and cannot be signed.
 			await connectTablet(authPool, desks[1], otherToken, owner.id);
-			const buy = { id: randomUUID(), ticketId: buys, versionId: b1.id, akadPublicationId: akad, declarationPublicationId: declaration };
+			await confirmIdentity(buys, otherToken, otherTablet.id);
+			const buy = { id: randomUUID(), ticketId: buys, versionId: b1.id, akadPublicationId: akad, declarationPublicationId: declaration, paymentMethod: 'cash' };
 			requests.push(buy.id);
 			expect(await createSaleAgreementRequest(authPool, owner.id, buy)).toEqual({ status: 'sent' });
 			expect((await customerView(authPool, otherToken)).sale_agreement).toMatchObject({ id: buy.id, intent: 'customer_buys', declaration: null });
@@ -476,7 +503,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			// GraphQL: the session's CS reads the state and sends; other roles cannot.
 			const detail = await graphql('query($t: ID!) { transactionDetail(ticketId: $t) { agreement { akad { id } request { id decision } } } }', { t: buys }, owner.cookie);
 			expect(detail.data.transactionDetail.agreement).toEqual({ akad: { id: akad }, request: { id: next.id, decision: 'decline' } });
-			const send = 'mutation($id: ID!, $t: ID!, $v: ID!, $a: ID!) { createSaleAgreementRequest(id: $id, ticketId: $t, versionId: $v, akadPublicationId: $a) { status } }';
+			const send = 'mutation($id: ID!, $t: ID!, $v: ID!, $a: ID!) { createSaleAgreementRequest(id: $id, ticketId: $t, versionId: $v, akadPublicationId: $a, paymentMethod: "cash") { status } }';
 			for (const cookie of [admin.cookie, tablet.cookie, '']) expect((await graphql(send, { id: randomUUID(), t: buys, v: b2.id, a: akad }, cookie)).errors).toBeDefined();
 			const again = randomUUID(); requests.push(again);
 			expect((await graphql(send, { id: again, t: buys, v: b2.id, a: akad }, owner.cookie)).data.createSaleAgreementRequest).toEqual({ status: 'sent' });
@@ -494,6 +521,9 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			await authPool.query('DELETE FROM payment_requests WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM sale_agreement_decisions WHERE request_id = ANY($1::uuid[])', [requests]);
 			await authPool.query('DELETE FROM sale_agreement_requests WHERE id = ANY($1::uuid[])', [requests]);
+			await authPool.query('DELETE FROM customer_confirmation_answers WHERE request_id IN (SELECT id FROM customer_confirmation_requests WHERE ticket_id = ANY($1::uuid[]))', [tickets]);
+			await authPool.query('DELETE FROM whatsapp_consent_events WHERE ticket_id = ANY($1::uuid[])', [tickets]);
+			await authPool.query('DELETE FROM customer_confirmation_requests WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM customer_pairings WHERE desk_assignment_id = ANY($1::uuid[])', [desks]);
 			await authPool.query('DELETE FROM service_desk_assignments WHERE id = ANY($1::uuid[])', [desks]);
 			await authPool.query('DELETE FROM transaction_version_items WHERE version_id IN (SELECT id FROM transaction_versions WHERE ticket_id = ANY($1::uuid[]))', [tickets]);

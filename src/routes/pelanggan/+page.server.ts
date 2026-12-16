@@ -34,6 +34,7 @@ export const actions: Actions = {
 			const reason = error instanceof Error ? error.message : '';
 			return fail(400, { agreementMessage: reason === 'Signature required' ? 'Bubuhkan tanda tangan Anda pada kotak tanda tangan, lalu kirim lagi.'
 				: reason === 'Declaration required' ? 'Centang pernyataan asal barang sebelum menandatangani.'
+				: reason === 'Identity changed' ? 'Data Anda berubah setelah rincian dikirim. Minta CS meminta konfirmasi data, lalu mengirim ulang rincian.'
 				: 'Jawaban belum dapat dipastikan. Rincian mungkin sudah berubah; minta CS mengirim ulang rincian terbaru.' });
 		}
 		redirect(303, '/pelanggan');
@@ -58,8 +59,10 @@ export const actions: Actions = {
 		const state = await tabletState(request.headers);
 		if (state.status !== 'ready') return fail(400, { confirmMessage: 'Tablet belum terhubung. Minta bantuan CS.' });
 		const identity = String(form.get('identity') ?? ''), whatsapp = identity === 'correct' ? String(form.get('whatsapp') ?? '') : '';
+		const fields = identity === 'fix' ? form.getAll('fix').map(String) : [];
 		if (identity === 'correct' && !whatsapp) return fail(400, { confirmMessage: 'Pilih jawaban untuk pertanyaan WhatsApp.' });
-		try { await answerCustomerConfirmation(authPool, state.token, state.userId, String(form.get('requestId') ?? ''), identity, whatsapp); }
+		if (identity === 'fix' && !fields.length) return fail(400, { confirmMessage: 'Pilih bagian data yang perlu diperbaiki.' });
+		try { await answerCustomerConfirmation(authPool, state.token, state.userId, String(form.get('requestId') ?? ''), identity, whatsapp, fields); }
 		catch { return fail(400, { confirmMessage: 'Jawaban belum dapat dipastikan. Data mungkin sudah berubah; minta CS mengirim ulang permintaan.' }); }
 		redirect(303, '/pelanggan');
 	}

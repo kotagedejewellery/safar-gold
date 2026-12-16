@@ -12,7 +12,13 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
 
 export type ConfirmationState = 'pending' | 'confirmed' | 'needs_fix' | 'stale' | 'changed';
-export type ConfirmationStatus = { state: ConfirmationState; whatsapp_consent: boolean | null; answered_at: string | null; requested_at: string } | null;
+export type ConfirmationStatus = { state: ConfirmationState; whatsapp_consent: boolean | null; answered_at: string | null; requested_at: string; fix_fields: string[] | null } | null;
+export const fixFields = ['name', 'phone', 'nik'] as const;
+
+// True while the customer has confirmed, on the tablet, the identity saved now (the 'confirmed' state below): the CS
+// owner's newest request was answered "correct" and the identity has not changed since. A signed agreement needs it.
+export const identityConfirmedSql = (s: string) => `EXISTS (SELECT 1 FROM (SELECT q.id FROM customer_confirmation_requests q WHERE q.ticket_id = ${s}.ticket_id AND q.created_by = ${s}.owner_id ORDER BY q.sequence DESC LIMIT 1) cr
+	JOIN customer_confirmation_answers ca ON ca.request_id = cr.id WHERE ca.identity_correct AND ca.confirmed_identity_version = ${s}.identity_version)`;
 
 export async function requestCustomerConfirmation(pool: Pool, actor: string, input: { id: string; ticketId: string; version: number }) {
 	const { id, ticketId, version } = input;
@@ -47,7 +53,7 @@ export async function customerConfirmationStatus(pool: Pool, actor: string, tick
 	if (!uuid.test(ticketId)) return null;
 	const result = await pool.query(`SELECT s.identity_version AS version, r.identity_version AS requested_version, r.wording_version,
 		to_char(r.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS requested_at,
-		a.identity_correct, a.whatsapp_consent, a.confirmed_identity_version,
+		a.identity_correct, a.whatsapp_consent, a.confirmed_identity_version, a.fix_fields,
 		to_char(a.answered_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS answered_at,
 		EXISTS (SELECT 1 FROM service_desk_assignments d JOIN customer_pairings p ON p.desk_assignment_id = d.id
 		  WHERE d.id = r.assignment_id AND ${placedToday('d')} AND p.device_hash = r.device_hash AND p.device_expires_at > now()) AS shown
@@ -61,13 +67,13 @@ export async function customerConfirmationStatus(pool: Pool, actor: string, tick
 	const state: ConfirmationState = row.identity_correct === true ? (row.confirmed_identity_version === row.version ? 'confirmed' : 'changed')
 		: row.identity_correct === false ? 'needs_fix'
 		: row.requested_version === row.version && row.wording_version === whatsappConsentWording.version && row.shown ? 'pending' : 'stale';
-	return { version: row.version, confirmation: { state, whatsapp_consent: row.whatsapp_consent ?? null, answered_at: row.answered_at ?? null, requested_at: row.requested_at } };
+	return { version: row.version, confirmation: { state, whatsapp_consent: row.whatsapp_consent ?? null, answered_at: row.answered_at ?? null, requested_at: row.requested_at, fix_fields: row.fix_fields ?? null } };
 }
 
 // SQL for the tablet view: the latest request at this desk and tablet, with the identity to check while
 // it is open and current. Only the CS owner's own requests count.
 export const confirmationViewSql = (deskAlias: string, pairingAlias: string, sessionAlias: string) => `(SELECT jsonb_build_object('id', r.id,
-	'answered', a.request_id IS NOT NULL, 'identity_correct', a.identity_correct, 'whatsapp_consent', a.whatsapp_consent, 'wording_version', r.wording_version,
+	'answered', a.request_id IS NOT NULL, 'identity_correct', a.identity_correct, 'whatsapp_consent', a.whatsapp_consent, 'fix_fields', a.fix_fields, 'wording_version', r.wording_version,
 	'current', r.identity_version = ${sessionAlias}.identity_version,
 	'answer_current', COALESCE(a.confirmed_identity_version, r.identity_version) = ${sessionAlias}.identity_version,
 	'name', ${sessionAlias}.customer_name, 'phone', ${sessionAlias}.customer_phone, 'nik', ${sessionAlias}.customer_nik)
@@ -75,23 +81,26 @@ export const confirmationViewSql = (deskAlias: string, pairingAlias: string, ses
 	LEFT JOIN customer_confirmation_answers a ON a.request_id = r.id
 	WHERE r.assignment_id = ${deskAlias}.id AND r.device_hash = ${pairingAlias}.device_hash AND r.created_by = ${sessionAlias}.owner_id)`;
 
-type RawConfirmation = { id: string; answered: boolean; identity_correct: boolean | null; whatsapp_consent: boolean | null; wording_version: string; current: boolean; answer_current: boolean; name: string | null; phone: string | null; nik: string | null } | null;
+type RawConfirmation = { id: string; answered: boolean; identity_correct: boolean | null; whatsapp_consent: boolean | null; fix_fields?: string[] | null; wording_version: string; current: boolean; answer_current: boolean; name: string | null; phone: string | null; nik: string | null } | null;
 export type TabletConfirmation = { id: string; status: 'open'; name: string; phone: string; nik_masked: string | null; wording: string }
-	| { id: string; status: 'answered'; identity_correct: boolean; whatsapp_consent: boolean | null } | null;
+	| { id: string; status: 'answered'; identity_correct: boolean; whatsapp_consent: boolean | null; fix_fields: string[] | null } | null;
 
 // What the tablet may show: identity only while the request is open and current (NIK masked), and
 // afterwards just the answer, so personal data does not stay on the desk screen. The answer goes as soon as the CS
 // saves a different identity or WhatsApp answer, so the tablet never claims a confirmation the data no longer has.
 export function tabletConfirmation(raw: RawConfirmation): TabletConfirmation {
 	if (!raw) return null;
-	if (raw.answered) return !raw.answer_current ? null : { id: raw.id, status: 'answered', identity_correct: raw.identity_correct === true, whatsapp_consent: raw.whatsapp_consent };
+	if (raw.answered) return !raw.answer_current ? null : { id: raw.id, status: 'answered', identity_correct: raw.identity_correct === true, whatsapp_consent: raw.whatsapp_consent, fix_fields: raw.fix_fields ?? null };
 	if (!raw.current || raw.wording_version !== whatsappConsentWording.version || !raw.name || !raw.phone) return null;
 	return { id: raw.id, status: 'open', name: raw.name, phone: raw.phone, nik_masked: raw.nik ? maskNik(raw.nik) : null, wording: whatsappConsentWording.text };
 }
 
-export async function answerCustomerConfirmation(pool: Pool, token: string, tabletUserId: string, requestId: string, identity: string, whatsapp: string) {
+// "Perlu diperbaiki" names at least one wrong field (name, phone, NIK), so the CS knows what to correct.
+export async function answerCustomerConfirmation(pool: Pool, token: string, tabletUserId: string, requestId: string, identity: string, whatsapp: string, fieldsInput: string[] = []) {
 	if (!/^[A-Za-z0-9_-]{43}$/.test(token) || !uuid.test(requestId) || !['correct', 'fix'].includes(identity) || (identity === 'correct' ? !['yes', 'no'].includes(whatsapp) : whatsapp !== '')) throw new Error('Request unavailable');
 	const correct = identity === 'correct', consent = correct ? whatsapp === 'yes' : null;
+	const fields = fixFields.filter((field) => fieldsInput.includes(field));
+	if (correct ? fieldsInput.length > 0 : fields.length === 0 || fields.length !== fieldsInput.length) throw new Error('Fields required');
 	const client = await pool.connect();
 	try {
 		await client.query('BEGIN');
@@ -99,10 +108,10 @@ export async function answerCustomerConfirmation(pool: Pool, token: string, tabl
 			WHERE r.id = $1 AND s.cancelled_at IS NULL AND s.completed_at IS NULL FOR UPDATE OF s`, [requestId]);
 		if (!session.rowCount) throw new Error('Request unavailable');
 		const { ticket_id: ticketId, identity_version: version } = session.rows[0];
-		const answered = await client.query('SELECT identity_correct, whatsapp_consent FROM customer_confirmation_answers WHERE request_id = $1', [requestId]);
+		const answered = await client.query('SELECT identity_correct, whatsapp_consent, fix_fields FROM customer_confirmation_answers WHERE request_id = $1', [requestId]);
 		if (answered.rowCount) {
 			// A repeated submission of the same answer is accepted once more; a different one is refused.
-			if (answered.rows[0].identity_correct !== correct || answered.rows[0].whatsapp_consent !== consent) throw new Error('Already answered');
+			if (answered.rows[0].identity_correct !== correct || answered.rows[0].whatsapp_consent !== consent || (answered.rows[0].fix_fields ?? []).join() !== fields.join()) throw new Error('Already answered');
 			await client.query('COMMIT'); return;
 		}
 		const current = await client.query(`SELECT r.id FROM customer_confirmation_requests r
@@ -124,8 +133,8 @@ export async function answerCustomerConfirmation(pool: Pool, token: string, tabl
 			await client.query(`INSERT INTO whatsapp_consent_events (ticket_id, consent, recorded_by, wording_version, request_id) VALUES ($1, $2, $3, $4, $5)`,
 				[ticketId, consent, tabletUserId, whatsappConsentWording.version, requestId]);
 		}
-		await client.query(`INSERT INTO customer_confirmation_answers (request_id, identity_correct, whatsapp_consent, confirmed_identity_version, answered_by)
-			VALUES ($1, $2, $3, $4, $5)`, [requestId, correct, consent, confirmedVersion, tabletUserId]);
+		await client.query(`INSERT INTO customer_confirmation_answers (request_id, identity_correct, whatsapp_consent, confirmed_identity_version, answered_by, fix_fields)
+			VALUES ($1, $2, $3, $4, $5, $6)`, [requestId, correct, consent, confirmedVersion, tabletUserId, correct ? null : fields]);
 		await client.query('COMMIT');
 	} catch (error) { await client.query('ROLLBACK'); throw error; }
 	finally { client.release(); }

@@ -118,8 +118,8 @@ describe.skipIf(!local)('customer profile queries', () => {
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text, number int, service_date date) ON COMMIT DROP');
 			await client.query(`CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, started_at timestamptz, customer_name text, customer_phone text, customer_nik text,
 				transaction_intent text, whatsapp_consent bool, whatsapp_consent_at timestamptz, cancelled_at timestamptz, completed_at timestamptz, discovery_source text, gold_ownership text,
-				payout_bank text, payout_account_number text, payout_account_name text) ON COMMIT DROP`);
-			await client.query('CREATE TEMP TABLE service_items (id uuid, ticket_id uuid) ON COMMIT DROP');
+				payout_bank text, payout_account_number text, payout_account_name text, completed_by text, cancel_reason text) ON COMMIT DROP`);
+			await client.query('CREATE TEMP TABLE service_items (id uuid, ticket_id uuid, description text, created_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE transaction_versions (ticket_id uuid, version int, total_rupiah bigint) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE payment_requests (id uuid, ticket_id uuid, invoice_number text, direction text, total_rupiah bigint, submitted_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE payment_events (request_id uuid, sequence int, action text) ON COMMIT DROP');
@@ -136,7 +136,9 @@ describe.skipIf(!local)('customer profile queries', () => {
 				($3, 'cs-a', now() - interval '2 day', 'Wati S.', '081255550000', NULL, 'customer_buys', false, now(), NULL, now(), NULL, 'Milik pribadi', NULL, NULL, NULL),
 				($4, 'cs-a', now() - interval '1 day', 'Wati S.', '081255550000', NULL, NULL, NULL, NULL, now(), NULL, NULL, NULL, NULL, NULL, NULL),
 				($5, 'cs-b', now(), 'Wati', '081255550000', '3401000000000001', 'customer_buys', true, now(), NULL, NULL, NULL, NULL, 'BRI', '999988887777', 'Wati')`, t);
-			await client.query('INSERT INTO service_items SELECT gen_random_uuid(), $1 FROM generate_series(1, 2)', [t[0]]);
+			await client.query("UPDATE service_sessions SET completed_by = 'cs-a' WHERE completed_at IS NOT NULL");
+			await client.query("UPDATE service_sessions SET cancel_reason = 'Pelanggan batal datang' WHERE ticket_id = $1", [t[3]]);
+			await client.query("INSERT INTO service_items SELECT gen_random_uuid(), $1, 'Cincin ' || n, now() + n * interval '1 second' FROM generate_series(1, 2) AS n", [t[0]]);
 			await client.query('INSERT INTO transaction_versions VALUES ($1, 1, 900000), ($1, 2, 1000000), ($2, 1, 500000), ($3, 1, 700000), ($4, 1, 99)', [t[0], t[1], t[2], t[4]]);
 			const r = Array.from({ length: 4 }, () => randomUUID());
 			await client.query(`INSERT INTO payment_requests VALUES ($1, $5, 'BB-20261210-001', 'pay', 1000000, now()), ($2, $6, 'J-20261211-001', 'receive', 500000, now()),
@@ -147,11 +149,18 @@ describe.skipIf(!local)('customer profile queries', () => {
 			const detail = (await customerDetail(pool, 'cs-a', t[1]))!;
 			expect(detail.visits.map((visit) => visit.ticket_id)).toEqual([t[3], t[2], t[1], t[0]]);
 			expect(detail).toMatchObject({ name: 'Wati S.', nik_masked: '3401 •••• •••• 0001', whatsapp_consent: false,
-				intake: { discovery_source: 'Instagram', gold_ownership: 'Milik pribadi' }, payout: { bank: 'BCA', account_name: 'Wati', account_masked: '•••• 7890' } });
+				intake: { discovery_source: 'Instagram', gold_ownership: 'Warisan' }, payout: { bank: 'BCA', account_name: 'Wati', account_masked: '•••• 7890' } });
 			// Only confirmed payments count: t1's confirmation was cancelled, t4 belongs to another CS.
 			expect(detail.summary).toMatchObject({ visits: 4, completed: 2, cancelled: 1, paid_buys_rupiah: '700000', paid_sells_rupiah: '1000000' });
 			expect(detail.visits.map((visit) => [visit.status, visit.item_count, visit.total_rupiah, visit.payment?.paid ?? null])).toEqual([
 				['cancelled', 0, null, null], ['completed', 0, '700000', true], ['open', 0, '500000', false], ['completed', 2, '1000000', true]]);
+			// t2's ownership answer belongs to a buying visit, where the question is not asked, so t0's selling answer is shown.
+			// Finished visits carry what the CS reads in place: items, who completed it or why it stopped, documents when paid.
+			expect(detail.visits[3]).toMatchObject({ items: ['Cincin 1', 'Cincin 2'], completed_by: 'CS A', cancel_reason: null, documents: { payment_id: r[0], agreement_id: null } });
+			expect(detail.visits[3].completed_at).toBeTruthy();
+			expect(detail.visits[0]).toMatchObject({ items: [], completed_at: null, cancel_reason: 'Pelanggan batal datang', documents: { payment_id: null } });
+			expect(detail.visits[0].cancelled_at).toBeTruthy();
+			expect(detail.visits[2].documents.payment_id).toBeNull();
 			expect(detail.whatsapp_history.map((entry) => [entry.consent, entry.recorded_by, entry.ticket?.number])).toEqual([[false, 'CS A', 3], [true, 'CS A', 1]]);
 			const text = JSON.stringify(detail);
 			for (const secret of ['3401000000000001', '1234567890', '999988887777', 'BRI']) expect(text).not.toContain(secret);
@@ -245,6 +254,13 @@ describe.skipIf(!local)('customer profile queries', () => {
 			await expect(erase(admin.cookie, tickets[0], 'Permintaan pelanggan')).rejects.toMatchObject({ status: 403 });
 			await expect(erase(cs.cookie, tickets[0], 'ab')).rejects.toMatchObject({ status: 400 });
 			await expect(erase(cs.cookie, tickets[2], 'Permintaan pelanggan')).rejects.toMatchObject({ status: 404 });
+			// A running session still needs the identity for its agreement and payment: nothing is erased or logged.
+			await expect(erase(cs.cookie, tickets[0], 'Permintaan pelanggan')).rejects.toMatchObject({ status: 409 });
+			expect((await authPool.query('SELECT count(*)::int AS n FROM service_sessions WHERE ticket_id = ANY($1::uuid[]) AND customer_nik IS NOT NULL', [tickets])).rows[0].n).toBe(3);
+			expect((await authPool.query('SELECT count(*)::int AS n FROM identity_erasure_events WHERE erased_by = $1', [cs.id])).rows[0].n).toBe(0);
+			await authPool.query('UPDATE service_sessions SET completed_at = now(), completed_by = $2 WHERE ticket_id = $1', [tickets[0], cs.id]);
+			await expect(erase(cs.cookie, tickets[0], 'Permintaan pelanggan')).rejects.toMatchObject({ status: 409 });
+			await authPool.query("UPDATE service_sessions SET cancelled_at = now(), cancelled_by = $2, cancel_reason = 'Uji' WHERE ticket_id = $1", [tickets[1], cs.id]);
 			expect(await (await erase(cs.cookie, tickets[0], 'Permintaan pelanggan')).json()).toEqual({ erased: 2 });
 			const after = await authPool.query('SELECT ticket_id, customer_name, customer_phone, customer_nik, whatsapp_consent FROM service_sessions WHERE ticket_id = ANY($1::uuid[]) ORDER BY ticket_id', [tickets]);
 			for (const row of after.rows) {

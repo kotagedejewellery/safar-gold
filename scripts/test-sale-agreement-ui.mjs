@@ -56,6 +56,19 @@ function graphql(query, variables = {}) {
 	if (body.errors) throw new Error(`GraphQL failed: ${JSON.stringify(body.errors)}`);
 	return body.data;
 }
+// The agreement needs the identity the customer confirmed on the tablet: the CS saves a name and phone number and
+// asks for the confirmation; the customer answers "Data saya sudah benar" and the WhatsApp question.
+function confirmIdentity(ticket) {
+	const post = (path, body) => { const output = cs('eval', `fetch(${JSON.stringify(path)}, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(${JSON.stringify(body)}) }).then(async (r) => JSON.stringify({ status: r.status, body: await r.json() }))`); const first = JSON.parse(output.trim()), result = typeof first === 'string' ? JSON.parse(first) : first; if (result.status !== 200) throw new Error(`${path} answered ${result.status}: ${JSON.stringify(result.body)}`); return result.body; };
+	const current = JSON.parse(JSON.parse(cs('eval', `fetch('/api/customer-identity?ticketId=${ticket}').then((r) => r.json()).then((r) => JSON.stringify(r))`).trim()));
+	const saved = post(`/api/customer-identity?ticketId=${ticket}`, { name: 'Pelanggan Uji', phone: '0812 0000 3131', nik: '', version: current.version });
+	post(`/api/customer-identity/confirmation?ticketId=${ticket}`, { id: randomUUID(), version: saved.version });
+	tablet('wait', '--text', 'Periksa data Anda');
+	tablet('click', ref(tablet('snapshot', '-i'), 'radio "Data saya sudah benar"'));
+	tablet('click', ref(tablet('snapshot', '-i'), 'radio "Tidak bersedia"'));
+	tablet('click', ref(tablet('snapshot', '-i'), 'button "Kirim jawaban"'));
+	tablet('wait', '--text', 'Data Anda sudah dikonfirmasi');
+}
 // Clicks a button by its text inside the admin section of one kind of text.
 const inSection = (kind, text) => admin('eval', `(() => { const tool = document.querySelector('#consent-draft-${kind}').closest('.dashboard-tool'); const button = [...tool.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)} && !b.disabled); if (!button) throw new Error('Button not found: ${text}'); button.click(); return true; })()`);
 function publish(kind, body) {
@@ -140,9 +153,17 @@ try {
 	// The payout account is set before sending, so the request carries it and the tablet shows it masked.
 	await pool.query("UPDATE service_sessions SET payout_bank = 'BCA', payout_account_number = '1234567890', payout_account_name = 'Pelanggan Uji' WHERE ticket_id = $1", [ticketId]);
 
-	// CS: reads the akad, cannot submit to Finance yet, sends the version to the tablet.
+	// CS: reads the akad, cannot submit to Finance yet, and cannot send before the customer confirmed the identity
+	// and a payment method is chosen; then sends the version to the tablet, paid by transfer.
 	cs('open', new URL(`/admin/antrean?sesi=${ticketId}`, origin).href);
 	openDraft();
+	const sendDisabled = () => read(cs, '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.startsWith("Kirim ke tablet"))?.disabled');
+	if (!sendDisabled() || !csAgreement().includes('Minta pelanggan mengonfirmasi datanya di tablet')) throw new Error('Sending offered before the identity was confirmed');
+	confirmIdentity(ticketId);
+	openDraft();
+	if (!sendDisabled() || !csAgreement().includes('Pilih cara pembayaran terlebih dahulu.')) throw new Error('Sending offered before a payment method was chosen');
+	cs('click', '.agreement input[value="transfer"]');
+	cs('wait', '--fn', '![...document.querySelectorAll(".agreement button")].find((b) => b.textContent.startsWith("Kirim ke tablet")).disabled');
 	let panel = csAgreement();
 	if (!panel.includes(`Akad ${marker}`) || !panel.includes(`Pernyataan ${marker}`)) throw new Error(`CS does not see the texts to read: ${panel}`);
 	if (!read(cs, 'document.querySelector(".payment button.submit")?.disabled')) throw new Error('Finance submission offered before the customer signed');
@@ -154,10 +175,20 @@ try {
 	// Tablet: lines, total, akad and declaration; agreeing needs the tick and a signature. The customer declines first.
 	tablet('wait', '--text', 'Persetujuan transaksi');
 	let text = tabletText();
-	for (const expected of ['Anda menjual barang berikut kepada Safar.', 'Cincin uji akad', 'Total yang Safar bayarkan kepada Anda', 'Rp 3.125.000', 'Dibayarkan ke rekening', 'BCA •••• 7890', 'atas nama Pelanggan Uji', `Akad ${marker}`, `Pernyataan ${marker}`]) if (!text.includes(expected)) throw new Error(`Tablet misses "${expected}": ${text}`);
+	for (const expected of ['Anda menjual barang berikut kepada Safar.', 'Cincin uji akad', 'Total yang Safar bayarkan kepada Anda', 'Rp 3.125.000', 'Dibayarkan ke rekening', 'BCA •••• 7890', 'atas nama Pelanggan Uji', 'Cara pembayaran', 'Transfer ke rekening Anda', `Akad ${marker}`, `Pernyataan ${marker}`]) if (!text.includes(expected)) throw new Error(`Tablet misses "${expected}": ${text}`);
 	if (text.includes('1234567890')) throw new Error('The tablet shows the full account number');
 	if (!read(tablet, '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Setuju dan tanda tangani").disabled')) throw new Error('Agree enabled before signing');
-	tablet('click', 'button[value="decline"]');
+	// Declining asks once more; "Kembali" keeps the agreement open.
+	if (read(tablet, 'Boolean(document.querySelector(\'.agreement button[value="decline"]\'))')) throw new Error('Decline sent without a second confirmation');
+	const notAgree = '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Tidak setuju").click()';
+	tablet('eval', notAgree);
+	tablet('wait', '--text', 'Yakin tidak setuju?');
+	tablet('eval', '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Kembali").click()');
+	tablet('wait', '--fn', '!document.querySelector(".confirm-decline")');
+	tablet('eval', notAgree);
+	tablet('wait', '.agreement button[value="decline"]');
+	if (shots) tablet('screenshot', join(shots, 'tablet-agreement-decline-confirm-1280.png'));
+	tablet('click', '.agreement button[value="decline"]');
 	tablet('wait', '--text', 'Tidak disetujui');
 	cs('wait', '--text', 'Pelanggan tidak setuju');
 
@@ -188,7 +219,10 @@ try {
 	const tabletStep = () => read(tablet, 'document.querySelector(".stages [aria-current=step] .stage-name")?.firstChild?.textContent ?? ""');
 	tablet('wait', '--fn', 'document.querySelector(".stages [aria-current=step] .stage-name")?.firstChild?.textContent === "Persetujuan"');
 	if (read(tablet, 'document.querySelectorAll(".stages li").length') !== 6) throw new Error('The tablet stepper does not show six steps');
-	if (!tabletText().includes('Persetujuan Anda sudah tercatat.')) throw new Error(`Agreement sentence missing on the tablet (step ${tabletStep()})`);
+	// The sentence and the payment progress say who pays whom, how much and how.
+	tablet('wait', '--text', 'Safar sedang memproses pembayaran Rp 3.125.000 kepada Anda.');
+	text = tabletText();
+	for (const expected of ['Pembayaran Rp 3.125.000', 'Transfer ke rekening Anda', 'Safar sedang memproses pembayaran kepada Anda']) if (!text.includes(expected)) throw new Error(`Payment progress misses "${expected}" (step ${tabletStep()}): ${text}`);
 	if (shots) tablet('screenshot', join(shots, 'tablet-stage-agreement-1280.png'));
 	tablet('set', 'viewport', '390', '844');
 	tablet('wait', '400');
@@ -206,6 +240,7 @@ try {
 	panel = csAgreement();
 	if (!panel.includes('pernyataan asal barang dicentang')) throw new Error(`Declaration not reported to CS: ${panel}`);
 	if (!panel.includes('Rekening yang disetujui: BCA 1234567890 a.n. Pelanggan Uji')) throw new Error(`Agreed account not shown to CS: ${panel}`);
+	if (!panel.includes('Cara pembayaran yang disetujui')) throw new Error(`Agreed payment method not shown to CS: ${panel}`);
 	if (panel.includes('tunggu pelanggan menandatangani')) throw new Error('The waiting message stays after the customer signed');
 	if (!read(cs, 'Boolean(document.querySelector(".agreement svg path")?.getAttribute("d")?.length > 10)')) throw new Error('Signature not shown to CS');
 	if (read(cs, 'document.querySelector(".payment button.submit")?.disabled')) throw new Error('Finance submission still blocked after signing');

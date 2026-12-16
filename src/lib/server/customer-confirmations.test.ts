@@ -85,7 +85,7 @@ describe.skipIf(!local)('customer confirmation on the desk tablet', () => {
 			await expect(saveIdentity(leadingZero)).rejects.toMatchObject({ status: 400 });
 			expect((await customerConfirmationStatus(authPool, owner, tickets[0]))).toMatchObject({ version: 4, confirmation: { state: 'confirmed', whatsapp_consent: true } });
 			const answered = await customerView(authPool, token);
-			expect(answered.customer_confirmation).toEqual({ id: requests[0], status: 'answered', identity_correct: true, whatsapp_consent: true });
+			expect(answered.customer_confirmation).toEqual({ id: requests[0], status: 'answered', identity_correct: true, whatsapp_consent: true, fix_fields: null });
 			expect(JSON.stringify(answered)).not.toContain('Pelanggan Uji');
 
 			// Changing the identity afterwards voids the confirmation.
@@ -100,12 +100,18 @@ describe.skipIf(!local)('customer confirmation on the desk tablet', () => {
 			expect((await customerView(authPool, token)).customer_confirmation).toBeNull();
 			await expect(answerCustomerConfirmation(authPool, token, tablet, requests[1], 'correct', 'no')).rejects.toThrow('Request unavailable');
 
-			// "Perlu diperbaiki" records no WhatsApp answer and leaves the session unchanged.
+			// "Perlu diperbaiki" names the wrong fields, records no WhatsApp answer and leaves the session unchanged.
 			await requestCustomerConfirmation(authPool, owner, { id: requests[2], ticketId: tickets[0], version: 6 });
-			await answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '');
-			expect((await customerConfirmationStatus(authPool, owner, tickets[0]))).toMatchObject({ version: 6, confirmation: { state: 'needs_fix', whatsapp_consent: null } });
+			await expect(answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '')).rejects.toThrow('Fields required');
+			await expect(answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '', ['alamat'])).rejects.toThrow('Fields required');
+			await expect(answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '', ['nik', 'nik'])).rejects.toThrow('Fields required');
+			await expect(answerCustomerConfirmation(authPool, token, tablet, requests[2], 'correct', 'yes', ['nik'])).rejects.toThrow('Fields required');
+			await answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '', ['nik', 'name']);
+			await answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '', ['name', 'nik']);
+			await expect(answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '', ['phone'])).rejects.toThrow('Already answered');
+			expect((await customerConfirmationStatus(authPool, owner, tickets[0]))).toMatchObject({ version: 6, confirmation: { state: 'needs_fix', whatsapp_consent: null, fix_fields: ['name', 'nik'] } });
 			expect((await authPool.query('SELECT count(*)::int AS n FROM whatsapp_consent_events WHERE ticket_id = $1', [tickets[0]])).rows[0].n).toBe(1);
-			expect((await customerView(authPool, token)).customer_confirmation).toEqual({ id: requests[2], status: 'answered', identity_correct: false, whatsapp_consent: null });
+			expect((await customerView(authPool, token)).customer_confirmation).toEqual({ id: requests[2], status: 'answered', identity_correct: false, whatsapp_consent: null, fix_fields: ['name', 'nik'] });
 			// Once the CS saves the corrected data, the "perlu diperbaiki" answer leaves the tablet too.
 			await authPool.query("UPDATE service_sessions SET customer_name = 'Pelanggan Uji Benar', identity_version = identity_version + 1 WHERE ticket_id = $1", [tickets[0]]);
 			expect((await customerView(authPool, token)).customer_confirmation).toBeNull();

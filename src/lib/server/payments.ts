@@ -13,6 +13,9 @@ const jakartaDate = `(now() AT TIME ZONE 'Asia/Jakarta')::date`;
 export const requestSql =`SELECT r.id, r.ticket_id, r.invoice_number, r.direction, r.total_rupiah::text AS total_rupiah, r.submitted_at, r.submitted_at::text AS submitted_at_text,
 	t.lane, t.number, t.service_date::text AS service_date, v.id AS version_id, v.version, su.name AS submitter_name, ou.name AS owner_name,
 	s.completed_at::text AS completed_at, s.customer_name, s.payout_bank, s.payout_account_number, s.payout_account_name, s.payout_version,
+	-- How the customer agreed to pay or be paid, on the newest signed agreement for this version (null for older agreements).
+	(SELECT a.payment_method FROM sale_agreement_requests a JOIN sale_agreement_decisions ad ON ad.request_id = a.id AND ad.decision = 'agree'
+		WHERE a.version_id = r.version_id ORDER BY a.sequence DESC LIMIT 1) AS agreed_method,
 	le.action AS last_action, le.method, le.reference, le.note, le.reason, le.created_at AS last_event_at, le.created_at::text AS last_event_at_text, le.actor_name,
 	CASE WHEN le.action = 'confirmed' THEN 'paid'
 		WHEN EXISTS (SELECT 1 FROM payment_requests n WHERE n.ticket_id = r.ticket_id AND (n.submitted_at, n.id) > (r.submitted_at, r.id)) THEN 'replaced'
@@ -33,7 +36,7 @@ function present(row: Row, viewer: PaymentViewer) {
 	return {
 		id: row.id, ticket_id: row.ticket_id, invoice_number: row.invoice_number, direction: row.direction, total_rupiah: row.total_rupiah,
 		submitted_at: row.submitted_at_text, lane: row.lane, number: row.number, service_date: row.service_date, version: row.version,
-		submitter_name: row.submitter_name, owner_name: row.owner_name, status: row.status, completed_at: row.completed_at,
+		submitter_name: row.submitter_name, owner_name: row.owner_name, status: row.status, completed_at: row.completed_at, agreed_method: row.agreed_method ?? null,
 		customer_name: finance ? row.customer_name : null,
 		payout_bank: finance && row.direction === 'pay' ? row.payout_bank : null,
 		payout_account_number: finance && row.direction === 'pay' ? row.payout_account_number : null,
@@ -174,7 +177,7 @@ async function addEvent(client: PoolClient, values: { id: string; requestId: str
 		[values.id, values.requestId, values.action, values.method ?? null, values.reference ?? null, values.note ?? null, values.reason ?? null, values.actorId]);
 }
 
-// Finance confirms the whole amount as cash or transfer. A transfer needs a reference or a note; a transfer to the
+// Finance confirms the whole amount as cash or transfer, the method the customer agreed to. A transfer needs a reference or a note; a transfer to the
 // customer needs the bank account Finance saw (expectedPayoutVersion), so a changed account is not confirmed blindly.
 export async function confirmPayment(pool: Pool, requestId: string, actorId: string, id: string, input: { method: string; reference?: string | null; note?: string | null; expectedPayoutVersion?: number | null }) {
 	const reference = clean(input.reference, 100), note = clean(input.note, 500);
@@ -187,6 +190,8 @@ export async function confirmPayment(pool: Pool, requestId: string, actorId: str
 		if (await replay(client, id, requestId, 'confirmed', (row) => row.method === input.method && row.reference === (input.method === 'cash' ? null : reference) && row.note === note)) { await client.query('COMMIT'); return { status: 'confirmed' }; }
 		if (request.status !== 'pending') { await client.query('COMMIT'); return { status: request.status }; }
 		if (await dayClosed(client, null)) { await client.query('COMMIT'); return { status: 'day_closed' }; }
+		// The customer signed for one method; Finance records the money the same way.
+		if (request.agreed_method && request.agreed_method !== input.method) { await client.query('COMMIT'); return { status: 'method_mismatch' }; }
 		if (request.direction === 'pay' && input.method === 'transfer') {
 			if (!request.payout_account_number) { await client.query('COMMIT'); return { status: 'account_missing' }; }
 			if (input.expectedPayoutVersion !== request.payout_version) { await client.query('COMMIT'); return { status: 'account_changed' }; }

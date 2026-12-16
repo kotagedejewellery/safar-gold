@@ -54,7 +54,17 @@ try {
 	runCs('click', ref(runCs('snapshot', '-i'), 'button "Simpan perubahan"')); runCs('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan: profil pelanggan')`);
 	runTb('wait', '--fn', '!document.querySelector(".answers")', '--timeout', '15000');
 	check(!parse(runTb('eval', 'JSON.stringify(document.querySelector("section").textContent)')).includes('sudah dikonfirmasi'), 'tablet drops the confirmation after the CS changes the data');
-	console.log('Customer confirmation UI passed: request needs a saved identity, tablet shows it with a masked NIK, confirmation and WhatsApp answer, identity cleared from the tablet, CS form updated, answer dropped from the tablet after the CS changes the data, 390px layout.');
+	// The CS asks again; the customer says the name and NIK need fixing, which the tablet requires before sending and the CS reads back.
+	snap = runCs('snapshot', '-i'); runCs('click', ref(snap, 'button "Minta konfirmasi di tablet"')); runCs('wait', '--text', 'Menunggu jawaban pelanggan di tablet.');
+	runTb('wait', '--text', 'Periksa data Anda');
+	runTb('click', ref(runTb('snapshot', '-i'), 'radio "Perlu diperbaiki"'));
+	snap = runTb('snapshot', '-i'); check(snap.includes('checkbox "Nama"') && snap.includes('checkbox "Nomor HP"') && snap.includes('checkbox "NIK"'), 'tablet offers the parts of the data to fix');
+	check(snap.split('\n').some((x) => x.includes('button "Kirim jawaban"') && x.includes('disabled')) || parse(runTb('eval', 'JSON.stringify(document.querySelector("section").textContent)')).includes('Pilih bagian data'), 'sending needs a chosen part');
+	runTb('click', ref(snap, 'checkbox "Nama"')); runTb('click', ref(runTb('snapshot', '-i'), 'checkbox "NIK"'));
+	runTb('click', ref(runTb('snapshot', '-i'), 'button "Kirim jawaban"'));
+	runCs('wait', '--text', 'Pelanggan meminta perbaikan nama, NIK.');
+	check(true, 'CS reads which parts the customer wants fixed');
+	console.log('Customer confirmation UI passed: request needs a saved identity, tablet shows it with a masked NIK, confirmation and WhatsApp answer, identity cleared from the tablet, CS form updated, answer dropped from the tablet after the CS changes the data, the customer named the parts to fix (nama, NIK) and the CS read them, 390px layout.');
 } finally {
 	try { if (id) gql('mutation($t: ID!, $r: String!) { cancelServiceSession(ticketId: $t, reason: $r) { cancelled_at } }', { t: id, r: 'Uji konfirmasi tablet' }); } catch (e) { console.log('cancel', e.message.slice(0, 200)); }
 	try { gql('mutation($d: ID) { selectMyDesk(deskId: $d) { desk { label } } }', { d: original }); } catch (e) { console.log('restore', e.message.slice(0, 200)); }

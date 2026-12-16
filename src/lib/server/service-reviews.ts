@@ -18,14 +18,14 @@ const onTablet = 'p.device_hash = $1 AND p.device_expires_at > now()';
 export async function serviceReviewPrompt(pool: Pool, token: string) {
 	if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
 	const result = await pool.query(
-		`SELECT s.ticket_id, t.lane, t.number, u.name AS cs_name, (r.ticket_id IS NOT NULL) AS reviewed
+		`SELECT s.ticket_id, t.lane, t.number, u.name AS cs_name, (r.ticket_id IS NOT NULL) AS reviewed, s.whatsapp_consent IS TRUE AS whatsapp
 		 FROM ${completedAtTablet} JOIN queue_tickets t ON t.id = s.ticket_id JOIN "user" u ON u.id = s.completed_by
 		 LEFT JOIN service_reviews r ON r.ticket_id = s.ticket_id
 		 WHERE ${onTablet} AND ((r.ticket_id IS NULL AND s.completed_at > now() - make_interval(mins => $2))
 		   OR (r.rating IS NOT NULL AND r.created_at > now() - make_interval(mins => $3)))
 		 ORDER BY s.completed_at DESC LIMIT 1`, [digest(token), reviewMinutes, thanksMinutes]
 	);
-	return result.rows[0] ? { review: result.rows[0] as { ticket_id: string; lane: string; number: number; cs_name: string; reviewed: boolean } } : null;
+	return result.rows[0] ? { review: result.rows[0] as { ticket_id: string; lane: string; number: number; cs_name: string; reviewed: boolean; whatsapp: boolean } } : null;
 }
 
 // The customer rates the completed service once from the tablet it was served at, or skips. A comment needs a score.

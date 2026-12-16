@@ -17,7 +17,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Minta pelanggan memeriksa identitas dan menjawab izin WhatsApp di tablet; lihat hasilnya | Tidak | CS pemilik sesi, setelah identitas disimpan dan sesi tampil di tablet meja | Tidak | Tidak | Tablet yang terpasang: nama, nomor HP dan NIK tersamar selama permintaan terbuka dan masih sesuai data tersimpan | Tidak |
 | Rekening pelanggan untuk pembayaran (bank, nomor, nama pemilik) | Tidak | CS pemilik sesi | Ya, hanya pada pengajuan pembayaran kepada pelanggan (halaman Pembayaran) | Tidak | Tidak | Tidak |
 | Rincian transaksi: nominal manual per barang disimpan sebagai versi, dengan riwayat versi | Sesi sendiri | Sesi sendiri | Versi yang diajukan, di halaman Pembayaran | Tidak | Tidak | Tidak |
-| Kirim rincian versi terbaru beserta akad (dan pernyataan asal barang bila pelanggan menjual) ke tablet untuk disetujui dan ditandatangani; lihat jawaban dan tanda tangannya | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
+| Kirim rincian versi terbaru beserta akad (dan pernyataan asal barang bila pelanggan menjual) dan cara pembayaran (tunai/transfer) ke tablet untuk disetujui dan ditandatangani, hanya setelah pelanggan mengonfirmasi identitas terkini di tablet; lihat jawaban dan tanda tangannya | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
 | Setujui atau tolak rincian transaksi, centang pernyataan asal barang, dan bubuhkan tanda tangan | Tidak | Tidak | Tidak | Tidak | Tablet yang terpasang, hanya permintaan terbaru sesi untuk versi yang masih berlaku | Tidak |
 | Ajukan rincian versi terbaru ke Finance (membuat invoice internal J-/BB-YYYYMMDD-NNN), hanya setelah pelanggan menyetujui dan menandatangani versi itu | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
 | Buka PDF persetujuan transaksi bertanda tangan, PDF invoice pelanggan dan berita acara serah terima (invoice dan berita acara hanya setelah dikonfirmasi Finance) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
@@ -25,7 +25,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Buka PDF melalui tautan WhatsApp `/dokumen/<token>` tanpa masuk, selama tautan berlaku (24 jam) dan dokumennya masih ada | Pemegang tautan | Pemegang tautan | Pemegang tautan | Pemegang tautan | Pemegang tautan | Pemegang tautan |
 | Beri penilaian pelayanan (nilai 1–5, komentar opsional, atau lewati) setelah CS menyelesaikan pelayanan, dari tablet meja yang melayani, satu kali dalam 15 menit | Tidak | Tidak | Tidak | Tidak | Ya, di tablet meja | Tidak |
 | Lihat rekap dan komentar penilaian CS (halaman Penilaian CS) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
-| Konfirmasi pembayaran (tunai, atau transfer dengan referensi/keterangan) dan batalkan konfirmasi dengan alasan | Tidak | Tidak | Ya | Tidak | Tidak | Tidak |
+| Konfirmasi pembayaran (tunai, atau transfer dengan referensi/keterangan; hanya dengan cara yang disetujui pelanggan bila persetujuan mencatatnya) dan batalkan konfirmasi dengan alasan | Tidak | Tidak | Ya | Tidak | Tidak | Tidak |
 | Lihat daftar, ringkasan dan invoice internal pembayaran; cari menurut nomor invoice atau antrean | Hanya-baca, tanpa nama dan rekening pelanggan | Status pembayaran sesi sendiri | Ya, dengan nama pelanggan; rekening hanya untuk pembayaran kepada pelanggan | Tidak | Tidak | Tidak |
 | Selesaikan pelayanan yang sudah dibayar (sesi menjadi hanya-baca, meja dilepas, konfirmasi tidak dapat dibatalkan lagi) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
 | Tutup kas harian (rekap tetap, tidak dapat dibuka kembali; setelahnya konfirmasi pada tanggal itu tidak dapat dicatat atau dibatalkan) | Tidak | Tidak | Ya | Tidak | Tidak | Tidak |
@@ -33,7 +33,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Lihat Ringkasan harian: omzet penjualan, buyback, gramasi, rata-rata per gram, selisih tunai, pelayanan, per CS dan tren 30 hari (tanpa data pelanggan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Isi dan ubah GP per transaksi yang sudah dibayar, serta melihat GP, margin dan riwayatnya (Ringkasan harian) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Batalkan pelayanan dengan alasan (sesi menjadi hanya-baca, meja dilepas) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
-| Hapus identitas pelanggan atas permintaan | Tidak | Sesi milik CS sendiri; dengan alasan, diaudit tanpa data pribadi | Tidak | Tidak | Tidak | Tidak |
+| Hapus identitas pelanggan atas permintaan | Tidak | Sesi milik CS sendiri; dengan alasan, diaudit tanpa data pribadi; ditolak selama ada sesi pelanggan itu yang masih berjalan | Tidak | Tidak | Tidak | Tidak |
 | Unggah dan lihat foto barang | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
 | Pilih meja kerja (satu CS per meja; pindah meja mengosongkan tablet meja lama) | Ya | Ya | Tidak | Tidak | Tidak | Tidak |
 | Ubah nama meja, lepas atau pasang akun tablet pada meja | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |

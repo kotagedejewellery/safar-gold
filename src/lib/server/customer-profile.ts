@@ -177,10 +177,15 @@ export async function customerDetail(pool: Pool, ownerId: string, ticketId: stri
 	const extra = await pool.query(
 		`SELECT s.ticket_id, s.discovery_source, s.gold_ownership, s.payout_bank, s.payout_account_number, s.payout_account_name,
 			s.completed_at IS NOT NULL AS completed, (SELECT count(*)::int FROM service_items i WHERE i.ticket_id = s.ticket_id) AS item_count,
+			to_char(s.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS completed_at, cu.name AS completed_by,
+			to_char(s.cancelled_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cancelled_at, s.cancel_reason,
+			(SELECT coalesce(jsonb_agg(i.description ORDER BY i.created_at, i.id), '[]'::jsonb) FROM (SELECT i.description, i.created_at, i.id FROM service_items i WHERE i.ticket_id = s.ticket_id ORDER BY i.created_at, i.id LIMIT 50) i) AS items,
+			(SELECT a.id FROM sale_agreement_requests a JOIN sale_agreement_decisions d ON d.request_id = a.id AND d.decision = 'agree' WHERE a.ticket_id = s.ticket_id ORDER BY a.sequence DESC LIMIT 1) AS agreement_id, r.id AS request_id,
 			v.version, v.total_rupiah::text AS version_total, r.invoice_number, r.direction, r.total_rupiah::text AS request_total,
 			(SELECT e.action FROM payment_events e WHERE e.request_id = r.id ORDER BY e.sequence DESC LIMIT 1) = 'confirmed' AS paid
 		 FROM service_sessions s
 		 LEFT JOIN LATERAL (SELECT x.version, x.total_rupiah FROM transaction_versions x WHERE x.ticket_id = s.ticket_id ORDER BY x.version DESC LIMIT 1) v ON true
+		 LEFT JOIN "user" cu ON cu.id = s.completed_by
 		 LEFT JOIN LATERAL (SELECT q.id, q.invoice_number, q.direction, q.total_rupiah FROM payment_requests q WHERE q.ticket_id = s.ticket_id ORDER BY q.submitted_at DESC, q.id DESC LIMIT 1) r ON true
 		 WHERE s.owner_id = $1 AND s.ticket_id = ANY($2::uuid[])`, [ownerId, ids]
 	);
@@ -191,8 +196,8 @@ export async function customerDetail(pool: Pool, ownerId: string, ticketId: stri
 		 FROM whatsapp_consent_events e JOIN "user" u ON u.id = e.recorded_by
 		 WHERE e.ticket_id = ANY($1::uuid[]) ORDER BY e.recorded_at DESC, e.id DESC LIMIT 20`, [ids]
 	);
-	const latest = (pick: (row: Record<string, unknown>) => unknown) => {
-		for (const id of ids) { const value = pick(byTicket.get(id) ?? {}); if (value != null) return value; }
+	const latest = (pick: (row: Record<string, unknown>) => unknown, from = ids) => {
+		for (const id of from) { const value = pick(byTicket.get(id) ?? {}); if (value != null) return value; }
 		return null;
 	};
 	const visits = group.visits.map((visit) => {
@@ -203,7 +208,12 @@ export async function customerDetail(pool: Pool, ownerId: string, ticketId: stri
 			item_count: row.item_count ?? 0,
 			total_rupiah: (row.request_total ?? row.version_total ?? null) as string | null,
 			version: row.version ?? null,
-			payment: row.invoice_number ? { invoice_number: row.invoice_number, direction: row.direction, paid: row.paid === true } : null
+			payment: row.invoice_number ? { invoice_number: row.invoice_number, direction: row.direction, paid: row.paid === true } : null,
+			// Shown when the CS reads a finished visit: what was recorded, who completed it or why it stopped, and its documents.
+			items: (row.items ?? []) as string[],
+			completed_at: (row.completed_at ?? null) as string | null, completed_by: (row.completed_by ?? null) as string | null,
+			cancelled_at: (row.cancelled_at ?? null) as string | null, cancel_reason: (row.cancel_reason ?? null) as string | null,
+			documents: { payment_id: row.paid === true ? row.request_id as string : null, agreement_id: (row.agreement_id ?? null) as string | null }
 		};
 	});
 	const paidTotal = (direction: 'receive' | 'pay') => visits.reduce((sum, visit) => visit.payment?.paid && visit.payment.direction === direction ? sum + BigInt(visit.total_rupiah ?? 0) : sum, 0n).toString();
@@ -216,12 +226,15 @@ export async function customerDetail(pool: Pool, ownerId: string, ticketId: stri
 			completed: visits.filter((visit) => visit.status === 'completed').length, cancelled: visits.filter((visit) => visit.status === 'cancelled').length,
 			paid_buys_rupiah: paidTotal('receive'), paid_sells_rupiah: paidTotal('pay')
 		},
-		intake: { discovery_source: latest((row) => row.discovery_source), gold_ownership: latest((row) => row.gold_ownership) },
+		// Gold ownership is asked only when the customer is not buying, so a buying visit's leftover answer is ignored.
+		intake: { discovery_source: latest((row) => row.discovery_source), gold_ownership: latest((row) => row.gold_ownership, group.visits.filter((visit) => visit.transaction_intent !== 'customer_buys').map((visit) => visit.ticket_id)) },
 		payout: payout ? { bank: payout.payout_bank, account_name: payout.payout_account_name, account_masked: maskAccount(payout.payout_account_number) } : null,
 		whatsapp_history: history.rows.map(({ ticket_id, ...entry }) => ({ ...entry, ticket: label.get(ticket_id) ?? null })),
 		visits
 	};
 }
+
+export class SessionRunningError extends Error { constructor() { super('Session running'); } }
 
 /**
  * Customer-requested erasure: clears name, phone, NIK, WhatsApp consent and payout bank account on every session of that
@@ -238,18 +251,22 @@ export async function eraseCustomerIdentity(pool: Pool, ownerId: string, ticketI
 	const ids = (group?.visits ?? current.rows).map((visit: Visit) => visit.ticket_id);
 	const result = await pool.query(
 		`WITH previous AS (
-			SELECT ticket_id, whatsapp_consent FROM service_sessions WHERE ticket_id = ANY($2::uuid[]) AND owner_id = $1 FOR UPDATE
+			SELECT ticket_id, whatsapp_consent, cancelled_at IS NULL AND completed_at IS NULL AS running FROM service_sessions WHERE ticket_id = ANY($2::uuid[]) AND owner_id = $1 FOR UPDATE
+		), blocked AS (
+			SELECT EXISTS (SELECT 1 FROM previous WHERE running) AS running
 		), erased AS (
 			UPDATE service_sessions s SET customer_name = NULL, customer_phone = NULL, customer_nik = NULL,
 			whatsapp_consent = NULL, whatsapp_consent_at = NULL, whatsapp_consent_by = NULL, identity_version = s.identity_version + 1,
 			payout_bank = NULL, payout_account_number = NULL, payout_account_name = NULL, payout_version = s.payout_version + 1
-			FROM previous WHERE s.ticket_id = previous.ticket_id RETURNING s.ticket_id
+			FROM previous WHERE s.ticket_id = previous.ticket_id AND NOT (SELECT running FROM blocked) RETURNING s.ticket_id
 		), withdrawn AS (
-			INSERT INTO whatsapp_consent_events (ticket_id, consent, recorded_by) SELECT ticket_id, NULL, $1 FROM previous WHERE whatsapp_consent IS NOT NULL
+			INSERT INTO whatsapp_consent_events (ticket_id, consent, recorded_by) SELECT ticket_id, NULL, $1 FROM previous WHERE whatsapp_consent IS NOT NULL AND NOT (SELECT running FROM blocked)
 		), logged AS (
 			INSERT INTO identity_erasure_events (ticket_ids, reason, erased_by) SELECT array_agg(ticket_id), $3, $1 FROM erased HAVING count(*) > 0
 		)
-		SELECT count(*)::int AS erased FROM erased`, [ownerId, ids, reason]
+		SELECT (SELECT count(*)::int FROM erased) AS erased, (SELECT running FROM blocked) AS running`, [ownerId, ids, reason]
 	);
+	// A session still running needs the identity for its agreement and payment, so nothing is erased then.
+	if (result.rows[0].running) throw new SessionRunningError();
 	return result.rows[0].erased as number;
 }

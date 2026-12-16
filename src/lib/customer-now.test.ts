@@ -19,6 +19,24 @@ it('puts a waiting question first and matches the lines to what is recorded, wit
 		for (const lane of ['lm', 'perhiasan']) expect(customerNow(stage, 1, false, lane).title).not.toMatch(/selamat datang/i);
 });
 
+it('speaks to a buying customer about the chosen items and to each side about where the money stands', () => {
+	const say = (title: string, detail: string | null = null) => ({ title, detail, ask: false });
+	const buys = { intent: 'customer_buys' as const }, sells = { intent: 'customer_sells' as const };
+	// Buying from stock has no inspection.
+	expect(customerNow('welcome', 0, false, 'perhiasan', buys)).toEqual(say('CS sedang mencatat keperluan Anda.', 'Barang yang Anda pilih tampil di sini.'));
+	expect(customerNow('inspection', 0, false, 'perhiasan', buys)).toEqual(say('CS sedang menyiapkan barang pilihan Anda.'));
+	expect(customerNow('inspection', 2, false, 'lm', buys)).toEqual(say('CS sedang menyiapkan barang pilihan Anda.', 'Barang yang dipilih tampil di bawah.'));
+	// After the signature: who pays whom, how much and how, then that it was paid.
+	expect(customerNow('agreement', 1, false, 'lm', { ...buys, total: '2813000', method: 'cash', paid: false }))
+		.toEqual(say('Silakan selesaikan pembayaran Rp 2.813.000.', 'Tunai, Anda membayar di tempat. Ikuti arahan CS.'));
+	expect(customerNow('agreement', 1, false, 'lm', { ...buys, total: '2813000', method: 'transfer', paid: true })).toEqual(say('Pembayaran Anda sudah diterima.', 'CS sedang menyelesaikan pelayanan.'));
+	expect(customerNow('agreement', 1, false, 'perhiasan', { ...sells, total: '1500000', method: 'transfer', paid: false }))
+		.toEqual(say('Safar sedang memproses pembayaran Rp 1.500.000 kepada Anda.', 'Transfer ke rekening Anda.'));
+	expect(customerNow('agreement', 1, false, 'perhiasan', { ...sells, total: '1500000', method: 'cash', paid: true })).toEqual(say('Pembayaran Rp 1.500.000 kepada Anda sudah dilakukan.', 'CS sedang menyelesaikan pelayanan.'));
+	// A waiting question still comes first.
+	expect(customerNow('agreement', 1, true, 'lm', { ...buys, total: '1', method: 'cash', paid: false }).ask).toBe(true);
+});
+
 it('shows Persetujuan and Selesai over the stored stage', async () => {
 	const { displayStage } = await import('./service-stage');
 	expect(displayStage('review', false, false)).toBe('review');

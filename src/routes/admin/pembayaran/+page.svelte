@@ -10,14 +10,14 @@
 	type Event = { id?: string; action: 'confirmed' | 'cancelled'; method: 'cash' | 'transfer' | null; reference: string | null; note: string | null; reason: string | null; actor_name: string; created_at: string };
 	type Payment = { id: string; invoice_number: string; direction: 'receive' | 'pay'; total_rupiah: string; submitted_at: string; lane: Lane; number: number; service_date: string; version: number;
 		owner_name: string; submitter_name: string; status: 'pending' | 'paid' | 'outdated' | 'replaced'; completed_at: string | null; customer_name: string | null; last_event: Event | null };
-	type Detail = Payment & { payout_bank: string | null; payout_account_number: string | null; payout_account_name: string | null; payout_version: number | null;
+	type Detail = Payment & { agreed_method: 'cash' | 'transfer' | null; payout_bank: string | null; payout_account_number: string | null; payout_account_name: string | null; payout_version: number | null;
 		items: { item_id: string; description: string; amount_rupiah: string }[]; events: Event[] };
 	type Summary = { date: string; pending: number; paid: number; receive_cash: string; receive_transfer: string; pay_cash: string; pay_transfer: string };
 
 	const finance = $derived(data.user.role === 'finance');
 	const fields = 'id invoice_number direction total_rupiah submitted_at lane number service_date version owner_name submitter_name status completed_at customer_name last_event { action method reference note reason actor_name created_at }';
 	const listQuery = `query($status: String, $date: String, $after: ID, $q: String) { financePayments(status: $status, date: $date, after: $after, q: $q) { requests { ${fields} } nextCursor } }`;
-	const detailQuery = `query($id: ID!) { financePayment(id: $id) { ${fields} payout_bank payout_account_number payout_account_name payout_version items { item_id description amount_rupiah } events { id action method reference note reason actor_name created_at } } }`;
+	const detailQuery = `query($id: ID!) { financePayment(id: $id) { ${fields} agreed_method payout_bank payout_account_number payout_account_name payout_version items { item_id description amount_rupiah } events { id action method reference note reason actor_name created_at } } }`;
 	const summaryQuery = 'query($date: String) { financeSummary(date: $date) { date pending paid receive_cash receive_transfer pay_cash pay_transfer } }';
 	const statusName = { pending: 'Menunggu', paid: 'Dibayar', outdated: 'Rincian berubah', replaced: 'Diganti' } as const;
 	const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
@@ -64,9 +64,11 @@
 		method = 'cash'; reference = ''; note = ''; reason = '';
 		sheet.showModal();
 		await reloadDetail(payment.id);
-		// A payout to a recorded bank account is usually a transfer; the Finance officer can still choose cash.
+		// The customer signed for a method: Finance confirms that one. Older agreements carry none; then a payout to a
+		// recorded bank account is usually a transfer, and the Finance officer can still choose cash.
 		const loaded = detail as Detail | null;
-		if (loaded?.status === 'pending' && loaded.direction === 'pay' && loaded.payout_account_number) method = 'transfer';
+		if (loaded?.agreed_method) method = loaded.agreed_method;
+		else if (loaded?.status === 'pending' && loaded.direction === 'pay' && loaded.payout_account_number) method = 'transfer';
 	}
 	async function reloadDetail(id: string) {
 		detailLoading = true;
@@ -80,6 +82,7 @@
 		outdated: 'Rincian berubah setelah diajukan. Pengajuan menunggu CS mengajukan ulang.',
 		replaced: 'CS sudah mengajukan rincian yang lebih baru. Buka pengajuan terbaru.',
 		reference_required: 'Isi nomor referensi atau keterangan transfer.',
+		method_mismatch: 'Metode berbeda dari yang disetujui pelanggan. Konfirmasi dengan metode pada persetujuan, atau minta CS mengirim ulang persetujuan dengan metode lain.',
 		account_missing: 'Rekening pelanggan belum dicatat CS. Gunakan tunai atau minta CS mencatat rekening.',
 		account_changed: 'Rekening pelanggan baru saja diubah CS. Periksa rekening terbaru di bawah, lalu konfirmasi lagi.',
 		cancelled: 'Konfirmasi dibatalkan. Pengajuan kembali menunggu.',
@@ -217,8 +220,9 @@
 					<form class="confirm" onsubmit={(event) => { event.preventDefault(); void confirm(); }}>
 						<h3>Konfirmasi pembayaran</h3>
 						<fieldset><legend>Metode</legend>
-							<label class="choice"><input type="radio" name="method" value="cash" bind:group={method} disabled={busy} /> Tunai</label>
-							<label class="choice"><input type="radio" name="method" value="transfer" bind:group={method} disabled={busy} /> Transfer</label>
+							<label class="choice"><input type="radio" name="method" value="cash" bind:group={method} disabled={busy || (Boolean(detail.agreed_method) && detail.agreed_method !== 'cash')} /> Tunai</label>
+							<label class="choice"><input type="radio" name="method" value="transfer" bind:group={method} disabled={busy || (Boolean(detail.agreed_method) && detail.agreed_method !== 'transfer')} /> Transfer</label>
+							{#if detail.agreed_method}<p class="agreed-method">Disetujui pelanggan: {methodName(detail.agreed_method)}.</p>{/if}
 						</fieldset>
 						{#if method === 'transfer'}<label>Nomor referensi transfer<input maxlength="100" autocomplete="off" bind:value={reference} disabled={busy} /></label>{/if}
 						<label>Keterangan {method === 'transfer' ? '(wajib bila referensi kosong)' : '(opsional)'}<textarea maxlength="500" rows="2" bind:value={note} disabled={busy}></textarea></label>
@@ -317,6 +321,7 @@
 	fieldset { display: flex; flex-wrap: wrap; gap: 8px 20px; margin: 0; padding: 0; border: 0; }
 	legend { margin-bottom: 6px; color: #202b3a; font-weight: 650; }
 	.choice { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; }
+	.agreed-method { flex-basis: 100%; margin: 0; color: #526070; font-size: .875rem; }
 	.choice input { width: 20px; height: 20px; accent-color: #182332; }
 	.confirm label:not(.choice) { display: grid; gap: 6px; color: #202b3a; font-weight: 650; }
 	.confirm input:not([type='radio']), textarea { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #bfc6ce; border-radius: 8px; background: #fff; font: inherit; }

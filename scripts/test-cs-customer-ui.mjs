@@ -166,8 +166,21 @@ try {
 	run('set', 'viewport', '390', '844');
 	run('wait', '500');
 	if (value('document.querySelector("dialog.customer-sheet").scrollWidth') > 390) throw new Error('Detail sheet overflows at 390px');
-	// Erase on request from the sheet: needs a reason and an explicit second button, then the customer is gone.
+	// While a visit is still running the identity stays: no erase button, a note says why, and the visit can be continued.
 	run('set', 'viewport', '1440', '1000');
+	const runningSheet = value('document.querySelector("dialog.customer-sheet").textContent');
+	if (!runningSheet.includes('tersedia setelah sesi yang berjalan') || !runningSheet.includes('Lanjutkan sesi') || value('Boolean(document.querySelector("dialog.customer-sheet button.erase-start"))')) throw new Error(`Erasure offered while a visit runs: ${runningSheet}`);
+	// Both visits are cancelled; a cancelled visit is then read in place with its reason instead of being reopened.
+	for (const visit of [first, second]) graphql('mutation($t: ID!) { cancelServiceSession(ticketId: $t, reason: "Uji hapus identitas") { cancelled_at } }', { t: visit.id });
+	run('press', 'Escape');
+	run('wait', '--fn', `!document.querySelector('dialog.customer-sheet')?.open`);
+	snapshot = run('snapshot', '-i');
+	run('click', ref(snapshot, 'button "Lihat detail'));
+	run('wait', '--fn', `document.querySelector('dialog.customer-sheet')?.open && document.querySelector('dialog.customer-sheet').textContent.includes('Lihat rincian')`);
+	if (value('document.querySelector("dialog.customer-sheet").textContent').includes('Lanjutkan sesi')) throw new Error('A cancelled visit can still be continued');
+	run('click', 'dialog.customer-sheet .visits button.link');
+	run('wait', '--fn', `document.querySelector('dialog.customer-sheet .visit-detail')?.textContent.includes('Alasan: Uji hapus identitas')`);
+	// Erase on request from the sheet: needs a reason and an explicit second button, then the customer is gone.
 	run('click', 'dialog.customer-sheet button.erase-start');
 	run('wait', 'dialog.customer-sheet .erase');
 	run('fill', 'dialog.customer-sheet .erase input', 'Permintaan pelanggan (uji)');
@@ -176,7 +189,7 @@ try {
 	run('wait', '--text', 'Identitas pelanggan dihapus dari 2 sesi');
 	if (value('document.querySelector("dialog.customer-sheet").open')) throw new Error('Sheet must close after erasure');
 	if (value('document.querySelectorAll(".customers > li").length') !== 0) throw new Error('Erased customer is still listed');
-	console.log('CS customer UI passed: mandatory identity, consent, intake options, returning profile, detail sheet from the session and the list, dashboard marker, Pelanggan search, NIK reveal and erasure on request.');
+	console.log('CS customer UI passed: mandatory identity, consent, intake options, returning profile, detail sheet from the session and the list, dashboard marker, Pelanggan search, NIK reveal, no erasure while a visit runs, cancelled visit read in place, and erasure on request.');
 } finally {
 	browser('close');
 }

@@ -51,7 +51,7 @@ describe.skipIf(!local)('service reviews', () => {
 			// After completion the desk is free and only the tablet that served the customer asks for a review.
 			await complete(tickets[0], cs);
 			expect(await customerView(authPool, token)).toBeNull();
-			expect(await serviceReviewPrompt(authPool, token)).toEqual({ review: { ticket_id: tickets[0], lane: 'lm', number, cs_name: 'Penilaian cs 0', reviewed: false } });
+			expect(await serviceReviewPrompt(authPool, token)).toEqual({ review: { ticket_id: tickets[0], lane: 'lm', number, cs_name: 'Penilaian cs 0', reviewed: false, whatsapp: false } });
 			expect(await serviceReviewPrompt(authPool, otherToken)).toBeNull();
 			await expect(submitServiceReview(authPool, otherToken, tickets[0], '5', '')).rejects.toThrow('Review unavailable');
 			await expect(submitServiceReview(authPool, token, tickets[0], '6', '')).rejects.toThrow('Rating required');

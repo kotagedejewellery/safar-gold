@@ -9,15 +9,17 @@
 	import { displayStage, stageName, stageTrack, type ServiceStage } from '../../lib/service-stage';
 	import { watchCustomerSession } from '../../lib/customer-session-refresh';
 	import { customerNow } from '../../lib/customer-now';
+	import { paymentMethodForCustomer } from '../../lib/payment-method';
 	import type { ActionData, PageData } from './$types';
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 	type Item = { description: string; photos: string[]; inspections: CustomerInspection[] };
-	type View = { desk_label: string; cs_name: string | null; lane: string; number: number; service_date: string; service_stage: ServiceStage | null; agreed: boolean; transaction_intent: 'customer_buys' | 'customer_sells' | null; item_count: number | null; items: Item[]; draft_order: { intent: 'customer_buys' | 'customer_sells' | null } | null; inspection_consent_request: { id: string; item_description: string; action_description: string; body: string; decision: 'agree' | 'decline' | null } | null; customer_confirmation: Confirmation; sale_agreement: Agreement | null; device: Device | null };
+	type View = { desk_label: string; cs_name: string | null; lane: string; number: number; service_date: string; service_stage: ServiceStage | null; agreed: boolean; transaction_intent: 'customer_buys' | 'customer_sells' | null; item_count: number | null; items: Item[]; draft_order: { intent: 'customer_buys' | 'customer_sells' | null } | null; inspection_consent_request: { id: string; item_description: string; action_description: string; body: string; decision: 'agree' | 'decline' | null } | null; customer_confirmation: Confirmation; sale_agreement: Agreement | null; device: Device | null;
+		payment: { direction: 'receive' | 'pay'; total_rupiah: string; paid: boolean } | null };
 	// The shared device in use for this service: which item and check, and its live camera while the camera is ready.
 	type Device = { item_index: number; phase: string; kind: 'weight' | 'water' | 'xrf'; label: string; camera: 'off' | 'checking' | 'ready' | 'none'; stream: { url: string; name: string; token: string } | null };
-	type Agreement = { id: string; intent: 'customer_buys' | 'customer_sells'; version: number; total_rupiah: string; items: { description: string; amount_rupiah: string; inspections: CustomerInspection[] }[]; akad: string; declaration: string | null; decision: 'agree' | 'decline' | null; payout: { bank: string; account: string; name: string } | null };
-	type Confirmation = { id: string; status: 'open'; name: string; phone: string; nik_masked: string | null; wording: string } | { id: string; status: 'answered'; identity_correct: boolean; whatsapp_consent: boolean | null } | null;
-	type Review = { ticket_id: string; lane: string; number: number; cs_name: string; reviewed: boolean };
+	type Agreement = { id: string; intent: 'customer_buys' | 'customer_sells'; version: number; total_rupiah: string; items: { description: string; amount_rupiah: string; inspections: CustomerInspection[] }[]; akad: string; declaration: string | null; decision: 'agree' | 'decline' | null; payout: { bank: string; account: string; name: string } | null; payment_method: 'cash' | 'transfer' | null };
+	type Confirmation = { id: string; status: 'open'; name: string; phone: string; nik_masked: string | null; wording: string } | { id: string; status: 'answered'; identity_correct: boolean; whatsapp_consent: boolean | null; fix_fields: string[] | null } | null;
+	type Review = { ticket_id: string; lane: string; number: number; cs_name: string; reviewed: boolean; whatsapp: boolean };
 	// The tablet shows the service placed at its desk; with none, the review request for the service just completed there.
 	let latest = $state<View | { review: Review } | null>(untrack(() => data.view as View | { review: Review } | null));
 	const view = $derived(latest && !('review' in latest) ? latest : null);
@@ -28,6 +30,8 @@
 	let offline = $state(false);
 	let verifying = $state(false);
 	let reconnecting = $state(false);
+	// How the customer gets the invoice and handover record (BAST): the CS sends them by WhatsApp only with consent.
+	const documentsNote = (whatsapp: boolean) => whatsapp ? 'Invoice dan berita acara serah terima dikirim CS ke WhatsApp Anda.' : 'Minta salinan cetak invoice dan berita acara serah terima kepada CS.';
 	function ticketNumber(lane: string, number: number) { return `${lane === 'lm' ? 'LM' : 'P'}-${String(number).padStart(3, '0')}`; }
 	const kind = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
 
@@ -37,8 +41,12 @@
 		return Number.isNaN(date.getTime()) ? value : dateFormat.format(date);
 	}
 	// The customer's choices on the identity card; they reset when the CS sends a new request.
-	let identityChoice = $state(''), whatsappChoice = $state(''), choiceFor = $state('');
-	$effect(() => { const id = view?.customer_confirmation?.id ?? ''; if (id !== choiceFor) { choiceFor = id; identityChoice = ''; whatsappChoice = ''; } });
+	let identityChoice = $state(''), whatsappChoice = $state(''), fixChoice = $state<string[]>([]), choiceFor = $state('');
+	$effect(() => { const id = view?.customer_confirmation?.id ?? ''; if (id !== choiceFor) { choiceFor = id; identityChoice = ''; whatsappChoice = ''; fixChoice = []; } });
+	const fieldNames: Record<string, string> = { name: 'Nama', phone: 'Nomor HP', nik: 'NIK' };
+	const fieldList = (fields: string[] | null) => (fields ?? []).map((field) => fieldNames[field] ?? field).join(', ');
+	// A refusal is final once sent, so on a touch screen it asks once more; agreeing is already guarded by the signature.
+	let declining = $state<'consent' | 'agreement' | null>(null);
 	// The tablet shows an active service only, so Selesai never lights here: completing it opens the review screen.
 	// When the customer buys, the steps skip Validasi ulang and the item step reads "Pilih barang".
 	const stageKeys = $derived(stageTrack(view?.transaction_intent ?? null));
@@ -54,10 +62,10 @@
 	const decidedAgreement = $derived(view?.sale_agreement?.decision ? view.sale_agreement : null);
 	// The customer's signature and declaration reset when the CS sends a new request.
 	let signature = $state(''), declared = $state(false), agreementFor = $state('');
-	$effect(() => { const id = openAgreement?.id ?? ''; if (id !== agreementFor) { agreementFor = id; signature = ''; declared = false; } });
+	$effect(() => { const id = openAgreement?.id ?? ''; if (id !== agreementFor) { agreementFor = id; signature = ''; declared = false; if (declining === 'agreement') declining = null; } });
 	// Agreeing to an inspection action is signed too; the signature resets with each new request.
 	let consentSignature = $state(''), consentFor = $state('');
-	$effect(() => { const id = openConsent?.id ?? ''; if (id !== consentFor) { consentFor = id; consentSignature = ''; } });
+	$effect(() => { const id = openConsent?.id ?? ''; if (id !== consentFor) { consentFor = id; consentSignature = ''; if (declining === 'consent') declining = null; } });
 	const rupiah = (digits: string) => `Rp ${BigInt(digits).toLocaleString('id-ID')}`;
 	// What an amount rests on: the latest validated weight and purity, otherwise the first check's.
 	function basisOf(inspections: CustomerInspection[]) {
@@ -68,7 +76,12 @@
 	}
 	// Questions carry personal data and need the server: they wait while the tablet reconnects.
 	const waiting = $derived(Boolean(openConfirmation || openConsent || openAgreement) && !reconnecting);
-	const now = $derived(view ? customerNow(stage, view.items.length, Boolean(openConfirmation || openConsent || openAgreement), view.lane) : null);
+	// Buying from stock has no inspection; the tablet names the chosen items instead.
+	const buying = $derived(view?.transaction_intent === 'customer_buys');
+	// After the signature: the agreed amount and method, and whether Finance has confirmed the money.
+	const agreedDeal = $derived(view?.agreed && decidedAgreement?.decision === 'agree' ? decidedAgreement : null);
+	const money = $derived(agreedDeal ? { intent: agreedDeal.intent, total: agreedDeal.total_rupiah, method: agreedDeal.payment_method, paid: view?.payment?.paid === true && view.payment.total_rupiah === agreedDeal.total_rupiah } : null);
+	const now = $derived(view ? customerNow(stage, view.items.length, Boolean(openConfirmation || openConsent || openAgreement), view.lane, { intent: view.transaction_intent, ...money }) : null);
 	const showService = $derived(!verifying && !offline && Boolean(view));
 	function countNote(recorded: number, declared: number) { return recorded === 0 ? 'Belum ada yang dicatat CS' : recorded === declared ? 'Semua sudah dicatat CS' : `${recorded} sudah dicatat CS`; }
 	// A result reads as one line: the first check, then the re-check when there is one.
@@ -216,7 +229,7 @@
 						<h2>Perlu jawaban Anda</h2>
 					{#if openConfirmation}
 						{@const confirmation = openConfirmation}
-						{@const missing = !identityChoice ? 'Pilih salah satu jawaban di atas untuk mengirim.' : identityChoice === 'correct' && !whatsappChoice ? 'Pilih Bersedia atau Tidak bersedia untuk mengirim.' : ''}
+						{@const missing = !identityChoice ? 'Pilih salah satu jawaban di atas untuk mengirim.' : identityChoice === 'correct' && !whatsappChoice ? 'Pilih Bersedia atau Tidak bersedia untuk mengirim.' : identityChoice === 'fix' && !fixChoice.length ? 'Pilih bagian yang perlu diperbaiki untuk mengirim.' : ''}
 							<article class="consent confirm">
 								<h3>Periksa data Anda</h3>
 								<p>Data ini dicatat CS untuk kunjungan hari ini. Mohon periksa sebelum melanjutkan.</p>
@@ -235,7 +248,12 @@
 											<p class="consent-text">{confirmation.wording}</p>
 											<div class="choices"><label class:chosen={whatsappChoice === 'yes'}><input type="radio" name="whatsapp" value="yes" bind:group={whatsappChoice} required />Bersedia</label><label class:chosen={whatsappChoice === 'no'}><input type="radio" name="whatsapp" value="no" bind:group={whatsappChoice} />Tidak bersedia</label></div>
 										</fieldset>
-									{:else if identityChoice === 'fix'}<p class="decision">Sampaikan bagian yang perlu diperbaiki kepada CS. Setelah diperbaiki, CS akan meminta Anda memeriksa kembali.</p>{/if}
+									{:else if identityChoice === 'fix'}
+										<fieldset><legend>Bagian mana yang perlu diperbaiki?</legend>
+											<div class="choices fields">{#each ['name', 'phone', 'nik'] as field (field)}<label class:chosen={fixChoice.includes(field)}><input type="checkbox" name="fix" value={field} bind:group={fixChoice} />{fieldNames[field]}</label>{/each}</div>
+										</fieldset>
+										<p class="decision">CS akan memperbaikinya bersama Anda, lalu meminta Anda memeriksa kembali.</p>
+									{/if}
 									<button class="send" disabled={Boolean(missing)} aria-describedby={missing ? 'confirm-hint' : undefined}>Kirim jawaban</button>
 									{#if missing}<p class="why" id="confirm-hint">{missing}</p>{/if}
 								</form>
@@ -259,8 +277,13 @@
 								<form method="POST" action="?/decide"><input type="hidden" name="requestId" value={request.id} /><input type="hidden" name="signature" value={consentSignature} />
 									<h4 class="sign-title">Tanda tangan Anda</h4>
 									<SignaturePad id="consent-signature-{request.id}" bind:value={consentSignature} />
-									<div class="decisions"><button name="decision" value="agree" disabled={!consentSignature} aria-describedby={consentSignature ? undefined : 'consent-hint'}>Saya setuju</button><button class="secondary" name="decision" value="decline">Saya tidak setuju</button></div>
-									{#if !consentSignature}<p class="why" id="consent-hint">Bubuhkan tanda tangan untuk mengaktifkan Saya setuju.</p>{/if}
+									{#if declining === 'consent'}
+										<div class="confirm-decline" role="group" aria-labelledby="consent-decline-title"><p id="consent-decline-title"><strong>Yakin tidak setuju?</strong> Tindakan ini tidak akan dilakukan pada barang Anda. Jawaban tidak dapat diubah setelah dikirim.</p>
+											<div class="decisions"><button class="secondary" type="button" onclick={() => { declining = null; }}>Kembali</button><button class="refuse" name="decision" value="decline">Ya, saya tidak setuju</button></div></div>
+									{:else}
+										<div class="decisions"><button name="decision" value="agree" disabled={!consentSignature} aria-describedby={consentSignature ? undefined : 'consent-hint'}>Saya setuju</button><button class="secondary" type="button" onclick={() => { declining = 'consent'; }}>Saya tidak setuju</button></div>
+										{#if !consentSignature}<p class="why" id="consent-hint">Bubuhkan tanda tangan untuk mengaktifkan Saya setuju.</p>{/if}
+									{/if}
 								</form>
 							</div>
 						</article>
@@ -280,6 +303,7 @@
 								{/each}
 							</ul>
 							<p class="grand"><span>{sells ? 'Total yang Safar bayarkan kepada Anda' : 'Total yang Anda bayar'}</span><strong>{rupiah(agreement.total_rupiah)}</strong></p>
+							{#if agreement.payment_method}<p class="payout"><span>Cara pembayaran</span><strong>{paymentMethodForCustomer(agreement.payment_method, sells)}</strong></p>{/if}
 							{#if sells && agreement.payout}<p class="payout"><span>Dibayarkan ke rekening</span><strong>{agreement.payout.bank} {agreement.payout.account}</strong><span class="sub">atas nama {agreement.payout.name}</span></p>{/if}
 							<h4>Akad jual beli</h4>
 							<div class="consent-text reading" use:readable role="region" aria-label="Akad jual beli">{agreement.akad}</div>
@@ -295,11 +319,16 @@
 								{/if}
 								<h4>Tanda tangan Anda</h4>
 								<SignaturePad id="signature-{agreement.id}" bind:value={signature} />
-								<div class="decisions">
-									<button name="decision" value="agree" disabled={Boolean(missing)} aria-describedby={missing ? 'agreement-hint' : undefined}>Setuju dan tanda tangani</button>
-									<button class="secondary" name="decision" value="decline">Tidak setuju</button>
-								</div>
-								{#if missing}<p class="why" id="agreement-hint">{missing[0].toUpperCase() + missing.slice(1)} untuk mengaktifkan Setuju dan tanda tangani.</p>{/if}
+								{#if declining === 'agreement'}
+									<div class="confirm-decline" role="group" aria-labelledby="agreement-decline-title"><p id="agreement-decline-title"><strong>Yakin tidak setuju?</strong> Transaksi ini tidak dilanjutkan dan CS akan membahasnya kembali bersama Anda. Jawaban tidak dapat diubah setelah dikirim.</p>
+										<div class="decisions"><button class="secondary" type="button" onclick={() => { declining = null; }}>Kembali</button><button class="refuse" name="decision" value="decline">Ya, saya tidak setuju</button></div></div>
+								{:else}
+									<div class="decisions">
+										<button name="decision" value="agree" disabled={Boolean(missing)} aria-describedby={missing ? 'agreement-hint' : undefined}>Setuju dan tanda tangani</button>
+										<button class="secondary" type="button" onclick={() => { declining = 'agreement'; }}>Tidak setuju</button>
+									</div>
+									{#if missing}<p class="why" id="agreement-hint">{missing[0].toUpperCase() + missing.slice(1)} untuk mengaktifkan Setuju dan tanda tangani.</p>{/if}
+								{/if}
 								</form>
 								</div>
 								</article>
@@ -318,14 +347,23 @@
 				<aside class="summary" aria-labelledby="summary-title">
 					<dl class="facts">
 						<div><dt>Keperluan</dt><dd class:unset={!view.transaction_intent}>{view.transaction_intent === 'customer_buys' ? 'Anda membeli' : view.transaction_intent === 'customer_sells' ? 'Anda menjual' : 'Belum ditentukan'}</dd></div>
-						<div><dt>Barang dibawa</dt><dd class:unset={view.item_count === null}>{view.item_count === null ? 'Belum dicatat' : `${view.item_count} barang`}{#if view.item_count !== null}<span class="sub">{countNote(view.items.length, view.item_count)}</span>{/if}</dd></div>
+						{#if !buying}<div><dt>Barang dibawa</dt><dd class:unset={view.item_count === null}>{view.item_count === null ? 'Belum dicatat' : `${view.item_count} barang`}{#if view.item_count !== null}<span class="sub">{countNote(view.items.length, view.item_count)}</span>{/if}</dd></div>{/if}
 					</dl>
-					{#if view.draft_order}<p class="hint">Harga dan persetujuan pesanan dibahas bersama CS.</p>{/if}
+					{#if money}
+						<div class="progress" role="status">
+							<h3>Pembayaran {rupiah(money.total)}</h3>
+							<ol>
+								<li class="done"><QueueIcon name="check" /><span>Rincian disetujui dan ditandatangani{money.method ? ` · ${paymentMethodForCustomer(money.method, money.intent === 'customer_sells')}` : ''}</span></li>
+								<li class:done={money.paid} class:current={!money.paid}>{#if money.paid}<QueueIcon name="check" />{:else}<span class="dot" aria-hidden="true"></span>{/if}<span>{money.paid ? (money.intent === 'customer_buys' ? 'Pembayaran Anda sudah diterima' : 'Pembayaran kepada Anda sudah dilakukan') : (money.intent === 'customer_buys' ? 'Menunggu pembayaran Anda dikonfirmasi' : 'Safar sedang memproses pembayaran kepada Anda')}</span></li>
+								<li class:current={money.paid}><span class="dot" aria-hidden="true"></span><span>CS menyelesaikan pelayanan</span></li>
+							</ol>
+						</div>
+					{:else if view.draft_order}<p class="hint">Harga dan persetujuan pesanan dibahas bersama CS.</p>{/if}
 					{#if answeredConfirmation || decidedConsent || decidedAgreement}
 						<div class="answers" role="status">
 							<h3>Jawaban Anda</h3>
 							<ul>
-								{#if answeredConfirmation}<li><QueueIcon name="check" /><span>{answeredConfirmation.identity_correct ? `Data Anda sudah dikonfirmasi. WhatsApp: ${answeredConfirmation.whatsapp_consent ? 'Bersedia' : 'Tidak bersedia'}` : 'Data perlu diperbaiki. CS akan memperbaikinya bersama Anda.'}</span></li>{/if}
+								{#if answeredConfirmation}<li><QueueIcon name="check" /><span>{answeredConfirmation.identity_correct ? `Data Anda sudah dikonfirmasi. WhatsApp: ${answeredConfirmation.whatsapp_consent ? 'Bersedia' : 'Tidak bersedia'}` : `Data perlu diperbaiki${answeredConfirmation.fix_fields?.length ? `: ${fieldList(answeredConfirmation.fix_fields)}` : ''}. CS akan memperbaikinya bersama Anda.`}</span></li>{/if}
 								{#if decidedAgreement}<li><QueueIcon name="check" /><span>Rincian transaksi {rupiah(decidedAgreement.total_rupiah)}: <strong>{decidedAgreement.decision === 'agree' ? 'Disetujui dan ditandatangani' : 'Tidak disetujui'}</strong></span></li>{/if}
 								{#if decidedConsent}<li><QueueIcon name="check" /><span>{decidedConsent.action_description} ({decidedConsent.item_description}): <strong>{decidedConsent.decision === 'agree' ? 'Setuju' : 'Tidak setuju'}</strong></span></li>{/if}
 							</ul>
@@ -335,7 +373,7 @@
 				<p class="follow">Silakan ikuti arahan CS selama pelayanan.</p>
 				</div>
 				<div class="items">
-					<h2>Barang dan hasil pemeriksaan</h2>
+					<h2>{buying ? 'Barang yang Anda beli' : 'Barang dan hasil pemeriksaan'}</h2>
 					{#if active}<p class="active-check"><span class="pulse" aria-hidden="true"></span>Sedang diperiksa: {active}</p>{/if}
 					{#if device && deviceItem && device.camera !== 'off'}
 						<section class="live" aria-label="Siaran langsung alat uji">
@@ -347,7 +385,7 @@
 							{:else}<p>Pemeriksaan ini berjalan tanpa kamera. Hasilnya tetap dicatat CS dan tampil di bawah.</p>{/if}
 						</section>
 					{/if}
-					{#if view.items.length === 0}<p class="empty">Belum ada barang yang dicatat. Barang Anda tampil di sini setelah dicatat CS.</p>{:else}
+					{#if view.items.length === 0}<p class="empty">{buying ? 'Belum ada barang yang dipilih. Barang pilihan Anda tampil di sini setelah dicatat CS.' : 'Belum ada barang yang dicatat. Barang Anda tampil di sini setelah dicatat CS.'}</p>{:else}
 						<ul class="item-list">
 							{#each view.items as item, index}
 								<li><h3>{item.description}</h3>
@@ -370,7 +408,7 @@
 												</li>
 											{/each}
 										</ul>
-									{:else if item.inspections.length === 0}<p class="pending">Belum ada hasil pemeriksaan.</p>{:else}
+									{:else if item.inspections.length === 0}{#if !buying}<p class="pending">Belum ada hasil pemeriksaan.</p>{/if}{:else}
 										<dl class="results">
 											{#each inspectionComparison(item.inspections) as row (row.kind)}
 												{@const note = notes(row.initial)}{@const recheck = notes(row.validation)}
@@ -389,11 +427,13 @@
 			<div class="notice">
 				<h1>Terima kasih</h1>
 				<p role="status">Penilaian Anda sudah kami terima. Terima kasih telah berkunjung ke Safar Gold.</p>
+				<p class="documents">{documentsNote(review.whatsapp)}</p>
 			</div>
 		{:else if review}
 			<article class="consent review">
 				<h1>Bagaimana pelayanan kami hari ini?</h1>
 				<p>Pelayanan nomor {ticketNumber(review.lane, review.number)} oleh {review.cs_name} sudah selesai. Penilaian Anda membantu kami memperbaiki pelayanan.</p>
+				<p class="documents">{documentsNote(review.whatsapp)}</p>
 				{#if form?.reviewMessage}<p class="error" role="alert">{form.reviewMessage}</p>{/if}
 				<form method="POST" action="?/review">
 					<input type="hidden" name="ticketId" value={review.ticket_id} />
@@ -635,6 +675,22 @@
 	.answers li { display: flex; align-items: flex-start; gap: 10px; color: #202b3a; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
 	.answers li :global(svg) { flex: none; width: 20px; height: 20px; margin-top: 3px; color: #9b7110; }
 	.empty { padding: 20px 24px; border: 1px solid #e3dccd; border-radius: 14px; background: #fffcf6; }
+	/* After the signature: where the money stands, as three short steps. */
+	.progress { margin-top: 14px; padding-top: 14px; border-top: 1px solid #ebe5d8; }
+	.progress h3 { margin-bottom: 8px; color: #202b3a; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
+	.progress ol { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+	.progress li { display: flex; align-items: flex-start; gap: 10px; color: #5b6472; font-size: 1.05rem; line-height: 1.4; }
+	.progress li.done, .progress li.current { color: #202b3a; font-weight: 600; }
+	.progress li :global(svg) { flex: none; width: 20px; height: 20px; margin-top: 2px; color: #9b7110; }
+	.progress .dot { flex: none; width: 12px; height: 12px; margin: 6px 4px 0; border: 2px solid #b9ad94; border-radius: 50%; }
+	.progress li.current .dot { border-color: #c89116; background: #c89116; }
+	/* A refusal asks once more before it is sent. */
+	.confirm-decline { display: grid; gap: 14px; margin-top: 20px; padding: 16px 18px; border: 1px solid #d9b4a6; border-radius: 12px; background: #fdf4f0; }
+	.confirm-decline p { margin: 0; color: #4a2a20; font-size: 1.05rem; line-height: 1.5; }
+	.confirm-decline .decisions { margin-top: 0; }
+	button.refuse { background: #8e2a1e; color: #fff; } button.refuse:hover { background: #a3362a; }
+	.choices.fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	.notice p.documents, .review p.documents { color: #5b6472; font-size: 1.05rem; }
 	.follow { margin-top: 14px; color: #5b6472; font-size: 1rem; }
 
 	@keyframes arrive { from { transform: translateY(10px); box-shadow: 0 0 0 rgb(32 43 58 / 0); } }

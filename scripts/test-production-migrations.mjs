@@ -50,6 +50,17 @@ try {
 	if (sql('SELECT count(*) FROM queue_tickets;') !== '1') throw new Error('Repeated migration changed data');
 	admin();
 	if (admin(true).status === 0 || sql('SELECT count(*) FROM "user" WHERE role = \'admin\';') !== '1') throw new Error('First admin guard failed');
+	// Master data seed: a plan without --apply stores nothing, --apply waits for reviewed data, and the reviewed data is
+	// added once by the application role (a second run adds nothing).
+	const seed = (command, allowFailure = false) => docker(['run', '--rm', '--network', network, '-e', `DATABASE_URL=${appUrl}`, image, 'sh', '-c', command], undefined, allowFailure);
+	const seeded = () => sql('SELECT (SELECT count(*) FROM reference_price_publications) + (SELECT count(*) FROM stock_items) + (SELECT count(*) FROM service_desks);');
+	if (!seed('node scripts/seed-production-master.mjs admin@example.test').stdout.includes('tidak ada yang disimpan') || seeded() !== '0') throw new Error('Seed plan stored data');
+	if (seed('node scripts/seed-production-master.mjs admin@example.test --apply', true).status === 0 || seeded() !== '0') throw new Error('Unreviewed seed was applied');
+	const reviewed = "sed 's/\"reviewed\": false/\"reviewed\": true/' scripts/seed-data/production-master.json > /tmp/seed.json && SAFAR_SEED_FILE=/tmp/seed.json node scripts/seed-production-master.mjs admin@example.test --apply";
+	seed(reviewed);
+	const afterSeed = seeded();
+	seed(reviewed);
+	if (afterSeed === '0' || seeded() !== afterSeed || sql("SELECT count(*) FROM inspection_consent_publications;") !== '3') throw new Error('Seed was not applied exactly once');
 	const login = `import pg from 'pg'; import { betterAuth } from 'better-auth'; import { admin } from 'better-auth/plugins'; const pool = new pg.Pool({connectionString:process.env.DATABASE_URL}); try { const auth = betterAuth({database:pool,emailAndPassword:{enabled:true,disableSignUp:true,minPasswordLength:12},plugins:[admin()]}); const result = await auth.api.signInEmail({body:{email:'admin@example.test',password:'SyntheticPassword12345'}}); if (result.user.role !== 'admin') throw new Error('Unexpected role'); } finally { await pool.end(); }`;
 	docker(['run', '--rm', '--network', network, '-e', `DATABASE_URL=${appUrl}`, '-e', 'BETTER_AUTH_URL=http://localhost:3000', '-e', 'BETTER_AUTH_SECRET=local-only-validation-secret-1234567890', image, 'node', '--input-type=module', '-e', login]);
 	const ddl = `import pg from 'pg'; const pool = new pg.Pool({connectionString:process.env.DATABASE_URL}); try { await pool.query('CREATE TABLE must_not_exist (id integer)'); throw new Error('Application role may create tables'); } catch (error) { if (error.code !== '42501') throw error; } finally { await pool.end(); }`;
@@ -62,7 +73,7 @@ try {
 	migrate();
 	sql("UPDATE safar_schema_migrations SET checksum='invalid' WHERE name='001_queue.sql';");
 	if (migrate(true).status === 0) throw new Error('Changed migration history was accepted');
-	console.log('Migration integration passed: existing data protected, repeat deployment, admin guard, and altered history rejected.');
+	console.log('Migration integration passed: existing data protected, repeat deployment, admin guard, master data seed (plan, review guard, applied once), and altered history rejected.');
 } finally {
 	if (database) docker(['stop', '-t', '5', database]);
 	if (network) docker(['network', 'rm', network]);

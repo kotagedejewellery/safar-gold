@@ -111,8 +111,13 @@ describe.skipIf(!local)('session cancellation and payout account', () => {
 			const listed = (await listServiceSessions(authPool, cs.id, null)).sessions.filter((row: { ticket_id: string }) => tickets.includes(row.ticket_id));
 			expect(Object.fromEntries(listed.map((row: { ticket_id: string; cancelled: boolean }) => [row.ticket_id, row.cancelled]))).toEqual({ [open]: false, [closing]: true });
 
-			// Erasure on request still works on a cancelled session and also clears the payout account.
+			// Erasure on request works on a cancelled session and also clears the payout account, but not while another
+			// session of the same customer is still running: that one still needs the identity.
 			const eraseUrl = new URL('http://localhost:5173/api/customer-identity/erase');
+			const eraseRequest = () => eraseIdentity({ request: new Request(eraseUrl, { method: 'POST', headers: { cookie: cs.cookie, origin: eraseUrl.origin, 'content-type': 'application/json' }, body: JSON.stringify({ ticketId: closing, reason: 'Permintaan pelanggan' }) }), url: eraseUrl } as Parameters<typeof eraseIdentity>[0]);
+			await expect(eraseRequest()).rejects.toMatchObject({ status: 409 });
+			expect((await authPool.query('SELECT customer_name FROM service_sessions WHERE ticket_id = $1', [closing])).rows[0].customer_name).not.toBeNull();
+			await cancelServiceSession(authPool, open, cs.id, 'Pelanggan pulang');
 			await eraseIdentity({ request: new Request(eraseUrl, { method: 'POST', headers: { cookie: cs.cookie, origin: eraseUrl.origin, 'content-type': 'application/json' }, body: JSON.stringify({ ticketId: closing, reason: 'Permintaan pelanggan' }) }), url: eraseUrl } as Parameters<typeof eraseIdentity>[0]);
 			expect((await authPool.query('SELECT customer_name, payout_bank, payout_account_number, payout_account_name, cancel_reason FROM service_sessions WHERE ticket_id = $1', [closing])).rows[0])
 				.toEqual({ customer_name: null, payout_bank: null, payout_account_number: null, payout_account_name: null, cancel_reason: 'Pelanggan tidak jadi menjual' });
