@@ -42,8 +42,9 @@ describe.skipIf(!local)('reference prices', () => {
 			const publicResult = await publicPrices({} as Parameters<typeof publicPrices>[0]);
 			expect(publicResult.headers.get('cache-control')).toBe('no-store');
 			const payload = await publicResult.json();
-			expect(Object.keys(payload).sort()).toEqual(['entries', 'published_at']);
+			expect(Object.keys(payload).sort()).toEqual(['entries', 'groups', 'published_at']);
 			expect(payload.entries).toEqual(first.publication.entries);
+			expect(payload.groups).toBeNull();
 			expect((await graphql(mutation, vars, admin)).data.publishReferencePrices).toEqual(first);
 		} finally {
 			for (const id of ids) await authPool.query('DELETE FROM reference_price_publications WHERE id = $1 AND published_by = $2', [id, actor!.user.id]);
@@ -72,22 +73,24 @@ describe.skipIf(!local)('reference prices', () => {
 	it('keeps the formula for administrators and publishes prices computed on the server from four base prices', async () => {
 		const admin = await signIn('admin'), cs = await signIn('cs'), finance = await signIn('finance');
 		const actor = (await auth.api.getSession({ headers: new Headers({ cookie: admin }) }))!.user.id;
-		const formulaQuery = 'query { adminReferenceFormula { id parameters { jewelryPercent public lmTypes { id label sellAdjust } } } }';
+		const formulaQuery = 'query { adminReferenceFormula { id parameters { jewelryPercent public lmTypes { id label sellCut } } } }';
 		const save = 'mutation($id: ID!, $expectedId: ID, $parameters: ReferenceFormulaInput!) { saveReferenceFormula(id: $id, expectedId: $expectedId, parameters: $parameters) { status formula { id parameters { jewelryPercent } } } }';
 		const publish = 'mutation($id: ID!, $expectedId: ID, $formulaId: ID, $inputs: ReferencePriceInputsInput!) { publishFormulaPrices(id: $id, expectedId: $expectedId, formulaId: $formulaId, inputs: $inputs) { status publication { id entries { name unit amount } inputs { lmSell } } } }';
 		const staff = 'query { staffReferencePrices { id inputs { jewelryBuyback } price_table { weights jewelry { label amount } lm { label sell buyback } } } }';
 		const inputs = { jewelryBuyback: '2100000', jewelryPure: '1800000', lmBuyback: '2900000', lmSell: '2980000' };
 		const formulaIds = [randomUUID(), randomUUID()], publicationIds = [randomUUID(), randomUUID()];
+		const { version: _version, ...sheet } = defaultParameters;
 		try {
 			const before = (await graphql(formulaQuery, {}, admin)).data.adminReferenceFormula;
+			expect(before.parameters.lmTypes.map((t: { sellCut: string[] }) => t.sellCut.length)).toEqual([9, 9, 9, 9]);
 			for (const cookie of ['', cs, finance]) {
 				expect((await graphql(formulaQuery, {}, cookie)).errors).toBeDefined();
-				expect((await graphql(save, { id: formulaIds[0], expectedId: before.id, parameters: defaultParameters }, cookie)).errors).toBeDefined();
+				expect((await graphql(save, { id: formulaIds[0], expectedId: before.id, parameters: sheet }, cookie)).errors).toBeDefined();
 				expect((await graphql(publish, { id: publicationIds[0], expectedId: null, formulaId: before.id, inputs }, cookie)).errors).toBeDefined();
 			}
 			for (const cookie of ['', finance]) expect((await graphql(staff, {}, cookie)).errors).toBeDefined();
-			expect((await graphql(save, { id: formulaIds[0], expectedId: before.id, parameters: { ...defaultParameters, public: [] } }, admin)).errors).toBeDefined();
-			const parameters = { ...defaultParameters, jewelryPercent: '75' };
+			expect((await graphql(save, { id: formulaIds[0], expectedId: before.id, parameters: { ...sheet, public: [] } }, admin)).errors).toBeDefined();
+			const parameters = { ...sheet, jewelryPercent: '75' };
 			const saved = (await graphql(save, { id: formulaIds[0], expectedId: before.id, parameters }, admin)).data.saveReferenceFormula;
 			expect(saved).toEqual({ status: 'saved', formula: { id: formulaIds[0], parameters: { jewelryPercent: '75' } } });
 			expect((await graphql(save, { id: formulaIds[0], expectedId: before.id, parameters }, admin)).data.saveReferenceFormula.status).toBe('saved');
@@ -101,16 +104,20 @@ describe.skipIf(!local)('reference prices', () => {
 			expect(published.publication.entries).toHaveLength(16);
 			// 18/24 × 2.100.000 × 75% = 1.181.250, rounded up to 1.182.000.
 			expect(published.publication.entries).toContainEqual({ name: 'Buyback perhiasan K18', unit: 'gram', amount: '1182000' });
-			expect(published.publication.entries[0]).toEqual({ name: 'Jual LM Antam 2025–2026 1 gr', unit: 'keping', amount: '2980000' });
+			expect(published.publication.entries[0]).toEqual({ name: 'Jual LM RM 2024–2025 1 gr', unit: 'keping', amount: '2980000' });
 			expect((await graphql(publish, { id: publicationIds[0], expectedId: latest, formulaId: formulaIds[0], inputs }, admin)).data.publishFormulaPrices).toEqual(published);
 			expect((await graphql(publish, { id: publicationIds[1], expectedId: latest, formulaId: formulaIds[0], inputs }, admin)).data.publishFormulaPrices.status).toBe('conflict');
 			const table = (await graphql(staff, {}, cs)).data.staffReferencePrices;
 			expect(table.id).toBe(publicationIds[0]);
 			expect(table.inputs).toEqual({ jewelryBuyback: '2100000' });
-			expect(table.price_table.lm[3]).toEqual({ label: 'LM lainnya 99,9%', sell: ['1440000', '2560000', '4880000', '7170000', '11950000', '23200000', '57750000', '115500000', '231000000'], buyback: ['1237500', '2475000', '4950000', '7425000', '12125000', '23450000', '58125000', '116250000', '232500000'] });
+			expect(table.price_table.lm[3]).toEqual({ label: 'Lainnya', sell: ['1440000', '2560000', '4880000', '7170000', '11950000', '23200000', '57750000', '115500000', '231000000'], buyback: ['1237500', '2475000', '4950000', '7425000', '12125000', '23450000', '58125000', '116250000', '232500000'] });
 			const payload = await (await publicPrices({} as Parameters<typeof publicPrices>[0])).json();
-			expect(Object.keys(payload).sort()).toEqual(['entries', 'published_at']);
+			expect(Object.keys(payload).sort()).toEqual(['entries', 'groups', 'published_at']);
 			expect(payload.entries).toEqual(published.publication.entries);
+			expect(payload.groups.lm[0]).toEqual({ type: 'RM 2024–2025', weight: '1 gr', sell: '2980000', buyback: '2900000' });
+			expect(payload.groups.jewelry).toContainEqual({ label: 'K18', amount: '1182000' });
+			expect(payload.groups.lm).toHaveLength(4);
+			expect(payload.groups.jewelry).toHaveLength(8);
 		} finally {
 			for (const id of publicationIds) await authPool.query('DELETE FROM reference_price_publications WHERE id = $1 AND published_by = $2', [id, actor]);
 			for (const id of formulaIds) await authPool.query('DELETE FROM reference_price_formulas WHERE id = $1 AND saved_by = $2', [id, actor]);

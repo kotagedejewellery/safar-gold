@@ -2,8 +2,9 @@
 	import '#lib/admin-workspace.css';
 	import { onMount } from 'svelte';
 	import { formatAmount } from '../../tv/price-format';
+	import type { Snippet } from 'svelte';
 	import {
-		computePriceTable, defaultParameters, inputKeys, karatKey, karats, lmKey, maxPublic, parametersProblem, pureKey, publicEntries, tableAmount, weightLabel,
+		computePriceTable, defaultParameters, inputKeys, karatKey, karats, lmKey, maxPublic, parametersProblem, priceName, pureKey, publicEntries, tableAmount, weightLabel,
 		type FormulaInputs, type FormulaParameters, type PriceTable
 	} from '../../../lib/reference-price-formula';
 	type Entry = { name: string; unit: string; amount: string };
@@ -98,13 +99,6 @@
 	const signedDigits = (value: string) => value.replace(/[.\s]/g, '').replace(/^−/, '-');
 
 	// ---- Harga hari ini: four base prices, each typed as a change from the last formula publication or as a new value ----
-	const baseInfo: Record<InputKey, { title: string; help: (p: FormulaParameters) => string }> = {
-		lmSell: { title: 'Jual logam mulia 1 gram', help: (p) => `Harga jual 1 gram ${p.lmTypes[0]?.label ?? ''}. Jenis dan berat lain mengikuti selisih di Pengaturan rumus.` },
-		lmBuyback: { title: 'Buyback logam mulia per gram', help: (p) => `Buyback per gram ${p.lmTypes[0]?.label ?? ''}. Jenis dan berat lain mengikuti selisih di Pengaturan rumus.` },
-		jewelryBuyback: { title: 'Dasar buyback perhiasan', help: (p) => `Buyback K24 sampai K6 = karat ÷ 24 × harga ini × ${p.jewelryPercent.replace('.', ',')}%, dibulatkan ke atas ke Rp ${formatAmount(p.jewelryRoundTo)}.` },
-		jewelryPure: { title: 'Buyback perhiasan 99,99%', help: (p) => `Harga per gram "${p.pureLabel}", diisi langsung tanpa rumus.` }
-	};
-	const baseOrder: InputKey[] = ['lmSell', 'lmBuyback', 'jewelryBuyback', 'jewelryPure'];
 	type Base = { direction: 'up' | 'down'; change: string; value: string };
 	const emptyBase = (): Record<InputKey, Base> => ({ lmSell: { direction: 'up', change: '', value: '' }, lmBuyback: { direction: 'up', change: '', value: '' }, jewelryBuyback: { direction: 'up', change: '', value: '' }, jewelryPure: { direction: 'up', change: '', value: '' } });
 	let bases = $state(emptyBase());
@@ -133,7 +127,7 @@
 	const draftInputs = $derived(Object.fromEntries(inputKeys.map((key) => [key, digits(bases[key].value)])) as FormulaInputs);
 	const baseProblems = $derived(Object.fromEntries(inputKeys.map((key) => {
 		const value = draftInputs[key], change = digits(bases[key].change);
-		if (change && !wholePattern.test(change)) return [key, 'Perubahan harus rupiah bulat, tanpa koma.'];
+		if (change && !wholePattern.test(change)) return [key, 'Selisih harus rupiah bulat, tanpa koma.'];
 		if (!value) return [key, 'Isi harga baru.'];
 		if (!wholePattern.test(value) || !/[1-9]/.test(value)) return [key, 'Harga harus rupiah bulat lebih dari 0, tanpa koma.'];
 		return [key, ''];
@@ -145,19 +139,107 @@
 		const delta = BigInt(value) - BigInt(last[key]);
 		return delta === 0n ? 'Tetap, sama dengan terbitan terakhir.' : `${delta > 0n ? 'Naik' : 'Turun'} Rp ${formatAmount((delta < 0n ? -delta : delta).toString())} dari terbitan terakhir.`;
 	}
+	const changedBases = $derived(!!last && inputKeys.some((key) => draftInputs[key] !== last[key]));
+
+	// ---- Rumus: the saved formula, or the draft while "Ubah rumus" is on ----
+	let editing = $state(false);
+	let settings = $state<FormulaParameters>(structuredClone(defaultParameters));
+	let settingsBusy = $state(false), settingsMessage = $state(''), settingsError = $state('');
+	let settingsAttempt: string | null = null;
+	const clone = (p: FormulaParameters): FormulaParameters => JSON.parse(JSON.stringify(p));
+	function setFormula(next: Formula) {
+		// The API leaves the version out; the shared formula code checks it.
+		formula = { ...next, parameters: { version: 2 as const, ...(next.parameters as Omit<FormulaParameters, 'version'>) } };
+		settings = clone(formula.parameters); settingsAttempt = null;
+	}
+	const settingsDirty = $derived(!!formula && JSON.stringify(settings) !== JSON.stringify(formula.parameters));
+	const settingsProblem = $derived(parametersProblem(settings));
+	// What the tables show: the draft while it is being edited (its rule fields), the saved formula otherwise.
+	const shownRules = $derived(editing ? settings : formula?.parameters ?? null);
+	// What the prices are computed with: the draft as soon as it is valid, so a changed rule shows its effect at once.
+	const rules = $derived(editing && !settingsProblem ? settings : formula?.parameters ?? null);
+	const publicKeys = $derived(new Set(shownRules?.public ?? []));
+	function startEditing() {
+		if (!formula) return;
+		settings = clone(formula.parameters); settingsAttempt = null;
+		editing = true; review = false; settingsMessage = ''; settingsError = ''; message = '';
+	}
+	function stopEditing() {
+		if (formula) settings = clone(formula.parameters);
+		editing = false; settingsError = ''; settingsAttempt = null;
+	}
+	function togglePublic(key: string) {
+		settings.public = settings.public.includes(key) ? settings.public.filter((k) => k !== key) : [...settings.public, key];
+	}
+	function renameWeight(index: number, raw: string) {
+		const before = settings.weights[index], after = raw.trim().replace(',', '.');
+		settings.weights[index] = after;
+		settings.public = settings.public.map((key) => { const [side, id, w] = key.split(':'); return (side === 'sell' || side === 'buyback') && w === before ? `${side}:${id}:${after}` : key; });
+	}
+	function addWeight() {
+		if (settings.weights.length >= 12) return;
+		settings.weights.push(''); settings.buybackCut.push('0');
+		for (const type of settings.lmTypes) type.sellCut.push('0');
+	}
+	function removeWeight(index: number) {
+		const weight = settings.weights[index];
+		settings.weights.splice(index, 1); settings.buybackCut.splice(index, 1);
+		for (const type of settings.lmTypes) type.sellCut.splice(index, 1);
+		settings.public = settings.public.filter((key) => !/^(sell|buyback):/.test(key) || key.split(':')[2] !== weight);
+	}
+	function addType() {
+		if (settings.lmTypes.length >= 6) return;
+		const previous = settings.lmTypes[settings.lmTypes.length - 1].id;
+		settings.lmTypes.push({ id: `j${Date.now().toString(36)}`, label: '', buybackFrom: previous, buybackMinus: '0', halfFrom: previous, halfAmount: '0', oneGramMinus: '0', sellCut: settings.weights.map(() => '0') });
+	}
+	function removeType(index: number) {
+		const id = settings.lmTypes[index].id;
+		settings.lmTypes.splice(index, 1);
+		// A type taken from the removed one is taken from the type above it instead.
+		settings.lmTypes.forEach((type, i) => {
+			if (i === 0) return;
+			if (type.buybackFrom === id) type.buybackFrom = settings.lmTypes[i - 1].id;
+			if (type.halfFrom === id) type.halfFrom = settings.lmTypes[i - 1].id;
+		});
+		settings.public = settings.public.filter((key) => key.startsWith('jewelry:') || key.split(':')[1] !== id);
+	}
+	async function saveSettings() {
+		if (settingsBusy || !formula) return;
+		settingsMessage = ''; settingsError = '';
+		if (settingsProblem) { settingsError = settingsProblem; return; }
+		settingsAttempt ??= crypto.randomUUID();
+		settingsBusy = true;
+		const { version: _version, ...parameters } = settings;
+		try {
+			const result = (await graphql(`mutation($id: ID!, $expectedId: ID, $parameters: ReferenceFormulaInput!) { saveReferenceFormula(id: $id, expectedId: $expectedId, parameters: $parameters) { status formula { id saved_at saved_by_name ${parameterFields} } } }`,
+				{ id: settingsAttempt, expectedId: formula.id, parameters })).saveReferenceFormula;
+			setFormula(result.formula);
+			if (result.status === 'saved') { editing = false; settingsMessage = 'Rumus tersimpan. Harga di bawah memakai rumus ini; terbitkan untuk menampilkannya di website dan TV.'; }
+			else settingsError = 'Rumus sudah diubah di sesi lain. Tabel kini menampilkan versi terbaru; ulangi perubahan Anda bila masih perlu.';
+		} catch { settingsError = 'Rumus belum dapat dipastikan tersimpan. Coba lagi; menyimpan lagi tidak membuat salinan ganda.'; }
+		finally { settingsBusy = false; }
+	}
+
+	// ---- Hasil ----
 	const preview = $derived.by(() => {
-		if (!formula || inputKeys.some((key) => baseProblems[key])) return { table: null, problem: '' };
-		try { return { table: computePriceTable(draftInputs, formula.parameters), problem: '' }; }
+		if (!rules || inputKeys.some((key) => baseProblems[key])) return { table: null, problem: '' };
+		try { return { table: computePriceTable(draftInputs, rules), problem: '' }; }
 		catch (problem) { return { table: null, problem: problem instanceof Error ? problem.message : 'Harga tidak dapat dihitung.' }; }
 	});
-	const changedBases = $derived(!!last && inputKeys.some((key) => draftInputs[key] !== last[key]));
-	// A cell's change from the last formula publication; null when there is nothing to compare with.
+	// A price's change from the last formula publication; null when there is nothing to compare with.
 	function movement(key: string, amount: string) {
 		const before = current?.price_table ? tableAmount(current.price_table, key) : null;
 		if (!before) return null;
 		const { delta, text } = difference(amount, before);
 		return delta === 0n ? null : { up: delta > 0n, text };
 	}
+	function perGramMovement(typeId: string, amount: string) {
+		const before = current?.price_table?.lm.find((t) => t.typeId === typeId)?.buybackPerGram;
+		if (!before) return null;
+		const { delta, text } = difference(amount, before);
+		return delta === 0n ? null : { up: delta > 0n, text };
+	}
+	const amountOf = (key: string) => (preview.table ? tableAmount(preview.table, key) : null);
 	const cellCount = $derived(preview.table ? preview.table.jewelry.length + preview.table.lm.length * preview.table.weights.length * 2 : 0);
 	const changedCount = $derived.by(() => {
 		const table = preview.table;
@@ -167,7 +249,7 @@
 		for (const type of table.lm) table.weights.forEach((w, i) => { if (movement(lmKey('sell', type.typeId, w), type.sell[i])) count++; if (movement(lmKey('buyback', type.typeId, w), type.buyback[i])) count++; });
 		return count;
 	});
-	const publicNow = $derived(preview.table && formula ? publicEntries(preview.table, formula.parameters) : []);
+	const publicNow = $derived(preview.table && rules ? publicEntries(preview.table, rules) : []);
 	const rowKey = (entry: Entry) => `${entry.name.trim().toLowerCase()}|${entry.unit.trim().toLowerCase()}`;
 	type Mark = { label: string; tone: 'new' | 'up' | 'down' | 'same' | 'gone' };
 	const reviewMarks = $derived(current ? publicNow.map((entry): Mark => {
@@ -178,15 +260,32 @@
 	}) : null);
 	const removedRows = $derived(review && current ? current.entries.filter((old) => !publicNow.some((entry) => rowKey(entry) === rowKey(old))) : []);
 
+	// The rules in the sheet's own words.
+	const rp = (value: string) => `Rp ${formatAmount(value)}`;
+	const grams = (weight: string) => weight.replace('.', ',');
+	const typeName = (p: FormulaParameters, id: string | null) => p.lmTypes.find((t) => t.id === id)?.label || 'jenis baru';
+	const perGramRule = (p: FormulaParameters, i: number) => (i === 0 ? 'Isian harian' : `${typeName(p, p.lmTypes[i].buybackFrom)} − ${rp(p.lmTypes[i].buybackMinus)}`);
+	function buybackRule(p: FormulaParameters, j: number) {
+		const cut = p.buybackCut[j], weight = p.weights[j];
+		if (cut === '0') return weight === '0.5' ? 'Per gram ÷ 2' : weight === '1' ? 'Sama dengan per gram' : `Per gram × ${grams(weight)}`;
+		return `(Per gram − ${rp(cut)}) × ${grams(weight)}`;
+	}
+	function sellRule(p: FormulaParameters, i: number, j: number) {
+		const type = p.lmTypes[i];
+		if (j === 0) return i === 0 ? `1 gr ÷ 2 + ${rp(type.halfAmount)}` : `0,5 gr ${typeName(p, type.halfFrom)} − ${rp(type.halfAmount)}`;
+		if (j === 1) return i === 0 ? 'Isian harian' : `0,5 gr × 2 − ${rp(type.oneGramMinus)}`;
+		return `(1 gr − ${rp(type.sellCut[j])}) × ${grams(p.weights[j])}`;
+	}
+
 	async function graphql(query: string, variables: Record<string, unknown> = {}) {
 		const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
 		const body = await response.json();
 		if (!response.ok || body.errors) throw new Error('Unavailable');
 		return body.data;
 	}
-	const tableFields = 'price_table { weights jewelry { key label purity amount } lm { typeId label sell buyback } }';
+	const tableFields = 'price_table { weights jewelry { key label purity percent amount } lm { typeId label buybackPerGram sell buyback } }';
 	const inputFields = 'inputs { jewelryBuyback jewelryPure lmBuyback lmSell }';
-	const parameterFields = 'parameters { jewelryPercent jewelryRoundTo pureLabel weights buybackAdjust lmTypes { id label buybackOffset sellOffset sellAdjust } public }';
+	const parameterFields = 'parameters { jewelryPercent jewelryRoundTo pureLabel weights buybackCut lmTypes { id label buybackFrom buybackMinus halfFrom halfAmount oneGramMinus sellCut } public }';
 	async function loadCurrent() {
 		loading = true;
 		try {
@@ -198,7 +297,7 @@
 	async function loadFormula() {
 		formulaError = '';
 		try { setFormula((await graphql(`query { adminReferenceFormula { id saved_at saved_by_name ${parameterFields} } }`)).adminReferenceFormula); }
-		catch { formulaError = 'Pengaturan rumus tidak dapat dimuat. Periksa koneksi dan muat ulang.'; }
+		catch { formulaError = 'Rumus tidak dapat dimuat. Periksa koneksi dan muat ulang.'; }
 	}
 	async function loadHistory(next: (string | null)[]) {
 		const request = ++historyRequest;
@@ -213,8 +312,9 @@
 
 	const pendingKey = 'safar-formula-prices-pending';
 	function prepare() {
-		error = ''; message = '';
-		if (!preview.table) { error = preview.problem || 'Lengkapi keempat harga dasar dengan rupiah bulat lebih dari 0.'; return; }
+		error = ''; message = ''; settingsMessage = '';
+		if (editing) { error = 'Simpan atau batalkan perubahan rumus dulu.'; return; }
+		if (!preview.table) { error = preview.problem || 'Lengkapi keempat isian harian dengan rupiah bulat lebih dari 0.'; return; }
 		review = true;
 	}
 	async function publish() {
@@ -238,61 +338,9 @@
 			if (result.status === 'published') resetBases();
 			message = result.status === 'published' ? 'Harga acuan dipublikasikan.'
 				: result.status === 'conflict' ? 'Harga acuan sudah berubah di sesi lain. Periksa harga terbaru dan tinjau kembali sebelum menerbitkan.'
-				: 'Pengaturan rumus berubah di sesi lain. Periksa hasil perhitungan lalu tinjau kembali.';
+				: 'Rumus berubah di sesi lain. Periksa tabel lalu tinjau kembali.';
 		} catch { error = 'Hasil belum dapat dipastikan. Coba lagi pada tab ini atau hubungi administrator.'; }
 		finally { busy = false; }
-	}
-
-	// ---- Pengaturan rumus: edited as a draft, saved as a new version; the preview uses the saved formula ----
-	let settings = $state<FormulaParameters>(structuredClone(defaultParameters));
-	let settingsOpen = $state(false), settingsBusy = $state(false), settingsMessage = $state(''), settingsError = $state('');
-	let settingsAttempt: string | null = null;
-	const clone = (p: FormulaParameters): FormulaParameters => JSON.parse(JSON.stringify(p));
-	function setFormula(next: Formula) { formula = next; settings = clone(next.parameters); settingsAttempt = null; }
-	const settingsDirty = $derived(!!formula && JSON.stringify(settings) !== JSON.stringify(formula.parameters));
-	const settingsProblem = $derived(parametersProblem(settings));
-	const publicSet = $derived(new Set(settings.public));
-	function togglePublic(key: string) {
-		settings.public = publicSet.has(key) ? settings.public.filter((k) => k !== key) : [...settings.public, key];
-	}
-	function renameWeight(index: number, raw: string) {
-		const before = settings.weights[index], after = raw.trim().replace(',', '.');
-		settings.weights[index] = after;
-		settings.public = settings.public.map((key) => { const [side, id, w] = key.split(':'); return (side === 'sell' || side === 'buyback') && w === before ? `${side}:${id}:${after}` : key; });
-	}
-	function addWeight() {
-		if (settings.weights.length >= 12) return;
-		settings.weights.push(''); settings.buybackAdjust.push('0');
-		for (const type of settings.lmTypes) type.sellAdjust.push('0');
-	}
-	function removeWeight(index: number) {
-		const weight = settings.weights[index];
-		settings.weights.splice(index, 1); settings.buybackAdjust.splice(index, 1);
-		for (const type of settings.lmTypes) type.sellAdjust.splice(index, 1);
-		settings.public = settings.public.filter((key) => !/^(sell|buyback):/.test(key) || key.split(':')[2] !== weight);
-	}
-	function addType() {
-		if (settings.lmTypes.length >= 6) return;
-		settings.lmTypes.push({ id: `j${Date.now().toString(36)}`, label: '', buybackOffset: '0', sellOffset: '0', sellAdjust: settings.weights.map(() => '0') });
-	}
-	function removeType(index: number) {
-		const id = settings.lmTypes[index].id;
-		settings.lmTypes.splice(index, 1);
-		settings.public = settings.public.filter((key) => key.split(':')[1] !== id || key.startsWith('jewelry:'));
-	}
-	async function saveSettings() {
-		if (settingsBusy || !formula) return;
-		settingsMessage = ''; settingsError = '';
-		if (settingsProblem) { settingsError = settingsProblem; return; }
-		settingsAttempt ??= crypto.randomUUID();
-		settingsBusy = true;
-		try {
-			const result = (await graphql(`mutation($id: ID!, $expectedId: ID, $parameters: ReferenceFormulaInput!) { saveReferenceFormula(id: $id, expectedId: $expectedId, parameters: $parameters) { status formula { id saved_at saved_by_name ${parameterFields} } } }`,
-				{ id: settingsAttempt, expectedId: formula.id, parameters: settings })).saveReferenceFormula;
-			if (result.status === 'saved') { setFormula(result.formula); review = false; settingsMessage = 'Pengaturan rumus tersimpan. Hasil perhitungan di atas kini memakai pengaturan ini.'; }
-			else { setFormula(result.formula); settingsError = 'Pengaturan rumus sudah diubah di sesi lain. Isian di bawah kini menampilkan versi terbaru; ulangi perubahan Anda bila masih perlu.'; }
-		} catch { settingsError = 'Pengaturan belum dapat dipastikan tersimpan. Coba lagi; menekan Simpan lagi tidak membuat salinan ganda.'; }
-		finally { settingsBusy = false; }
 	}
 
 	onMount(() => {
@@ -313,7 +361,7 @@
 </script>
 
 <svelte:head><title>Harga acuan — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main data-unsaved={Boolean(pending || changedBases || (!last && inputKeys.some((key) => bases[key].value)) || settingsDirty)}>
+<main data-unsaved={Boolean(pending || changedBases || (!last && inputKeys.some((key) => bases[key].value)) || (editing && settingsDirty))}>
 
 	<section class="admin-workspace">
 		<h1>Harga acuan</h1>
@@ -363,189 +411,164 @@
 			{/if}
 		</div>
 
-		<div class="page-panel today-panel" aria-busy={loading || !formula}>
+		<div class="page-panel today-panel" class:editing aria-busy={loading || !formula}>
 			<div class="panel-heading"><div><h2>Harga hari ini</h2>
-			<p>{#if last && current}Dibandingkan dengan terbitan {wib(current.published_at)}. Pilih Naik atau Turun lalu isi selisihnya, atau ketik harga barunya langsung.{:else}Belum ada terbitan dengan rumus. Isi keempat harga dasar untuk terbitan pertama.{/if}</p></div></div>
+			<p>{#if editing}Angka aturan di tabel kini bisa diubah; harga langsung dihitung ulang. Simpan rumus untuk memakainya.{:else if last && current}Susunannya sama dengan tab RUMUS. Isi kotak emas (isian harian) dengan Naik atau Turun dan selisihnya, atau ketik harga barunya. Dibandingkan dengan terbitan {wib(current.published_at)}.{:else}Susunannya sama dengan tab RUMUS. Belum ada terbitan dengan rumus: isi keempat kotak emas (isian harian) untuk terbitan pertama.{/if}</p></div>
+			{#if formula && !loading && !editing}<button class="secondary" disabled={review || !!pending} onclick={startEditing}>Ubah rumus</button>{/if}</div>
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
 			{#if message}<p class="notice" class:warn={message !== 'Harga acuan dipublikasikan.'} role="status">{message}</p>{/if}
-			{#if formulaError}<p class="error" role="alert">{formulaError} <button class="secondary inline" onclick={loadFormula}>Muat ulang pengaturan</button></p>{/if}
-			{#if loading || !formula}<p>{formulaError ? '' : 'Memuat harga dan pengaturan rumus…'}</p>{:else}
-				<form class="base-grid" onsubmit={(event) => { event.preventDefault(); prepare(); }}>
-					{#each baseOrder as key (key)}
-						{@const base = bases[key]}
-						<fieldset class="base" disabled={review}>
-							<legend>{baseInfo[key].title}</legend>
-							<p class="base-help">{baseInfo[key].help(formula.parameters)}</p>
-							{#if last}
-								<p class="base-last">Terbitan terakhir <strong>{shown(last[key])}</strong></p>
-								<div class="change-row">
-									<div class="direction" role="radiogroup" aria-label={`Arah perubahan ${baseInfo[key].title}`}>
-										<label class:active={base.direction === 'up'}><input type="radio" name={`dir-${key}`} value="up" bind:group={base.direction} onchange={() => fromChange(key)} />Naik</label>
-										<label class:active={base.direction === 'down'}><input type="radio" name={`dir-${key}`} value="down" bind:group={base.direction} onchange={() => fromChange(key)} />Turun</label>
-									</div>
-									<label class="field">Selisih<span class="money"><span aria-hidden="true">Rp</span><input inputmode="numeric" maxlength="16" placeholder="0" value={base.change} oninput={(e) => { base.change = e.currentTarget.value; fromChange(key); }} /></span></label>
+			{#if settingsMessage}<p class="notice" role="status">{settingsMessage}</p>{/if}
+			{#if formulaError}<p class="error" role="alert">{formulaError} <button class="secondary inline" onclick={loadFormula}>Muat ulang rumus</button></p>{/if}
+			{#if loading || !formula || !shownRules}<p>{formulaError ? '' : 'Memuat harga dan rumus…'}</p>{:else}
+				{@const p = shownRules}
+				<form class="sheet" onsubmit={(event) => { event.preventDefault(); prepare(); }}>
+					<section class="sheet-col" aria-labelledby="sheet-beli">
+						<h3 id="sheet-beli" class="sheet-title">Harga beli Safar Gold</h3>
+
+						<h4 class="block-title">Logam mulia per gram</h4>
+						{@render inputCell('lmBuyback', `Buyback ${p.lmTypes[0]?.label || 'jenis pertama'} per gram`)}
+						<div class="table-wrap">
+							<table class="sheet-table">
+								<thead><tr><th scope="col">Jenis</th><th scope="col">Aturan</th><th scope="col" class="num">Harga per gram</th>{#if editing}<th scope="col"><span class="sr-only">Hapus</span></th>{/if}</tr></thead>
+								<tbody>
+									{#each p.lmTypes as type, i (type.id)}
+										{@const perGram = preview.table?.lm.find((t) => t.typeId === type.id)?.buybackPerGram ?? null}
+										<tr>
+											<th scope="row">{#if editing}<input class="edit-text" aria-label={`Nama jenis ${i + 1}`} maxlength="60" value={type.label} oninput={(e) => type.label = e.currentTarget.value} />{:else}{type.label}{/if}</th>
+											<td class="rule">
+												{#if i === 0}<span class="tag-input">Isian harian</span>
+												{:else if editing}
+													<span class="rule-edit"><select aria-label={`${type.label || 'Jenis'} dihitung dari`} value={type.buybackFrom} onchange={(e) => type.buybackFrom = e.currentTarget.value}>{#each p.lmTypes.slice(0, i) as from (from.id)}<option value={from.id}>{from.label || 'jenis baru'}</option>{/each}</select><span aria-hidden="true">−</span>{@render ruleMoney(type.buybackMinus, `Selisih buyback ${type.label}`, (v) => type.buybackMinus = v)}</span>
+												{:else}{perGramRule(p, i)}{/if}
+											</td>
+											<td class="num">{#if perGram}<span class="amount">{shown(perGram)}</span>{@render delta(perGramMovement(type.id, perGram))}{:else}<span class="amount muted">—</span>{/if}</td>
+											{#if editing}<td class="remove-cell">{#if i > 0}<button type="button" class="secondary small" aria-label={`Hapus jenis ${type.label || i + 1}`} onclick={() => removeType(i)}>Hapus</button>{/if}</td>{/if}
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						</div>
+						{#if editing}<div class="actions"><button type="button" class="secondary small" disabled={settings.lmTypes.length >= 6} onclick={addType}>Tambah jenis</button></div>{/if}
+
+						<h4 class="block-title">Perhiasan per gram</h4>
+						<div class="inputs-pair">
+							{@render inputCell('jewelryBuyback', 'Harga buyback hari ini')}
+							{@render inputCell('jewelryPure', `Buyback ${p.pureLabel || 'K24 99,99%'}`)}
+						</div>
+						<p class="rule-line">
+							{#if editing}
+								Harga per gram = persentase × harga buyback hari ini ×
+								<span class="suffix inline-field"><input aria-label="Persentase buyback perhiasan" inputmode="decimal" maxlength="6" value={settings.jewelryPercent} oninput={(e) => settings.jewelryPercent = e.currentTarget.value.trim()} /><span aria-hidden="true">%</span></span>,
+								dibulatkan ke atas ke kelipatan {@render ruleMoney(settings.jewelryRoundTo, 'Pembulatan perhiasan', (v) => settings.jewelryRoundTo = v)}.
+							{:else}
+								Harga per gram = persentase × harga buyback hari ini × {p.jewelryPercent.replace('.', ',')}%, dibulatkan ke atas ke kelipatan {rp(p.jewelryRoundTo)}.
+							{/if}
+						</p>
+						<div class="table-wrap">
+							<table class="sheet-table">
+								<thead><tr><th scope="col">Karat</th><th scope="col">Kadar</th><th scope="col" class="num">Persentase</th><th scope="col" class="num">Harga per gram</th></tr></thead>
+								<tbody>
+									<tr>
+										<th scope="row">{#if editing}<input class="edit-text" aria-label="Nama kadar 99,99%" maxlength="40" value={settings.pureLabel} oninput={(e) => settings.pureLabel = e.currentTarget.value} />{:else}{p.pureLabel}{/if}</th>
+										<td class="purity">99,99%</td><td class="num"><span class="tag-input">Isian harian</span></td>
+										{@render priceCell(pureKey, null)}
+									</tr>
+									{#each karats as row (row.karat)}
+										{@const percent = preview.table?.jewelry.find((j) => j.key === karatKey(row.karat))?.percent ?? ''}
+										<tr><th scope="row">K{row.karat}</th><td class="purity">{row.purity}</td><td class="num purity">{percent}</td>{@render priceCell(karatKey(row.karat), null)}</tr>
+									{/each}
+								</tbody>
+							</table>
+						</div>
+					</section>
+
+					<section class="sheet-col" aria-labelledby="sheet-buyback">
+						<h3 id="sheet-buyback" class="sheet-title">Harga buyback</h3>
+						<p class="block-note">Logam mulia per keping, dari harga per gram tiap jenis di kiri.</p>
+						<div class="table-wrap">
+							<table class="sheet-table grid-table">
+								<thead><tr><th scope="col">Berat</th><th scope="col">Aturan</th>{#each p.lmTypes as type (type.id)}<th scope="col" class="num">{type.label || 'Jenis baru'}</th>{/each}{#if editing}<th scope="col"><span class="sr-only">Hapus</span></th>{/if}</tr></thead>
+								<tbody>
+									{#each p.weights as weight, j (j)}
+										<tr>
+											<th scope="row">{#if editing && j >= 2}<span class="suffix inline-field weight-field"><input aria-label={`Berat baris ${j + 1}`} inputmode="decimal" maxlength="7" value={grams(weight)} onchange={(e) => renameWeight(j, e.currentTarget.value)} /><span aria-hidden="true">gr</span></span>{:else}{weightLabel(weight)}{/if}</th>
+											<td class="rule">
+												{#if editing}<span class="rule-edit">(Per gram −{@render ruleMoney(settings.buybackCut[j], `Potongan buyback ${grams(weight)} gram`, (v) => settings.buybackCut[j] = v)}) × {grams(weight) || '…'}</span>
+												{:else}{buybackRule(p, j)}{/if}
+											</td>
+											{#each p.lmTypes as type (type.id)}{@render priceCell(lmKey('buyback', type.id, weight), null)}{/each}
+											{#if editing}<td class="remove-cell">{#if j >= 2}<button type="button" class="secondary small" aria-label={`Hapus berat ${grams(weight)} gram`} onclick={() => removeWeight(j)}>Hapus</button>{/if}</td>{/if}
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						</div>
+						{#if editing}<div class="actions"><button type="button" class="secondary small" disabled={settings.weights.length >= 12} onclick={addWeight}>Tambah berat</button></div>{/if}
+
+						<h3 class="sheet-title">Harga jual</h3>
+						{@render inputCell('lmSell', `Jual ${p.lmTypes[0]?.label || 'jenis pertama'} 1 gram`)}
+						<div class="table-wrap">
+							<table class="sheet-table grid-table" class:with-rules={editing}>
+								<thead><tr><th scope="col">Berat</th>{#each p.lmTypes as type (type.id)}<th scope="col" class="num">{type.label || 'Jenis baru'}</th>{/each}</tr></thead>
+								<tbody>
+									{#each p.weights as weight, j (j)}
+										<tr>
+											<th scope="row">{weightLabel(weight)}</th>
+											{#each p.lmTypes as type, i (type.id)}
+												{#snippet sellEditor()}
+													{#if j === 0 && i === 0}<span class="rule-edit">1 gr ÷ 2 +{@render ruleMoney(type.halfAmount, `Tambahan 0,5 gram ${type.label}`, (v) => type.halfAmount = v)}</span>
+													{:else if j === 0}<span class="rule-edit">0,5 gr <select aria-label={`0,5 gram ${type.label} dihitung dari`} value={type.halfFrom} onchange={(e) => type.halfFrom = e.currentTarget.value}>{#each p.lmTypes.slice(0, i) as from (from.id)}<option value={from.id}>{from.label || 'jenis baru'}</option>{/each}</select> −{@render ruleMoney(type.halfAmount, `Selisih 0,5 gram ${type.label}`, (v) => type.halfAmount = v)}</span>
+													{:else if j === 1 && i === 0}<span class="tag-input">Isian harian</span>
+													{:else if j === 1}<span class="rule-edit">0,5 gr × 2 −{@render ruleMoney(type.oneGramMinus, `Selisih 1 gram ${type.label}`, (v) => type.oneGramMinus = v)}</span>
+													{:else}<span class="rule-edit">(1 gr −{@render ruleMoney(type.sellCut[j], `Potongan jual ${type.label} ${grams(weight)} gram`, (v) => type.sellCut[j] = v)}) × {grams(weight) || '…'}</span>{/if}
+												{/snippet}
+												{@render priceCell(lmKey('sell', type.id, weight), editing ? sellEditor : null, sellRule(p, i, j))}
+											{/each}
+										</tr>
+									{/each}
+								</tbody>
+							</table>
+						</div>
+					</section>
+
+					{#if editing}
+						<div class="edit-bar" role="region" aria-label="Ubah rumus">
+							<div class="edit-text-block">
+								<strong>Mengubah rumus</strong>
+								<span class:over={settings.public.length > maxPublic}>{settings.public.length} dari paling banyak {maxPublic} harga tampil di website dan TV. Tekan titik di samping harga untuk memilih.</span>
+								{#if settingsError}<span class="bar-error" role="alert">{settingsError}</span>{:else if settingsProblem}<span class="bar-error">{settingsProblem}</span>{/if}
+							</div>
+							<div class="actions">
+								<button type="button" disabled={settingsBusy || !settingsDirty || !!settingsProblem} onclick={saveSettings}>{settingsBusy ? 'Menyimpan…' : 'Simpan rumus'}</button>
+								<button type="button" class="secondary" disabled={settingsBusy} onclick={stopEditing}>{settingsDirty ? 'Batalkan perubahan' : 'Selesai'}</button>
+								<button type="button" class="secondary" disabled={settingsBusy || JSON.stringify(settings) === JSON.stringify(defaultParameters)} onclick={() => { settings = clone(defaultParameters); }}>Isi nilai spreadsheet</button>
+							</div>
+						</div>
+					{:else}
+						<div class="sheet-actions">
+							{#if preview.problem}<p class="error" role="alert">{preview.problem}</p>{/if}
+							{#if !review}
+								<div class="actions">
+									<button disabled={loading || storageError || !currentReady || !preview.table}>Tinjau harga</button>
+									{#if changedBases}<button type="button" class="secondary" onclick={resetBases}>Kembalikan ke terbitan terakhir</button>{/if}
 								</div>
 							{/if}
-							<label class="field">Harga baru<span class="money"><span aria-hidden="true">Rp</span><input required inputmode="numeric" maxlength="18" value={base.value} oninput={(e) => { base.value = e.currentTarget.value; fromValue(key); }} aria-invalid={!!baseProblems[key] && !!base.value} aria-describedby={`base-read-${key}`} /></span></label>
-							<small class="base-read" class:bad={!!baseProblems[key] && !!base.value} class:up={baseReadback(key).startsWith('Naik')} class:down={baseReadback(key).startsWith('Turun')} id={`base-read-${key}`}>{base.value && baseProblems[key] ? baseProblems[key] : baseReadback(key)}</small>
-						</fieldset>
-					{/each}
-					<div class="base-actions">
-						{#if !review}
-							<button disabled={loading || storageError || !currentReady || !preview.table}>Tinjau harga</button>
-							{#if changedBases}<button type="button" class="secondary" onclick={resetBases}>Kembalikan ke terbitan terakhir</button>{/if}
-						{/if}
-					</div>
+						</div>
+					{/if}
 				</form>
-
-				{#if preview.problem}<p class="error" role="alert">{preview.problem}</p>{/if}
 
 				{#if review && preview.table}
 					<div class="review-box" aria-labelledby="review-title">
 						<h3 id="review-title">Tinjau sebelum menerbitkan</h3>
-						<p>{changedCount === null ? `${cellCount} harga dihitung dari harga dasar di atas.` : changedCount === 0 ? `Tidak ada dari ${cellCount} harga yang berubah dibanding terbitan terakhir.` : `${changedCount} dari ${cellCount} harga berubah dibanding terbitan terakhir.`} Yang tampil di website dan TV:</p>
+						<p>{changedCount === null ? `${cellCount} harga dihitung dari isian harian.` : changedCount === 0 ? `Tidak ada dari ${cellCount} harga yang berubah dibanding terbitan terakhir.` : `${changedCount} dari ${cellCount} harga berubah dibanding terbitan terakhir.`} Yang tampil di website dan TV:</p>
 						{@render priceRows(publicNow, reviewMarks)}
 						{#if removedRows.length}<p class="review-note">Tidak tampil lagi di website dan TV:</p>{@render priceRows(removedRows, removedRows.map(() => ({ label: 'Dihapus', tone: 'gone' as const })))}{/if}
 						{#if pending}<p>Hasil penerbitan sebelumnya belum dipastikan. Gunakan Coba lagi pada tab ini.</p>{/if}
-						<div class="actions"><button disabled={busy || loading || storageError || (!pending && !currentReady)} onclick={publish}>{pending ? 'Coba lagi' : busy ? 'Menerbitkan…' : 'Publikasikan harga'}</button><button class="secondary" disabled={busy || !!pending} onclick={() => review = false}>Ubah harga dasar</button></div>
-					</div>
-				{/if}
-
-				{#if preview.table}
-					{@const table = preview.table}
-					<div class="results">
-						<div class="results-head"><h3>Hasil perhitungan</h3><p class="legend"><span class="dot" aria-hidden="true"></span>Tampil di website dan TV. Selisih kecil di bawah harga dibanding terbitan terakhir.</p></div>
-						<div class="results-grid">
-							<div class="lm-tables">
-								{#each [{ side: 'sell' as const, title: 'Jual logam mulia', note: 'Harga per keping' }, { side: 'buyback' as const, title: 'Buyback logam mulia', note: 'Harga per keping' }] as part (part.side)}
-									<div class="table-wrap">
-										<table>
-											<caption>{part.title}<span>{part.note}</span></caption>
-											<thead><tr><th scope="col">Berat</th>{#each table.lm as type (type.typeId)}<th scope="col">{type.label}</th>{/each}</tr></thead>
-											<tbody>
-												{#each table.weights as weight, index (weight)}
-													<tr><th scope="row">{weightLabel(weight)}</th>
-														{#each table.lm as type (type.typeId)}
-															{@const amount = (part.side === 'sell' ? type.sell : type.buyback)[index]}
-															{@const key = lmKey(part.side, type.typeId, weight)}
-															{@render cell(key, amount, formula.parameters.public.includes(key))}
-														{/each}
-													</tr>
-												{/each}
-											</tbody>
-										</table>
-									</div>
-								{/each}
-							</div>
-							<div class="table-wrap">
-								<table>
-									<caption>Buyback perhiasan<span>Harga per gram</span></caption>
-									<thead><tr><th scope="col">Karat</th><th scope="col">Kadar</th><th scope="col" class="num">Harga</th></tr></thead>
-									<tbody>
-										{#each table.jewelry as row (row.key)}
-											<tr><th scope="row">{row.label}</th><td class="purity">{row.purity}</td>{@render cell(row.key, row.amount, formula.parameters.public.includes(row.key))}</tr>
-										{/each}
-									</tbody>
-								</table>
-							</div>
-						</div>
+						<div class="actions"><button disabled={busy || loading || storageError || (!pending && !currentReady)} onclick={publish}>{pending ? 'Coba lagi' : busy ? 'Menerbitkan…' : 'Publikasikan harga'}</button><button class="secondary" disabled={busy || !!pending} onclick={() => review = false}>Ubah isian harian</button></div>
 					</div>
 				{/if}
 			{/if}
 		</div>
-
-		<details class="page-panel settings-panel" bind:open={settingsOpen}>
-			<summary><span class="summary-text"><span class="summary-title">Pengaturan rumus</span><span class="summary-sub">{#if !formula}Memuat…{:else if formula.saved_at}Terakhir diubah {wib(formula.saved_at)}, {formula.saved_by_name}{:else}Memakai nilai dari spreadsheet RUMUS, belum pernah diubah{/if}{settingsDirty ? '. Ada perubahan yang belum disimpan.' : ''}</span></span></summary>
-			{#if formula}
-				<form class="settings" onsubmit={(event) => { event.preventDefault(); void saveSettings(); }}>
-					<p class="settings-intro">Perubahan di sini dipakai untuk hasil perhitungan dan terbitan berikutnya. Harga yang sudah terbit tidak berubah, dan setiap terbitan menyimpan pengaturan yang dipakainya.</p>
-
-					<fieldset class="group">
-						<legend>Buyback perhiasan</legend>
-						<p class="group-help">Harga per gram = karat ÷ 24 × dasar buyback perhiasan × persentase, dibulatkan ke atas.</p>
-						<div class="field-row">
-							<label class="field">Persentase<span class="suffix"><input inputmode="decimal" maxlength="6" bind:value={settings.jewelryPercent} /><span aria-hidden="true">%</span></span></label>
-							<label class="field">Dibulatkan ke atas ke kelipatan<span class="money"><span aria-hidden="true">Rp</span><input inputmode="numeric" maxlength="9" value={settings.jewelryRoundTo} oninput={(e) => settings.jewelryRoundTo = digits(e.currentTarget.value)} /></span></label>
-							<label class="field">Nama kadar 99,99%<input maxlength="40" bind:value={settings.pureLabel} /></label>
-						</div>
-					</fieldset>
-
-					<fieldset class="group">
-						<legend>Jenis logam mulia</legend>
-						<p class="group-help">Harga per gram tiap jenis = harga dasar − selisihnya. Jenis pertama dipakai sebagai harga dasar, jadi selisihnya biasanya 0.</p>
-						<div class="table-wrap">
-							<table class="edit-table">
-								<thead><tr><th scope="col">Nama jenis</th><th scope="col">Selisih jual per gram</th><th scope="col">Selisih buyback per gram</th><th scope="col"><span class="sr-only">Hapus</span></th></tr></thead>
-								<tbody>
-									{#each settings.lmTypes as type, index (type.id)}
-										<tr>
-											<td><input aria-label={`Nama jenis ${index + 1}`} maxlength="60" bind:value={type.label} /></td>
-											<td><span class="money"><span aria-hidden="true">Rp</span><input aria-label={`Selisih jual ${type.label || `jenis ${index + 1}`}`} inputmode="numeric" maxlength="14" value={type.sellOffset} oninput={(e) => type.sellOffset = signedDigits(e.currentTarget.value)} /></span></td>
-											<td><span class="money"><span aria-hidden="true">Rp</span><input aria-label={`Selisih buyback ${type.label || `jenis ${index + 1}`}`} inputmode="numeric" maxlength="14" value={type.buybackOffset} oninput={(e) => type.buybackOffset = signedDigits(e.currentTarget.value)} /></span></td>
-											<td class="remove-cell">{#if settings.lmTypes.length > 1}<button type="button" class="secondary small" aria-label={`Hapus jenis ${type.label || index + 1}`} onclick={() => removeType(index)}>Hapus</button>{/if}</td>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						</div>
-						<div class="actions"><button type="button" class="secondary" disabled={settings.lmTypes.length >= 6} onclick={addType}>Tambah jenis</button></div>
-					</fieldset>
-
-					<fieldset class="group">
-						<legend>Penyesuaian per gram menurut berat</legend>
-						<p class="group-help">Harga per keping = (harga per gram jenis − penyesuaian) × berat. Angka negatif menambah harga, misalnya untuk 0,5 gram. Buyback memakai satu penyesuaian untuk semua jenis.</p>
-						<div class="table-wrap">
-							<table class="edit-table">
-								<thead><tr><th scope="col">Berat (gram)</th><th scope="col">Buyback, semua jenis</th>{#each settings.lmTypes as type (type.id)}<th scope="col">Jual {type.label}</th>{/each}<th scope="col"><span class="sr-only">Hapus</span></th></tr></thead>
-								<tbody>
-									{#each settings.weights as weight, index (index)}
-										<tr>
-											<td><input class="weight" aria-label={`Berat baris ${index + 1}`} inputmode="decimal" maxlength="7" value={weight.replace('.', ',')} onchange={(e) => renameWeight(index, e.currentTarget.value)} /></td>
-											<td><span class="money"><span aria-hidden="true">Rp</span><input aria-label={`Penyesuaian buyback ${weight} gram`} inputmode="numeric" maxlength="14" value={settings.buybackAdjust[index]} oninput={(e) => settings.buybackAdjust[index] = signedDigits(e.currentTarget.value)} /></span></td>
-											{#each settings.lmTypes as type (type.id)}
-												<td><span class="money"><span aria-hidden="true">Rp</span><input aria-label={`Penyesuaian jual ${type.label} ${weight} gram`} inputmode="numeric" maxlength="14" value={type.sellAdjust[index]} oninput={(e) => type.sellAdjust[index] = signedDigits(e.currentTarget.value)} /></span></td>
-											{/each}
-											<td class="remove-cell">{#if settings.weights.length > 1}<button type="button" class="secondary small" aria-label={`Hapus berat ${weight} gram`} onclick={() => removeWeight(index)}>Hapus</button>{/if}</td>
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						</div>
-						<div class="actions"><button type="button" class="secondary" disabled={settings.weights.length >= 12} onclick={addWeight}>Tambah berat</button></div>
-					</fieldset>
-
-					<fieldset class="group">
-						<legend>Tampil di website dan TV</legend>
-						<p class="group-help" class:over={settings.public.length > maxPublic}>{settings.public.length} dari paling banyak {maxPublic} harga dipilih. Harga lain tetap terlihat di halaman ini dan di panel harga CS.</p>
-						{#each settings.lmTypes as type (type.id)}
-							{#each [{ side: 'sell' as const, word: 'Jual' }, { side: 'buyback' as const, word: 'Buyback' }] as part (part.side)}
-								<div class="chip-row" role="group" aria-label={`${part.word} ${type.label}`}>
-									<span class="chip-label">{part.word} {type.label || 'jenis baru'}</span>
-									{#each settings.weights as weight, index (index)}
-										{@const key = lmKey(part.side, type.id, weight)}
-										<label class="chip" class:on={publicSet.has(key)}><input type="checkbox" checked={publicSet.has(key)} disabled={!weight || (!publicSet.has(key) && settings.public.length >= maxPublic)} onchange={() => togglePublic(key)} />{weightLabel(weight)}</label>
-									{/each}
-								</div>
-							{/each}
-						{/each}
-						<div class="chip-row" role="group" aria-label="Buyback perhiasan">
-							<span class="chip-label">Buyback perhiasan</span>
-							{#each [{ key: pureKey, label: settings.pureLabel || '99,99%' }, ...karats.map((k) => ({ key: karatKey(k.karat), label: `K${k.karat}` }))] as item (item.key)}
-								<label class="chip" class:on={publicSet.has(item.key)}><input type="checkbox" checked={publicSet.has(item.key)} disabled={!publicSet.has(item.key) && settings.public.length >= maxPublic} onchange={() => togglePublic(item.key)} />{item.label}</label>
-							{/each}
-						</div>
-					</fieldset>
-
-					{#if settingsError}<p class="error" role="alert">{settingsError}</p>{:else if settingsDirty && settingsProblem}<p class="hint-warn">{settingsProblem}</p>{/if}
-					{#if settingsMessage}<p class="notice" role="status">{settingsMessage}</p>{/if}
-					<div class="actions">
-						<button disabled={settingsBusy || !settingsDirty}>{settingsBusy ? 'Menyimpan…' : 'Simpan pengaturan'}</button>
-						<button type="button" class="secondary" disabled={settingsBusy || !settingsDirty} onclick={() => { settings = clone(formula!.parameters); settingsError = ''; settingsAttempt = null; }}>Batalkan perubahan</button>
-						<button type="button" class="secondary" disabled={settingsBusy || JSON.stringify(settings) === JSON.stringify(defaultParameters)} onclick={() => { settings = clone(defaultParameters); settingsMessage = ''; }}>Isi nilai spreadsheet</button>
-					</div>
-				</form>
-			{:else if formulaError}<p class="error" role="alert">{formulaError}</p>{/if}
-		</details>
 
 		<div class="page-grid"><div class="page-panel"><h2>Harga yang dipublikasikan</h2>
 		{#if loading}<p>Memuat harga…</p>{:else if !currentReady}<p>Harga saat ini belum dapat dipastikan.</p>{:else if !current}<p class="empty">Belum ada harga acuan.</p>{:else}<p>Diperbarui {wib(current.published_at)}. Daftar ini yang tampil di website, TV dan panel CS.</p>{@render priceRows(current.entries)}{/if}
@@ -566,12 +589,45 @@
 	<ul class="price-rows">{#each list as entry, index}<li class:gone={marks?.[index]?.tone === 'gone'}><span class="price-name">{entry.name}</span><span class="price-amount">{shown(entry.amount)} <small>per {entry.unit}</small></span>{#if marks?.[index]}<span class="mark {marks[index].tone}">{marks[index].label}</span>{/if}</li>{/each}</ul>
 {/snippet}
 
-{#snippet cell(key: string, amount: string, onPublic: boolean)}
-	{@const move = movement(key, amount)}
-	<td class="num" class:public={onPublic}>
-		<span class="amount">{#if onPublic}<span class="dot" aria-hidden="true"></span>{/if}{shown(amount)}</span>{#if onPublic}<span class="sr-only"> (tampil di website dan TV)</span>{/if}
-		{#if move}<span class="delta" class:up={move.up} class:down={!move.up}><span aria-hidden="true">{move.up ? '+' : '−'}</span><span class="sr-only">{move.up ? 'naik' : 'turun'} </span>{move.text}</span>{/if}
+{#snippet inputCell(key: InputKey, title: string)}
+	{@const base = bases[key]}
+	<fieldset class="input-cell" disabled={review}>
+		<legend>{title}<span class="tag-input">Isian harian</span></legend>
+		{#if last}<p class="cell-last">Terbitan terakhir <strong>{shown(last[key])}</strong></p>{/if}
+		<div class="cell-row" class:single={!last}>
+			{#if last}
+				<div class="direction" role="radiogroup" aria-label={`Arah perubahan ${title}`}>
+					<label class:active={base.direction === 'up'}><input type="radio" name={`dir-${key}`} value="up" checked={base.direction === 'up'} onchange={() => { base.direction = 'up'; fromChange(key); }} />Naik</label>
+					<label class:active={base.direction === 'down'}><input type="radio" name={`dir-${key}`} value="down" checked={base.direction === 'down'} onchange={() => { base.direction = 'down'; fromChange(key); }} />Turun</label>
+				</div>
+				<label class="field">Selisih<span class="money"><span aria-hidden="true">Rp</span><input inputmode="numeric" maxlength="16" placeholder="0" value={base.change} oninput={(e) => { base.change = e.currentTarget.value; fromChange(key); }} /></span></label>
+			{/if}
+			<label class="field">Harga baru<span class="money"><span aria-hidden="true">Rp</span><input required inputmode="numeric" maxlength="18" value={base.value} oninput={(e) => { base.value = e.currentTarget.value; fromValue(key); }} aria-invalid={!!baseProblems[key] && !!base.value} aria-describedby={`base-read-${key}`} /></span></label>
+		</div>
+		<small class="base-read" class:bad={!!baseProblems[key] && !!base.value} class:up={baseReadback(key).startsWith('Naik')} class:down={baseReadback(key).startsWith('Turun')} id={`base-read-${key}`}>{base.value && baseProblems[key] ? baseProblems[key] : baseReadback(key)}</small>
+	</fieldset>
+{/snippet}
+
+{#snippet priceCell(key: string, editor: Snippet | null, rule: string | null = null)}
+	{@const amount = amountOf(key)}
+	{@const onPublic = publicKeys.has(key)}
+	<td class="num price" class:public={onPublic} title={!editing && rule ? rule : undefined}>
+		<span class="amount-line">
+			{#if editing}<button type="button" class="web-toggle" class:on={onPublic} aria-pressed={onPublic} aria-label={`Tampil di website dan TV: ${priceName(key, settings)}`} disabled={!onPublic && settings.public.length >= maxPublic} onclick={() => togglePublic(key)}><span class="dot" aria-hidden="true"></span></button>{:else if onPublic}<span class="dot" aria-hidden="true"></span>{/if}
+			<span class="amount" class:muted={!amount}>{amount ? shown(amount) : '—'}</span>
+		</span>
+		{#if onPublic && !editing}<span class="sr-only"> (tampil di website dan TV)</span>{/if}
+		{#if amount}{@render delta(movement(key, amount))}{/if}
+		{#if editor}<span class="cell-rule">{@render editor()}</span>{/if}
 	</td>
+{/snippet}
+
+{#snippet delta(move: { up: boolean; text: string } | null)}
+	{#if move}<span class="delta" class:up={move.up} class:down={!move.up}><span aria-hidden="true">{move.up ? '+' : '−'}</span><span class="sr-only">{move.up ? 'naik' : 'turun'} </span>{move.text}</span>{/if}
+{/snippet}
+
+{#snippet ruleMoney(value: string, label: string, set: (value: string) => void)}
+	<span class="money rule-money"><span aria-hidden="true">Rp</span><input aria-label={label} inputmode="numeric" maxlength="14" value={value} oninput={(e) => set(digits(e.currentTarget.value))} /></span>
 {/snippet}
 
 <style>
@@ -605,87 +661,86 @@
 	.notice.warn { border-color: #e2c873; background: #f6ecd0; color: #4d3808; }
 	.hint-warn { margin: 0; padding: 10px 12px; border-radius: 8px; background: #fbf3df; color: #6b4b06; font-size: .875rem; }
 
-	/* Harga hari ini */
+	/* Harga hari ini: laid out as tab RUMUS (left: Harga beli Safar Gold; right: Harga buyback and Harga jual) */
 	.today-panel { margin-top: 24px; }
-	.base-grid { container: bases / inline-size; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-	@container admin-content (max-width: 1180px) { .base-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-	@container admin-content (max-width: 620px) { .base-grid { grid-template-columns: minmax(0, 1fr); } }
-	.base { display: grid; align-content: start; gap: 10px; min-width: 0; margin: 0; padding: 18px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fff; }
-	.base:disabled { background: #fbf9f4; }
-	.base legend { float: left; width: 100%; padding: 0; color: #182332; font-weight: 700; }
-	.base-help { margin: 0; font-size: .8rem; }
-	.base-last { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0; padding: 8px 10px; border-radius: 8px; background: #f8f4ea; font-size: .875rem; }
-	.base-last strong { color: #182332; font-variant-numeric: tabular-nums; }
-	.change-row { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: end; gap: 10px; }
-	.direction { display: inline-grid; grid-template-columns: 1fr 1fr; height: 48px; padding: 3px; border: 1px solid #c9c5bb; border-radius: 8px; background: #f8f4ea; }
+	.today-panel.editing { border-color: #c89116; box-shadow: 0 0 0 1px #c89116 inset; }
+	.sheet { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.3fr); gap: 20px 28px; align-items: start; }
+	@container admin-content (max-width: 1240px) { .sheet { grid-template-columns: minmax(0, 1fr); } }
+	.sheet-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
+	.sheet-title { margin: 6px 0 0; padding-bottom: 8px; border-bottom: 2px solid #c89116; color: #182332; font: 700 1.15rem/1.3 'Safar Playfair', Georgia, serif; }
+	.sheet-col .sheet-title ~ .sheet-title { margin-top: 18px; }
+	.block-title { margin: 8px 0 0; color: #182332; font-size: .95rem; }
+	.block-note { margin: 0; font-size: .8rem; }
+	.sheet-actions, .edit-bar { grid-column: 1 / -1; }
+
+	/* Isian harian: the gold cells of the sheet. */
+	.input-cell { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 14px 16px; border: 1px solid #e2c873; border-radius: 12px; background: #fdf6e1; }
+	.input-cell:disabled { background: #f8f4ea; }
+	.input-cell legend { float: left; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; width: 100%; padding: 0; color: #182332; font-weight: 700; }
+	.cell-last { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin: 0; font-size: .8rem; }
+	.cell-last strong { color: #182332; font-variant-numeric: tabular-nums; }
+	.cell-row { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.2fr); align-items: end; gap: 10px; }
+	.cell-row.single { grid-template-columns: minmax(0, 1fr); }
+	@container admin-content (max-width: 560px) { .cell-row { grid-template-columns: auto minmax(0, 1fr); } .cell-row > :last-child { grid-column: 1 / -1; } }
+	.inputs-pair { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+	.tag-input { display: inline-block; padding: 1px 8px; border-radius: 99px; background: #f6e7b4; color: #5c430a; font-size: .7rem; font-weight: 700; white-space: nowrap; }
+	.direction { display: inline-grid; grid-template-columns: 1fr 1fr; height: 48px; padding: 3px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; }
 	.direction label { position: relative; display: grid; place-items: center; padding: 0 12px; border-radius: 6px; color: #526070; font-size: .875rem; font-weight: 650; cursor: pointer; }
 	.direction input { position: absolute; inset: 0; width: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
 	.direction label.active { background: #182332; color: #fff; }
 	.direction label:has(input:focus-visible) { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.base-read { min-height: 1.2em; color: #22543a; font-size: .8rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 	.base-read.up { color: #6b4e0c; } .base-read.down { color: #8a3a12; } .base-read.bad { color: #b42318; }
-	.base-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px; }
-	.base-actions:empty { display: none; }
+
+	/* Tables */
+	.sheet-table :is(th, td) { padding: 8px 12px !important; vertical-align: top; }
+	.sheet-table thead th { background: #f8f4ea; vertical-align: bottom; }
+	.grid-table thead th.num { min-width: 8.5rem; }
+	.grid-table.with-rules thead th.num { min-width: 12rem; }
+	.sheet-table tbody th { color: #182332; font-weight: 650; white-space: nowrap; }
+	.sheet-table tbody tr:last-child :is(th, td) { border-bottom: 0 !important; }
+	td.num, th.num { text-align: right !important; }
+	.rule { color: #526070; font-size: .8rem; }
+	.purity { color: #526070; font-size: .8rem; white-space: nowrap; }
+	.price { white-space: nowrap; }
+	.amount-line { display: inline-flex; align-items: center; gap: 6px; }
+	.amount { color: #1a1a1a; font-weight: 650; font-variant-numeric: tabular-nums; }
+	.amount.muted { color: #8a8478; }
+	td.public .amount { color: #182332; font-weight: 750; }
+	.dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: #c89116; }
+	.delta { display: block; font-size: .75rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+	.delta.up { color: #6b4e0c; } .delta.down { color: #8a3a12; }
+	.rule-line { margin: 0; font-size: .8rem; line-height: 1.9; }
+
+	/* Ubah rumus: rule numbers become fields in place. */
+	.edit-text { min-height: 38px !important; min-width: 9rem; padding: 6px 10px !important; font-size: .875rem; }
+	.rule-edit { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 6px; color: #526070; font-size: .8rem; white-space: nowrap; }
+	td.rule .rule-edit { justify-content: flex-start; }
+	.rule-edit select { min-height: 36px; max-width: 10rem; padding: 4px 8px; border: 1px solid #bfc6ce; border-radius: 8px; background: #fff; font: inherit; color: #202b3a; }
+	.rule-money { display: inline-block; width: 8.5rem; }
+	.rule-money > span { left: 9px; font-size: .75rem; }
+	.rule-money input { min-height: 36px; padding: 4px 8px 4px 30px; font-size: .8rem; }
+	.inline-field { display: inline-block; width: 6rem; vertical-align: middle; }
+	.inline-field input { min-height: 36px; padding: 4px 26px 4px 8px; font-size: .8rem; }
+	.weight-field { width: 5.5rem; }
+	.cell-rule { display: block; margin-top: 6px; }
+	.web-toggle { display: inline-grid; place-items: center; width: 28px; min-height: 28px !important; height: 28px; padding: 0 !important; border: 1px solid #c9c5bb !important; border-radius: 50% !important; background: #fff !important; }
+	.web-toggle .dot { background: #d9d3c4; }
+	.web-toggle.on { border-color: #c89116 !important; background: #f6e7b4 !important; }
+	.web-toggle.on .dot { background: #c89116; }
+	.web-toggle:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	.remove-cell { width: 1%; }
+	.edit-bar { position: sticky; bottom: 12px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 14px 18px; border: 1px solid #c89116; border-radius: 12px; background: #182332; box-shadow: 0 8px 24px rgba(24, 35, 50, .18); }
+	.edit-text-block { display: grid; gap: 2px; color: #e7dcc2; font-size: .875rem; }
+	.edit-text-block strong { color: #fff; }
+	.edit-text-block .over, .bar-error { color: #ffb4a8; font-weight: 650; }
+	.edit-bar button.secondary { border-color: #5b6878; background: transparent; color: #fff; }
+	.edit-bar button.secondary:hover:not(:disabled) { background: #26354a; }
 
 	.review-box { display: grid; gap: 10px; margin-top: 20px; padding: 20px; border: 1px solid #e2c873; border-radius: 12px; background: #fdf7e7; }
 	.review-box p { margin: 0; color: #4d3808; }
 	.review-box :global(.price-rows) { padding: 4px 14px; border-radius: 10px; background: #fff; }
-
-	.results { margin-top: 24px; }
-	.results-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; margin-bottom: 12px; }
-	.legend { display: flex; align-items: center; gap: 8px; margin: 0; font-size: .8rem; }
-	.dot { display: inline-block; flex: none; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%; background: #c89116; vertical-align: middle; }
-	.results-grid { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
-	@container admin-content (max-width: 1080px) { .results-grid { grid-template-columns: minmax(0, 1fr); } }
-	.lm-tables { display: grid; gap: 16px; min-width: 0; }
-	.results caption { padding: 14px 16px 10px; color: #182332; font-weight: 700; text-align: left; caption-side: top; }
-	.results caption span { margin-left: 8px; color: #526070; font-size: .8rem; font-weight: 500; }
-	.results :is(th, td) { padding: 9px 14px !important; white-space: nowrap; }
-	.results thead th { background: #f8f4ea; vertical-align: bottom; white-space: normal; }
-	.lm-tables thead th { min-width: 7.5rem; }
-	.lm-tables thead th:first-child { min-width: 4.5rem; }
-	@container admin-content (max-width: 520px) { .results :is(th, td) { padding: 8px 6px !important; } .results :is(th, td):first-child { padding-left: 12px !important; } .results :is(th, td):last-child { padding-right: 12px !important; } .purity { white-space: normal !important; font-size: .72rem; } .results tbody th { white-space: normal !important; } }
-	.results tbody th { color: #182332; font-weight: 650; }
-	.results tbody tr:last-child :is(th, td) { border-bottom: 0 !important; }
-	td.num, th.num { text-align: right !important; }
-	.purity { color: #526070; font-size: .8rem; }
-	.amount { color: #1a1a1a; font-weight: 650; }
-	td.public .amount { color: #182332; font-weight: 750; }
-	.delta { display: block; font-size: .75rem; font-weight: 650; }
-	.delta.up { color: #6b4e0c; } .delta.down { color: #8a3a12; }
-
-	/* Pengaturan rumus */
-	.settings-panel { margin-top: 24px; padding: 0; }
-	.settings-panel > summary { display: flex; align-items: center; gap: 14px; padding: 22px 26px; border-radius: 16px; cursor: pointer; list-style: none; }
-	.settings-panel > summary::-webkit-details-marker { display: none; }
-	.settings-panel > summary::before { content: ''; flex: none; width: 10px; height: 10px; border-right: 2px solid #182332; border-bottom: 2px solid #182332; transform: rotate(-45deg); transition: transform .2s ease-out; }
-	.settings-panel[open] > summary::before { transform: rotate(45deg); }
-	.settings-panel > summary:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
-	.summary-text { display: grid; gap: 4px; }
-	.summary-title { color: #182332; font: 700 1.3rem/1.3 'Safar Playfair', Georgia, serif; }
-	.summary-sub { color: #526070; font-size: .875rem; }
-	.settings { display: grid; grid-template-columns: minmax(0, 1fr); gap: 22px; padding: 0 26px 26px; }
-	@container admin-content (max-width: 600px) { .settings { padding: 0 18px 18px; } .settings-panel > summary { padding: 18px; } }
-	.settings-intro { margin: 0; }
-	.group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; margin: 0; padding: 18px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fff; }
-	.group legend { padding: 0 6px; color: #182332; font-weight: 700; }
-	.group-help { margin: 0; font-size: .875rem; }
-	.group-help.over { color: #b42318; font-weight: 650; }
-	.field-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-	@container admin-content (max-width: 760px) { .field-row { grid-template-columns: minmax(0, 1fr); } }
-	.edit-table :is(th, td) { padding: 8px 10px !important; }
-	.edit-table thead th { min-width: 9.5rem; white-space: normal; }
-	.edit-table input { min-height: 42px; }
-	.edit-table input.weight { width: 6rem; }
-	.remove-cell { width: 1%; }
-	.chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-	.chip-label { flex: 0 0 15rem; color: #182332; font-size: .875rem; font-weight: 650; }
-	@container admin-content (max-width: 760px) { .chip-label { flex-basis: 100%; } }
-	.chip { position: relative; display: inline-flex; align-items: center; min-height: 36px; padding: 4px 12px; border: 1px solid #c9c5bb; border-radius: 99px; background: #fff; color: #202b3a; font-size: .8rem; font-weight: 650; font-variant-numeric: tabular-nums; cursor: pointer; }
-	.chip input { position: absolute; inset: 0; width: 100%; min-height: 0; margin: 0; opacity: 0; cursor: pointer; }
-	.chip.on { border-color: #c89116; background: #f6e7b4; color: #182332; }
-	.chip:has(input:disabled) { opacity: .5; cursor: not-allowed; }
-	.chip:has(input:focus-visible) { outline: 3px solid #9b7110; outline-offset: 2px; }
+	@container admin-content (max-width: 520px) { .sheet-table :is(th, td) { padding: 8px 6px !important; } .sheet-table :is(th, td):first-child { padding-left: 12px !important; } .sheet-table :is(th, td):last-child { padding-right: 12px !important; } .purity { white-space: normal; font-size: .72rem; } .sheet-table tbody th { white-space: normal; } }
 
 	/* Harga yang dipublikasikan, riwayat */
 	.history { margin: 0; padding: 0; list-style: none; }
@@ -722,5 +777,4 @@
 	.market-warning { padding: 8px 10px; border-radius: 8px; background: #fbf3df; color: #6b4b06; font-size: .875rem; }
 	.market-notice { font-size: .875rem; }
 	@media (max-width: 720px) { .market-grid { grid-template-columns: minmax(0, 1fr); } }
-	@media (prefers-reduced-motion: reduce) { .settings-panel > summary::before { transition: none; } }
 </style>

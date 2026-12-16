@@ -2,6 +2,7 @@
 	import './landing.css';
 	import { page } from '$app/state';
 	import { landingContact as contact } from '../lib/landing-contact';
+	import { sharedWeight, type PublicGroups } from '../lib/reference-price-formula';
 	import logo from '#lib/assets/safar-logo.webp';
 	import playfairFont from '#lib/assets/fonts/playfair-display-latin.woff2';
 	import manropeFont from '#lib/assets/fonts/manrope-latin.woff2';
@@ -40,6 +41,26 @@
 	const wibDay = (value: string | Date) => new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 	let priceTitle = $derived(data.prices && wibDay(data.prices.published_at) === wibDay(new Date()) ? 'Harga acuan hari ini' : 'Harga acuan terbaru');
 	let entries = $derived(data.prices?.entries ?? []);
+	// A list published from the formula shows as tables: logam mulia (type, sell, buyback) and jewelry (karat, buyback
+	// per gram), one at a time in the hero card behind two tabs and side by side in "Semua harga acuan". A list typed by
+	// hand keeps the plain list.
+	let groups = $derived<PublicGroups | null>(data.prices?.groups && (data.prices.groups.lm.length || data.prices.groups.jewelry.length) ? data.prices.groups : null);
+	let bothGroups = $derived(Boolean(groups?.lm.length && groups.jewelry.length));
+	let lmWeight = $derived(groups ? sharedWeight(groups) : null);
+	let showSell = $derived(Boolean(groups?.lm.some((row) => row.sell)));
+	let showBuyback = $derived(Boolean(groups?.lm.some((row) => row.buyback)));
+	let chosenTab = $state<'lm' | 'jewelry'>('lm');
+	let priceTab = $derived(groups && !groups.lm.length ? 'jewelry' : groups && !groups.jewelry.length ? 'lm' : chosenTab);
+	let showBoard = $derived(Boolean(groups) || entries.length > CARD_LIMIT);
+	const priceTabs = [{ id: 'lm', label: 'Logam mulia' }, { id: 'jewelry', label: 'Perhiasan' }] as const;
+	// Arrow keys, Home and End move between the two tabs, as in any tab list.
+	function tabKey(event: KeyboardEvent) {
+		const next = event.key === 'ArrowRight' || event.key === 'ArrowLeft' ? (priceTab === 'lm' ? 'jewelry' : 'lm') : event.key === 'Home' ? 'lm' : event.key === 'End' ? 'jewelry' : null;
+		if (!next) return;
+		event.preventDefault();
+		chosenTab = next;
+		document.getElementById(`harga-tab-${next}`)?.focus();
+	}
 	let market = $derived(data.market);
 	let hasMarket = $derived(Boolean(market.gold || market.antam));
 	// The oldest fetch among the market rows shown: the card's one update line is never newer than any of its prices,
@@ -51,6 +72,8 @@
 		const [whole, fraction] = amount.split('.');
 		return `Rp ${BigInt(whole).toLocaleString('id-ID')}${fraction ? `,${fraction}` : ''}`;
 	}
+	// Table amounts carry no "Rp": the caption names the currency once.
+	const digits = (amount: string) => rupiah(amount).slice(3);
 	function published(value: string) {
 		const date = new Date(value);
 		const day = date.toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
@@ -182,6 +205,28 @@
 	{#if shown}<span class="price-change {shown.trend}">{@render icon(`trend-${shown.trend}`)}<span class="num">{shown.text}{basis}</span></span>{/if}
 {/snippet}
 
+{#snippet lmTable(rows: PublicGroups['lm'])}
+	<table class="price-table">
+		<caption>Rupiah per keping{lmWeight ? ` ${lmWeight}` : ''}</caption>
+		<thead><tr><th scope="col">Jenis</th>{#if showSell}<th scope="col">Jual</th>{/if}{#if showBuyback}<th scope="col">Buyback</th>{/if}</tr></thead>
+		<tbody>
+			{#each rows as row, index (index)}
+				<tr><th scope="row">{row.type}{#if !lmWeight} <span class="row-weight">{row.weight}</span>{/if}</th>{#if showSell}<td class="num">{row.sell ? digits(row.sell) : '–'}</td>{/if}{#if showBuyback}<td class="num">{row.buyback ? digits(row.buyback) : '–'}</td>{/if}</tr>
+			{/each}
+		</tbody>
+	</table>
+{/snippet}
+
+{#snippet karatTable(rows: PublicGroups['jewelry'])}
+	<table class="price-table">
+		<caption>Rupiah per gram</caption>
+		<thead><tr><th scope="col">Kadar</th><th scope="col">Buyback</th></tr></thead>
+		<tbody>
+			{#each rows as row, index (index)}<tr><th scope="row">{row.label}</th><td class="num">{digits(row.amount)}</td></tr>{/each}
+		</tbody>
+	</table>
+{/snippet}
+
 {#snippet icon(name: string)}
 	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
 		{#if name === 'magnet'}<path d="M6 3h4v8a2 2 0 0 0 4 0V3h4v8a6 6 0 0 1-12 0V3Z" /><path d="M6 7h4M14 7h4" />
@@ -251,7 +296,31 @@
 
 			<aside id="harga" class="price-card" aria-labelledby="harga-title">
 				<h2 id="harga-title">{cardTitle}</h2>
-				{#if entries.length}
+				{#if groups}
+					{#if bothGroups}
+						<div class="price-tabs" role="tablist" aria-label="Kelompok harga">
+							{#each priceTabs as tab (tab.id)}
+								<button type="button" role="tab" id="harga-tab-{tab.id}" aria-controls="harga-panel-{tab.id}" aria-selected={priceTab === tab.id} tabindex={priceTab === tab.id ? 0 : -1} onclick={() => (chosenTab = tab.id)} onkeydown={tabKey}>{tab.label}</button>
+							{/each}
+						</div>
+					{/if}
+					<div class="price-panels">
+					{#if groups.lm.length}
+						<div class="price-panel" id="harga-panel-lm" role={bothGroups ? 'tabpanel' : undefined} aria-labelledby={bothGroups ? 'harga-tab-lm' : undefined} aria-label={bothGroups ? undefined : 'Logam mulia'} hidden={priceTab !== 'lm'}>
+							<h3 class="panel-title">Logam mulia</h3>
+							{@render lmTable(groups.lm)}
+						</div>
+					{/if}
+					{#if groups.jewelry.length}
+						<div class="price-panel" id="harga-panel-jewelry" role={bothGroups ? 'tabpanel' : undefined} aria-labelledby={bothGroups ? 'harga-tab-jewelry' : undefined} aria-label={bothGroups ? undefined : 'Perhiasan'} hidden={priceTab !== 'jewelry'}>
+							<h3 class="panel-title">Buyback perhiasan</h3>
+							{@render karatTable(groups.jewelry)}
+						</div>
+					{/if}
+					</div>
+					{#if data.prices}<p class="stamp">Diterbitkan {published(data.prices.published_at)}</p>{/if}
+					<a class="more" href="#daftar-harga">Lihat semua harga acuan</a>
+				{:else if entries.length}
 					<ul class="price-list">
 						{#each entries.slice(0, CARD_LIMIT) as entry, index (index)}
 							<li><span class="price-name">{entry.name}</span><span class="price-value"><strong class="num">{rupiah(entry.amount)}</strong><span class="price-unit">per {entry.unit}</span></span></li>
@@ -263,7 +332,7 @@
 					<p class="price-empty">{data.pricesAvailable ? 'Harga hari ini belum diterbitkan. Silakan tanyakan langsung kepada petugas kami.' : 'Harga tidak dapat dimuat saat ini. Silakan muat ulang halaman beberapa saat lagi.'}</p>
 				{/if}
 				{#if hasMarket}
-					<section class="market" class:after-prices={entries.length > 0} aria-label="Harga pasar">
+					<section class="market" class:after-prices={entries.length > 0} class:after-groups={Boolean(groups)} aria-label="Harga pasar">
 						{#if entries.length}<h3>Harga pasar</h3>{/if}
 						<ul class="price-list">
 							{#if market.gold}
@@ -283,15 +352,23 @@
 		</div>
 	</section>
 
-		{#if entries.length > CARD_LIMIT}
+		{#if showBoard}
 			<section id="daftar-harga" class="board" aria-labelledby="daftar-harga-title">
 				<div class="container reveal">
 					<div class="section-head"><h2 id="daftar-harga-title">Semua harga acuan</h2><span class="rule" aria-hidden="true"></span></div>
+					{#if groups}
+						<div class="board-groups">
+							{#if groups.lm.length}<section class="board-group lm" aria-labelledby="papan-lm"><h3 id="papan-lm">Logam mulia</h3>{@render lmTable(groups.lm)}</section>{/if}
+							{#if groups.jewelry.length}<section class="board-group jewelry" aria-labelledby="papan-perhiasan"><h3 id="papan-perhiasan">Buyback perhiasan</h3>{@render karatTable(groups.jewelry)}</section>{/if}
+						</div>
+						{#if data.prices}<p class="stamp">Diterbitkan {published(data.prices.published_at)}</p>{/if}
+					{:else}
 					<ul class="board-list">
 						{#each entries as entry, index (index)}
 							<li><span class="price-name">{entry.name}</span><span class="price-value"><strong class="num">{rupiah(entry.amount)}</strong> per {entry.unit}</span></li>
 						{/each}
 					</ul>
+					{/if}
 				</div>
 			</section>
 		{/if}

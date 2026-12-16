@@ -45,20 +45,6 @@ unset SAFAR_ADMIN_PASSWORD
 
 Ganti nama dan email dengan identitas admin yang benar. Perintah memerlukan akses ke terminal VPS dan konfigurasi runtime yang sudah siap; akun belum dibuat otomatis.
 
-## Data awal (seed)
-
-`scripts/seed-production-master.mjs` mengisi data master agar alur dapat diuji end to end tanpa mengetik semuanya di aplikasi: satu terbitan harga acuan manual, barang stok manual beserta saldo awal (mutasi masuk beralasan "Saldo awal"), tiga naskah persetujuan (pemeriksaan, akad jual beli, pernyataan asal barang; draf dan terbitannya), meja pelayanan, dan alat uji tanpa kamera. Pengguna, antrean dan pelanggan tidak ikut di-seed; akun tablet tetap dipasang di meja lewat Meja & tablet.
-
-1. Isi `scripts/seed-data/production-master.json` dengan data resmi Safar: nilai di dalamnya hanya contoh, termasuk harga dan kalimat naskah. Harga acuan yang terbit langsung tampil di landing page publik, dan naskah yang ditetapkan langsung dipakai di tablet pelanggan. Setelah semua nilai diperiksa, ubah `"reviewed"` menjadi `true`, lalu deploy agar file ikut di image.
-2. Jalankan tanpa `--apply` untuk melihat rencananya (tidak ada yang disimpan), lalu dengan `--apply`. Email adalah akun admin aktif yang tercatat sebagai penerbit dan pembuat data:
-
-```bash
-docker compose --env-file .env.production -f compose.production.yml run --rm -T --no-deps app node scripts/seed-production-master.mjs 'admin@example.com'
-docker compose --env-file .env.production -f compose.production.yml run --rm -T --no-deps app node scripts/seed-production-master.mjs 'admin@example.com' --apply
-```
-
-Seed hanya menambah: harga dan naskah hanya bila belum ada terbitan, barang stok, meja dan alat uji hanya bila namanya belum ada; data yang ada tidak pernah diubah atau dihapus, dan menjalankannya lagi tidak mengubah apa pun. Semua ditulis dalam satu transaksi. Script menolak target selain database Safar produksi, menolak `--apply` sebelum `"reviewed": true`, dan menolak email yang bukan admin aktif. Saldo awal tercatat permanen di riwayat stok; bila salah, koreksi lewat halaman Stok.
-
 ## Setelah deploy pertama
 
 Urutan menyiapkan toko setelah admin pertama dapat masuk. Semua langkah dilakukan admin dari aplikasi kecuali yang disebut lain; daftar hal yang masih ditunggu dari Safar ada di [daftar periksa grand opening](daftar-periksa-grand-opening.md).

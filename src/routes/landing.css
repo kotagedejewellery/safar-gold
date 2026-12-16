@@ -154,6 +154,59 @@ main:focus { outline: none; }
 .market.after-prices { margin-top: var(--space-lg); padding-top: var(--space-md); border-top: 1px solid var(--color-rule); }
 .market h3 { font: 600 var(--text-sm) / 1.4 var(--font-body); letter-spacing: 0; color: var(--color-muted); }
 .market h3 + .price-list { margin-top: var(--space-2xs); }
+/* Formula prices: two tables (logam mulia: type, sell, buyback; jewelry: karat, buyback per gram), amounts right-aligned
+   in tabular Playfair under a caption that names the currency and unit once. In the hero card they sit behind a
+   segmented tab pair; without JavaScript both show, one under the other. */
+.price-tabs { display: flex; gap: var(--space-2xs); margin-top: var(--space-md); padding: var(--space-2xs); border-radius: var(--radius-control); background: var(--color-glass-tint); }
+.price-tabs button { flex: 1; min-height: 44px; padding: 0 var(--space-sm); border: 0; border-radius: 8px; background: transparent; color: var(--color-band-muted); font: 700 var(--text-sm) / 1.2 var(--font-body); cursor: pointer; transition: background-color var(--dur-micro) var(--ease-out), color var(--dur-micro) var(--ease-out); }
+.price-tabs button:hover { background: var(--color-nav-hover); color: var(--color-band-ink); }
+.price-tabs button[aria-selected='true'] { background: var(--color-accent); color: var(--color-accent-ink); }
+.landing:not([data-js]) .price-tabs { display: none; }
+.landing:not([data-js]) .price-panel[hidden] { display: block; }
+/* Both panels share one cell, so the card keeps the taller panel's height and does not jump when the tab changes. */
+.price-panels { display: grid; margin-top: var(--space-md); }
+.price-panel { grid-area: 1 / 1; min-width: 0; }
+.landing[data-js] .price-panel[hidden] { display: block; visibility: hidden; }
+.landing:not([data-js]) .price-panels { display: block; }
+.panel-title { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.landing:not([data-js]) .panel-title { position: static; width: auto; height: auto; clip-path: none; margin-top: var(--space-md); font: 600 var(--text-sm) / 1.4 var(--font-body); color: var(--color-band-muted); }
+.price-table { width: 100%; border-collapse: collapse; }
+.price-table caption { caption-side: top; padding-bottom: var(--space-xs); font-size: var(--text-xs); color: var(--color-muted); text-align: left; }
+.price-table th, .price-table td { padding: var(--space-sm) 0; border-bottom: 1px solid var(--color-rule); text-align: right; vertical-align: baseline; }
+.price-table tr > :first-child { text-align: left; }
+.price-table tr > :not(:first-child) { padding-left: var(--space-md); white-space: nowrap; }
+.price-table tbody tr:last-child > * { border-bottom: 0; }
+.price-table thead th { padding-top: 0; font-size: var(--text-xs); font-weight: 600; color: var(--color-muted); }
+.price-table tbody th { font-weight: 600; color: var(--color-ink-2); overflow-wrap: break-word; }
+.price-table td { font: 700 var(--text-price) / 1.2 var(--font-display); color: var(--color-ink); }
+.landing .price-table .num { font-variant-numeric: lining-nums tabular-nums; }
+/* In a narrow card or board panel, the amounts step down so a type name such as "2023 ke bawah" stays on one line. */
+.price-panels, .board-group { container-type: inline-size; }
+@container (max-width: 400px) {
+	.price-table tr > :not(:first-child) { padding-left: var(--space-sm); }
+	.price-table td, .price-card .price-table td { font-size: 1.125rem; }
+	.price-table tbody th { font-size: var(--text-sm); }
+}
+@container (max-width: 330px) {
+	.price-table td, .price-card .price-table td { font-size: 1rem; }
+	.price-table tbody th { font-size: var(--text-xs); }
+}
+.row-weight { font-weight: 500; color: var(--color-muted); }
+.price-card .price-table caption, .price-card .price-table thead th, .price-card .row-weight { color: var(--color-band-muted); }
+.price-card .price-table th, .price-card .price-table td { border-bottom-color: var(--color-glass-rule); }
+.price-card .price-table tbody th { color: var(--color-band-ink); }
+.price-card .price-table td { color: var(--color-band-ink); font-size: clamp(1.125rem, 0.5vw + 0.95rem, 1.375rem); }
+/* Market prices are someone else's prices: after the formula tables they open a section of their own, set a step smaller. */
+.price-card .market.after-groups { margin-top: var(--space-xl); }
+.price-card .market.after-groups h3 { font-size: var(--text-md); color: var(--color-band-ink); }
+.price-card .market.after-groups .price-value strong { font-size: clamp(1.125rem, 0.5vw + 0.95rem, 1.375rem); }
+.price-card .market.after-groups .price-list li { padding: var(--space-md) 0; }
+.board-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-columns); margin-top: var(--space-xl); align-items: start; }
+.board-group { padding: var(--space-lg) var(--space-xl) var(--space-xl); border-radius: var(--radius-card); background-color: var(--color-white); background-image: linear-gradient(var(--group-edge), var(--group-edge)); background-size: 100% 4px; background-repeat: no-repeat; box-shadow: var(--shadow-card); }
+.board-group.lm { --group-edge: var(--color-lane-lm-edge); }
+.board-group.jewelry { --group-edge: var(--color-lane-ph-edge); }
+.board-group h3 { margin-bottom: var(--space-md); font-size: var(--text-title); }
+.board .stamp { margin-top: var(--space-lg); }
 
 @media (prefers-reduced-motion: no-preference) {
 	.hero-copy, .price-card { animation: hero-rise 640ms var(--ease-out) both; }
@@ -309,7 +362,7 @@ main h2 { font-size: var(--text-section); }
 	.hero-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "copy" "card"; min-height: 0; padding-top: calc(var(--header-h) + var(--space-lg)); padding-bottom: var(--space-2xl); gap: var(--space-xl); }
 	.price-card { justify-self: stretch; max-width: none; }
 	.nav-extra { display: none; }
-	.service-grid, .inspection-grid, .location-grid { grid-template-columns: minmax(0, 1fr); }
+	.service-grid, .inspection-grid, .location-grid, .board-groups { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 640px) {
 	:root { --section-gap: 72px; }
@@ -325,6 +378,7 @@ main h2 { font-size: var(--text-section); }
 	.to-top.raised { bottom: calc(var(--space-sm) * 2 + 64px + env(safe-area-inset-bottom)); }
 	.price-card { padding: var(--space-lg); }
 	.board-list, .measure-grid { grid-template-columns: minmax(0, 1fr); }
+	.board-group { padding: var(--space-md) var(--space-md) var(--space-lg); }
 	.footer-grid { grid-template-columns: minmax(0, 1fr); }
 	.service-text { position: static; padding: var(--space-lg); background: var(--color-band); }
 	.service h3 { font-size: var(--text-title); }

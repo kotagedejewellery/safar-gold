@@ -92,21 +92,31 @@ try {
 	run('network', 'route', '**/api/graphql', '--body', JSON.stringify(mock));
 	run('open', new URL('/admin/harga', origin).href);
 	run('wait', '--text', 'Admin contoh');
-	run('wait', '.results');
-	const before = value(`({ cards: [...document.querySelectorAll('.base')].map((f) => f.querySelector('legend').textContent + '|' + f.querySelector('.base-last strong').textContent + '|' + f.querySelector('input[required]').value), history: document.querySelector('.history')?.innerText.replace(/\\s+/g, ' ') })`);
-	assert(JSON.stringify(before.cards) === JSON.stringify(['Jual logam mulia 1 gram|Rp 2.980.000|2980000', 'Buyback logam mulia per gram|Rp 2.900.000|2900000', 'Dasar buyback perhiasan|Rp 2.100.000|2100000', 'Buyback perhiasan 99,99%|Rp 1.800.000|1800000']), `Base cards wrong: ${JSON.stringify(before.cards)}`);
+	run('wait', '.sheet');
+	// The four gold "Isian harian" cells in sheet order: LM buyback per gram, jewelry base, K24 99,99%, LM sell 1 gram.
+	const before = value(`({ cards: [...document.querySelectorAll('.input-cell')].map((f) => f.querySelector('legend').firstChild.textContent + '|' + f.querySelector('.cell-last strong').textContent + '|' + f.querySelector('input[required]').value), perGram: [...document.querySelectorAll('.sheet-table')][0].innerText.replace(/\\s+/g, ' '), history: document.querySelector('.history')?.innerText.replace(/\\s+/g, ' ') })`);
+	assert(JSON.stringify(before.cards) === JSON.stringify(['Buyback RM 2024–2025 per gram|Rp 2.900.000|2900000', 'Harga buyback hari ini|Rp 2.100.000|2100000', 'Buyback K24 99,99%|Rp 1.800.000|1800000', 'Jual RM 2024–2025 1 gram|Rp 2.980.000|2980000']), `Input cells wrong: ${JSON.stringify(before.cards)}`);
+	assert(before.perGram.includes('2023 ke bawah RM 2024–2025 − Rp 125.000 Rp 2.775.000') && before.perGram.includes('Lainnya Retro − Rp 200.000 Rp 2.475.000'), `Per gram rules wrong: ${before.perGram}`);
 	assert(before.history?.includes('Senin, 14 Desember pukul 09.10 WIB, Admin contoh') && before.history.includes('Harga dasar: jual LM Rp 2.980.000, buyback LM Rp 2.900.000') && !before.history.includes('·'), `History wrong: ${before.history}`);
-	run('eval', `(() => { const change = document.querySelector('.base .change-row input:not([type=radio])'); change.value = '25.000'; change.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-	const after = value(`({ value: document.querySelector('.base input[required]').value, read: document.querySelector('.base-read').textContent, cell: document.querySelector('.lm-tables tbody tr:nth-child(2) td').innerText.replace(/\\s+/g, ' '), buyback: document.querySelectorAll('.lm-tables table')[1].querySelector('tbody tr:nth-child(2) td').innerText.replace(/\\s+/g, ' ') })`);
+	run('eval', `(() => { const change = document.querySelectorAll('.input-cell')[3].querySelector('.cell-row input:not([type=radio])'); change.value = '25.000'; change.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+	const after = value(`({ value: document.querySelectorAll('.input-cell')[3].querySelector('input[required]').value, read: document.querySelectorAll('.base-read')[3].textContent, cell: [...document.querySelectorAll('.grid-table')].at(-1).querySelector('tbody tr:nth-child(2) td').innerText.replace(/\\s+/g, ' '), buyback: document.querySelector('.grid-table tbody tr:nth-child(2) td.price').innerText.replace(/\\s+/g, ' ') })`);
 	assert(after.value === '3005000' && after.read === 'Naik Rp 25.000 dari terbitan terakhir.', `Change field wrong: ${JSON.stringify(after)}`);
-	assert(after.cell.startsWith('Rp 3.005.000') && after.cell.includes('+') && after.cell.includes('25.000') && after.buyback === 'Rp 2.900.000 (tampil di website dan TV)', `Preview wrong: ${JSON.stringify(after)}`);
+	assert(after.cell.startsWith('Rp 3.005.000') && after.cell.includes('25.000') && after.buyback === 'Rp 2.900.000 (tampil di website dan TV)', `Preview wrong: ${JSON.stringify(after)}`);
+	// "Ubah rumus" makes the rule numbers fields in place and recomputes at once; cancelling restores the saved rule.
+	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Ubah rumus').click()`);
+	run('wait', '.edit-bar');
+	run('eval', `(() => { const input = document.querySelector('input[aria-label="Selisih buyback 2023 ke bawah"]'); input.value = '100000'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+	const edited = value(`[...document.querySelectorAll('.sheet-table')][0].querySelectorAll('tbody tr')[1].lastElementChild.previousElementSibling.innerText.replace(/\\s+/g, ' ')`);
+	assert(edited.startsWith('Rp 2.800.000'), `Edited rule not applied: ${edited}`);
+	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Batalkan perubahan').click()`);
+	run('wait', '--fn', `!document.querySelector('.edit-bar')`);
 	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tinjau harga').click()`);
 	run('wait', '.review-box .mark');
 	const marks = value(`[...document.querySelectorAll('.review-box .mark')].map((mark) => mark.textContent)`);
 	assert(marks.length === 16 && marks[0] === 'Naik Rp 25.000' && marks.slice(4).every((mark) => mark === 'Tetap'), `Review marks wrong: ${JSON.stringify(marks)}`);
 	const outside = value(`[...document.querySelectorAll('main *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && !el.closest('.table-wrap'); }).length`);
 	assert(outside === 0, 'Elements outside the viewport on the formula form');
-	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Ubah harga dasar').click()`);
+	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Ubah isian harian').click()`);
 	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Kembalikan ke terbitan terakhir').click()`);
 	run('network', 'unroute', '**/api/graphql');
 	console.log('Market data panel: ok');
