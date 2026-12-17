@@ -20,11 +20,11 @@
 	import { provideSessionCompleted, provideSessionReadonly } from '../../../lib/session-readonly';
 	let { data } = $props();
 	type Lane = 'lm' | 'perhiasan';
-	type Ticket = { id: string; lane: Lane; number: number; service_date: string; status: 'waiting' | 'called' | 'absent' | 'cancelled'; issued_time?: string | null; service_cancelled?: boolean; service_completed?: boolean; can_open_service: boolean; can_start_service: boolean; can_change_absence: boolean; session_started?: boolean | null; recall_count?: number | null; called_seconds_ago?: number | null; is_next?: boolean | null };
+	type Ticket = { id: string; lane: Lane; number: number; service_date: string; status: 'waiting' | 'called' | 'absent' | 'cancelled'; call_name?: string | null; issued_time?: string | null; service_cancelled?: boolean; service_completed?: boolean; can_open_service: boolean; can_start_service: boolean; can_change_absence: boolean; session_started?: boolean | null; recall_count?: number | null; called_seconds_ago?: number | null; is_next?: boolean | null };
 	// A cancelled or completed service is over: no recall, no ticket print, the session opens read-only.
 	const ended = (ticket: Ticket) => Boolean(ticket.service_cancelled || ticket.service_completed);
 	type ServiceSession = { ticket_id: string; lane: Lane; number: number; service_date: string; cancelled?: boolean; completed?: boolean };
-	type Intake = ServiceSession & { discovery_source: string | null; gold_ownership: string | null; item_count: number | null; intake_version: number; transaction_intent: string | null; cancelled_at: string | null; cancel_reason: string | null; completed_at: string | null };
+	type Intake = ServiceSession & { call_name: string | null; discovery_source: string | null; gold_ownership: string | null; item_count: number | null; intake_version: number; transaction_intent: string | null; cancelled_at: string | null; cancel_reason: string | null; completed_at: string | null };
 	type PendingInspection = ServiceSession & { id: string; description: string; phase: string; kind: string; created_at: string };
 	let tickets = $state<Ticket[]>([]);
 	let historyTicket = $state<Ticket | null>(null);
@@ -146,7 +146,7 @@
 		loading = true;
 		try {
 			const after = nextCursors[nextCursors.length - 1];
-			const result = await graphql('query($after: ID) { todayTicketPage(after: $after) { tickets { id lane number service_date status issued_time service_cancelled service_completed can_open_service can_start_service can_change_absence session_started recall_count called_seconds_ago is_next } nextCursor } }', after ? { after } : {});
+			const result = await graphql('query($after: ID) { todayTicketPage(after: $after) { tickets { id lane number service_date status call_name issued_time service_cancelled service_completed can_open_service can_start_service can_change_absence session_started recall_count called_seconds_ago is_next } nextCursor } }', after ? { after } : {});
 			tickets = result.todayTicketPage.tickets; moreFor = null; ticketsLoadedAt = Date.now(); ticketClock = ticketsLoadedAt;
 			nextCursor = result.todayTicketPage.nextCursor;
 			cursors = nextCursors;
@@ -165,7 +165,7 @@
 		intakeBusy = true;
 		intakeError = ''; intakeSaveError = ''; intentError = '';
 		try {
-			const result = await graphql('query($ticketId: ID!) { serviceIntake(ticketId: $ticketId) { ticket_id lane number service_date discovery_source gold_ownership item_count intake_version transaction_intent cancelled_at cancel_reason completed_at } }', { ticketId });
+			const result = await graphql('query($ticketId: ID!) { serviceIntake(ticketId: $ticketId) { ticket_id lane number service_date call_name discovery_source gold_ownership item_count intake_version transaction_intent cancelled_at cancel_reason completed_at } }', { ticketId });
 			if (!result.serviceIntake) throw new Error('Session unavailable');
 			const changed = selected?.ticket_id !== ticketId;
 			if (changed) { identityDirty = false; payoutDirty = false; cancelOpen = false; cancelReason = ''; cancelError = ''; tab = openTab; customerName = ''; }
@@ -605,7 +605,7 @@
 		{#if loading}<p>Memuat antrean…</p>
 		{:else if tickets.length === 0}<p class="empty">{cursors.length === 1 ? 'Belum ada nomor yang diterbitkan hari ini.' : 'Tidak ada nomor pada halaman ini. Kembali ke halaman sebelumnya atau muat ulang halaman pertama.'}</p>
 		{:else if shownTickets.length === 0}<p class="empty">Tidak ada nomor dengan status ini di halaman ini.</p>
-		{:else}<div class="table-wrap"><table class="today-table"><thead><tr><th>Nomor</th><th>Layanan</th><th>Diterbitkan</th><th>Status</th><th class="actions-head">Tindakan</th></tr></thead><tbody>{#each shownTickets as ticket (ticket.id)}{@const tone = ticket.status === 'called' && ticket.service_cancelled ? 'cancelled' : ticket.status === 'called' && ticket.service_completed ? 'completed' : serving(ticket) ? 'serving' : ticket.status}{@const late = ticketLate(ticket)}<tr class:late><td><strong>{number(ticket)}</strong>{#if ticket.is_next}<span class="next-tag">Berikutnya</span>{/if}</td><td>{label(ticket.lane)}</td><td>{clockText(ticket.issued_time)}</td><td><span class="status status-{tone}">{ticket.status === 'waiting' ? 'Menunggu' : ticket.status === 'absent' ? 'Tidak hadir' : ticket.status === 'cancelled' ? 'Dibatalkan' : ticket.service_cancelled ? 'Pelayanan dibatalkan' : ticket.service_completed ? 'Selesai' : serving(ticket) ? 'Sedang dilayani' : 'Dipanggil'}</span>{#if awaiting(ticket) && ticket.can_start_service && ticket.called_seconds_ago != null}<span class="call-line">{callSummary(ticket.recall_count, ticketWait(ticket))}{#if late}. Belum datang? Panggil ulang.{/if}</span>{/if}</td><td><div class="row-actions">
+		{:else}<div class="table-wrap"><table class="today-table"><thead><tr><th>Nomor</th><th>Layanan</th><th>Diterbitkan</th><th>Status</th><th class="actions-head">Tindakan</th></tr></thead><tbody>{#each shownTickets as ticket (ticket.id)}{@const tone = ticket.status === 'called' && ticket.service_cancelled ? 'cancelled' : ticket.status === 'called' && ticket.service_completed ? 'completed' : serving(ticket) ? 'serving' : ticket.status}{@const late = ticketLate(ticket)}<tr class:late><td><strong>{number(ticket)}</strong>{#if ticket.is_next}<span class="next-tag">Berikutnya</span>{/if}{#if ticket.call_name}<span class="call-name"><span class="visually-hidden">Nama panggilan: </span>{ticket.call_name}</span>{/if}</td><td>{label(ticket.lane)}</td><td>{clockText(ticket.issued_time)}</td><td><span class="status status-{tone}">{ticket.status === 'waiting' ? 'Menunggu' : ticket.status === 'absent' ? 'Tidak hadir' : ticket.status === 'cancelled' ? 'Dibatalkan' : ticket.service_cancelled ? 'Pelayanan dibatalkan' : ticket.service_completed ? 'Selesai' : serving(ticket) ? 'Sedang dilayani' : 'Dipanggil'}</span>{#if awaiting(ticket) && ticket.can_start_service && ticket.called_seconds_ago != null}<span class="call-line">{callSummary(ticket.recall_count, ticketWait(ticket))}{#if late}. Belum datang? Panggil ulang.{/if}</span>{/if}</td><td><div class="row-actions">
 			{#if ticket.status === 'waiting'}<button class="secondary row-primary" disabled={callingId !== null} onclick={() => call(ticket.id)} aria-label={`Panggil ${number(ticket)}`}>{callingId === ticket.id ? 'Memproses…' : 'Panggil'}</button>
 			{:else if ticket.status === 'cancelled'}<button class="secondary row-primary" disabled={callingId !== null || pendingCancellation !== null || storageError} onclick={() => changeCancellation(ticket.id, 'restore')} aria-label={`Pulihkan ${number(ticket)} ke antrean`}>Pulihkan antrean</button>
 			{:else if ticket.status === 'called' && ticket.can_start_service}
@@ -668,7 +668,7 @@
 			<header class="session-head">
 				<div class="session-bar" bind:offsetHeight={barHeight}>
 					<button type="button" class="secondary back" disabled={intakeBusy} onclick={closeSession}><span aria-hidden="true">←</span>Daftar antrean</button>
-					<div class="session-title"><h1>{number(selected)}</h1><p>{#if customerName}<span><button type="button" class="customer-open" title="Lihat detail pelanggan" onclick={() => customerSheet?.show(selected!.ticket_id)}><strong class="customer">{customerName}</strong><span class="visually-hidden">, lihat detail pelanggan</span></button>,</span>{/if}<span class="lane-dot lane-dot-{selected.lane}" aria-hidden="true"></span>{label(selected.lane)}, {longDate(selected.service_date)}{#if selected.cancelled_at} <span class="cancelled-tag">Dibatalkan</span>{:else if selected.completed_at} <span class="cancelled-tag done-tag">Selesai</span>{/if}</p></div>
+					<div class="session-title"><h1>{number(selected)}</h1><p>{#if selected.call_name}<span class="call-greet">Sapa: <strong>{selected.call_name}</strong>,</span>{/if}{#if customerName}<span><button type="button" class="customer-open" title="Lihat detail pelanggan" onclick={() => customerSheet?.show(selected!.ticket_id)}><strong class="customer">{customerName}</strong><span class="visually-hidden">, lihat detail pelanggan</span></button>,</span>{/if}<span class="lane-dot lane-dot-{selected.lane}" aria-hidden="true"></span>{label(selected.lane)}, {longDate(selected.service_date)}{#if selected.cancelled_at} <span class="cancelled-tag">Dibatalkan</span>{:else if selected.completed_at} <span class="cancelled-tag done-tag">Selesai</span>{/if}</p></div>
 					{#if !selected.cancelled_at && !selected.completed_at && !cancelOpen}<button type="button" class="link" disabled={intakeBusy} onclick={() => { cancelOpen = true; cancelError = ''; }}>Batalkan pelayanan ini</button>{/if}
 				</div>
 				{#key selected.ticket_id}<div class="strips"><DeskAssignment ticketId={selected.ticket_id} onPlaced={() => stageRevision++} /><ServiceStage ticketId={selected.ticket_id} {graphql} revision={stageRevision} /></div>{/key}
@@ -868,6 +868,9 @@
 	.admin-workspace .session-bar .back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px; }
 	.session-title { flex: 1 1 220px; min-width: 0; }
 	.admin-workspace.admin-workspace .session-title h1 { font-size: 1.9rem; line-height: 1.1; font-variant-numeric: lining-nums tabular-nums; }
+	/* The name the customer gave at the kiosk, for greeting them; staff only. */
+	.call-name { display: block; margin-top: 2px; color: #526070; font-size: .82rem; font-weight: 600; overflow-wrap: anywhere; }
+	.call-greet strong { color: #182332; }
 	.session-title p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 0; color: #526070; font-size: .92rem; }
 	.session-title .customer { color: #182332; }
 	.admin-workspace.admin-workspace .session-title button.customer-open { min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: #c89116; text-decoration-thickness: 2px; text-underline-offset: 4px; cursor: pointer; }

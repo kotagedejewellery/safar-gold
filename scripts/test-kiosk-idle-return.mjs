@@ -36,7 +36,7 @@ try {
 	run('eval', `window.__safarClock = 0; { const real = Date.now; Date.now = () => real() + window.__safarClock; } true`);
 	run('eval', `window.__safarFinish = 0; { const original = window.fetch; window.fetch = function (input) { if (String(input).endsWith('/kios/request')) window.__safarFinish++; return original.apply(this, arguments); }; } true`);
 	run('set', 'viewport', '1024', '600');
-	snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Ambil nomor Logam mulia"')); run('wait', '--text', 'LM-031');
+	snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Ambil nomor Jual Beli Logam Mulia"')); run('wait', '#call-name'); run('fill', '#call-name', 'Bu Uji'); run('press', 'Enter'); run('wait', '--text', 'LM-031');
 	check('!!document.querySelector(".ticket-instruction svg")', 'Waiting ticket lost its instruction icon');
 
 	advance(55);

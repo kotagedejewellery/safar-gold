@@ -107,7 +107,7 @@ try {
 	// 1. Kiosk: the customer takes a jewellery number.
 	login(kiosk, accounts.kiosk, '/kios');
 	kiosk('wait', '--text', 'Ambil nomor antrean');
-	kiosk('click', ref(kiosk('snapshot', '-i'), 'button "Ambil nomor Perhiasan"'));
+	kiosk('click', ref(kiosk('snapshot', '-i'), 'button "Ambil nomor Perhiasan Buyback"')); kiosk('wait', '#call-name'); kiosk('fill', '#call-name', 'Bu Uji'); kiosk('press', 'Enter');
 	kiosk('wait', '--text', 'Cetak nomor');
 	const label = read(kiosk, 'document.querySelector("main").innerText').match(/P-\d{3,}/)?.[0];
 	expect(label, 'The kiosk shows no jewellery number');

@@ -9,6 +9,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Kelola akun dan status CS, Finance, kios, tablet pelanggan (buat, ubah nama dan email, atur ulang kata sandi, nonaktifkan; peran tetap dan akun admin lain tidak dapat diubah) di Pengguna; daftarkan meja pelayanan di Meja & tablet | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Kelola antrean dan lihat riwayat antrean hari ini | Ya | Ya | Tidak | Tidak | Tidak | Tidak |
 | Ambil nomor melalui kios | Tidak melalui operasi kios | Tidak melalui operasi kios | Tidak | Ya | Melalui perangkat kios | Tidak |
+| Lihat nama panggilan dari kios: daftar Nomor hari ini (`todayTicketPage`), meja CS (`myQueueDesk`) dan header sesi sendiri (`serviceIntake`). Kios hanya mengirim nama dan tidak membacanya kembali; TV, suara panggilan dan tiket cetak tidak memuatnya | Ya, di daftar antrean | Ya | Tidak | Tidak | Tidak | Tidak |
 | Sesi, data awal, barang, catatan pemeriksaan, draf dan meja | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Ringkasan terbatas untuk sesi terpasang | Tidak |
 | Identitas pelanggan dalam sesi (nama, HP, NIK) | Tidak | CS pemilik sesi | Tidak | Tidak | Tidak | Tidak |
 | Cari sesi berdasarkan nama, nomor HP atau NIK | Tidak | Sesi milik CS sendiri | Tidak | Tidak | Tidak | Tidak |

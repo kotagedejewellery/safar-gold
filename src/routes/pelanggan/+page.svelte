@@ -2,6 +2,7 @@
 	import { onMount, untrack } from 'svelte';
 	import logo from '#lib/assets/safar-logo.webp';
 	import QueueIcon from '#lib/QueueIcon.svelte';
+	import { laneNames } from '../../lib/lanes';
 	import PasswordInput from '#lib/PasswordInput.svelte';
 	import SignaturePad from '#lib/SignaturePad.svelte';
 	import CameraStream from '#lib/CameraStream.svelte';
@@ -191,7 +192,7 @@
 					{#if reconnecting}<span class="reconnecting" role="status">Menyambung ulang…</span>{/if}
 				</div>
 				<div class="meta">
-					<span class="lane" class:lm={view.lane === 'lm'}>{view.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</span>
+					<span class="lane" class:lm={view.lane === 'lm'}>{laneNames[view.lane === 'lm' ? 'lm' : 'perhiasan'].full}</span>
 					{#if view.cs_name}<span class="cs">Dilayani <strong>{view.cs_name}</strong></span>{/if}
 				</div>
 			</div>

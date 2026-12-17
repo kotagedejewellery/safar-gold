@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import QueueAudio from './QueueAudio.svelte';
 	import QueueIcon from '#lib/QueueIcon.svelte';
+	import { laneNames } from '../../lib/lanes';
 	import { formatAmount, formatChange } from './price-format';
 	import { priceSlides, slideColumns, type TvGroups } from './price-pages';
 	import { holding, nextStep, queueStep, slideAt, type CalledNow, type Hold } from './slides';
@@ -37,7 +38,7 @@
 	let today = $state(''), time = $state(''), todayWib = $state('');
 	let stamp = $derived(prices ? priceStamp(prices.published_at, todayWib) : null);
 	let lastQueueUpdate = $state('');
-	let lanes = [{ id: 'lm', name: 'Logam mulia', prefix: 'LM' }, { id: 'perhiasan', name: 'Perhiasan', prefix: 'P' }] as const;
+	let lanes = [{ id: 'lm', name: laneNames.lm.full, prefix: laneNames.lm.prefix }, { id: 'perhiasan', name: laneNames.perhiasan.full, prefix: laneNames.perhiasan.prefix }] as const;
 	const format = (prefix: string, number: number) => `${prefix}-${String(number).padStart(3, '0')}`;
 	onMount(() => {
 		let stopped = false;

@@ -17,6 +17,7 @@ import { getItemPhoto, resolvePhotoRequest, saveItemPhoto } from './item-photos'
 import { getNote, saveNote } from './temporary-signed-notes';
 import { load as loadTicket } from '../../routes/admin/antrean/tiket/[id]/+page.server';
 import { load as loadKiosk } from '../../routes/kios/+page.server';
+import { GET as kioskState } from '../../routes/kios/state/+server';
 import { load as loadAdminLayout } from '../../routes/admin/+layout.server';
 import { GET as customerState } from '../../routes/pelanggan/state/+server';
 
@@ -96,7 +97,7 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		const disabledUser = await auth.api.getSession({ headers: new Headers({ cookie: disabled }) });
 		await authPool.query('UPDATE "user" SET banned = true WHERE id = $1', [disabledUser!.user.id]);
 		const ticketId = randomUUID(), deskId = randomUUID(), itemId = randomUUID(), secondItemId = randomUUID();
-		const issued = (await graphql('mutation($id: ID!, $lane: QueueLane!) { issueKioskTicket(id: $id, lane: $lane) { id service_date number } }', { id: ticketId, lane: 'lm' }, kiosk)).data.issueKioskTicket;
+		const issued = (await graphql('mutation($id: ID!, $lane: QueueLane!) { issueKioskTicket(id: $id, lane: $lane, callName: "Bu Uji") { id service_date number } }', { id: ticketId, lane: 'lm' }, kiosk)).data.issueKioskTicket;
 		await callTicket(authPool, ticketId, a!.user.id);
 		await openServiceSession(authPool, ticketId, a!.user.id);
 		await addServiceItem(authPool, ticketId, a!.user.id, itemId, 'Barang uji alih');
@@ -208,11 +209,28 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		await expect(loadKiosk({ request: request(''), setHeaders: () => {} } as unknown as Parameters<typeof loadKiosk>[0])).rejects.toMatchObject({ status: 303 });
 		await expect(loadAdminLayout({ request: request(kiosk) } as unknown as Parameters<typeof loadAdminLayout>[0])).rejects.toMatchObject({ status: 403 });
 		const id = randomUUID();
-		const issue = 'mutation($id: ID!, $lane: QueueLane!) { issueKioskTicket(id: $id, lane: $lane) { id number lane status } }';
-		for (const cookie of ['', cs, finance]) expect((await graphql(issue, { id, lane: 'lm' }, cookie)).errors).toBeDefined();
-		const result = await Promise.all([graphql(issue, { id, lane: 'lm' }, kiosk), graphql(issue, { id, lane: 'lm' }, kiosk)]);
+		const issue = 'mutation($id: ID!, $lane: QueueLane!, $callName: String) { issueKioskTicket(id: $id, lane: $lane, callName: $callName) { id number lane status call_name } }';
+		for (const cookie of ['', cs, finance]) expect((await graphql(issue, { id, lane: 'lm', callName: 'Bu Rina' }, cookie)).errors).toBeDefined();
+		// A new kiosk number needs the name to greet the customer by: missing, too long or with other characters is refused.
+		for (const callName of [null, '   ', 'B'.repeat(31), 'Rina 123', '<b>Rina</b>']) expect((await graphql(issue, { id, lane: 'lm', callName }, kiosk)).errors).toBeDefined();
+		const result = await Promise.all([graphql(issue, { id, lane: 'lm', callName: '  Bu   Rina ' }, kiosk), graphql(issue, { id, lane: 'lm', callName: 'Bu Rina' }, kiosk)]);
 		expect(result[0].data.issueKioskTicket).toEqual(result[1].data.issueKioskTicket);
-		expect(result[0].data.issueKioskTicket).toMatchObject({ id, lane: 'lm', status: 'waiting' });
+		// The kiosk never reads the name back.
+		expect(result[0].data.issueKioskTicket).toMatchObject({ id, lane: 'lm', status: 'waiting', call_name: null });
+		// A replay without the name (the kiosk lost it) returns the same number; another name is refused.
+		expect((await graphql(issue, { id, lane: 'lm', callName: null }, kiosk)).data.issueKioskTicket).toEqual(result[0].data.issueKioskTicket);
+		expect((await graphql(issue, { id, lane: 'lm', callName: 'Pak Budi' }, kiosk)).errors).toBeDefined();
+		expect((await authPool.query('SELECT call_name FROM queue_tickets WHERE id = $1', [id])).rows[0].call_name).toBe('Bu Rina');
+		// Staff see it to greet the customer; the TV does not get it, and the kiosk state does not return it.
+		const page = (await graphql('query { todayTicketPage { tickets { id call_name } } }', {}, cs)).data.todayTicketPage.tickets;
+		expect(page.find((ticket: { id: string }) => ticket.id === id)).toEqual({ id, call_name: 'Bu Rina' });
+		expect(JSON.stringify(await publicQueueDisplay(authPool))).not.toContain('Bu Rina');
+		const kioskStateBody = await (await kioskState({ request: new Request('http://localhost:5173/kios/state', { headers: { cookie: kiosk } }) } as Parameters<typeof kioskState>[0])).text();
+		expect(kioskStateBody).toContain(id);
+		expect(kioskStateBody).not.toContain('Rina');
+		// Staff may not pass a name, and numbers staff issue carry none.
+		expect((await graphql('mutation($id: ID!) { issueTicket(id: $id, lane: lm, callName: "Bu Rina") { id } }', { id: randomUUID() }, cs)).errors).toBeDefined();
+		await expect(issueQueueTicket(authPool, randomUUID(), 'lm', undefined, 'Bu Rina')).rejects.toThrow('Invalid call name');
 		expect((await graphql(issue, { id, lane: 'perhiasan' }, kiosk)).errors).toBeDefined();
 		expect((await graphql('query { todayTickets { id } }', {}, kiosk)).errors).toBeDefined();
 		expect((await graphql('mutation($id: ID!) { callTicket(id: $id) { id } }', { id }, kiosk)).errors).toBeDefined();

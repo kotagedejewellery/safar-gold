@@ -30,12 +30,12 @@ try {
 		try { state = run('eval', 'JSON.stringify({path:location.pathname, message:document.querySelector("form [role=alert]")?.textContent ?? null})').trim(); } catch {}
 		throw new Error(`Kiosk login did not reach /kios; page state: ${state}`, { cause: error });
 	}
-	run('wait', '--text', 'Logam mulia');
+	run('wait', '--text', 'Logam Mulia');
 	if (process.env.SAFAR_UI_WELCOME_SCREENSHOT) { run('set', 'viewport', '1366', '800'); run('screenshot', process.env.SAFAR_UI_WELCOME_SCREENSHOT); }
 	run('press', 'Tab');
 	if (!run('eval', 'document.activeElement?.textContent?.includes("Petugas")').includes('true')) throw new Error('Staff control is not reachable by keyboard');
 	run('press', 'Tab');
-	if (!run('eval', 'document.activeElement?.textContent?.includes("Logam mulia")').includes('true')) throw new Error('First kiosk choice is not reachable by keyboard');
+	if (!run('eval', 'document.activeElement?.textContent?.includes("Logam Mulia")').includes('true')) throw new Error('First kiosk choice is not reachable by keyboard');
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Petugas"'));
 	snapshot = run('snapshot', '-i');
@@ -50,7 +50,7 @@ try {
 	}
 	run('network', 'route', '**/api/graphql', '--body', JSON.stringify({ data: { issueKioskTicket: { lane: 'lm', number: 12, service_date: '2026-12-03', status: 'waiting' } } }));
 	snapshot = run('snapshot', '-i');
-	run('click', ref(snapshot, 'button "Ambil nomor Logam mulia"'));
+	run('click', ref(snapshot, 'button "Ambil nomor Jual Beli Logam Mulia"')); run('wait', '#call-name'); run('fill', '#call-name', 'Bu Uji'); run('press', 'Enter');
 	run('wait', '--text', 'LM-012');
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Petugas"'));
@@ -84,16 +84,16 @@ try {
 	run('wait', '--text', 'Penyelesaian belum dapat dipastikan');
 	if (!run('eval', 'JSON.parse(localStorage.getItem("safar-kiosk-ticket-pending")).finishing === true').includes('true')) throw new Error('Uncertain completion was not saved');
 	run('network', 'unroute', '**/kios/request');
-	run('reload'); run('wait', '--text', 'Logam mulia');
+	run('reload'); run('wait', '--text', 'Logam Mulia');
 	if (!run('eval', 'localStorage.getItem("safar-kiosk-ticket-pending") === null').includes('true')) throw new Error('Uncertain completion was not recovered');
 	run('network', 'unroute', '**/api/graphql');
 	run('network', 'route', '**/api/graphql', '--abort');
 	run('eval', 'window.__safarRequests = []; { const original = window.fetch; window.fetch = function(input, init) { if (String(input).endsWith("/api/graphql")) window.__safarRequests.push(JSON.parse(init.body).variables); return original.apply(this, arguments); }; }');
 	snapshot = run('snapshot', '-i');
-	run('click', ref(snapshot, 'button "Ambil nomor Perhiasan"'));
+	run('click', ref(snapshot, 'button "Ambil nomor Perhiasan Buyback"')); run('wait', '#call-name'); run('fill', '#call-name', 'Bu Uji'); run('press', 'Enter');
 	run('wait', '--text', 'Nomor belum dapat dipastikan');
 	snapshot = run('snapshot', '-i');
-	if (!snapshot.includes('Coba lagi · Perhiasan') || !snapshot.includes('button "Ambil nomor Logam mulia" [disabled')) throw new Error('Retry or disabled alternate lane missing');
+	if (!snapshot.includes('Coba lagi · Perhiasan Buyback') || !snapshot.includes('button "Ambil nomor Jual Beli Logam Mulia" [disabled')) throw new Error('Retry or disabled alternate lane missing');
 	if (!run('eval', 'document.querySelectorAll(".choice-action")[1].textContent.includes("Coba lagi")').includes('true')) throw new Error('Retry action does not say Coba lagi');
 	const pendingBefore = run('eval', 'localStorage.getItem("safar-kiosk-ticket-pending")');
 	snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Petugas"'));
@@ -103,7 +103,7 @@ try {
 	snapshot = run('snapshot', '-i');
 	run('network', 'unroute', '**/api/graphql');
 	run('network', 'route', '**/api/graphql', '--body', JSON.stringify({ data: { issueKioskTicket: { lane: 'perhiasan', number: 7, service_date: '2026-12-03', status: 'called' } } }));
-	run('click', ref(snapshot, 'button "Coba lagi · Perhiasan"'));
+	run('click', ref(snapshot, 'button "Coba lagi · Perhiasan Buyback"'));
 	run('wait', '--text', 'P-007');
 	run('wait', '--text', 'Nomor ini sudah dipanggil.');
 	if (run('eval', 'localStorage.getItem("safar-kiosk-ticket-pending")') !== pendingBefore) throw new Error('Retry changed the pending request');
@@ -114,7 +114,7 @@ try {
 	for (const status of ['absent', 'cancelled']) {
 		run('network', 'unroute', '**/api/graphql');
 		run('network', 'route', '**/api/graphql', '--body', JSON.stringify({ data: { issueKioskTicket: { lane: 'lm', number: 12, service_date: '2026-12-03', status } } }));
-		snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Ambil nomor Logam mulia"'));
+		snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Ambil nomor Jual Beli Logam Mulia"')); run('wait', '#call-name'); run('fill', '#call-name', 'Bu Uji'); run('press', 'Enter');
 		run('wait', '--text', 'Nomor ini tidak lagi aktif.'); snapshot = run('snapshot', '-i');
 		if (!snapshot.includes('button "Cetak nomor" [disabled')) throw new Error(`${status} ticket can be printed`);
 		if (!run('eval', 'document.querySelector(".ticket-instruction svg") === null').includes('true')) throw new Error(`${status} ticket displays a printer icon`);
@@ -123,7 +123,7 @@ try {
 	}
 	run('network', 'route', '**/kios/state', '--abort'); run('wait', '--text', 'Koneksi terputus');
 	run('network', 'unroute', '**/kios/state'); run('network', 'route', '**/kios/state', '--body', JSON.stringify({ active: false })); run('wait', '--text', 'Kios tidak aktif');
-	run('network', 'unroute', '**/kios/state'); run('wait', '--text', 'Logam mulia');
+	run('network', 'unroute', '**/kios/state'); run('wait', '--text', 'Logam Mulia');
 	snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Petugas"'));
 	run('network', 'route', '**/api/auth/kiosk-sign-out', '--abort');
 	snapshot = run('snapshot', '-i'); run('fill', ref(snapshot, 'textbox "Kata sandi kios"'), password);
@@ -139,7 +139,7 @@ try {
 	run('wait', '--url', '**/login');
 	waitForLoginHydration(run);
 	snapshot = run('snapshot', '-i'); run('fill', ref(snapshot, 'textbox "Email"'), email); run('fill', ref(snapshot, 'textbox "Kata sandi"'), password);
-	run('click', ref(snapshot, 'button "Masuk"')); run('wait', '--url', '**/kios'); run('wait', '--text', 'Logam mulia');
+	run('click', ref(snapshot, 'button "Masuk"')); run('wait', '--url', '**/kios'); run('wait', '--text', 'Logam Mulia');
 	run('network', 'route', '**/kios/state', '--body', JSON.stringify({ active: true, pending: { id: randomUUID(), lane: 'lm', number: 42, service_date: '2000-01-01', previous_day: true } }));
 	run('reload'); run('wait', '--text', 'Nomor ini dari hari sebelumnya');
 	snapshot = run('snapshot', '-i');
@@ -148,7 +148,7 @@ try {
 	run('click', ref(snapshot, 'button "Selesai"')); run('wait', '--text', 'Ambil nomor antrean');
 	run('network', 'unroute', '**/kios/state');
 	run('network', 'unroute', '**/api/graphql'); run('network', 'route', '**/api/graphql', '--abort');
-	snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Ambil nomor Logam mulia"'));
+	snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Ambil nomor Jual Beli Logam Mulia"')); run('wait', '#call-name'); run('fill', '#call-name', 'Bu Uji'); run('press', 'Enter');
 	run('wait', '--text', 'Nomor belum dapat dipastikan');
 	const stored = JSON.parse(run('eval', 'localStorage.getItem("safar-kiosk-ticket-pending")'));
 	const request = typeof stored === 'string' ? JSON.parse(stored) : stored;

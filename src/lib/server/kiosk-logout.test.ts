@@ -65,7 +65,7 @@ describe.skipIf(!local)('kiosk logout', () => {
 		const kiosk = await session('kiosk');
 		const current = await auth.api.getSession({ headers: new Headers({ cookie: kiosk.cookie }) });
 		const id = randomUUID();
-		const response = await yoga.fetch('http://localhost:5173/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json', cookie: kiosk.cookie }, body: JSON.stringify({ query: 'mutation($id: ID!) { issueKioskTicket(id: $id, lane: lm) { id number lane status service_date } }', variables: { id } }) });
+		const response = await yoga.fetch('http://localhost:5173/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json', cookie: kiosk.cookie }, body: JSON.stringify({ query: 'mutation($id: ID!) { issueKioskTicket(id: $id, lane: lm, callName: "Bu Uji") { id number lane status service_date } }', variables: { id } }) });
 		const issued = (await response.json()).data.issueKioskTicket;
 		expect(await issueTicket(authPool, id, 'lm', { userId: current!.user.id, sessionId: current!.session.id })).toEqual(issued);
 		await expect(issueTicket(authPool, randomUUID(), 'lm', { userId: current!.user.id, sessionId: current!.session.id })).rejects.toThrow('awaiting completion');
@@ -87,7 +87,7 @@ describe.skipIf(!local)('kiosk logout', () => {
 		const current = await auth.api.getSession({ headers: new Headers({ cookie: kiosk.cookie }) });
 		const id = randomUUID();
 		const [issue, logout] = await Promise.allSettled([
-			issueTicket(authPool, id, 'lm', { userId: current!.user.id, sessionId: current!.session.id }),
+			issueTicket(authPool, id, 'lm', { userId: current!.user.id, sessionId: current!.session.id }, 'Bu Uji'),
 			request('kiosk-sign-out', kiosk.cookie, { password: kiosk.password }, '198.51.100.23')
 		]);
 		expect(logout.status).toBe('fulfilled');

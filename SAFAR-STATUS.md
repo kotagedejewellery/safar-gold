@@ -314,3 +314,24 @@ Hasil pemeriksaan:
 - `svelte-check`: 0 error, 0 peringatan. Build berhasil. Impeccable detect bersih.
 - Pemeriksaan Chrome DevTools sebagai admin di 1440 dan 390. Permintaan GraphQL dijawab data tiruan dan mutasi diblokir, sehingga tidak ada yang tersimpan. Yang diperiksa: jumlah tab; panel logam mulia, sembunyikan ukuran kosong, catatan terakhir; emas murni keluar (validasi, tinjau, simpan); laci riwayat (fokus, saringan, Koreksi, Esc, lembar bawah di ponsel); form Barang lain; Barang masuk (kelompok kadar, tabel kategori, saringan, pilihan kategori di form); tanpa luapan.
 - Pilihan kategori di form CS belum diperiksa di browser; hanya svelte-check, build dan tes server.
+
+Kios: nama layanan baru dan nama panggilan sebelum mengambil nomor (17 Desember 2026), atas usulan yang disetujui pemilik ("lanjut ke modul kiosk yang sudah anda propose sebelumnya"). Keputusan yang belum dijawab mengikuti rekomendasi: label saja, kartu landing page tetap, nama wajib, nama tidak dicetak dan tidak tampil di TV, dan nama panggilan tidak dijadikan isian awal kolom nama identitas.
+- Nama layanan di kios, tiket cetak (kios dan cetak ulang staf), TV dan tablet pelanggan menjadi "Jual Beli Logam Mulia" dan "Perhiasan Buyback" (satu sumber: `src/lib/lanes.ts`). Tabel staf tetap "Logam mulia" / "Perhiasan"; kode LM- / P-, data dan alur tidak berubah. Alur "Pelanggan membeli" di layanan Perhiasan tetap ada.
+- Setelah menyentuh kartu layanan, pelanggan mengisi nama panggilan (wajib, maks. 30 huruf; huruf, spasi, titik, tanda kutip), lalu "Ambil nomor". "Kembali" mengganti layanan; nama yang dibiarkan semenit dihapus dan kios kembali ke layar awal. Layar tiket menampilkan "Terima kasih, {nama}." (tidak ikut tercetak).
+- Pemanggilan, TV dan suara tetap memakai nomor. Nama tampil untuk staf: di bawah nomor pada "Nomor hari ini", "Sapa: {nama}" di kartu pelayanan aktif meja CS dan di header sesi.
+- Bila permintaan nomor gagal, kios kembali ke kartu dengan "Coba lagi"; coba ulang memakai permintaan dan nama yang sama tanpa bertanya lagi. Kirim ulang dengan nama yang sama atau tanpa nama (kios kehilangan nama) memberi nomor yang sama; nama lain ditolak.
+- Kios tidak pernah membaca nama kembali dari server; `/kios/state`, TV dan audio tidak memuatnya. Nama ikut terhapus saat identitas pelanggan dihapus atas permintaan. Nomor yang dibuat staf tidak memiliki nama.
+- Migrasi baru `074_queue_call_name.sql` (tambahan saja): kolom `queue_tickets.call_name` (boleh kosong, 1–30 karakter). Data lama tidak diubah.
+  - Atas persetujuan pemilik, migrasi ini sudah dijalankan di database lokal `safar_system_local` pada 17 Desember 2026. Jumlah tiket (207) dan sesi (160) tidak berubah; semua tiket lama tanpa nama panggilan.
+  - Produksi wajib dimigrasi sebelum versi ini dipakai, karena daftar antrean, meja CS dan header sesi membaca kolom barunya.
+
+Hasil pemeriksaan:
+- `npm run test:db`: 59 berkas / 210 tes lulus (74 migrasi di container sementara). Tes baru dan perubahan:
+  - `graphql.queue.test.ts`: nama wajib untuk nomor kios baru; kosong, terlalu panjang, berisi angka atau tag ditolak; spasi dirapikan; kirim ulang dengan nama sama atau tanpa nama memberi nomor sama, nama lain ditolak; kios tidak menerima nama kembali; CS melihat nama di daftar; TV dan `/kios/state` tidak memuat nama; staf tidak dapat mengirim nama.
+  - `customer-profile.test.ts`: penghapusan identitas ikut menghapus nama panggilan, tiket pelanggan lain tidak tersentuh.
+  - `kiosk-logout.test.ts`, `queue-desk.test.ts`, `tv/price-timing.test.ts`: disesuaikan dengan nama wajib, kolom baru dan sumber nama layanan.
+- `svelte-check`: 0 error, 0 peringatan. Build berhasil. Impeccable detect: satu temuan lama pada gaya tab sesi (`border-bottom` dengan `border-radius: 0`), bukan dari perubahan ini.
+- Pemeriksaan Chrome DevTools dengan data tiruan (permintaan kios, antrean, TV dan mutasi dijawab skrip; tidak ada yang tersimpan): kartu dengan nama baru; langkah nama, fokus, pesan kosong/angka/terlalu panjang, Kembali; nomor terbit dengan nama yang dirapikan; sapaan tampil di layar dan tersembunyi saat cetak; gagal lalu Coba lagi dengan id dan nama sama; langkah nama tanpa luapan di 1366x800, 1024x600, 768x1024 dan 390x844; TV di 1920x1080 dan 1280x720 tanpa judul terpotong; nama di meja CS dan daftar antrean (1440 dan 390).
+  - Layar awal kios di 1366x800 dapat digulir 6px; tinggi layar ini tidak berubah oleh perubahan ini.
+- Skrip uji UI kios (`scripts/test-kiosk-*.mjs`, `test-full-journey-ui.mjs`) disesuaikan dengan langkah nama dan nama layanan baru, tetapi belum dijalankan karena `agent-browser` tidak terpasang di mesin ini.
+- Papan ketik bawaan tablet kios belum diuji di perangkat; skenarionya ditambahkan di `docs/device-acceptance.md`.

@@ -7,6 +7,7 @@ Status: ditetapkan Desember 2026 berdasarkan jawaban Safar dan rekomendasi tim p
 - CS hanya melihat pelanggan dari sesi yang ia layani sendiri. Tidak ada data pelanggan bersama antar-CS.
 - Admin dan Finance tidak dapat membaca NIK maupun nomor HP. Finance melihat nama pelanggan pada pengajuan pembayaran; admin tidak. Pengalihan sesi oleh admin memindahkan akses ke CS pengganti.
 - NIK di daftar hanya dikirim dalam bentuk tersamar dan dibuka satu per satu oleh CS pemilik sesi.
+- Nama panggilan yang diketik pelanggan di kios (mis. "Bu Rina", maks. 30 huruf) hanya untuk sapaan: dilihat CS dan admin di daftar Nomor hari ini, serta CS di meja dan header sesinya. Nama tidak dicetak di tiket, tidak tampil di TV atau suara panggilan, dan tidak dibaca kembali oleh kios. Nama tersimpan bersama nomor antrean dan ikut terhapus saat identitas pelanggan dihapus atas permintaan.
 - Detail pelanggan (menu Pelanggan dan nama di header sesi) hanya untuk CS pemilik sesi dan hanya-baca. NIK dikirim tersamar, nomor rekening hanya empat digit terakhir, dan nominal ringkasan hanya dari pembayaran yang sudah dikonfirmasi Finance.
 
 ## Data yang dicatat
@@ -34,5 +35,5 @@ Status: ditetapkan Desember 2026 berdasarkan jawaban Safar dan rekomendasi tim p
 
 - **Melihat dan memperbaiki**: CS membuka sesi pelanggan dan memperbarui identitasnya.
 - **Menarik izin WhatsApp**: CS mengubah jawaban menjadi "Tidak bersedia"; perubahan tercatat di riwayat.
-- **Menghapus identitas**: di menu Pelanggan, CS membuka "Lihat detail" lalu memilih "Hapus identitas atas permintaan pelanggan", mengisi alasan, lalu mengonfirmasi. Nama, nomor HP, NIK, izin WhatsApp dan rekening dihapus permanen dari semua sesi pelanggan tersebut yang ditangani CS itu. Permintaan dicatat di `identity_erasure_events` tanpa data pribadi. Data barang, pemeriksaan, foto dan dokumen tidak ikut terhapus.
+- **Menghapus identitas**: di menu Pelanggan, CS membuka "Lihat detail" lalu memilih "Hapus identitas atas permintaan pelanggan", mengisi alasan, lalu mengonfirmasi. Nama, nama panggilan dari kios, nomor HP, NIK, izin WhatsApp dan rekening dihapus permanen dari semua sesi pelanggan tersebut yang ditangani CS itu. Permintaan dicatat di `identity_erasure_events` tanpa data pribadi. Data barang, pemeriksaan, foto dan dokumen tidak ikut terhapus.
 - Setelah transaksi tersedia, penghapusan harus mempertahankan data yang wajib disimpan menurut aturan; alur ini perlu ditinjau ulang saat itu.

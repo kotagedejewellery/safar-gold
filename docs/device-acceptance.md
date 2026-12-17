@@ -16,6 +16,7 @@ Untuk halaman login pada tablet dan perangkat petugas, catat model dan browser l
 | Skenario | Hasil yang diharapkan | Hasil aktual |
 | --- | --- | --- |
 | Pilih masing-masing jalur pada kios touchscreen | Satu nomor pada jalur yang dipilih muncul dan sesuai dengan tiket fisik. | Belum diuji |
+| Isi nama panggilan di kios dengan papan ketik bawaan tablet | Papan ketik muncul dan tidak menutupi kolom maupun tombol "Ambil nomor"; nama kosong atau berisi angka ditolak; nama tidak tercetak di tiket dan tidak tampil di TV, tetapi tampil di meja CS. Catat model tablet dan browser. | Belum diuji |
 | Cetak gagal atau dibatalkan | Petugas dapat mencetak ulang nomor yang sama; tidak tercipta nomor baru tanpa permintaan baru. Catat apa yang dapat dan tidak dapat dideteksi browser/printer. | Belum diuji |
 | Kios kehilangan koneksi saat permintaan nomor | Kios menampilkan gangguan; setelah pulih, percobaan ulang atas permintaan yang sama tidak menggandakan nomor. | Belum diuji |
 | CS yang sudah memilih meja memanggil lalu memanggil ulang nomor | TV menampilkan nomor beserta meja CS, dan speaker membacakan satu panggilan "silakan menuju" meja tersebut sesuai perangkat dan suara yang dipilih. Memulai sesi di meja yang sama tidak menambah pengumuman. | Belum diuji |

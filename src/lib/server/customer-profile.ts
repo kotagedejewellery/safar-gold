@@ -237,7 +237,7 @@ export async function customerDetail(pool: Pool, ownerId: string, ticketId: stri
 export class SessionRunningError extends Error { constructor() { super('Session running'); } }
 
 /**
- * Customer-requested erasure: clears name, phone, NIK, WhatsApp consent and payout bank account on every session of that
+ * Customer-requested erasure: clears name, phone, NIK, WhatsApp consent, payout bank account and the kiosk call name on every session of that
  * customer owned by the same CS (same grouping as the customer list), records a consent withdrawal for
  * sessions that had an answer, and logs the request without any personal data. Item data, photos and
  * documents are not touched. Returns the number of sessions cleared (0 when the ticket is not the owner's).
@@ -259,6 +259,8 @@ export async function eraseCustomerIdentity(pool: Pool, ownerId: string, ticketI
 			whatsapp_consent = NULL, whatsapp_consent_at = NULL, whatsapp_consent_by = NULL, identity_version = s.identity_version + 1,
 			payout_bank = NULL, payout_account_number = NULL, payout_account_name = NULL, payout_version = s.payout_version + 1
 			FROM previous WHERE s.ticket_id = previous.ticket_id AND NOT (SELECT running FROM blocked) RETURNING s.ticket_id
+		), uncalled AS (
+			UPDATE queue_tickets t SET call_name = NULL FROM erased WHERE t.id = erased.ticket_id AND t.call_name IS NOT NULL
 		), withdrawn AS (
 			INSERT INTO whatsapp_consent_events (ticket_id, consent, recorded_by) SELECT ticket_id, NULL, $1 FROM previous WHERE whatsapp_consent IS NOT NULL AND NOT (SELECT running FROM blocked)
 		), logged AS (

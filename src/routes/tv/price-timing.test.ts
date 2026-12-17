@@ -5,6 +5,7 @@ import { priceSlides, slideColumns } from './price-pages';
 import { holding, nextStep, queueStep, slideAt } from './slides';
 import { priceStamp, wibDay } from './price-stamp';
 import { detectNewCalls, serviceDay } from './call-highlight';
+import { laneNames } from '../../lib/lanes';
 
 describe('TV slide timing', () => {
 	it('turns between the queue and price slides, and a call holds the queue slide until the session starts', async () => {
@@ -16,7 +17,7 @@ describe('TV slide timing', () => {
 			const source = readFileSync(new URL('./+page.svelte', import.meta.url), 'utf8').split('<script lang="ts">')[1].split('</script>')[0].replace(/^\s*import .*;\s*$/gm, '');
 			const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 			let mounted: () => () => void = () => () => {};
-			const names = { priceSlides, slideColumns, holding, nextStep, queueStep, slideAt, priceStamp, wibDay, detectNewCalls, serviceDay };
+			const names = { priceSlides, slideColumns, holding, nextStep, queueStep, slideAt, priceStamp, wibDay, detectNewCalls, serviceDay, laneNames };
 			const getStep = new Function('onMount', '$state', '$derived', 'fetch', ...Object.keys(names), `${js}; return () => step;`)(
 				(fn: () => () => void) => { mounted = fn; }, (value: unknown) => value, (value: unknown) => value, fetchMock, ...Object.values(names)
 			) as () => number;

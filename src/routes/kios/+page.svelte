@@ -1,12 +1,19 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import logo from '#lib/assets/safar-logo.webp';
 	import QueueIcon from '#lib/QueueIcon.svelte';
 	import logamMulia from '#lib/assets/kiosk-logam-mulia.png';
 	import perhiasan from '#lib/assets/kiosk-perhiasan.png';
-	type Lane = 'lm' | 'perhiasan';
+	import { laneNames, type Lane } from '../../lib/lanes';
+	import { CALL_NAME_MAX, callNameProblem, normalizeCallName } from '../../lib/call-name';
 	type Ticket = { lane: Lane; number: number; service_date: string; status: 'waiting' | 'called' | 'absent' | 'cancelled' | 'expired' };
-	let pending = $state<{ id: string; lane: Lane } | null>(null);
+	// The name stays on this device with the request, so a retry after a lost connection sends the same one.
+	let pending = $state<{ id: string; lane: Lane; name?: string } | null>(null);
+	// The service the customer touched, while they type the name to be greeted by; nothing is requested yet.
+	let naming = $state<Lane | null>(null);
+	let callName = $state('');
+	let nameError = $state('');
+	let nameInput = $state<HTMLInputElement>();
 	let ticket = $state<Ticket | null>(null);
 	let busy = $state(false);
 	let finishing = $state(false);
@@ -25,25 +32,46 @@
 	const IDLE_SECONDS = 60, COUNTDOWN_SECONDS = 10;
 	let lastTouch = Date.now();
 	let returnIn = $state<number | null>(null);
-	const laneName = (lane: Lane) => lane === 'lm' ? 'Logam mulia' : 'Perhiasan';
-	let number = $derived(ticket ? `${ticket.lane === 'lm' ? 'LM' : 'P'}-${String(ticket.number).padStart(3, '0')}` : '');
+	const laneName = (lane: Lane) => laneNames[lane].full;
+	let number = $derived(ticket ? `${laneNames[ticket.lane].prefix}-${String(ticket.number).padStart(3, '0')}` : '');
 	let ticketDate = $derived(ticket ? new Date(`${ticket.service_date}T12:00:00Z`).toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }) : '');
-	async function issue(lane: Lane) {
+	function choose(lane: Lane) {
+		if (connection !== 'active' || busy || (pending && pending.lane !== lane)) return;
+		// A request already made (Coba lagi) keeps its name; one without a name asks for it first.
+		if (pending?.name) { void issue(lane); return; }
+		error = ''; nameError = ''; callName = ''; naming = lane;
+		void tick().then(() => nameInput?.focus());
+	}
+	function back() { naming = null; callName = ''; nameError = ''; }
+	function submitName() {
+		if (!naming || busy) return;
+		const problem = callNameProblem(callName);
+		nameError = problem === 'empty' ? 'Tulis nama panggilan Anda, misalnya Bu Rina.' : problem === 'long' ? `Nama panggilan paling banyak ${CALL_NAME_MAX} huruf.` : problem === 'characters' ? 'Gunakan huruf saja, boleh dengan spasi, titik atau tanda kutip.' : '';
+		if (nameError) { nameInput?.focus(); return; }
+		const lane = naming;
+		void issue(lane, normalizeCallName(callName));
+	}
+	async function issue(lane: Lane, name?: string) {
 		if (connection !== 'active' || busy || (pending && pending.lane !== lane)) return;
 		error = '';
 		try {
-			if (!pending) {
-				const next = { id: crypto.randomUUID(), lane };
+			if (!pending || (name && !pending.name)) {
+				const next = { id: pending?.id ?? crypto.randomUUID(), lane, ...(name ? { name } : {}) };
 				localStorage.setItem(key, JSON.stringify(next)); pending = next;
 			}
 		} catch { error = 'Nomor belum diminta. Hubungi petugas.'; return; }
 		busy = true;
 		try {
-			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'mutation($id: ID!, $lane: QueueLane!) { issueKioskTicket(id: $id, lane: $lane) { lane number service_date status } }', variables: pending }) });
+			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'mutation($id: ID!, $lane: QueueLane!, $callName: String) { issueKioskTicket(id: $id, lane: $lane, callName: $callName) { lane number service_date status } }', variables: { id: pending.id, lane: pending.lane, callName: pending.name ?? null } }) });
 			const result = await response.json();
 			if (!response.ok || result.errors || !result.data?.issueKioskTicket) throw new Error('Unavailable');
 			ticket = result.data.issueKioskTicket;
-		} catch { error = `Nomor belum dapat dipastikan. Sentuh Coba lagi pada ${laneName(lane)}, atau hubungi petugas untuk memilih layanan lain.`; }
+			naming = null; callName = '';
+		} catch {
+			// Back to the service cards, where this service offers Coba lagi with the same request and name.
+			naming = null; callName = '';
+			error = `Nomor belum dapat dipastikan. Sentuh Coba lagi pada ${laneName(lane)}, atau hubungi petugas untuk memilih layanan lain.`;
+		}
 		finally { busy = false; }
 	}
 	async function finish() {
@@ -54,7 +82,7 @@
 		try {
 			const response = await fetch('/kios/request', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: pending.id }), signal: AbortSignal.timeout(8000) });
 			if (!response.ok) throw new Error('Unavailable');
-			localStorage.removeItem(key); sessionStorage.removeItem(key); pending = null; ticket = null; finishing = false; error = '';
+			localStorage.removeItem(key); sessionStorage.removeItem(key); pending = null; ticket = null; finishing = false; error = ''; naming = null; callName = '';
 		} catch { error = 'Penyelesaian belum dapat dipastikan. Coba lagi atau hubungi petugas.'; }
 		finally { busy = false; }
 	}
@@ -81,8 +109,8 @@
 			const saved = localStorage.getItem(key) ?? sessionStorage.getItem(key);
 			if (saved) {
 				const value = JSON.parse(saved);
-				if (typeof value.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.id) || !['lm', 'perhiasan'].includes(value.lane)) throw new Error('Invalid request');
-				pending = value;
+				if (typeof value.id !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.id) || !['lm', 'perhiasan'].includes(value.lane) || (value.name !== undefined && (typeof value.name !== 'string' || callNameProblem(value.name)))) throw new Error('Invalid request');
+				pending = { id: value.id, lane: value.lane, ...(value.name ? { name: value.name } : {}) };
 				finishing = value.finishing === true;
 				localStorage.setItem(key, JSON.stringify({ ...pending, ...(finishing ? { finishing: true } : {}) }));
 			}
@@ -105,7 +133,7 @@
 				if (connection === 'active' && resume && ready) {
 					if (state.pending) {
 						if (pending && (pending.id !== state.pending.id || pending.lane !== state.pending.lane)) { ready = false; error = 'Permintaan kios tidak sesuai. Hubungi petugas.'; if (!stopped) timer = setTimeout(checkSession, 5000); return; }
-						pending = { id: state.pending.id, lane: state.pending.lane };
+						pending = { id: state.pending.id, lane: state.pending.lane, ...(pending?.name ? { name: pending.name } : {}) };
 						localStorage.setItem(key, JSON.stringify({ ...pending, ...(finishing ? { finishing: true } : {}) }));
 						if (state.pending.previous_day) ticket = { lane: state.pending.lane, number: state.pending.number, service_date: state.pending.service_date, status: 'expired' };
 					}
@@ -121,6 +149,8 @@
 		window.addEventListener('pointerdown', touched);
 		window.addEventListener('keydown', touched);
 		const idle = setInterval(() => {
+			// A name left half typed is cleared after a minute without a touch, so the next customer never sees it.
+			if (naming && !busy && Date.now() - lastTouch > IDLE_SECONDS * 1000) back();
 			// The countdown only runs while a ticket is shown and nothing else is in progress.
 			if (!ticket || busy || finishing || connection !== 'active' || staffDialog?.open) { lastTouch = Date.now(); returnIn = null; return; }
 			const left = IDLE_SECONDS + COUNTDOWN_SECONDS - Math.floor((Date.now() - lastTouch) / 1000);
@@ -149,17 +179,30 @@
 			<div class="ticket-view"><h1>Menyelesaikan tiket</h1><p>{error || 'Mohon tunggu hingga penyelesaian dapat dipastikan.'}</p>{#if error}<button disabled={busy} onclick={finish}><QueueIcon name="retry" /> Coba lagi</button>{/if}</div>
 		{:else if ticket}
 			<div class="ticket-view"><h1>Nomor antrean Anda</h1>
-			<article class="ticket" aria-label={`Nomor antrean ${number}`}><div class="ticket-brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><p class="number">{number}</p><p class="ticket-lane">{ticket.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</p><p class="ticket-date">{ticketDate}</p><p class="ticket-instruction">{#if ticket.status === 'waiting' || ticket.status === 'called'}<QueueIcon name="clock" />{/if}<span>{ticket.status === 'waiting' ? 'Mohon menunggu hingga nomor Anda dipanggil.' : ticket.status === 'called' ? 'Nomor ini sudah dipanggil. Silakan hubungi petugas.' : ticket.status === 'expired' ? 'Nomor ini dari hari sebelumnya. Silakan hubungi petugas.' : 'Nomor ini tidak lagi aktif. Silakan hubungi petugas.'}</span></p></article>
+			{#if pending?.name}<p class="greeting">Terima kasih, {pending.name}.</p>{/if}
+			<article class="ticket" aria-label={`Nomor antrean ${number}`}><div class="ticket-brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><p class="number">{number}</p><p class="ticket-lane">{laneName(ticket.lane)}</p><p class="ticket-date">{ticketDate}</p><p class="ticket-instruction">{#if ticket.status === 'waiting' || ticket.status === 'called'}<QueueIcon name="clock" />{/if}<span>{ticket.status === 'waiting' ? 'Mohon menunggu hingga nomor Anda dipanggil.' : ticket.status === 'called' ? 'Nomor ini sudah dipanggil. Silakan hubungi petugas.' : ticket.status === 'expired' ? 'Nomor ini dari hari sebelumnya. Silakan hubungi petugas.' : 'Nomor ini tidak lagi aktif. Silakan hubungi petugas.'}</span></p></article>
 			{#if error}<p class="error" role="alert"><QueueIcon name="alert" /> {error}</p>{/if}
 			{#if returnIn !== null}<p class="print-help returning" role="status"><span>Kembali ke layar awal dalam <strong>{returnIn}</strong> detik.</span><button class="secondary" onclick={() => { lastTouch = Date.now(); returnIn = null; }}>Tetap di sini</button></p>
 			{:else}<p class="print-help">{ticket.status === 'waiting' || ticket.status === 'called' ? 'Jika tiket tidak tercetak, coba cetak lagi atau hubungi petugas sebelum menekan Selesai.' : 'Nomor ini tidak dapat dicetak. Silakan hubungi petugas.'} Tekan Selesai untuk kembali ke layar awal.</p>{/if}
 			<div class="actions"><button disabled={busy || ticket.status === 'absent' || ticket.status === 'cancelled' || ticket.status === 'expired'} onclick={() => window.print()}><QueueIcon name="printer" /> Cetak nomor</button><button class="secondary" disabled={busy} onclick={finish}>{busy ? 'Memproses…' : 'Selesai'} <QueueIcon name="arrow" /></button></div></div>
+		{:else if naming}
+			<form class="name-view" onsubmit={(event) => { event.preventDefault(); submitName(); }} novalidate>
+				<p class="name-lane"><span>{laneNames[naming].prefix}</span>{laneName(naming)}</p>
+				<h1 id="name-title">Boleh kami tahu nama panggilan Anda?</h1>
+				<p class="name-hint" id="name-hint">Petugas akan menyapa Anda dengan nama ini. Nama tidak dicetak di tiket dan tidak tampil di TV; nomor antrean tetap yang dipanggil.</p>
+				<label class="visually-hidden" for="call-name">Nama panggilan</label>
+				<input id="call-name" bind:this={nameInput} bind:value={callName} maxlength={CALL_NAME_MAX + 10} autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="go" placeholder="Contoh: Bu Rina, Pak Budi" aria-describedby={nameError ? 'name-hint name-error' : 'name-hint'} aria-invalid={nameError ? 'true' : undefined} disabled={busy} oninput={() => { if (nameError) nameError = ''; }} />
+				{#if nameError}<p class="error" id="name-error" role="alert"><QueueIcon name="alert" /> {nameError}</p>{/if}
+				{#if error}<p class="error" role="alert"><QueueIcon name="alert" /> {error}</p>{/if}
+				<div class="actions"><button type="button" class="secondary" disabled={busy} onclick={back}>Kembali</button><button type="submit" disabled={busy}>{busy ? 'Memproses…' : 'Ambil nomor'} <QueueIcon name="arrow" /></button></div>
+				<p class="help name-help">Butuh bantuan? Hubungi petugas.</p>
+			</form>
 		{:else}
 			<div class="welcome"><h1>Ambil nomor antrean</h1><p>Sentuh jenis layanan yang Anda perlukan.</p></div>
 			{#if error}<p class="error" role="alert"><QueueIcon name="alert" /> {error}</p>{/if}
 			<div class="choices">
-				<button aria-label={busy && pending?.lane === 'lm' ? 'Memproses Logam mulia' : pending?.lane === 'lm' ? 'Coba lagi · Logam mulia' : 'Ambil nomor Logam mulia'} aria-describedby="description-lm" disabled={busy || (pending !== null && pending.lane !== 'lm')} onclick={() => issue('lm')}><span class="choice-image" aria-hidden="true"><img src={logamMulia} alt="" /></span><span class="choice-name" id="choice-lm">Logam mulia</span><span class="choice-description" id="description-lm">Jual beli emas batangan</span><span class="choice-action" aria-hidden="true">{busy && pending?.lane === 'lm' ? 'Memproses…' : pending?.lane === 'lm' ? 'Coba lagi' : 'Ambil nomor LM'} <QueueIcon name={pending?.lane === 'lm' ? 'retry' : 'arrow'} /></span></button>
-				<button aria-label={busy && pending?.lane === 'perhiasan' ? 'Memproses Perhiasan' : pending?.lane === 'perhiasan' ? 'Coba lagi · Perhiasan' : 'Ambil nomor Perhiasan'} aria-describedby="description-perhiasan" disabled={busy || (pending !== null && pending.lane !== 'perhiasan')} onclick={() => issue('perhiasan')}><span class="choice-image" aria-hidden="true"><img src={perhiasan} alt="" /></span><span class="choice-name" id="choice-perhiasan">Perhiasan</span><span class="choice-description" id="description-perhiasan">Jual beli dan buyback perhiasan</span><span class="choice-action" aria-hidden="true">{busy && pending?.lane === 'perhiasan' ? 'Memproses…' : pending?.lane === 'perhiasan' ? 'Coba lagi' : 'Ambil nomor P'} <QueueIcon name={pending?.lane === 'perhiasan' ? 'retry' : 'arrow'} /></span></button>
+				<button aria-label={busy && pending?.lane === 'lm' ? `Memproses ${laneNames.lm.full}` : pending?.lane === 'lm' ? `Coba lagi · ${laneNames.lm.full}` : `Ambil nomor ${laneNames.lm.full}`} aria-describedby="description-lm" disabled={busy || (pending !== null && pending.lane !== 'lm')} onclick={() => choose('lm')}><span class="choice-image" aria-hidden="true"><img src={logamMulia} alt="" /></span><span class="choice-name" id="choice-lm">{laneNames.lm.full}</span><span class="choice-description" id="description-lm">Beli atau jual emas batangan</span><span class="choice-action" aria-hidden="true">{busy && pending?.lane === 'lm' ? 'Memproses…' : pending?.lane === 'lm' ? 'Coba lagi' : 'Ambil nomor LM'} <QueueIcon name={pending?.lane === 'lm' ? 'retry' : 'arrow'} /></span></button>
+				<button aria-label={busy && pending?.lane === 'perhiasan' ? `Memproses ${laneNames.perhiasan.full}` : pending?.lane === 'perhiasan' ? `Coba lagi · ${laneNames.perhiasan.full}` : `Ambil nomor ${laneNames.perhiasan.full}`} aria-describedby="description-perhiasan" disabled={busy || (pending !== null && pending.lane !== 'perhiasan')} onclick={() => choose('perhiasan')}><span class="choice-image" aria-hidden="true"><img src={perhiasan} alt="" /></span><span class="choice-name" id="choice-perhiasan">{laneNames.perhiasan.full}</span><span class="choice-description" id="description-perhiasan">Jual perhiasan emas Anda</span><span class="choice-action" aria-hidden="true">{busy && pending?.lane === 'perhiasan' ? 'Memproses…' : pending?.lane === 'perhiasan' ? 'Coba lagi' : 'Ambil nomor P'} <QueueIcon name={pending?.lane === 'perhiasan' ? 'retry' : 'arrow'} /></span></button>
 			</div><p class="help"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 14v-2a9 9 0 0 1 18 0v2M3 14v3a2 2 0 0 0 2 2h2v-7H5a2 2 0 0 0-2 2Zm18 0v3a2 2 0 0 1-2 2h-2v-7h2a2 2 0 0 1 2 2Zm-2 5a3 3 0 0 1-3 3h-3" /></svg>Butuh bantuan memilih layanan? Hubungi petugas.</p>
 		{/if}
 	</section>
@@ -233,18 +276,33 @@
 	.state-view > :global(svg) { width: 64px; height: 64px; color: #765713; } .state-view.warn > :global(svg) { color: #8e1e1e; }
 	.state-view h1 { font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(2rem, 3.5vw, 3rem); } .state-view p { margin: 0; color: #475467; }
 	.state-action { display: inline-flex; align-items: center; gap: 8px; min-height: 64px; margin-top: 8px; padding: 16px 28px; border-radius: 8px; background: #c89116; color: #1a1a1a; font-size: 1.2rem; font-weight: 650; text-decoration: none; } .state-action:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; }
+	/* Name step: one large field in the welcome's voice, with the chosen service above it and Kembali beside Ambil nomor. */
+	.name-view { width: min(100%, 760px); margin: 0 auto; text-align: center; }
+	.name-view h1 { font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(2rem, 3.6vw, 3.2rem); line-height: 1.15; }
+	.name-lane { display: inline-flex; align-items: center; gap: 12px; margin: 0 0 16px; padding: 6px 18px 6px 6px; border: 1px solid #c7b58f; border-radius: 999px; background: #fffcf6; color: #202b3a; font-size: clamp(1rem, 1.5vw, 1.25rem); font-weight: 650; }
+	.name-lane span { display: inline-grid; place-items: center; min-width: 44px; height: 36px; padding: 0 10px; border-radius: 999px; background: #182332; color: #e7c77f; font-size: .95rem; font-weight: 750; }
+	.name-hint { max-width: 56ch; margin: 12px auto 0; color: #475467; font-size: clamp(1rem, 1.4vw, 1.2rem); }
+	.name-view input { display: block; width: 100%; min-height: 76px; margin-top: clamp(20px, 4vh, 36px); padding: 14px 22px; border: 2px solid #b7a37a; border-radius: 12px; background: #fff; color: #202b3a; font: 650 clamp(1.5rem, 2.6vw, 2.2rem) 'Safar Manrope', system-ui, sans-serif; text-align: center; }
+	.name-view input::placeholder { color: #8a8478; font-weight: 500; }
+	.name-view input:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; border-color: #9b7110; }
+	.name-view input[aria-invalid='true'] { border-color: #b42318; }
+	.name-view .error { margin: 16px 0 0; text-align: left; }
+	.name-view .actions { margin-top: clamp(20px, 4vh, 32px); }
+	.name-help { margin-top: 20px; }
+	.greeting { margin: -8px 0 20px; color: #765713; font-size: clamp(1.2rem, 2vw, 1.6rem); font-weight: 650; }
+	.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 	/* The return countdown takes the place of the print guidance, so the ticket keeps its size. */
 	.print-help.returning { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px 16px; color: #202b3a; font-weight: 600; } .print-help.returning strong { font-variant-numeric: tabular-nums; } .print-help.returning button { min-height: 48px; padding: 8px 20px; font-size: 1rem; }
 	@media (max-width: 600px) { .header-tools > span { display: none; } .brand img { width: 40px; height: 40px; } .choices { grid-template-columns: 1fr; margin-top: 28px; } .choices button { min-height: 190px; } header span { font-size: .8rem; } }
 	/* Short landscape tablets (1024x600) tighten the spacing around the cards. */
 	@media (max-height: 700px) and (orientation: landscape) { section { --chrome: 400px; } section.has-error { --chrome: 460px; } .welcome h1 { font-size: clamp(1.8rem, 3vw, 2.6rem); } .welcome p { margin-top: 4px; } .choices { margin-top: 20px; } .choice-name { padding-top: 12px; } .choice-description { padding-bottom: 12px; } .choice-action { min-height: 52px; margin-bottom: 12px; } .help { margin-top: 14px; margin-bottom: 0; } }
 	@media (max-width: 600px) { .watermark { display: none; } .choice-image { height: auto; aspect-ratio: 2 / 1; } .actions { grid-template-columns: 1fr; } .actions button { min-height: 56px; } }
-	@media (max-height: 900px) and (orientation: landscape) { section { padding-top: 24px; padding-bottom: 24px; } .ticket-view h1 { margin-bottom: clamp(12px, calc(6vh - 24px), 24px); } .ticket { padding: 24px; } .number { margin-top: clamp(14px, calc(5vh - 16px), 24px); margin-bottom: clamp(8px, calc(2vh - 4px), 12px); font-size: clamp(3.5rem, 10vh, 6rem); } .ticket-instruction { margin-top: clamp(14px, calc(5vh - 16px), 24px); padding-top: clamp(12px, calc(4vh - 12px), 20px); } .actions { margin-top: clamp(12px, calc(4vh - 12px), 20px); gap: 12px; } .actions button { min-height: 52px; } .print-help { margin-top: clamp(10px, calc(4vh - 14px), 18px); } }
+	@media (max-height: 900px) and (orientation: landscape) { section { padding-top: 24px; padding-bottom: 24px; } .greeting { margin: -6px 0 10px; font-size: clamp(1.05rem, 2.4vh, 1.4rem); } .ticket-view h1 { margin-bottom: clamp(12px, calc(6vh - 24px), 24px); } .ticket { padding: 24px; } .number { margin-top: clamp(14px, calc(5vh - 16px), 24px); margin-bottom: clamp(8px, calc(2vh - 4px), 12px); font-size: clamp(3.5rem, 10vh, 6rem); } .ticket-instruction { margin-top: clamp(14px, calc(5vh - 16px), 24px); padding-top: clamp(12px, calc(4vh - 12px), 20px); } .actions { margin-top: clamp(12px, calc(4vh - 12px), 20px); gap: 12px; } .actions button { min-height: 52px; } .print-help { margin-top: clamp(10px, calc(4vh - 14px), 18px); } }
 	@media (max-height: 650px) and (orientation: landscape) { section { padding-top: 10px; padding-bottom: 10px; } .ticket-view h1 { margin-bottom: 8px; } .ticket { padding: 16px; } .number { margin: 8px 0; } .ticket-instruction { margin-top: 10px; padding-top: 10px; } .print-help { margin-top: 8px; } .actions { margin-top: 8px; } }
 	@page { margin: 0; }
 	@media print {
 		:global(body) { background: #fff; color: #000; font-family: system-ui, sans-serif; }
-		header, dialog, .actions, .print-help, .watermark, .ticket-view h1 { display: none; }
+		header, dialog, .actions, .print-help, .watermark, .ticket-view h1, .greeting { display: none; }
 		main.showing-ticket { display: block; min-height: 0; }
 		.showing-ticket section { display: block; width: 100%; padding: 0; }
 		.ticket-view { width: calc(100% - 4mm); max-width: 72mm; margin: 2mm auto; }

@@ -20,7 +20,7 @@ try {
  if (process.env.SAFAR_UI_SCREENSHOT_DIR) { run('set', 'viewport', '1366', '800'); run('screenshot', `${process.env.SAFAR_UI_SCREENSHOT_DIR}/safar-kiosk-choice.png`); }
  run('network', 'route', '**/api/graphql', '--body', JSON.stringify({data:{issueKioskTicket:{lane:'lm',number:12,service_date:'2026-12-04',status:'waiting'}}}));
  run('network', 'route', '**/kios/request', '--body', '{}');
- snap = run('snapshot', '-i'); run('click', ref(snap, 'button "Ambil nomor Logam mulia"')); run('wait', '--text', 'LM-012'); snap = run('snapshot', '-i');
+ snap = run('snapshot', '-i'); run('click', ref(snap, 'button "Ambil nomor Jual Beli Logam Mulia"')); run('wait', '#call-name'); run('fill', '#call-name', 'Bu Uji'); run('press', 'Enter'); run('wait', '--text', 'LM-012'); snap = run('snapshot', '-i');
  if (process.env.SAFAR_UI_SCREENSHOT_DIR) run('screenshot', `${process.env.SAFAR_UI_SCREENSHOT_DIR}/safar-kiosk-ticket.png`);
  check('document.querySelectorAll(".actions button svg[aria-hidden=true]").length === 2', 'Ticket action icons missing');
  check('document.querySelector(".print-help")?.textContent.includes("Tekan Selesai untuk kembali ke layar awal")', 'Missing explanation of Selesai');
@@ -30,7 +30,7 @@ try {
  check('window.__printCalls === 2 && document.querySelector(".number").textContent === "LM-012"', 'Reprinting changed the ticket');
  snap = run('snapshot', '-i'); run('click',ref(snap,'button "Selesai"')); run('wait','--text','Ambil nomor antrean'); run('snapshot','-i');
  run('network', 'unroute', '**/api/graphql'); run('network', 'route', '**/api/graphql', '--body', JSON.stringify({data:{issueKioskTicket:{lane:'perhiasan',number:7,service_date:'2026-12-04',status:'waiting'}}}));
- snap = run('snapshot', '-i'); run('click', ref(snap, 'button "Ambil nomor Perhiasan"')); run('wait', '--text', 'P-007'); run('snapshot', '-i');
- check('document.querySelector(".ticket-lane").textContent === "Perhiasan"', 'Wrong lane on second ticket');
+ snap = run('snapshot', '-i'); run('click', ref(snap, 'button "Ambil nomor Perhiasan Buyback"')); run('wait', '#call-name'); run('fill', '#call-name', 'Bu Uji'); run('press', 'Enter'); run('wait', '--text', 'P-007'); run('snapshot', '-i');
+ check('document.querySelector(".ticket-lane").textContent === "Perhiasan Buyback"', 'Wrong lane on second ticket');
  console.log('Kiosk ticket passed: guidance, responsive layout, reprint and return to start.');
 } finally { try { run('close'); } catch {} }

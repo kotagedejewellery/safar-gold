@@ -52,7 +52,7 @@ export async function findServiceSession(pool: Pool, ownerId: string, date: stri
 export async function getServiceIntake(pool: Pool, ticketId: string, ownerId: string) {
 	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ticketId)) throw new Error('Invalid ticket identifier');
 	const result = await pool.query(
-		`SELECT s.ticket_id, t.lane, t.number, t.service_date::text AS service_date,
+		`SELECT s.ticket_id, t.lane, t.number, t.service_date::text AS service_date, t.call_name,
 		 s.discovery_source, s.gold_ownership, s.item_count, s.intake_version, s.transaction_intent,
 		 s.cancelled_at::text AS cancelled_at, s.cancel_reason, s.completed_at::text AS completed_at
 		 FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id

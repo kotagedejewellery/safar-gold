@@ -251,6 +251,7 @@ describe.skipIf(!local)('customer profile queries', () => {
 			const eraseUrl = new URL('http://localhost:5173/api/customer-identity/erase');
 			const erase = (cookie: string, ticketId: string, reason: string) => eraseIdentity({ request: new Request(eraseUrl, { method: 'POST', headers: { cookie, origin: eraseUrl.origin, 'content-type': 'application/json' }, body: JSON.stringify({ ticketId, reason }) }), url: eraseUrl } as Parameters<typeof eraseIdentity>[0]);
 			await authPool.query("UPDATE service_sessions SET whatsapp_consent = true, whatsapp_consent_at = now(), whatsapp_consent_by = $2 WHERE ticket_id = $1", [tickets[1], cs.id]);
+			await authPool.query("UPDATE queue_tickets SET call_name = 'Bu Profil' WHERE id = ANY($1::uuid[])", [tickets]);
 			await expect(erase(admin.cookie, tickets[0], 'Permintaan pelanggan')).rejects.toMatchObject({ status: 403 });
 			await expect(erase(cs.cookie, tickets[0], 'ab')).rejects.toMatchObject({ status: 400 });
 			await expect(erase(cs.cookie, tickets[2], 'Permintaan pelanggan')).rejects.toMatchObject({ status: 404 });
@@ -267,6 +268,8 @@ describe.skipIf(!local)('customer profile queries', () => {
 				if (row.ticket_id === tickets[2]) expect(row).toMatchObject({ customer_name: 'Profil Uji', customer_nik: '9876543210123456' });
 				else expect(row).toMatchObject({ customer_name: null, customer_phone: null, customer_nik: null, whatsapp_consent: null });
 			}
+			// The kiosk call name goes with the identity; the other customer's ticket keeps its own.
+			expect((await authPool.query('SELECT id, call_name FROM queue_tickets WHERE id = ANY($1::uuid[])', [tickets])).rows.map((row) => [row.id, row.call_name]).sort()).toEqual(tickets.map((id) => [id, id === tickets[2] ? 'Bu Profil' : null]).sort());
 			const audit = await authPool.query('SELECT ticket_ids, reason FROM identity_erasure_events WHERE erased_by = $1', [cs.id]);
 			expect(audit.rows).toHaveLength(1);
 			expect([...audit.rows[0].ticket_ids].sort()).toEqual([tickets[0], tickets[1]].sort());

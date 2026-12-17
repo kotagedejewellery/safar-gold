@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import { placedToday } from './desk-day';
 import { agreedSql } from './sale-agreements';
+import { callNameProblem, normalizeCallName } from '../call-name';
 
 export type QueueLane = 'lm' | 'perhiasan';
 
@@ -27,11 +28,18 @@ export async function todayQueueSummary(pool: Pool, serviceDate: string | null =
 	return { service_date: result.rows[0].service_date, captured_at: result.rows[0].captured_at, lanes: result.rows };
 }
 
-export async function issueTicket(pool: Pool, id: string, lane: QueueLane, kiosk?: { userId: string; sessionId: string }) {
+/**
+ * Issues a number, or returns the one already issued under this id. A kiosk number carries the name the customer
+ * gave (staff greet them by it; it is never returned here): a new kiosk number needs one, and a replay may send the
+ * same name or none (the kiosk lost it), never another. Numbers staff issue have no name.
+ */
+export async function issueTicket(pool: Pool, id: string, lane: QueueLane, kiosk?: { userId: string; sessionId: string }, callName: string | null = null) {
 	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
 		throw new Error('Invalid ticket identifier');
 	}
 	if (lane !== 'lm' && lane !== 'perhiasan') throw new Error('Invalid queue lane');
+	if (callName !== null && (!kiosk || typeof callName !== 'string' || callNameProblem(callName))) throw new Error('Invalid call name');
+	const name = callName === null ? null : normalizeCallName(callName);
 	const client = await pool.connect();
 	try {
 		await client.query('BEGIN');
@@ -44,13 +52,15 @@ export async function issueTicket(pool: Pool, id: string, lane: QueueLane, kiosk
 			if (pending.rowCount && (pending.rows[0].ticket_id !== id.toLowerCase() || pending.rows[0].lane !== lane)) throw new Error('Kiosk ticket awaiting completion');
 		}
 		await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [id.toLowerCase()]);
-		const existing = await client.query('SELECT id, lane, number, service_date::text AS service_date, status FROM queue_tickets WHERE id = $1', [id]);
+		const existing = await client.query('SELECT id, lane, number, service_date::text AS service_date, status, call_name FROM queue_tickets WHERE id = $1', [id]);
 		if (existing.rows.length) {
-			if (existing.rows[0].lane !== lane) throw new Error('Ticket identifier already used');
+			const { call_name: saved, ...ticket } = existing.rows[0];
+			if (ticket.lane !== lane || (name !== null && saved !== name)) throw new Error('Ticket identifier already used');
 			if (kiosk) await client.query('INSERT INTO kiosk_pending_tickets (user_id, ticket_id, lane) VALUES ($1, $2, $3) ON CONFLICT (user_id) DO NOTHING', [kiosk.userId, id, lane]);
 			await client.query('COMMIT');
-			return existing.rows[0];
+			return ticket;
 		}
+		if (kiosk && name === null) throw new Error('Invalid call name');
 		const counter = await client.query(
 			`INSERT INTO queue_counters (service_date, lane, last_number)
 			 VALUES ((now() AT TIME ZONE 'Asia/Jakarta')::date, $1, 1)
@@ -58,8 +68,8 @@ export async function issueTicket(pool: Pool, id: string, lane: QueueLane, kiosk
 			 RETURNING service_date::text AS service_date, last_number`, [lane]
 		);
 		const result = await client.query(
-			'INSERT INTO queue_tickets (id, service_date, lane, number) VALUES ($1, $2, $3, $4) RETURNING id, lane, number, service_date::text AS service_date, status',
-			[id, counter.rows[0].service_date, lane, counter.rows[0].last_number]
+			'INSERT INTO queue_tickets (id, service_date, lane, number, call_name) VALUES ($1, $2, $3, $4, $5) RETURNING id, lane, number, service_date::text AS service_date, status',
+			[id, counter.rows[0].service_date, lane, counter.rows[0].last_number, name]
 		);
 		if (kiosk) await client.query('INSERT INTO kiosk_pending_tickets (user_id, ticket_id, lane) VALUES ($1, $2, $3) ON CONFLICT (user_id) DO NOTHING', [kiosk.userId, id, lane]);
 		await client.query('COMMIT');
@@ -244,7 +254,7 @@ export async function setCancellation(pool: Pool, ticketId: string, requestId: s
 export async function listTodayTicketPage(pool: Pool, after: string | null, actorId: string) {
 	if (after && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(after)) throw new Error('Invalid cursor');
 	const result = await pool.query(
-		`SELECT id, lane, number, service_date::text AS service_date, status,
+		`SELECT id, lane, number, service_date::text AS service_date, status, call_name,
 		 to_char(created_at AT TIME ZONE 'Asia/Jakarta', 'HH24:MI') AS issued_time,
 		 EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id AND cancelled_at IS NOT NULL) AS service_cancelled,
 		 EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = queue_tickets.id AND completed_at IS NOT NULL) AS service_completed,
@@ -319,7 +329,7 @@ export async function myQueueDesk(pool: Pool, actorId: string) {
 		 GROUP BY lanes.lane ORDER BY lanes.lane`
 	);
 	const active = await pool.query(
-		`SELECT t.id AS ticket_id, t.lane, t.number, t.service_date::text AS service_date,
+		`SELECT t.id AS ticket_id, t.lane, t.number, t.service_date::text AS service_date, t.call_name,
 		 s.ticket_id IS NOT NULL AS session_started, d.desk_label,
 		 -- Where a called number not yet started was sent (as on the TV), so the CS can tell after a reload.
 		 CASE WHEN s.ticket_id IS NULL THEN ${announcedDesk('t.id')} END AS called_desk,

@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { PageData } from './$types';
+	import { laneNames } from '../../../../../lib/lanes';
 	let { data }: { data: PageData } = $props();
 	let ticket = $derived(data.ticket);
 	let number = $derived(`${ticket.lane === 'lm' ? 'LM' : 'P'}-${String(ticket.number).padStart(3, '0')}`);
@@ -12,7 +13,7 @@
 		<strong class="brand">Safar Gold</strong>
 		<h1>Nomor antrean</h1>
 		<p class="number">{number}</p>
-		<p class="lane">{ticket.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}</p>
+		<p class="lane">{laneNames[ticket.lane as 'lm' | 'perhiasan'].full}</p>
 		<p>{ticket.service_date}</p>
 		<p>Mohon menunggu hingga nomor Anda dipanggil.</p>
 	</article>

@@ -42,7 +42,7 @@ try {
 	run('click', ref(snapshot, 'button "Masuk"'));
 	run('wait', '--url', '**/kios'); run('wait', '--text', 'Ambil nomor antrean');
 	run('network', 'route', '**/api/graphql', '--body', JSON.stringify({ data: { issueKioskTicket: { lane: 'lm', number: 12, service_date: '2026-12-04', status: 'waiting' } } }));
-	snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Ambil nomor Logam mulia"'));
+	snapshot = run('snapshot', '-i'); run('click', ref(snapshot, 'button "Ambil nomor Jual Beli Logam Mulia"')); run('wait', '#call-name'); run('fill', '#call-name', 'Bu Uji'); run('press', 'Enter');
 	run('wait', '--text', 'LM-012'); run('snapshot', '-i');
 	const pages = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
 	const page = pages.find(item => item.type === 'page' && new URL(item.url).pathname === '/kios');

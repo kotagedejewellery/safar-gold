@@ -8,14 +8,14 @@
 	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean; transaction_intent?: Intent }) => { const shown = displayStage(service.service_stage, service.agreed, false); return shown ? stageName(shown, service.transaction_intent ?? null) : 'Belum dimulai'; };
 	type Lane = 'lm' | 'perhiasan';
 	type DeskLane = { lane: Lane; waiting: number; next_id: string | null; next_number: number | null };
-	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; session_started: boolean; desk_label: string | null; called_desk: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; transaction_intent: Intent; identity_complete: boolean; recall_count: number | null; called_seconds_ago: number | null };
+	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; call_name: string | null; session_started: boolean; desk_label: string | null; called_desk: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; transaction_intent: Intent; identity_complete: boolean; recall_count: number | null; called_seconds_ago: number | null };
 	type Absent = { ticket_id: string; lane: Lane; number: number };
 	type Session = { ticket_id: string; lane: Lane; number: number; service_date: string; cancelled: boolean; completed: boolean };
 	type Inspection = { id: string; ticket_id: string; lane: Lane; number: number; service_date: string; description: string; phase: 'initial' | 'revalidation'; kind: string };
 	type Called = { ticket_id: string; label: string; desk: string | null };
 	type ServiceDesk = { id: string; label: string; has_tablet: boolean; held_by: string | null; showing: string | null };
 
-	const query = `{ myQueueDesk { lanes { lane waiting next_id next_number } active { ticket_id lane number service_date session_started desk_label called_desk tablet_connected service_stage agreed transaction_intent identity_complete recall_count called_seconds_ago } absent { ticket_id lane number } }
+	const query = `{ myQueueDesk { lanes { lane waiting next_id next_number } active { ticket_id lane number service_date call_name session_started desk_label called_desk tablet_connected service_stage agreed transaction_intent identity_complete recall_count called_seconds_ago } absent { ticket_id lane number } }
 		myServiceSessions { sessions { ticket_id lane number service_date cancelled completed } nextCursor }
 		myPendingInspections { inspections { id ticket_id lane number service_date description phase kind } nextCursor } }`;
 	const kinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
@@ -245,7 +245,7 @@
 				<ul class="active">
 					{#each active as service (service.ticket_id)}
 						<li class="service" class:mine={atMyDesk(service)} class:late={late(service)}>
-							<div class="num"><strong>{number(service)}</strong><small>{laneNames[service.lane]}, {day(service.service_date)}</small></div>
+							<div class="num"><strong>{number(service)}</strong>{#if service.call_name}<span class="greet">Sapa: <b>{service.call_name}</b></span>{/if}<small>{laneNames[service.lane]}, {day(service.service_date)}</small></div>
 							<div class="chips">
 								{#if !service.session_started}<span class="chip warn">Sesi belum dimulai</span>{#if service.called_desk}<span class="chip">Dipanggil ke {service.called_desk}</span>{/if}<span class="chip">{callLine(service)}</span>
 									{#if late(service)}<span class="late-hint">Belum datang? Panggil ulang agar dibacakan lagi di TV.</span>{/if}{:else}
@@ -327,7 +327,7 @@
 	.secondary { min-height: 44px; padding: 10px 16px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fffcf6; color: #182332; font: inherit; font-weight: 650; cursor: pointer; }
 	.active { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 	.service { display: grid; grid-template-columns: minmax(9rem, auto) minmax(0, 1fr) auto; align-items: center; gap: 16px; padding: 14px 18px; border: 1px solid #e9e1d2; border-radius: 14px; background: #fffcf6; }
-	.num { display: grid; } .num strong { color: #182332; font-size: 1.3rem; font-variant-numeric: tabular-nums; } .num small { color: #526070; font-size: .78rem; font-weight: 600; }
+	.num { display: grid; } .num strong { color: #182332; font-size: 1.3rem; font-variant-numeric: tabular-nums; } .num small { color: #526070; font-size: .78rem; font-weight: 600; } .num .greet { color: #182332; font-size: .9rem; overflow-wrap: anywhere; } .num .greet b { font-weight: 750; }
 	.chips { display: flex; flex-wrap: wrap; gap: 6px; }
 	.chip { padding: 4px 10px; border-radius: 99px; background: #efe9da; color: #3f4b5a; font-size: .78rem; font-weight: 700; }
 	.chip.ok { background: #dcefe0; color: #22543a; } .chip.here { background: #182332; color: #f0d79c; }
