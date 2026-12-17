@@ -1,4 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
+import { ensureCatalogItems, pureKey } from './stock-catalog';
 import { estimateGrams, readDecimal, sumDecimals } from '../processing';
 import { inspectionBasis } from './inspection-basis';
 
@@ -168,14 +169,18 @@ export async function getProcessingHandover(pool: Pool | PoolClient, id: string)
 	return { ...handover, items };
 }
 
-/** Stock items a result may go into (any balance), by name. */
+/**
+ * Stock items a result may go into (any balance): fine gold first, then the other items by name. Logam mulia sizes,
+ * counted in keping, are not offered. Before fine gold has an item, the page offers it by its key ("pure").
+ */
 export async function resultStockItems(pool: Pool) {
-	return (await pool.query('SELECT id, name, unit, balance::text AS balance FROM stock_items ORDER BY lower(name), id LIMIT 500')).rows;
+	return (await pool.query(`SELECT id, name, unit, balance::text AS balance, catalog_key FROM stock_items WHERE catalog_key IS NULL OR catalog_key = 'pure'
+		ORDER BY catalog_key IS NULL, lower(name), id LIMIT 500`)).rows;
 }
 
 const jakartaToday = (client: PoolClient) => client.query(`SELECT (now() AT TIME ZONE 'Asia/Jakarta')::date::text AS today`).then((result) => result.rows[0].today as string);
 
-export type ResultInput = { handoverId: string; finishedOn: string; fineWeight: string; note?: string | null; stockItemId?: string | null; movementId?: string | null };
+export type ResultInput = { handoverId: string; finishedOn: string; fineWeight: string; note?: string | null; stockItemId?: string | null; stockKey?: string | null; movementId?: string | null };
 
 /**
  * Records a handover's result once: the finish date (from the handover's day to today, Jakarta), the fine weight and a
@@ -184,11 +189,14 @@ export type ResultInput = { handoverId: string; finishedOn: string; fineWeight: 
  */
 export async function recordProcessingResult(pool: Pool, actor: string, input: ResultInput) {
 	const weight = typeof input?.fineWeight === 'string' ? readDecimal(input.fineWeight, 4) : null;
-	const stock = input?.stockItemId ?? null, movement = input?.movementId ?? null;
+	let stock = input?.stockItemId ?? null;
+	const key = input?.stockKey ?? null, movement = input?.movementId ?? null;
 	if (!uuid.test(input?.handoverId ?? '') || typeof input.finishedOn !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(input.finishedOn) || Number.isNaN(Date.parse(`${input.finishedOn}T00:00:00Z`))
 		|| !weight || Number(weight) <= 0 || Number(weight) >= 100000 || !optional(input.note, 500)
-		|| (stock === null) !== (movement === null) || (stock !== null && (!uuid.test(stock) || !uuid.test(movement!)))) throw new Error('Invalid result');
+		|| (key !== null && (key !== pureKey || stock !== null)) || ((stock ?? key) === null) !== (movement === null) || (stock !== null && !uuid.test(stock)) || (movement !== null && !uuid.test(movement))) throw new Error('Invalid result');
 	return locked(pool, async (client) => {
+		// Fine gold chosen by its key: its stock item is made when it does not exist yet.
+		if (key) { await ensureCatalogItems(client, actor, [key]); stock = (await client.query('SELECT id FROM stock_items WHERE catalog_key = $1', [key])).rows[0].id as string; }
 		const handover = (await client.query(`SELECT h.number, (h.created_at AT TIME ZONE 'Asia/Jakarta')::date::text AS created_on,
 			EXISTS (SELECT 1 FROM processing_handover_cancellations c WHERE c.handover_id = h.id) AS cancelled FROM processing_handovers h WHERE h.id = $1`, [input.handoverId])).rows[0];
 		if (!handover) throw new Error('Handover unavailable');

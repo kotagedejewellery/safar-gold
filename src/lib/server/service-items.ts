@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import { advanceStage } from './service-stage';
 import { refuseWhenPaid } from './payment-lock';
+import { sellPrices } from './stock-catalog';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const quantityPattern = /^\d{1,7}(?:[.,]\d{1,6})?$/;
@@ -15,10 +16,15 @@ export async function listServiceItems(pool: Pool, ticketId: string, ownerId: st
 	return result.rows;
 }
 
-// What the CS can sell when the customer buys: stock items with a balance, by name. Names, units and balances only.
+// What the CS can sell when the customer buys: stock items with a balance. Logam mulia sizes of Harga acuan come
+// first, smallest first, with the latest sell price per keping (shown only; the CS still sets the amount), then the
+// other items by name.
 export async function saleStockItems(pool: Pool) {
-	const result = await pool.query(`SELECT id, name, unit, balance::text AS balance FROM stock_items WHERE balance > 0 ORDER BY lower(name), id LIMIT 500`);
-	return result.rows as { id: string; name: string; unit: string; balance: string }[];
+	const result = await pool.query(`SELECT id, name, unit, balance::text AS balance, catalog_key FROM stock_items WHERE balance > 0
+		ORDER BY catalog_key IS NULL OR catalog_key NOT LIKE 'lm:%', CASE WHEN catalog_key LIKE 'lm:%' THEN substring(catalog_key FROM 4)::numeric END, lower(name), id LIMIT 500`);
+	const prices = await sellPrices(pool);
+	return (result.rows as { id: string; name: string; unit: string; balance: string; catalog_key: string | null }[])
+		.map((row) => ({ ...row, price: row.catalog_key?.startsWith('lm:') ? prices.byWeight.get(row.catalog_key.slice(3)) ?? null : null }));
 }
 
 // When the customer buys, an item is a stock item and a quantity (its description is the stock name with the

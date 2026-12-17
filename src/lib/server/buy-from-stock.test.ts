@@ -34,7 +34,7 @@ describe.skipIf(!local)('customer buying from stock', () => {
 
 			// The CS picks from stock with a balance; an empty stock item is not offered.
 			const offered = await saleStockItems(authPool);
-			expect(offered.find((entry) => entry.id === stock)).toEqual({ id: stock, name, unit: 'keping', balance: '5' });
+			expect(offered.find((entry) => entry.id === stock)).toEqual({ id: stock, name, unit: 'keping', balance: '5', catalog_key: null, price: null });
 			expect(offered.some((entry) => entry.id === empty)).toBe(false);
 
 			// A typed item, an unknown or empty stock item, or more than the balance is refused.

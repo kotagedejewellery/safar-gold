@@ -115,6 +115,16 @@ describe.skipIf(!local)('barang masuk and serah terima pengolahan', () => {
 		await expect(recordProcessingResult(authPool, admin, { handoverId: second.id, finishedOn: today, fineWeight: '5' })).rejects.toThrow('Handover cancelled');
 		expect((await mine([bar])).map((item) => item.item_id)).toEqual([bar]);
 		expect((await getProcessingHandover(authPool, second.id))!.items).toHaveLength(1);
+		// Fine gold chosen by its key ("pure"): its item is made when missing, and the result enters it.
+		const third = await createProcessingHandover(authPool, admin, { ...handover, id: randomUUID(), purpose: 'Lebur', itemIds: [bar], sealNumber: null, packageCount: null });
+		const pureBefore = (await authPool.query("SELECT balance::text AS balance FROM stock_items WHERE catalog_key = 'pure'")).rows[0]?.balance ?? '0';
+		await expect(recordProcessingResult(authPool, admin, { handoverId: third.id, finishedOn: today, fineWeight: '4,9', stockKey: 'lm:1', movementId: randomUUID() })).rejects.toThrow('Invalid result');
+		const pureResult = { handoverId: third.id, finishedOn: today, fineWeight: '4,9', stockKey: 'pure', movementId: randomUUID() };
+		expect(await recordProcessingResult(authPool, admin, pureResult)).toMatchObject({ status: 'done', result_stock_name: 'Emas murni', result_stock_unit: 'gram' });
+		expect(await recordProcessingResult(authPool, admin, pureResult)).toMatchObject({ status: 'done' });
+		const pure = (await authPool.query("SELECT id, (balance - $1::numeric)::text AS added FROM stock_items WHERE catalog_key = 'pure'", [pureBefore])).rows[0];
+		expect(pure.added).toBe('4.9');
+		expect((await stockHistory(authPool, pure.id, null)).movements[0]).toMatchObject({ quantity: '4.9', reason: `Hasil pengolahan ${third.number}`, kind: 'processing' });
 		// The form renders for a handover with a result and a cancelled one; HANDOVER_PDF_OUT keeps copies to look at.
 		for (const [id, name] of [[created.id, 'done'], [second.id, 'cancelled']]) {
 			const pdf = await processingHandoverPdf(authPool, id);

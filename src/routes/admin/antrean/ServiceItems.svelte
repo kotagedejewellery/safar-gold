@@ -10,11 +10,14 @@
 	// When the customer buys, the CS picks products from stock with a quantity, and nothing is checked.
 	const buys = $derived(intent === 'customer_buys');
 	type Pending = { id: string; description: string; stockItemId?: string; quantity?: string };
-	type Stock = { id: string; name: string; unit: string; balance: string };
+	type Stock = { id: string; name: string; unit: string; balance: string; catalog_key: string | null; price: string | null };
 	let items = $state<{ id: string; description: string }[]>([]);
 	let description = $state('');
 	let stock = $state<Stock[]>([]), stockItemId = $state(''), quantity = $state('1'), stockError = $state('');
 	const chosen = $derived(stock.find((entry) => entry.id === stockItemId));
+	// Logam mulia sizes of Harga acuan first (with the latest sell price, shown only), then the other items.
+	const sizes = $derived(stock.filter((entry) => entry.catalog_key?.startsWith('lm:'))), others = $derived(stock.filter((entry) => !entry.catalog_key?.startsWith('lm:')));
+	const rupiah = (value: bigint | string) => `Rp ${BigInt(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
 	const amount = (value: string) => Number(value.replace(',', '.'));
 	const quantityValid = $derived(/^\d{1,7}(?:[.,]\d{1,6})?$/.test(quantity.trim()) && amount(quantity) > 0);
 	const overBalance = $derived(Boolean(chosen && quantityValid && amount(quantity) > Number(chosen.balance)));
@@ -29,7 +32,7 @@
 
 	async function loadStock() {
 		stockError = '';
-		try { stock = (await graphql('{ saleStockItems { id name unit balance } }')).saleStockItems; }
+		try { stock = (await graphql('{ saleStockItems { id name unit balance catalog_key price } }')).saleStockItems; }
 		catch { stockError = 'Daftar stok tidak dapat dimuat. Periksa koneksi, lalu muat ulang.'; }
 	}
 	$effect(() => { if (buys) void loadStock(); });
@@ -105,10 +108,11 @@
 		{#if buys}
 			{#if stockError}<p class="error" role="alert">{stockError}</p>{/if}
 			<div class="pick">
-				<label>Barang dari stok<select bind:value={stockItemId} required disabled={busy || storageError || pending !== null || readonly()}><option value="">{stock.length ? 'Pilih barang' : 'Tidak ada stok tersedia'}</option>{#each stock as entry (entry.id)}<option value={entry.id}>{entry.name} (sisa {entry.balance} {entry.unit})</option>{/each}</select></label>
+				<label>Barang dari stok<select bind:value={stockItemId} required disabled={busy || storageError || pending !== null || readonly()}><option value="">{stock.length ? 'Pilih barang' : 'Tidak ada stok tersedia'}</option>{#if sizes.length}<optgroup label="Logam mulia">{#each sizes as entry (entry.id)}<option value={entry.id}>{entry.name} (sisa {entry.balance} {entry.unit})</option>{/each}</optgroup>{/if}{#if others.length}{#if sizes.length}<optgroup label="Barang lain">{#each others as entry (entry.id)}<option value={entry.id}>{entry.name} (sisa {entry.balance} {entry.unit})</option>{/each}</optgroup>{:else}{#each others as entry (entry.id)}<option value={entry.id}>{entry.name} (sisa {entry.balance} {entry.unit})</option>{/each}{/if}{/if}</select></label>
 				<label>Jumlah{#if chosen} <span class="unit">({chosen.unit})</span>{/if}<input bind:value={quantity} inputmode="decimal" maxlength="15" required disabled={busy || storageError || pending !== null || readonly()} aria-invalid={(!quantityValid && quantity !== '') || overBalance ? 'true' : undefined} aria-describedby="quantity-help-{ticketId}" /></label>
 			</div>
 			<p id="quantity-help-{ticketId}" class:invalid={overBalance || (!quantityValid && quantity !== '')}>{overBalance && chosen ? `Melebihi sisa stok (${chosen.balance} ${chosen.unit}).` : !quantityValid && quantity !== '' ? 'Isi jumlah lebih dari 0, contoh 1 atau 2,5.' : 'Stok yang sudah dipilih di sesi ini ikut diperhitungkan saat menambah.'}</p>
+			{#if chosen?.price}<p class="price-ref">Harga acuan {rupiah(chosen.price)} per {chosen.unit}{#if quantityValid && /^\d+$/.test(quantity.trim())} · {quantity.trim()} {chosen.unit} = <strong>{rupiah(BigInt(chosen.price) * BigInt(quantity.trim()))}</strong>{/if}. Hanya rujukan; harga transaksi tetap diisi seperti biasa.</p>{/if}
 			{#if !stock.length && !stockError}<p class="hint">Belum ada stok dengan sisa. Admin dapat menambah stok di menu Stok.</p>{/if}
 		{:else}
 			<label>Nama atau keterangan barang<input required maxlength="200" bind:value={description} disabled={busy || storageError || pending !== null || readonly()} /></label>
@@ -134,6 +138,7 @@
 	.pick { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, 10rem); gap: 12px 16px; align-items: start; }
 	.pick + p { margin: -4px 0 0; font-size: .85rem; } .pick + p.invalid { color: #8e1e1e; font-weight: 600; }
 	.unit { color: #526070; font-weight: 500; } .hint { margin: 0; font-size: .9rem; }
+	.price-ref { margin: 0; padding: 10px 12px; border-radius: 8px; background: #f6efe0; color: #4d3808; font-size: .9rem; } .price-ref strong { color: #182332; font-variant-numeric: tabular-nums; }
 	@media (max-width: 600px) { .pick { grid-template-columns: 1fr; } }
 	.actions { display: flex; flex-wrap: wrap; gap: 12px; }
 	button { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }

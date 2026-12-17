@@ -49,8 +49,9 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Pelayanan berjalan semua CS (nomor, nama CS, meja, tablet, tahap, durasi; tanpa identitas pelanggan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Meja kerja dashboard: nomor berikutnya per jalur dan pelayanan aktif | Ya, melalui GraphQL (dashboard admin tidak menampilkannya) | Ya; pelayanan aktif hanya milik sendiri | Tidak | Tidak | Tidak | Tidak |
 | Kelola stok manual dan lihat riwayat | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Lihat stok logam mulia per ukuran Harga acuan dan emas murni, catat stok masuk dan hitung fisik (opname) sekaligus (`adminStockCatalog`, `saveStockBatch`) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Lihat Barang masuk (barang buyback di toko), lengkapi berat/kadar dengan alasan, buat, lihat, cetak PDF, catat hasil dan batalkan serah terima pengolahan | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
-| Lihat nama, satuan dan saldo barang stok bersaldo untuk dipilih saat pelanggan membeli (`saleStockItems`) | Ya | Ya | Tidak | Tidak | Tidak | Tidak |
+| Lihat nama, satuan dan saldo barang stok bersaldo untuk dipilih saat pelanggan membeli, beserta harga jual acuan per keping untuk ukuran logam mulia (`saleStockItems`) | Ya | Ya | Tidak | Tidak | Tidak | Tidak |
 | Simpan, lihat, dan tetapkan naskah persetujuan pemeriksaan, akad jual beli dan pernyataan asal barang (halaman Naskah persetujuan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Siapkan penjelasan pemeriksaan untuk tablet | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tidak | Tidak |
 | Lihat keputusan pemeriksaan dan tanda tangan pelanggan | Pemilik sesi | Pemilik sesi | Tidak | Tidak | Tablet yang terpasang (tanpa tanda tangan) | Tidak |

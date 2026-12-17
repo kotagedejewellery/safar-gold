@@ -32,7 +32,7 @@ const movements = [
 	{ id: 'c2222222-2222-4222-8222-222222222222', direction: 'out', quantity: '12', reason: 'Koreksi hitung', balance: '14', actor_name: 'Admin contoh', created_at: '2026-12-14T03:00:00Z', kind: 'reversal', corrected: false, correction_original_id: original },
 	{ id: original, direction: 'in', quantity: '12', reason: 'Kiriman pemasok', balance: '26', actor_name: 'Admin contoh', created_at: '2026-12-13T02:00:00Z', kind: 'manual', corrected: true, correction_original_id: null },
 	{ id: 'c4444444-4444-4444-8444-444444444444', direction: 'out', quantity: '2', reason: 'Dipakai untuk pembeli', balance: '14', actor_name: 'Admin contoh', created_at: '2026-12-12T02:00:00Z', kind: 'manual', corrected: false, correction_original_id: null }];
-const mock = { data: { adminStockItems: { items, nextCursor: null }, adminStockItem: items[0], adminStockHistory: { movements, nextCursor: null },
+const mock = { data: { adminStockCatalog: { rows: [], published_at: null }, adminStockItems: { items, nextCursor: null }, adminStockItem: items[0], adminStockHistory: { movements, nextCursor: null },
 	adminStockAdjustmentPreview: { current_balance: '24', resulting_balance: '29', version: '7', allowed: true },
 	adminStockCorrectionPreview: { current_balance: '24', resulting_balance: '26', original_quantity: '2', version: '7', allowed: true },
 	adjustStock: { id: 'd1111111-1111-4111-8111-111111111111', balance: '29' } } };

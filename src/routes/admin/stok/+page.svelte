@@ -3,6 +3,7 @@
 	import { onMount, tick } from 'svelte';
 	import { formatAmount } from '../../tv/price-format';
 	import StockTabs from './StockTabs.svelte';
+	import StockCatalog from './StockCatalog.svelte';
 	type Item = { id: string; name: string; unit: string; balance: string };
 	type Movement = { id: string; direction: string; quantity: string; reason: string; balance: string; actor_name: string; created_at: string; kind: string; corrected: boolean; correction_original_id: string | null };
 	type Pending = { kind: 'create'; id: string; name: string; unit: string } | { kind: 'movement'; id: string; itemId: string; direction: string; quantity: string; reason: string; expectedVersion?: string } | { kind: 'correction'; id: string; itemId: string; originalId: string; reversalId: string; replacementId: string; quantity: string; reason: string; expectedVersion: string };
@@ -17,12 +18,13 @@
 	let messageAt = $state<Place>('top'), messageOk = $state(false);
 	function say(text: string, at: Place, ok = false) { message = text; messageAt = at; messageOk = ok; }
 	let itemHeading = $state<HTMLElement>();
+	let catalog = $state<StockCatalog>();
 	// Display only: quantities stay exactly as typed and stored; they are grouped with the decimal comma like prices.
 	const qty = (value: string) => formatAmount(value);
 	const when = (value: string) => new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 	// A sale leaves the stock when the CS completes a paid service; it is corrected through that session, not here.
 	// A processing result enters with its handover (Serah terima) and is not corrected here either.
-	const kinds: Record<string, string> = { reversal: 'Pembalik koreksi', replacement: 'Pengganti koreksi', sale: 'Penjualan', processing: 'Hasil pengolahan' };
+	const kinds: Record<string, string> = { reversal: 'Pembalik koreksi', replacement: 'Pengganti koreksi', sale: 'Penjualan', processing: 'Hasil pengolahan', stock_in: 'Stok masuk', count: 'Opname' };
 	function corrects(originalId: string) {
 		const original = movements.find((movement) => movement.id === originalId);
 		return original ? `Mengoreksi pergerakan ${when(original.created_at)}` : 'Mengoreksi pergerakan sebelumnya';
@@ -73,7 +75,7 @@
 			else { const { kind: _kind, ...input } = pending!; await graphql('mutation($input: StockCorrectionInput!) { correctStockMovement(input: $input) { id } }', { input }); }
 			sessionStorage.removeItem(key); pending = null; name = ''; unit = ''; quantity = ''; reason = '';
 			correcting = null; preview = null; adjustmentPreview = null;
-			await loadItems([null]); if (selected) await loadHistory(selected, [null]);
+			await loadItems([null]); void catalog?.reload(); if (selected) await loadHistory(selected, [null]);
 			say(done, at, true);
 		} catch { say('Hasil belum dapat dipastikan. Coba lagi atau periksa permintaan pergerakan pada tab ini.', at); }
 		finally { busy = false; }
@@ -84,7 +86,7 @@
 		busy = true; message = '';
 		try { const isCorrection = pending.kind === 'correction'; const result = isCorrection ? (await graphql('mutation($id: ID!, $itemId: ID!) { resolveStockCorrection(id: $id, itemId: $itemId) }', { id: pending.id, itemId: pending.itemId })).resolveStockCorrection : (await graphql('mutation($id: ID!, $itemId: ID!) { resolveStockMovement(id: $id, itemId: $itemId) }', { id: pending.id, itemId: pending.itemId })).resolveStockMovement;
 			if (result !== 'saved' && result !== 'cancelled') throw new Error('Unavailable');
-			sessionStorage.removeItem(key); pending = null; correcting = null; preview = null; adjustmentPreview = null; await loadItems([null]); if (selected) await loadHistory(selected, [null]); say(result === 'saved' ? 'Permintaan sebelumnya sudah tersimpan.' : 'Permintaan yang belum tersimpan dihentikan.', at, result === 'saved');
+			sessionStorage.removeItem(key); pending = null; correcting = null; preview = null; adjustmentPreview = null; await loadItems([null]); void catalog?.reload(); if (selected) await loadHistory(selected, [null]); say(result === 'saved' ? 'Permintaan sebelumnya sudah tersimpan.' : 'Permintaan yang belum tersimpan dihentikan.', at, result === 'saved');
 		} catch { say('Status belum dapat dipastikan. Periksa koneksi dan coba lagi.', at); }
 		finally { busy = false; }
 	}
@@ -113,10 +115,11 @@
 	<section class="admin-workspace">
 		<StockTabs />
 		<h1>Stok barang</h1>
-		<p>Catat barang dan pergerakan stok yang dilakukan admin. Penjualan mengurangi stok saat pelayanan selesai, dan hasil pengolahan dari serah terima dapat masuk ke sini.</p>
+		<p>Logam mulia mengikuti ukuran di Harga acuan: catat stok masuk dan hitung fisik (opname) untuk semua ukuran sekaligus. Penjualan mengurangi stok saat pelayanan selesai, dan hasil pengolahan masuk ke emas murni. Barang di luar Harga acuan dicatat di Barang lain.</p>
 		{@render note('top')}
 		{#if pendingAt === 'top'}{@render pendingBox()}{/if}
-		<div class="page-grid"><div class="page-panel"><h2>Tambah barang</h2>
+		<StockCatalog bind:this={catalog} onChoose={choose} onSaved={() => { if (selected) void loadHistory(selected, [null]); }} locked={busy || historyLoading || !!pending} chosenId={selected?.id ?? null} />
+		<div class="page-grid other-items"><div class="page-panel"><h2>Tambah barang lain</h2>
 		{@render note('create')}
 		{#if pendingAt === 'create'}{@render pendingBox()}{/if}
 		<form onsubmit={(event) => { event.preventDefault(); if (!name.trim() || !unit.trim()) { say('Isi nama barang dan satuan.', 'create'); return; } void submit({ kind: 'create', id: crypto.randomUUID(), name: name.trim(), unit: unit.trim() }); }}>
@@ -124,9 +127,9 @@
 			<label>Satuan<input bind:value={unit} required maxlength="40" disabled={busy || !!pending || storageError} placeholder="Contoh: pcs atau gram" /></label>
 			<button disabled={busy || !!pending || storageError}>Tambah barang</button>
 		</form>
-		</div><div class="page-panel stock-list"><div class="panel-heading"><h2>Daftar stok</h2><button class="secondary" disabled={loading} onclick={() => loadItems(pages)}>Muat ulang</button></div>
+		</div><div class="page-panel stock-list"><div class="panel-heading"><h2>Barang lain</h2><button class="secondary" disabled={loading} onclick={() => loadItems(pages)}>Muat ulang</button></div>
 		{@render note('list')}
-		{#if loading}<p>Memuat stok…</p>{:else if items.length === 0}<p class="empty">{pages.length === 1 ? 'Belum ada barang. Tambahkan barang pertama di panel Tambah barang.' : 'Belum ada barang pada halaman ini.'}</p>{:else}<div class="table-wrap"><table class="stock-table"><thead><tr><th scope="col">Barang</th><th scope="col" class="num">Saldo</th><th scope="col"><span class="sr-only">Tindakan</span></th></tr></thead><tbody>{#each items as item (item.id)}<tr class:chosen={selected?.id === item.id}><td class="item-name">{item.name}{#if selected?.id === item.id}<span class="chosen-tag">Dipilih</span>{/if}</td><td class="num">{qty(item.balance)} {item.unit}</td><td class="act"><button class="secondary" disabled={busy || historyLoading || !!pending} aria-label={`Pilih ${item.name}`} aria-pressed={selected?.id === item.id} onclick={() => choose(item)}>Pilih</button></td></tr>{/each}</tbody></table></div>{/if}
+		{#if loading}<p>Memuat stok…</p>{:else if items.length === 0}<p class="empty">{pages.length === 1 ? 'Belum ada barang lain, misalnya kotak atau sertifikat. Tambahkan di panel Tambah barang lain.' : 'Belum ada barang pada halaman ini.'}</p>{:else}<div class="table-wrap"><table class="stock-table"><thead><tr><th scope="col">Barang</th><th scope="col" class="num">Saldo</th><th scope="col"><span class="sr-only">Tindakan</span></th></tr></thead><tbody>{#each items as item (item.id)}<tr class:chosen={selected?.id === item.id}><td class="item-name">{item.name}{#if selected?.id === item.id}<span class="chosen-tag">Dipilih</span>{/if}</td><td class="num">{qty(item.balance)} {item.unit}</td><td class="act"><button class="secondary" disabled={busy || historyLoading || !!pending} aria-label={`Pilih ${item.name}`} aria-pressed={selected?.id === item.id} onclick={() => choose(item)}>Pilih</button></td></tr>{/each}</tbody></table></div>{/if}
 		{#if pages.length > 1 || next}<nav class="actions" aria-label="Halaman stok"><button class="secondary" disabled={loading || pages.length === 1} onclick={() => loadItems(pages.slice(0, -1))}>Sebelumnya</button><span>Halaman {pages.length}</span><button class="secondary" disabled={loading || !next} onclick={() => next && loadItems([...pages, next])}>Berikutnya</button></nav>{/if}
 		</div></div>
 		{#if selected}<div class="page-panel selected-panel">
@@ -213,6 +216,7 @@
 
 	/* The chosen item: its name as the heading with the balance as the key figure. */
 	.selected-panel { margin-top: 24px; }
+	.other-items { margin-top: 24px; }
 	.item-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 24px; }
 	.eyebrow { color: #71520b; font-size: .8rem; font-weight: 700; }
 	.admin-workspace.admin-workspace .item-head h2 { margin: 2px 0 0; scroll-margin-top: 120px; }

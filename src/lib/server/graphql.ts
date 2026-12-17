@@ -22,6 +22,7 @@ import { findTransferSession, findTransferRecipient, listTransferRecipients, tra
 import { currentInspectionConsentPublication, listInspectionConsentDrafts, publishInspectionConsentDraft, saveInspectionConsentDraft } from './inspection-consent-drafts';
 import { adminReleaseInspectionDevice, listInspectionDevices, releaseInspectionDevice, reserveInspectionDevice, setInspectionDeviceCamera, touchInspectionDevice } from './inspection-devices';
 import { cancelProcessingHandover, createProcessingHandover, fixStockIntake, getProcessingHandover, listProcessingHandovers, recordProcessingResult, resultStockItems, stockIntake, type HandoverInput, type ResultInput } from './processing-handovers';
+import { saveStockBatch, stockCatalog, type BatchInput } from './stock-catalog';
 import { createStockItem, listStockItems, getStockItem, adjustStock, resolveStockMovement, previewStockAdjustment, previewStockCorrection, correctStockMovement, resolveStockCorrection, stockHistory } from './manual-stock';
 
 async function queueAccess(request: Request) {
@@ -52,7 +53,7 @@ const sessionError = (error: unknown) => error instanceof Error && buyingCodes[e
 	? new GraphQLError(error.message, { extensions: { code: buyingCodes[error.message] } }) : paidError(error);
 
 // Refusals an admin can act on in Barang masuk and Serah terima, as codes the pages explain.
-const processingCodes: Record<string, string> = { 'Items unavailable': 'ITEMS_UNAVAILABLE', 'Items incomplete': 'ITEMS_INCOMPLETE', 'Item unavailable': 'ITEM_UNAVAILABLE', 'Result recorded': 'RESULT_RECORDED', 'Handover cancelled': 'HANDOVER_CANCELLED', 'Invalid finish date': 'INVALID_FINISH_DATE', 'Stock unavailable': 'STOCK_UNAVAILABLE' };
+const processingCodes: Record<string, string> = { 'Items unavailable': 'ITEMS_UNAVAILABLE', 'Items incomplete': 'ITEMS_INCOMPLETE', 'Item unavailable': 'ITEM_UNAVAILABLE', 'Result recorded': 'RESULT_RECORDED', 'Handover cancelled': 'HANDOVER_CANCELLED', 'Invalid finish date': 'INVALID_FINISH_DATE', 'Stock unavailable': 'STOCK_UNAVAILABLE', 'Stock changed': 'STOCK_CHANGED', 'Batch unavailable': 'BATCH_UNAVAILABLE' };
 const processing = async <T>(work: () => Promise<T>) => {
 	try { return await work(); }
 	catch (error) { throw error instanceof Error && processingCodes[error.message] ? new GraphQLError(error.message, { extensions: { code: processingCodes[error.message] } }) : error; }
@@ -178,7 +179,7 @@ export const yoga = createYoga({
 			type SavedTransactionIntent { transaction_intent: TransactionIntent, intake_version: Int! }
 			type SavedIntake { ticket_id: ID!, discovery_source: String, gold_ownership: String, item_count: Int, intake_version: Int! }
 			type ServiceItem { id: ID!, description: String!, stock_item_id: ID, quantity: String, unit: String }
-			type SaleStockItem { id: ID!, name: String!, unit: String!, balance: String! }
+			type SaleStockItem { id: ID!, name: String!, unit: String!, balance: String!, catalog_key: String, price: String }
 			enum InspectionPhase { initial validation }
 			enum InspectionKind { magnet weight water xrf }
 			enum InspectionStatus { pending recorded }
@@ -206,7 +207,14 @@ export const yoga = createYoga({
 			type InspectionConsentRequestCreated { id: ID! }
 			type InspectionConsentHistoryEntry { id: ID!, item_description: String!, action_description: String!, created_at: String!, body: String!, actor_name: String!, decision: String, decided_at: String, signature: String }
 			type InspectionConsentHistoryPage { entries: [InspectionConsentHistoryEntry!]!, nextCursor: ID }
-			type StockItem { id: ID!, name: String!, unit: String!, balance: String! }
+			type StockItem { id: ID!, name: String!, unit: String!, balance: String!, catalog_key: String, price: String }
+			type StockCatalogRow { key: String!, kind: String!, weight: String, name: String!, unit: String!, item_id: ID, balance: String!, version: String!, price: String, in_price_list: Boolean! }
+			type StockCatalog { rows: [StockCatalogRow!]!, published_at: String }
+			input StockBatchLineInput { key: String!, quantity: String!, expectedVersion: String! }
+			input StockBatchInput { id: ID!, mode: String!, reason: String!, lines: [StockBatchLineInput!]! }
+			type StockBatchSaved { id: ID!, changed: Int! }
+			extend type Query { adminStockCatalog: StockCatalog! }
+			extend type Mutation { saveStockBatch(input: StockBatchInput!): StockBatchSaved! }
 			type StockItemPage { items: [StockItem!]!, nextCursor: ID }
 			type StockMovement { id: ID!, direction: String!, quantity: String!, reason: String!, balance: String!, created_at: String!, actor_name: String!, kind: String!, corrected: Boolean!, correction_original_id: ID }
 			type StockMovementPage { movements: [StockMovement!]!, nextCursor: ID }
@@ -226,7 +234,7 @@ export const yoga = createYoga({
 			type ProcessingHandoverItem { position: Int!, item_id: ID!, source_label: String!, description: String!, weight_grams: String!, purity_percent: String!, amount_rupiah: String!, estimate_grams: String! }
 			type ProcessingHandover { id: ID!, number: String!, purpose: String!, giver_name: String!, receiver_name: String!, seal_number: String, package_count: Int, note: String, created_at: String!, created_by_name: String!, item_count: Int!, total_weight: String!, total_estimate: String!, total_amount: String!, status: String!, finished_on: String, fine_weight: String, result_note: String, result_at: String, result_by_name: String, result_stock_name: String, result_stock_unit: String, cancel_reason: String, cancelled_at: String, cancelled_by_name: String, items: [ProcessingHandoverItem!] }
 			type ProcessingHandoverPage { handovers: [ProcessingHandover!]!, nextCursor: ID }
-			input ProcessingResultInput { handoverId: ID!, finishedOn: String!, fineWeight: String!, note: String, stockItemId: ID, movementId: ID }
+			input ProcessingResultInput { handoverId: ID!, finishedOn: String!, fineWeight: String!, note: String, stockItemId: ID, stockKey: String, movementId: ID }
 			extend type Query { adminStockIntake: StockIntake!, adminProcessingHandovers(after: ID): ProcessingHandoverPage!, adminProcessingHandover(id: ID!): ProcessingHandover, adminResultStockItems: [StockItem!]! }
 			extend type Mutation { fixStockIntake(input: IntakeFixInput!): IntakeItem, createProcessingHandover(input: ProcessingHandoverInput!): ProcessingHandoverCreated!, recordProcessingResult(input: ProcessingResultInput!): ProcessingHandover, cancelProcessingHandover(id: ID!, reason: String!): ProcessingHandover }
 			type AdminActiveService { ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, cs_name: String, session_started: Boolean!, desk_label: String, tablet_connected: Boolean!, service_stage: ServiceStage, agreed: Boolean!, transaction_intent: TransactionIntent, since: String }
@@ -252,6 +260,7 @@ export const yoga = createYoga({
 				adminStockIntake: async (_: unknown, _args: unknown, { request }: { request: Request }) => stockIntake((await adminAccess(request)).pool),
 				adminProcessingHandovers: async (_: unknown, args: { after?: string | null }, { request }: { request: Request }) => listProcessingHandovers((await adminAccess(request)).pool, args.after ?? null),
 				adminProcessingHandover: async (_: unknown, args: { id: string }, { request }: { request: Request }) => getProcessingHandover((await adminAccess(request)).pool, args.id),
+				adminStockCatalog: async (_: unknown, _args: unknown, { request }: { request: Request }) => stockCatalog((await adminAccess(request)).pool),
 				adminResultStockItems: async (_: unknown, _args: unknown, { request }: { request: Request }) => resultStockItems((await adminAccess(request)).pool),
 				adminStockItems: async (_: unknown, args: { after?: string | null }, { request }: { request: Request }) => listStockItems((await adminAccess(request)).pool, args.after ?? null),
 				adminStockItem: async (_: unknown, args: { id: string }, { request }: { request: Request }) => getStockItem((await adminAccess(request)).pool, args.id),
@@ -336,6 +345,7 @@ export const yoga = createYoga({
 				createStockItem: async (_: unknown, args: { id: string; name: string; unit: string }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return createStockItem(pool, actorId, args.id, args.name, args.unit); },
 				fixStockIntake: async (_: unknown, args: { input: { id: string; itemId: string; weight: string; purity: string; reason: string } }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return processing(() => fixStockIntake(pool, actorId, args.input)); },
 				createProcessingHandover: async (_: unknown, args: { input: HandoverInput }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return processing(() => createProcessingHandover(pool, actorId, args.input)); },
+				saveStockBatch: async (_: unknown, args: { input: BatchInput }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return processing(() => saveStockBatch(pool, actorId, args.input)); },
 				recordProcessingResult: async (_: unknown, args: { input: ResultInput }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return processing(() => recordProcessingResult(pool, actorId, args.input)); },
 				cancelProcessingHandover: async (_: unknown, args: { id: string; reason: string }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return processing(() => cancelProcessingHandover(pool, actorId, args.id, args.reason)); },
 				adjustStock: async (_: unknown, args: { id: string; itemId: string; direction: string; quantity: string; reason: string; expectedVersion?: string | null }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return adjustStock(pool, actorId, args.id, args.itemId, args.direction, args.quantity, args.reason, args.expectedVersion ?? null); },

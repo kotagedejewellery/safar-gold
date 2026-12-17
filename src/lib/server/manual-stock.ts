@@ -12,10 +12,11 @@ export async function createStockItem(pool: Pool, actor: string, id: string, nam
 	return result.rows[0];
 }
 
+// Barang lain: the items outside the Harga acuan catalog (logam mulia sizes and fine gold are listed by stockCatalog).
 export async function listStockItems(pool: Pool, after: string | null) {
 	if (after !== null && !uuid.test(after)) throw new Error('Invalid cursor');
 	const result = await pool.query(`SELECT id, name, unit, balance::text AS balance FROM stock_items
-		WHERE $1::uuid IS NULL OR (created_at, id) < (SELECT created_at, id FROM stock_items WHERE id = $1)
+		WHERE catalog_key IS NULL AND ($1::uuid IS NULL OR (created_at, id) < (SELECT created_at, id FROM stock_items WHERE id = $1))
 		ORDER BY created_at DESC, id DESC LIMIT 21`, [after]);
 	const items = result.rows.slice(0, 20);
 	return { items, nextCursor: result.rows.length > 20 ? items[19].id : null };
@@ -146,7 +147,7 @@ export async function resolveStockCorrection(pool: Pool, actor: string, id: stri
 export async function stockHistory(pool: Pool, itemId: string, after: string | null) {
 	if (!uuid.test(itemId) || (after !== null && !uuid.test(after))) throw new Error('Invalid history');
 	const result = await pool.query(`SELECT m.id, m.direction, m.quantity::text AS quantity, m.reason, m.resulting_balance::text AS balance,
-		CASE WHEN m.ticket_id IS NOT NULL THEN 'sale' WHEN m.handover_id IS NOT NULL THEN 'processing' WHEN EXISTS (SELECT 1 FROM stock_corrections c WHERE c.reversal_id = m.id) THEN 'reversal' WHEN EXISTS (SELECT 1 FROM stock_corrections c WHERE c.replacement_id = m.id) THEN 'replacement' ELSE 'manual' END AS kind,
+		CASE WHEN m.ticket_id IS NOT NULL THEN 'sale' WHEN m.handover_id IS NOT NULL THEN 'processing' WHEN m.batch_id IS NOT NULL THEN (SELECT CASE b.mode WHEN 'in' THEN 'stock_in' ELSE 'count' END FROM stock_batches b WHERE b.id = m.batch_id) WHEN EXISTS (SELECT 1 FROM stock_corrections c WHERE c.reversal_id = m.id) THEN 'reversal' WHEN EXISTS (SELECT 1 FROM stock_corrections c WHERE c.replacement_id = m.id) THEN 'replacement' ELSE 'manual' END AS kind,
 		EXISTS (SELECT 1 FROM stock_corrections c WHERE c.original_id = m.id) AS corrected,
 		(SELECT c.original_id FROM stock_corrections c WHERE c.reversal_id = m.id OR c.replacement_id = m.id LIMIT 1) AS correction_original_id,
 		m.created_at::text AS created_at, u.name AS actor_name FROM stock_movements m JOIN "user" u ON u.id = m.actor_id

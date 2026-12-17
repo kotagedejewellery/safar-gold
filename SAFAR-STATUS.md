@@ -257,3 +257,38 @@ Hasil pemeriksaan:
   - pembatalan;
   - daftar dan serah terima yang tidak ditemukan;
   - tanpa luapan di semua halaman.
+
+Stok barang mengikuti Harga acuan, dengan stok masuk dan opname sekaligus (17 Desember 2026), atas keputusan pemilik ("Pakai rekomendasi anda semua, kerjakan dengan opname sekaligus"):
+- Stok logam mulia kini mengikuti ukuran Jual LM di rumus Harga acuan yang berlaku (0,5 sampai 100 gr). Satu baris per ukuran, saldo dalam keping, harga jual dari terbitan terakhir, nilai stok, dan total (keping, gram, nilai). Admin tidak perlu lagi membuat barang satu per satu; barang stok untuk suatu ukuran dibuat otomatis saat stok pertama disimpan.
+  - Ukuran yang dihapus dari Harga acuan tetap tampil selama barangnya masih ada, dengan tanda "Tidak ada di Harga acuan".
+  - Stok per ukuran saja, tanpa merek, sesuai Harga acuan.
+- Baris tetap "Emas murni" (gram) menampung hasil serah terima pengolahan. Pilihan ini selalu ada di form hasil, dan barangnya dibuat otomatis bila belum ada. Ukuran logam mulia (keping) tidak lagi ditawarkan sebagai tujuan hasil.
+- "Stok masuk": isi jumlah masuk pada ukuran yang datang dan satu keterangan (mis. nomor faktur), tinjau, lalu simpan sekaligus.
+- "Hitung fisik (opname)": isi jumlah fisik pada ukuran yang dihitung. Selisihnya dicatat sebagai pergerakan "Opname"; yang cocok tidak diubah dan yang dikosongkan tidak disentuh.
+- Keduanya tersimpan sebagai satu kelompok (tabel `stock_batches`) dengan satu pergerakan per baris yang berubah. Bila saldo berubah sejak ditinjau (mis. ada penjualan), tidak ada yang tersimpan dan admin meninjau ulang. Menyimpan lagi aman dicoba ulang. Pergerakannya tetap dapat dikoreksi seperti catatan admin lain.
+- Barang di luar Harga acuan (kotak, sertifikat, dll.) tetap dicatat manual di bagian "Barang lain".
+- CS saat pelanggan membeli: pilihan stok dikelompokkan "Logam mulia" (urut ukuran) dan "Barang lain". Harga acuan per keping dan total sesuai jumlah ditampilkan sebagai rujukan saja; harga transaksi tetap diisi seperti biasa.
+- Migrasi baru `072_stock_catalog.sql` (tambahan saja):
+  - kolom `stock_items.catalog_key`, tabel `stock_batches` dan kolom `stock_movements.batch_id`;
+  - barang lama bernama persis "Logam mulia X gram" bersatuan keping ditautkan ke ukurannya, bila namanya tidak ganda. Barang lain tidak berubah.
+  - Atas persetujuan pemilik, migrasi ini sudah dijalankan di database lokal `safar_system_local` pada 17 Desember 2026. Enam barang "Logam mulia … gram" tertaut ke ukurannya; "LM uji beli 1 gram" dan "LM uji pembayaran 1 gram" tetap di Barang lain. Jumlah barang, saldo (55) dan pergerakan (9) tidak berubah.
+  - Produksi wajib dimigrasi sebelum versi ini dipakai, karena halaman Stok barang dan daftar stok CS membaca kolom barunya.
+
+Hasil pemeriksaan:
+- `npm run test:db`: 59 berkas / 209 tes lulus. Tes baru dan perubahan:
+  - `stock-catalog.test.ts`: daftar ukuran dan harga; stok masuk, coba ulang dan konflik; penolakan bila saldo berubah; opname naik, turun dan cocok; riwayat; daftar CS; tujuan hasil.
+  - `processing-handovers.test.ts`: hasil masuk ke emas murni lewat kuncinya.
+  - `buy-from-stock.test.ts`: menyesuaikan kolom baru di daftar CS.
+  - `stock-catalog.test.ts` juga menjalankan query halaman lewat GraphQL. Pengecekan setelah migrasi lokal menemukan bahwa tipe `SaleStockItem` belum memuat `catalog_key` dan `price`, sehingga form CS akan gagal memuat stok. Bug ini sudah diperbaiki, dan tes ini mencegahnya terulang.
+  - Di bawah Vitest, kode error GraphQL tertutup menjadi INTERNAL_SERVER_ERROR, jadi tes hanya memeriksa penolakannya. Di server dev, kode `STOCK_CHANGED` dan `UNAUTHENTICATED` terbukti sampai ke klien, dengan permintaan yang pasti ditolak dan tanpa menyimpan apa pun.
+- Penautan barang lama di migrasi 072 diuji pada container sementara: nama yang cocok ditautkan; nama ganda, satuan bukan keping dan nama lain dibiarkan.
+- `svelte-check`: 0 error, 0 peringatan. Build berhasil. Impeccable detect bersih.
+- Pemeriksaan Chrome DevTools sebagai admin di 1440 dan 390. Permintaan stok dijawab data tiruan, sehingga tidak ada yang tersimpan. Yang diperiksa:
+  - tabel dan total;
+  - validasi isian;
+  - tinjau dan simpan stok masuk;
+  - opname, termasuk penolakan saat saldo berubah lalu simpan ulang;
+  - riwayat dengan tanda "Stok masuk" dan "Opname";
+  - pilihan Emas murni di form hasil;
+  - tanpa luapan.
+- Form CS saat pelanggan membeli belum diperiksa di browser; hanya svelte-check, build dan tes server.

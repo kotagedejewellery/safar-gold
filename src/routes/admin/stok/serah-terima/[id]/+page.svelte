@@ -10,7 +10,7 @@
 	type Handover = { id: string; number: string; purpose: string; giver_name: string; receiver_name: string; seal_number: string | null; package_count: number | null; note: string | null; created_at: string; created_by_name: string;
 		item_count: number; total_weight: string; total_estimate: string; total_amount: string; status: 'open' | 'done' | 'cancelled'; finished_on: string | null; fine_weight: string | null; result_note: string | null;
 		result_at: string | null; result_by_name: string | null; result_stock_name: string | null; result_stock_unit: string | null; cancel_reason: string | null; cancelled_at: string | null; cancelled_by_name: string | null; items: Item[] };
-	type Stock = { id: string; name: string; unit: string; balance: string };
+	type Stock = { id: string; name: string; unit: string; balance: string; catalog_key: string | null };
 
 	// One handover: its document, then its result (recorded once, optionally into a stock item) or its cancellation.
 	const fields = 'id number purpose giver_name receiver_name seal_number package_count note created_at created_by_name item_count total_weight total_estimate total_amount status finished_on fine_weight result_note result_at result_by_name result_stock_name result_stock_unit cancel_reason cancelled_at cancelled_by_name items { position source_label description weight_grams purity_percent amount_rupiah estimate_grams }';
@@ -27,7 +27,10 @@
 	const today = jakartaToday();
 	const weight = $derived(readDecimal(fineWeight, 4));
 	const difference = $derived(handover && weight ? subtractDecimals(weight, handover.total_estimate) : null);
-	const chosenStock = $derived(stocks.find((stock) => stock.id === stockId) ?? null);
+	// Fine gold is always offered first; before it has a stock item it is chosen by its key and made on saving.
+	const pureKeyValue = 'key:pure';
+	const choices = $derived(stocks.some((stock) => stock.catalog_key === 'pure') ? stocks : [{ id: pureKeyValue, name: 'Emas murni', unit: 'gram', balance: '0', catalog_key: 'pure' }, ...stocks]);
+	const chosenStock = $derived(choices.find((stock) => stock.id === stockId) ?? null);
 	const unsaved = $derived(Boolean(fineWeight.trim() || resultNote.trim() || stockId || cancelReason.trim()));
 	const signed = (value: string) => (value.startsWith('-') ? `−${grams(value.slice(1))}` : `+${grams(value)}`);
 
@@ -39,7 +42,7 @@
 		} catch { loadError = 'Serah terima tidak dapat dimuat. Periksa koneksi dan muat ulang.'; }
 		finally { loading = false; }
 	}
-	async function loadStocks() { try { stocks = (await graphql('query { adminResultStockItems { id name unit balance } }')).adminResultStockItems; } catch { stocks = []; } }
+	async function loadStocks() { try { stocks = (await graphql('query { adminResultStockItems { id name unit balance catalog_key } }')).adminResultStockItems; } catch { stocks = []; } }
 
 	async function openReview() {
 		resultError = '';
@@ -54,7 +57,7 @@
 		if (stockId) movementId ??= crypto.randomUUID();
 		try {
 			handover = (await graphql(`mutation($input: ProcessingResultInput!) { recordProcessingResult(input: $input) { ${fields} } }`, { input: {
-				handoverId: handover.id, finishedOn, fineWeight: weight, note: resultNote.trim() || null, stockItemId: stockId || null, movementId: stockId ? movementId : null } })).recordProcessingResult;
+				handoverId: handover.id, finishedOn, fineWeight: weight, note: resultNote.trim() || null, stockItemId: stockId && stockId !== pureKeyValue ? stockId : null, stockKey: stockId === pureKeyValue ? 'pure' : null, movementId: stockId ? movementId : null } })).recordProcessingResult;
 			reviewing = false; fineWeight = ''; resultNote = ''; stockId = ''; movementId = null; notice = 'result';
 		} catch (error) {
 			const code = error instanceof RequestError ? error.code : null;
@@ -147,11 +150,10 @@
 						<label class="wide"><span>Masukkan ke stok <span class="optional">(opsional)</span></span>
 							<select bind:value={stockId} disabled={reviewing || saving}>
 								<option value="">Tidak dimasukkan ke stok</option>
-								{#each stocks as stock (stock.id)}<option value={stock.id}>{stock.name} (saldo {grams(stock.balance)} {stock.unit})</option>{/each}
+								{#each choices as stock (stock.id)}<option value={stock.id}>{stock.name} (saldo {grams(stock.balance)} {stock.unit})</option>{/each}
 							</select>
 						</label>
-						{#if !stocks.length}<p class="wide hint">Belum ada barang stok. Buat dulu, misalnya "Emas murni" dengan satuan gram, di tab Stok barang bila hasil perlu masuk stok.</p>
-						{:else if chosenStock && !/^(g|gr|gram)$/i.test(chosenStock.unit.trim())}<p class="wide hint warn">Satuan {chosenStock.name} adalah {chosenStock.unit}, bukan gram. Berat hasil tetap masuk sebagai {grams(weight ?? '0')} {chosenStock.unit}.</p>{/if}
+						{#if chosenStock && !/^(g|gr|gram)$/i.test(chosenStock.unit.trim())}<p class="wide hint warn">Satuan {chosenStock.name} adalah {chosenStock.unit}, bukan gram. Berat hasil tetap masuk sebagai {grams(weight ?? '0')} {chosenStock.unit}.</p>{/if}
 						<label class="wide"><span>Keterangan <span class="optional">(opsional)</span></span><input maxlength="500" bind:value={resultNote} disabled={reviewing || saving} /></label>
 						{#if resultError && !reviewing}<p class="error wide" role="alert">{resultError}</p>{/if}
 						{#if !reviewing}<div class="actions wide"><button>Tinjau hasil</button></div>{/if}
