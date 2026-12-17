@@ -6,12 +6,24 @@
 	import ItemPhotos from './ItemPhotos.svelte';
 	import InspectionConsentRequest from './InspectionConsentRequest.svelte';
 	import TemporarySignedNotes from './TemporarySignedNotes.svelte';
-	let { ticketId, graphql, onItemsChanged, onInspectionChanged, intent = null }: { ticketId: string; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>; onItemsChanged: () => void; onInspectionChanged: () => void; intent?: 'customer_buys' | 'customer_sells' | null } = $props();
+	let { ticketId, graphql, onItemsChanged, onInspectionChanged, intent = null, lane = null }: { ticketId: string; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>; onItemsChanged: () => void; onInspectionChanged: () => void; intent?: 'customer_buys' | 'customer_sells' | null; lane?: 'lm' | 'perhiasan' | null } = $props();
 	// When the customer buys, the CS picks products from stock with a quantity, and nothing is checked.
 	const buys = $derived(intent === 'customer_buys');
-	type Pending = { id: string; description: string; stockItemId?: string; quantity?: string };
+	type Pending = { id: string; description: string; stockItemId?: string; quantity?: string; buybackKey?: string | null };
+	// A logam mulia item the customer sells takes the Harga acuan buyback row it is bought under (RM 3-5 gr, Retro, …),
+	// with that row's latest price per gram shown only as a reference.
+	const sellsLm = $derived(!buys && lane === 'lm');
+	type Category = { key: string; label: string; per_gram: string | null };
+	let categories = $state<Category[]>([]), buybackKey = $state(''), categoryError = $state('');
+	const category = $derived(categories.find((row) => row.key === buybackKey));
+	async function loadCategories() {
+		categoryError = '';
+		try { categories = (await graphql('{ buybackCategories { key label per_gram } }')).buybackCategories; }
+		catch { categoryError = 'Kategori buyback tidak dapat dimuat. Barang tetap dapat dicatat; admin dapat melengkapinya di Barang masuk.'; }
+	}
+	$effect(() => { if (sellsLm) void loadCategories(); });
 	type Stock = { id: string; name: string; unit: string; balance: string; catalog_key: string | null; price: string | null };
-	let items = $state<{ id: string; description: string }[]>([]);
+	let items = $state<{ id: string; description: string; buyback_label: string | null }[]>([]);
 	let description = $state('');
 	let stock = $state<Stock[]>([]), stockItemId = $state(''), quantity = $state('1'), stockError = $state('');
 	const chosen = $derived(stock.find((entry) => entry.id === stockItemId));
@@ -41,7 +53,7 @@
 		loading = true;
 		listError = '';
 		try {
-			const result = await graphql('query($ticketId: ID!) { serviceItems(ticketId: $ticketId) { id description } }', { ticketId });
+			const result = await graphql('query($ticketId: ID!) { serviceItems(ticketId: $ticketId) { id description buyback_label } }', { ticketId });
 			items = result.serviceItems;
 			onItemsChanged();
 		} catch { listError = 'Daftar barang tidak dapat dimuat. Periksa koneksi, lalu muat ulang.'; }
@@ -54,18 +66,18 @@
 		notice = '';
 		try {
 			if (!pending) {
-				const next: Pending = buys ? { id: crypto.randomUUID(), description: '', stockItemId, quantity: quantity.trim() } : { id: crypto.randomUUID(), description: description.trim() };
-				if (buys ? !stockItemId || !quantityValid || overBalance : !next.description) return;
+				const next: Pending = buys ? { id: crypto.randomUUID(), description: '', stockItemId, quantity: quantity.trim() } : { id: crypto.randomUUID(), description: description.trim(), buybackKey: sellsLm && buybackKey ? buybackKey : null };
+				if (buys ? !stockItemId || !quantityValid || overBalance : !next.description || (sellsLm && categories.length > 0 && !buybackKey)) return;
 				sessionStorage.setItem(key, JSON.stringify(next));
 				pending = next;
 			}
 		} catch { error = 'Penyimpanan browser tidak tersedia. Barang belum diminta; hubungi administrator.'; return; }
 		busy = true;
 		try {
-			await graphql('mutation($ticketId: ID!, $id: ID!, $description: String!, $stockItemId: ID, $quantity: String) { addServiceItem(ticketId: $ticketId, id: $id, description: $description, stockItemId: $stockItemId, quantity: $quantity) { id } }', { ticketId, stockItemId: null, quantity: null, ...pending });
+			await graphql('mutation($ticketId: ID!, $id: ID!, $description: String!, $stockItemId: ID, $quantity: String, $buybackKey: String) { addServiceItem(ticketId: $ticketId, id: $id, description: $description, stockItemId: $stockItemId, quantity: $quantity, buybackKey: $buybackKey) { id } }', { ticketId, stockItemId: null, quantity: null, buybackKey: null, ...pending });
 			sessionStorage.removeItem(key);
 			pending = null;
-			description = ''; stockItemId = ''; quantity = '1';
+			description = ''; stockItemId = ''; quantity = '1'; buybackKey = '';
 			notice = 'Barang berhasil ditambahkan.';
 			await refresh();
 			if (buys) await loadStock();
@@ -91,19 +103,20 @@
 				pending = value;
 				description = value.description;
 				if (fromStock) { stockItemId = value.stockItemId; quantity = value.quantity; }
+				if (typeof value.buybackKey === 'string') buybackKey = value.buybackKey;
 			}
 		} catch { storageError = true; error = 'Data permintaan barang tidak dapat dibaca. Hubungi administrator.'; }
 		void refresh();
 	});
 </script>
 
-<div class="items" data-unsaved={Boolean(description || pending || (buys && stockItemId))}>
+<div class="items" data-unsaved={Boolean(description || pending || (buys && stockItemId) || (sellsLm && buybackKey))}>
 	<h3>{buys ? 'Barang yang dibeli' : 'Barang dalam sesi'}</h3>
 	<p>{buys ? 'Pilih barang dari stok beserta jumlahnya. Stok berkurang saat pelayanan diselesaikan setelah pembayaran dikonfirmasi Finance.' : 'Jumlah pada data awal adalah keterangan pelanggan; catat setiap barang secara terpisah di sini.'}</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if listError}<p class="error" role="alert">{listError}</p>{/if}
 	{#if notice}<p role="status">{notice}</p>{/if}
-	{#if loading}<p>Memuat barang…</p>{:else if !listError && items.length === 0}<p>{buys ? 'Belum ada barang yang dipilih.' : 'Belum ada barang yang dicatat.'}</p>{:else if !listError}<ul>{#each items as item (item.id)}<li>{item.description}</li>{/each}</ul>{/if}
+	{#if loading}<p>Memuat barang…</p>{:else if !listError && items.length === 0}<p>{buys ? 'Belum ada barang yang dipilih.' : 'Belum ada barang yang dicatat.'}</p>{:else if !listError}<ul>{#each items as item (item.id)}<li>{item.description}{#if item.buyback_label}<span class="category"> · {item.buyback_label}</span>{/if}</li>{/each}</ul>{/if}
 	<form onsubmit={(event) => { event.preventDefault(); void add(); }}>
 		{#if buys}
 			{#if stockError}<p class="error" role="alert">{stockError}</p>{/if}
@@ -116,8 +129,13 @@
 			{#if !stock.length && !stockError}<p class="hint">Belum ada stok dengan sisa. Admin dapat menambah stok di menu Stok.</p>{/if}
 		{:else}
 			<label>Nama atau keterangan barang<input required maxlength="200" bind:value={description} disabled={busy || storageError || pending !== null || readonly()} /></label>
+			{#if sellsLm}
+				{#if categoryError}<p class="hint">{categoryError}</p>{/if}
+				{#if categories.length}<label>Kategori buyback (Harga acuan)<select bind:value={buybackKey} required disabled={busy || storageError || pending !== null || readonly()}><option value="">Pilih kategori</option>{#each categories as row (row.key)}<option value={row.key}>{row.label}</option>{/each}</select></label>
+				{#if category}<p class="price-ref">{category.per_gram ? `Harga acuan buyback ${category.label} ${rupiah(category.per_gram)} per gram.` : `Belum ada harga acuan ${category.label} yang terbit.`} Hanya rujukan; harga transaksi tetap diisi seperti biasa.</p>{/if}{/if}
+			{/if}
 		{/if}
-		<div class="actions"><button disabled={busy || storageError || readonly() || (buys && !pending && (!stockItemId || !quantityValid || overBalance))}>{pending ? 'Coba lagi' : buys ? 'Tambah ke pembelian' : 'Tambah barang'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={() => { void refresh(); if (buys) void loadStock(); }}>Muat ulang barang</button></div>
+		<div class="actions"><button disabled={busy || storageError || readonly() || (buys && !pending && (!stockItemId || !quantityValid || overBalance)) || (sellsLm && !pending && categories.length > 0 && !buybackKey)}>{pending ? 'Coba lagi' : buys ? 'Tambah ke pembelian' : 'Tambah barang'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={() => { void refresh(); if (buys) void loadStock(); }}>Muat ulang barang</button></div>
 	</form>
 	{#if !buys}
 		<ItemPhotos {ticketId} {items} />
@@ -137,7 +155,7 @@
 	input[aria-invalid='true'] { border: 2px solid #b42318; background: #fff8f7; }
 	.pick { display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, 10rem); gap: 12px 16px; align-items: start; }
 	.pick + p { margin: -4px 0 0; font-size: .85rem; } .pick + p.invalid { color: #8e1e1e; font-weight: 600; }
-	.unit { color: #526070; font-weight: 500; } .hint { margin: 0; font-size: .9rem; }
+	.unit, .category { color: #526070; font-weight: 500; } .hint { margin: 0; font-size: .9rem; }
 	.price-ref { margin: 0; padding: 10px 12px; border-radius: 8px; background: #f6efe0; color: #4d3808; font-size: .9rem; } .price-ref strong { color: #182332; font-variant-numeric: tabular-nums; }
 	@media (max-width: 600px) { .pick { grid-template-columns: 1fr; } }
 	.actions { display: flex; flex-wrap: wrap; gap: 12px; }

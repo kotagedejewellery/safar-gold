@@ -1,7 +1,7 @@
 import type { Pool } from 'pg';
 import { advanceStage } from './service-stage';
 import { refuseWhenPaid } from './payment-lock';
-import { sellPrices } from './stock-catalog';
+import { buybackCategories, sellPrices } from './stock-catalog';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const quantityPattern = /^\d{1,7}(?:[.,]\d{1,6})?$/;
@@ -9,7 +9,7 @@ const quantityPattern = /^\d{1,7}(?:[.,]\d{1,6})?$/;
 export async function listServiceItems(pool: Pool, ticketId: string, ownerId: string) {
 	if (!uuid.test(ticketId)) throw new Error('Invalid ticket identifier');
 	const result = await pool.query(
-		`SELECT i.id, i.description, i.stock_item_id, i.quantity::text AS quantity, k.unit FROM service_items i JOIN service_sessions s ON s.ticket_id = i.ticket_id
+		`SELECT i.id, i.description, i.stock_item_id, i.quantity::text AS quantity, k.unit, i.buyback_key, i.buyback_label FROM service_items i JOIN service_sessions s ON s.ticket_id = i.ticket_id
 		 LEFT JOIN stock_items k ON k.id = i.stock_item_id
 		 WHERE i.ticket_id = $1 AND s.owner_id = $2 ORDER BY i.created_at, i.id`, [ticketId, ownerId]
 	);
@@ -31,8 +31,9 @@ export async function saleStockItems(pool: Pool) {
 // quantity, kept with the transaction versions and documents). The quantities chosen in the session may not exceed
 // the balance; the stock itself leaves only when the paid service is completed (see deductSoldStock). Otherwise the
 // CS types the item as before, and stock is refused.
-export async function addServiceItem(pool: Pool, ticketId: string, ownerId: string, id: string, description: string, stock: { itemId: string; quantity: string } | null = null) {
+export async function addServiceItem(pool: Pool, ticketId: string, ownerId: string, id: string, description: string, stock: { itemId: string; quantity: string } | null = null, buybackKey: string | null = null) {
 	if (!uuid.test(ticketId) || !uuid.test(id) || typeof description !== 'string' || description.length > 200) throw new Error('Invalid item');
+	if (buybackKey !== null && (typeof buybackKey !== 'string' || !/^[a-z0-9-]{1,30}$/.test(buybackKey))) throw new Error('Invalid item');
 	if (stock !== null && (!stock || typeof stock.itemId !== 'string' || !uuid.test(stock.itemId) || typeof stock.quantity !== 'string' || !quantityPattern.test(stock.quantity) || !/[1-9]/.test(stock.quantity))) throw new Error('Invalid item');
 	// The item and the stage it starts commit together; a replayed request (same id) leaves the stage alone.
 	const client = await pool.connect();
@@ -54,13 +55,22 @@ export async function addServiceItem(pool: Pool, ticketId: string, ownerId: stri
 		if (!found.rows.length || (!replay.rowCount && !found.rows[0].enough)) throw new Error('Stock insufficient');
 		text = `${found.rows[0].name}, ${found.rows[0].quantity} ${found.rows[0].unit}`.slice(0, 200);
 	} else if (stock || !text) throw new Error('Invalid item');
+	// A logam mulia item the customer sells may carry the Harga acuan buyback row it is bought under (RM 3-5 gr, Retro,
+	// …); the row's label is kept as it reads now.
+	let buybackLabel: string | null = null;
+	if (buybackKey !== null) {
+		const lane = (await client.query('SELECT lane FROM queue_tickets WHERE id = $1', [ticketId])).rows[0]?.lane;
+		buybackLabel = (await buybackCategories(pool)).find((row) => row.key === buybackKey)?.label ?? null;
+		if (buys || lane !== 'lm' || !buybackLabel) throw new Error('Invalid item');
+	}
 	const result = await client.query(
-		`INSERT INTO service_items (id, ticket_id, description, stock_item_id, quantity)
-		 VALUES ($1, $2, $3, $4::uuid, $5::numeric)
+		`INSERT INTO service_items (id, ticket_id, description, stock_item_id, quantity, buyback_key, buyback_label)
+		 VALUES ($1, $2, $3, $4::uuid, $5::numeric, $6, $7)
 		 ON CONFLICT (id) DO UPDATE SET id = service_items.id
 		 WHERE service_items.ticket_id = $2 AND service_items.description = $3
 		   AND service_items.stock_item_id IS NOT DISTINCT FROM $4::uuid AND service_items.quantity IS NOT DISTINCT FROM $5::numeric
-		 RETURNING id, description, (xmax = 0) AS created`, [id, ticketId, text, stockId, quantity]
+		   AND service_items.buyback_key IS NOT DISTINCT FROM $6
+		 RETURNING id, description, (xmax = 0) AS created`, [id, ticketId, text, stockId, quantity, buybackKey, buybackLabel]
 	);
 	if (!result.rows.length) throw new Error('Item unavailable');
 	const { created, ...item } = result.rows[0];

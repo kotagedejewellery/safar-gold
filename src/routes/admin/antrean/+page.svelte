@@ -726,7 +726,7 @@
 				</div>
 			</div>
 			</div>
-			{#key selected.ticket_id}<div class="tab-panel" class:active={tab === 'items'} role="tabpanel" id="panel-items" aria-labelledby="tab-items"><ServiceItems ticketId={selected.ticket_id} intent={selected.transaction_intent as 'customer_buys' | 'customer_sells' | null} {graphql} onItemsChanged={() => { itemRevision++; stageRevision++; }} onInspectionChanged={() => { itemRevision++; stageRevision++; void loadPendingInspections([null]); }} /></div>
+			{#key selected.ticket_id}<div class="tab-panel" class:active={tab === 'items'} role="tabpanel" id="panel-items" aria-labelledby="tab-items"><ServiceItems ticketId={selected.ticket_id} lane={selected.lane} intent={selected.transaction_intent as 'customer_buys' | 'customer_sells' | null} {graphql} onItemsChanged={() => { itemRevision++; stageRevision++; }} onInspectionChanged={() => { itemRevision++; stageRevision++; void loadPendingInspections([null]); }} /></div>
 			<div class="tab-panel" class:active={tab === 'draft'} role="tabpanel" id="panel-draft" aria-labelledby="tab-draft"><OrderDraft ticketId={selected.ticket_id} intent={selected.transaction_intent} revision={itemRevision} {graphql} /></div>{/key}
 			</div>
 			<aside class="session-side" aria-label="Ringkasan pelayanan">

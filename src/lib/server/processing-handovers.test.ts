@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
-import { cancelProcessingHandover, createProcessingHandover, fixStockIntake, getProcessingHandover, recordProcessingResult, stockIntake } from './processing-handovers';
+import { cancelProcessingHandover, createProcessingHandover, fixStockIntake, getProcessingHandover, recordProcessingResult, stockIntake, stockTabCounts } from './processing-handovers';
+import { buybackCategories } from './stock-catalog';
 import { createStockItem, getStockItem, previewStockCorrection, stockHistory } from './manual-stock';
 import { processingHandoverPdf } from './documents';
 import { writeFileSync } from 'node:fs';
@@ -58,6 +59,8 @@ describe.skipIf(!local)('barang masuk and serah terima pengolahan', () => {
 
 		const listed = await mine([ring, chain, bar, unpaid, open, bought, cancelledItem]);
 		expect(listed.map((item) => item.item_id).sort()).toEqual([ring, chain, bar].sort());
+		// The Barang masuk tab counts every item in the store (other tests may add theirs at the same time).
+		expect((await stockTabCounts(authPool)).intake).toBeGreaterThanOrEqual(3);
 		expect(listed.find((item) => item.item_id === ring)).toMatchObject({ description: 'Cincin emas', lane: 'perhiasan', amount_rupiah: '1012500', weight_grams: '1.25', purity_percent: '41.667', estimate_grams: '0.52', fix: null });
 		expect(listed.find((item) => item.item_id === ring)!.source_label).toMatch(/^P-\d{3,}, 2 Jan 1900$/);
 		expect(listed.find((item) => item.item_id === chain)).toMatchObject({ weight_grams: '3.84', purity_percent: null, estimate_grams: null });
@@ -74,8 +77,24 @@ describe.skipIf(!local)('barang masuk and serah terima pengolahan', () => {
 		expect(await fixStockIntake(authPool, admin, fix)).toMatchObject({ purity_percent: '41.667' });
 		await expect(fixStockIntake(authPool, admin, { ...fix, purity: '50' })).rejects.toThrow('Fix unavailable');
 
+		// Logam mulia carries the Harga acuan buyback row the CS chose (kept with its label then); an admin may set or change
+		// it while completing the item. Jewelry has none, and a row not in Harga acuan is refused.
+		const [row] = await buybackCategories(authPool);
+		expect((await mine([bar]))[0]).toMatchObject({ buyback_key: null, buyback_label: null });
+		await authPool.query("UPDATE service_items SET buyback_key = 'uji-lama', buyback_label = 'Kategori lama' WHERE id = $1", [bar]);
+		expect((await mine([bar]))[0]).toMatchObject({ buyback_key: 'uji-lama', buyback_label: 'Kategori lama' });
+		await expect(fixStockIntake(authPool, admin, { id: randomUUID(), itemId: bar, weight: '5', purity: '99.99', reason: 'Kategori uji', buybackKey: 'tidak-ada' })).rejects.toThrow('Invalid fix');
+		await expect(fixStockIntake(authPool, admin, { id: randomUUID(), itemId: chain, weight: '3,84', purity: '41,667', reason: 'Kategori perhiasan', buybackKey: row.key })).rejects.toThrow('Invalid fix');
+		const categorised = { id: randomUUID(), itemId: bar, weight: '5', purity: '99.99', reason: 'Kategori sesuai Harga acuan', buybackKey: row.key };
+		expect(await fixStockIntake(authPool, admin, categorised)).toMatchObject({ buyback_key: row.key, buyback_label: row.label, weight_grams: '5' });
+		expect(await fixStockIntake(authPool, admin, categorised)).toMatchObject({ buyback_key: row.key });
+		await expect(fixStockIntake(authPool, admin, { ...categorised, buybackKey: null })).rejects.toThrow('Fix unavailable');
+		// A later fix without a row keeps the one set before.
+		expect(await fixStockIntake(authPool, admin, { id: randomUUID(), itemId: bar, weight: '5', purity: '99.99', reason: 'Timbang ulang saja' })).toMatchObject({ buyback_key: row.key, buyback_label: row.label });
+
 		// Published once with a number and a fixed copy, ordered by purity; a replay returns it; the items leave the store.
 		const created = await createProcessingHandover(authPool, admin, handover);
+		expect((await stockTabCounts(authPool)).processing).toBeGreaterThanOrEqual(1);
 		expect(created.number).toMatch(/^ST-\d{4}-\d{4,}$/);
 		expect(await createProcessingHandover(authPool, admin, handover)).toEqual(created);
 		await expect(createProcessingHandover(authPool, admin, { ...handover, itemIds: [ring] })).rejects.toThrow('Handover unavailable');
@@ -117,14 +136,15 @@ describe.skipIf(!local)('barang masuk and serah terima pengolahan', () => {
 		expect((await getProcessingHandover(authPool, second.id))!.items).toHaveLength(1);
 		// Fine gold chosen by its key ("pure"): its item is made when missing, and the result enters it.
 		const third = await createProcessingHandover(authPool, admin, { ...handover, id: randomUUID(), purpose: 'Lebur', itemIds: [bar], sealNumber: null, packageCount: null });
-		const pureBefore = (await authPool.query("SELECT balance::text AS balance FROM stock_items WHERE catalog_key = 'pure'")).rows[0]?.balance ?? '0';
 		await expect(recordProcessingResult(authPool, admin, { handoverId: third.id, finishedOn: today, fineWeight: '4,9', stockKey: 'lm:1', movementId: randomUUID() })).rejects.toThrow('Invalid result');
 		const pureResult = { handoverId: third.id, finishedOn: today, fineWeight: '4,9', stockKey: 'pure', movementId: randomUUID() };
 		expect(await recordProcessingResult(authPool, admin, pureResult)).toMatchObject({ status: 'done', result_stock_name: 'Emas murni', result_stock_unit: 'gram' });
 		expect(await recordProcessingResult(authPool, admin, pureResult)).toMatchObject({ status: 'done' });
-		const pure = (await authPool.query("SELECT id, (balance - $1::numeric)::text AS added FROM stock_items WHERE catalog_key = 'pure'", [pureBefore])).rows[0];
-		expect(pure.added).toBe('4.9');
-		expect((await stockHistory(authPool, pure.id, null)).movements[0]).toMatchObject({ quantity: '4.9', reason: `Hasil pengolahan ${third.number}`, kind: 'processing' });
+		// Fine gold is shared with the stock test, which may weigh it at the same time: the result is checked by its own
+		// movement (once, 4,9 gram in), not by the balance.
+		const pure = (await authPool.query("SELECT id FROM stock_items WHERE catalog_key = 'pure'")).rows[0];
+		const entered = (await stockHistory(authPool, pure.id, null, 'processing')).movements.filter((movement: { reason: string }) => movement.reason === `Hasil pengolahan ${third.number}`);
+		expect(entered).toEqual([expect.objectContaining({ direction: 'in', quantity: '4.9', kind: 'processing' })]);
 		// The form renders for a handover with a result and a cancelled one; HANDOVER_PDF_OUT keeps copies to look at.
 		for (const [id, name] of [[created.id, 'done'], [second.id, 'cancelled']]) {
 			const pdf = await processingHandoverPdf(authPool, id);

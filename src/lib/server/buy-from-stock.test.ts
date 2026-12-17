@@ -8,6 +8,7 @@ import { saveTransactionIntent } from './service-session';
 import { getServiceStage, saveServiceStage } from './service-stage';
 import { adjustStock, createStockItem, getStockItem, previewStockCorrection, stockHistory } from './manual-stock';
 import { deductSoldStock } from './sold-stock';
+import { buybackCategories } from './stock-catalog';
 
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
@@ -45,9 +46,19 @@ describe.skipIf(!local)('customer buying from stock', () => {
 			// A replay returns the same item; the quantities in the session count against the balance.
 			expect(await addServiceItem(authPool, buys, owner, items[0], '', { itemId: stock, quantity: '2' })).toEqual({ id: items[0], description: `${name}, 2 keping` });
 			await expect(addServiceItem(authPool, buys, owner, items[1], '', { itemId: stock, quantity: '4' })).rejects.toThrow('Stock insufficient');
-			expect(await listServiceItems(authPool, buys, owner)).toEqual([{ id: items[0], description: `${name}, 2 keping`, stock_item_id: stock, quantity: '2', unit: 'keping' }]);
+			expect(await listServiceItems(authPool, buys, owner)).toEqual([{ id: items[0], description: `${name}, 2 keping`, stock_item_id: stock, quantity: '2', unit: 'keping', buyback_key: null, buyback_label: null }]);
 			// A seller's session keeps typed items and refuses stock.
 			await expect(addServiceItem(authPool, sells, owner, items[2], '', { itemId: stock, quantity: '1' })).rejects.toThrow('Invalid item');
+			// A logam mulia item the customer sells takes a buyback row of Harga acuan, its label kept; not when buying, and
+			// not a row Harga acuan does not have. A replay with another row is refused.
+			const [row] = await buybackCategories(authPool);
+			const sold = randomUUID();
+			await expect(addServiceItem(authPool, buys, owner, randomUUID(), '', { itemId: stock, quantity: '1' }, row.key)).rejects.toThrow('Invalid item');
+			await expect(addServiceItem(authPool, sells, owner, sold, 'LM Antam 5 gr', null, 'tidak-ada')).rejects.toThrow('Invalid item');
+			expect(await addServiceItem(authPool, sells, owner, sold, 'LM Antam 5 gr', null, row.key)).toEqual({ id: sold, description: 'LM Antam 5 gr' });
+			expect(await addServiceItem(authPool, sells, owner, sold, 'LM Antam 5 gr', null, row.key)).toEqual({ id: sold, description: 'LM Antam 5 gr' });
+			await expect(addServiceItem(authPool, sells, owner, sold, 'LM Antam 5 gr', null, null)).rejects.toThrow('Item unavailable');
+			expect(await listServiceItems(authPool, sells, owner)).toEqual([expect.objectContaining({ id: sold, buyback_key: row.key, buyback_label: row.label })]);
 
 			// No checks when the customer buys; the intent cannot change once an item is recorded.
 			await expect(addInspectionNote(authPool, buys, owner, { id: randomUUID(), itemId: items[0], phase: 'initial', kind: 'magnet', status: 'recorded', note: 'Uji' })).rejects.toThrow('Inspection unavailable');

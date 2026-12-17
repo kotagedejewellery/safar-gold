@@ -24,14 +24,14 @@ export async function listStockItems(pool: Pool, after: string | null) {
 
 export async function getStockItem(pool: Pool, id: string) {
 	if (!uuid.test(id)) throw new Error('Invalid item');
-	return (await pool.query('SELECT id, name, unit, balance::text AS balance FROM stock_items WHERE id = $1', [id])).rows[0] ?? null;
+	return (await pool.query('SELECT id, name, unit, balance::text AS balance, catalog_key FROM stock_items WHERE id = $1', [id])).rows[0] ?? null;
 }
 
 export async function previewStockAdjustment(pool: Pool, itemId: string, direction: string, quantity: string) {
 	if (!uuid.test(itemId) || !['in', 'out'].includes(direction) || typeof quantity !== 'string' || quantity.length > 30 || !/^\d+(?:[.,]\d+)?$/.test(quantity) || !/[1-9]/.test(quantity)) throw new Error('Invalid movement');
 	const result = await pool.query(`SELECT balance::text AS current_balance, version::text AS version,
 		(balance + CASE WHEN $2 = 'in' THEN $3::numeric ELSE -$3::numeric END)::text AS resulting_balance,
-		balance + CASE WHEN $2 = 'in' THEN $3::numeric ELSE -$3::numeric END >= 0 AS allowed FROM stock_items WHERE id = $1`, [itemId, direction, quantity.replace(',', '.')]);
+		balance + CASE WHEN $2 = 'in' THEN $3::numeric ELSE -$3::numeric END >= 0 AS allowed FROM stock_items WHERE id = $1 AND catalog_key IS NULL`, [itemId, direction, quantity.replace(',', '.')]);
 	return result.rows[0] ?? null;
 }
 
@@ -50,7 +50,7 @@ export async function adjustStock(pool: Pool, actor: string, id: string, itemId:
 			await client.query('COMMIT'); return { id, balance: saved.balance };
 		}
 		const updated = await client.query(`UPDATE stock_items SET balance = balance + CASE WHEN $2 = 'in' THEN $3::numeric ELSE -$3::numeric END, version = version + 1
-			WHERE id = $1 AND ($4::bigint IS NULL OR version = $4::bigint) AND balance + CASE WHEN $2 = 'in' THEN $3::numeric ELSE -$3::numeric END >= 0 RETURNING balance::text AS balance, version::text AS version`, [itemId, direction, amount, expectedVersion]);
+			WHERE id = $1 AND catalog_key IS NULL AND ($4::bigint IS NULL OR version = $4::bigint) AND balance + CASE WHEN $2 = 'in' THEN $3::numeric ELSE -$3::numeric END >= 0 RETURNING balance::text AS balance, version::text AS version`, [itemId, direction, amount, expectedVersion]);
 		if (!updated.rowCount) throw new Error('Stock unavailable or insufficient');
 		await client.query('INSERT INTO stock_movements (id, item_id, actor_id, direction, quantity, reason, resulting_balance, sequence) VALUES ($1, $2, $3, $4, $5::numeric, $6, $7::numeric, $8::bigint)', [id, itemId, actor, direction, amount, note, updated.rows[0].balance, updated.rows[0].version]);
 		await client.query('COMMIT'); return { id, balance: updated.rows[0].balance };
@@ -144,15 +144,20 @@ export async function resolveStockCorrection(pool: Pool, actor: string, id: stri
 	finally { client.release(); }
 }
 
-export async function stockHistory(pool: Pool, itemId: string, after: string | null) {
-	if (!uuid.test(itemId) || (after !== null && !uuid.test(after))) throw new Error('Invalid history');
-	const result = await pool.query(`SELECT m.id, m.direction, m.quantity::text AS quantity, m.reason, m.resulting_balance::text AS balance,
-		CASE WHEN m.ticket_id IS NOT NULL THEN 'sale' WHEN m.handover_id IS NOT NULL THEN 'processing' WHEN m.batch_id IS NOT NULL THEN (SELECT CASE b.mode WHEN 'in' THEN 'stock_in' ELSE 'count' END FROM stock_batches b WHERE b.id = m.batch_id) WHEN EXISTS (SELECT 1 FROM stock_corrections c WHERE c.reversal_id = m.id) THEN 'reversal' WHEN EXISTS (SELECT 1 FROM stock_corrections c WHERE c.replacement_id = m.id) THEN 'replacement' ELSE 'manual' END AS kind,
+// History filters: one kind, or every correction (its reversal and its replacement) together.
+const historyKinds: Record<string, string[]> = { stock_in: ['stock_in'], count: ['count'], stock_out: ['stock_out'], sale: ['sale'], processing: ['processing'], correction: ['reversal', 'replacement'], manual: ['manual'] };
+
+export async function stockHistory(pool: Pool, itemId: string, after: string | null, kind: string | null = null) {
+	if (!uuid.test(itemId) || (after !== null && !uuid.test(after)) || (kind !== null && !historyKinds[kind])) throw new Error('Invalid history');
+	const result = await pool.query(`SELECT * FROM (SELECT m.id, m.sequence, m.direction, m.quantity::text AS quantity, m.reason, m.resulting_balance::text AS balance,
+		CASE WHEN m.ticket_id IS NOT NULL THEN 'sale' WHEN m.handover_id IS NOT NULL THEN 'processing' WHEN m.batch_id IS NOT NULL THEN (SELECT CASE b.mode WHEN 'in' THEN 'stock_in' WHEN 'out' THEN 'stock_out' ELSE 'count' END FROM stock_batches b WHERE b.id = m.batch_id) WHEN EXISTS (SELECT 1 FROM stock_corrections c WHERE c.reversal_id = m.id) THEN 'reversal' WHEN EXISTS (SELECT 1 FROM stock_corrections c WHERE c.replacement_id = m.id) THEN 'replacement' ELSE 'manual' END AS kind,
 		EXISTS (SELECT 1 FROM stock_corrections c WHERE c.original_id = m.id) AS corrected,
 		(SELECT c.original_id FROM stock_corrections c WHERE c.reversal_id = m.id OR c.replacement_id = m.id LIMIT 1) AS correction_original_id,
 		m.created_at::text AS created_at, u.name AS actor_name FROM stock_movements m JOIN "user" u ON u.id = m.actor_id
-		WHERE m.item_id = $1 AND ($2::uuid IS NULL OR m.sequence < (SELECT sequence FROM stock_movements WHERE id = $2 AND item_id = $1))
-		ORDER BY m.sequence DESC LIMIT 21`, [itemId, after]);
+		WHERE m.item_id = $1 AND ($2::uuid IS NULL OR m.sequence < (SELECT sequence FROM stock_movements WHERE id = $2 AND item_id = $1))) h
+		WHERE $3::text[] IS NULL OR h.kind = ANY($3::text[])
+		ORDER BY h.sequence DESC LIMIT 21`, [itemId, after, kind ? historyKinds[kind] : null]);
+	for (const row of result.rows) delete row.sequence;
 	const movements = result.rows.slice(0, 20);
 	return { movements, nextCursor: result.rows.length > 20 ? movements[19].id : null };
 }

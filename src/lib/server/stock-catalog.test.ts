@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
-import { saveStockBatch, sellPrices, stockCatalog } from './stock-catalog';
-import { createStockItem, listStockItems, previewStockCorrection, stockHistory } from './manual-stock';
+import { buybackCategories, recentStockBatches, saveStockBatch, sellPrices, stockCatalog } from './stock-catalog';
+import { adjustStock, createStockItem, getStockItem, listStockItems, previewStockAdjustment, previewStockCorrection, stockHistory } from './manual-stock';
 import { saleStockItems } from './service-items';
 import { resultStockItems } from './processing-handovers';
 import { yoga } from './graphql';
@@ -110,5 +110,63 @@ describe.skipIf(!local)('stock following Harga acuan', () => {
 		const stale = await send(admin, 'mutation($input: StockBatchInput!) { saveStockBatch(input: $input) { id changed } }', { input: { id: randomUUID(), mode: 'in', reason: 'Uji versi lama', lines: [{ key: 'lm:1', quantity: '1', expectedVersion: String(Number(one.version) + 100) }] } });
 		expect(stale.errors).toBeDefined();
 		expect((await send(admin, catalog)).data.adminStockCatalog.rows.find((row: { key: string }) => row.key === 'lm:1')).toEqual(one);
+		// The stock page's other queries: recent batches, tab counts, buyback rows (the CS reads those too), filtered history.
+		const extra = await send(admin, '{ adminStockBatches { id mode reason created_at actor_name line_count changed pure_only } adminStockTabCounts { intake processing } buybackCategories { key label per_gram } adminStockCatalog { pure_price } }');
+		expect(extra.errors).toBeUndefined();
+		expect(extra.data.adminStockTabCounts).toEqual({ intake: expect.any(Number), processing: expect.any(Number) });
+		expect((await send(cs, '{ buybackCategories { key label per_gram } }')).data.buybackCategories).toEqual(extra.data.buybackCategories);
+		expect((await send(cs, '{ adminStockTabCounts { intake processing } }')).errors).toBeDefined();
+		if (one.item_id) expect((await send(admin, 'query($id: ID!) { adminStockHistory(itemId: $id, kind: "stock_in") { movements { kind } } }', { id: one.item_id })).errors).toBeUndefined();
+	}, 30000);
+
+	it('takes fine gold out and weighs it again, filters history by kind, and keeps catalog items out of free adjustments', async () => {
+		const email = `${randomUUID()}@example.test`, password = `${randomUUID()}-${randomUUID()}`;
+		const admin = (await auth.api.createUser({ body: { email, password, name: 'Uji admin emas murni', role: 'admin' } })).user.id;
+		const pure = async () => (await stockCatalog(authPool)).rows.find((entry) => entry.key === 'pure')!;
+		// Fine gold is shared with the handover test, which may record a result at the same time: a batch reviewed on a
+		// version that has just moved is refused whole ("Stock changed"), so it is sent again on the new version.
+		const save = async (mode: string, quantity: (balance: string) => string, reason: string) => {
+			for (let attempt = 0; ; attempt++) {
+				const row = await pure();
+				try { return { row, saved: await saveStockBatch(authPool, admin, { id: randomUUID(), mode, reason, lines: [{ key: 'pure', quantity: quantity(row.balance), expectedVersion: row.version }] }) }; }
+				catch (error) { if (attempt < 5 && error instanceof Error && error.message === 'Stock changed') continue; throw error; }
+			}
+		};
+
+		// Weighing again sets what is on hand (made the first time); then 1,25 gram leaves; more than is held is refused.
+		await save('count', () => '10.5', 'Timbang ulang uji');
+		const { row: before } = await save('out', () => '1,25', 'Dijual ke pabrik');
+		const item = (await pure()).item_id!;
+		const out = (await stockHistory(authPool, item, null, 'stock_out')).movements[0];
+		expect(out).toMatchObject({ direction: 'out', quantity: '1.25', reason: 'Dijual ke pabrik', kind: 'stock_out' });
+		expect(Number(out.balance)).toBeCloseTo(Number(before.balance) - 1.25, 4);
+		await expect(save('out', (balance) => String(Number(balance) + 1), 'Melebihi saldo')).rejects.toThrow('Stock insufficient');
+		// Only fine gold leaves through a batch; a weighing of 0 is allowed (all gone), a removal of 0 is not.
+		const one = (await stockCatalog(authPool)).rows.find((entry) => entry.key === 'lm:1')!;
+		await expect(saveStockBatch(authPool, admin, { id: randomUUID(), mode: 'out', reason: 'Keluar LM', lines: [{ key: 'lm:1', quantity: '1', expectedVersion: one.version }] })).rejects.toThrow('Invalid batch');
+		await expect(save('out', () => '0', 'Nol')).rejects.toThrow('Invalid batch');
+
+		// History filters: each kind alone, corrections together; an unknown kind is refused.
+		const all = (await stockHistory(authPool, item, null)).movements;
+		const counted = (await stockHistory(authPool, item, null, 'count')).movements;
+		expect(counted.length).toBeGreaterThan(0);
+		expect(counted.every((movement: { kind: string }) => movement.kind === 'count')).toBe(true);
+		expect(all.map((movement: { kind: string }) => movement.kind)).toEqual(expect.arrayContaining(['count', 'stock_out']));
+		expect((await stockHistory(authPool, item, null, 'correction')).movements.every((movement: { kind: string }) => ['reversal', 'replacement'].includes(movement.kind))).toBe(true);
+		await expect(stockHistory(authPool, item, null, 'other')).rejects.toThrow('Invalid history');
+
+		// The latest batches list the removal, marked as fine gold only.
+		expect((await recentStockBatches(authPool, 20)).find((batch: { reason: string; mode: string }) => batch.reason === 'Dijual ke pabrik' && batch.mode === 'out')).toMatchObject({ pure_only: true, line_count: 1, changed: 1 });
+
+		// Catalog items move only through batches, sales and results: free Tambah/Kurangi is refused for them.
+		expect(await previewStockAdjustment(authPool, item, 'in', '1')).toBeNull();
+		await expect(adjustStock(authPool, admin, randomUUID(), item, 'in', '1', 'Tambah bebas')).rejects.toThrow('Stock unavailable or insufficient');
+		expect((await getStockItem(authPool, item))).toMatchObject({ catalog_key: 'pure', unit: 'gram' });
+
+		// The fine-gold price is the latest publication's K24 99,99% per gram; buyback rows follow the formula in force.
+		expect((await stockCatalog(authPool)).pure_price).toBe((await sellPrices(authPool)).purePerGram);
+		const categories = await buybackCategories(authPool);
+		expect(categories.length).toBeGreaterThan(0);
+		expect(categories[0]).toEqual({ key: expect.stringMatching(/^[a-z0-9-]+$/), label: expect.any(String), per_gram: expect.toBeOneOf([null, expect.any(String)]) });
 	}, 30000);
 });

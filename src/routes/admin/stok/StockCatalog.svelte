@@ -2,14 +2,17 @@
 	import { onMount, tick } from 'svelte';
 	import { formatAmount } from '../../tv/price-format';
 	import { graphql, RequestError, wib } from './processing-client';
+	import PureGold from './PureGold.svelte';
 
 	type Row = { key: string; kind: 'lm' | 'pure'; weight: string | null; name: string; unit: string; item_id: string | null; balance: string; version: string; price: string | null; in_price_list: boolean };
-	type Item = { id: string; name: string; unit: string; balance: string };
+	type Item = { id: string; name: string; unit: string; balance: string; catalog_key: string | null };
+	type Batch = { id: string; mode: 'in' | 'count' | 'out'; reason: string; created_at: string; actor_name: string; line_count: number; changed: number; pure_only: boolean };
 	let { onChoose, onSaved, locked = false, chosenId = null }: { onChoose: (item: Item) => void; onSaved: () => void; locked?: boolean; chosenId?: string | null } = $props();
 
-	// Stock as Harga acuan lists it: one row per logam mulia size (keping) and fine gold (gram). Stock-in and the
-	// physical count (opname) are typed over all rows at once, reviewed, and saved as one batch.
-	let rows = $state<Row[]>([]), publishedAt = $state<string | null>(null), loading = $state(true), loadError = $state('');
+	// Stock as Harga acuan lists it: one row per logam mulia size, in keping. Stock-in and the physical count (opname)
+	// are typed over all sizes at once, reviewed, and saved as one batch. Fine gold (gram) has its own panel.
+	let rows = $state<Row[]>([]), publishedAt = $state<string | null>(null), purePrice = $state<string | null>(null), loading = $state(true), loadError = $state('');
+	let batches = $state<Batch[]>([]), hideEmpty = $state(false);
 	let mode = $state<'in' | 'count' | null>(null), inputs = $state<Record<string, string>>({}), reason = $state('');
 	let reviewing = $state(false), saving = $state(false), formError = $state(''), notice = $state(''), batchId: string | null = null;
 	let formHeading = $state<HTMLElement | null>(null), reviewHeading = $state<HTMLElement | null>(null);
@@ -18,6 +21,9 @@
 	const label = (row: Row) => (row.kind === 'lm' ? `${row.weight!.replace('.', ',')} gr` : row.name);
 	const sizes = $derived(rows.filter((row) => row.kind === 'lm'));
 	const pure = $derived(rows.find((row) => row.kind === 'pure') ?? null);
+	// Sizes with no stock can be hidden while reading; every size shows while stock is being typed.
+	const shownSizes = $derived(hideEmpty && !mode ? sizes.filter((row) => row.balance !== '0' || (chosenId !== null && row.item_id === chosenId)) : sizes);
+	const modeNames: Record<Batch['mode'], string> = { in: 'Stok masuk', count: 'Opname', out: 'Keluar' };
 	// Weights carry at most one decimal and keping are whole, so tenths of a gram are exact.
 	const tenths = (weight: string) => Math.round(Number(weight) * 10);
 	const totals = $derived({
@@ -26,11 +32,11 @@
 		value: sizes.reduce((sum, row) => sum + (row.price ? BigInt(row.balance) * BigInt(row.price) : 0n), 0n).toString(),
 		unpriced: sizes.some((row) => !row.price && row.balance !== '0')
 	});
-	const valid = (row: Row, value: string) => (row.kind === 'lm' ? /^\d{1,6}$/ : /^\d{1,6}(?:[.,]\d{1,4})?$/).test(value) && (mode === 'count' || /[1-9]/.test(value));
+	const valid = (_row: Row, value: string) => /^\d{1,6}$/.test(value) && (mode === 'count' || /[1-9]/.test(value));
 	// Decimal arithmetic on strings with up to 4 decimals (fine gold), exact.
 	const scaled = (value: string) => { const [whole, part = ''] = value.replace(',', '.').split('.'); return BigInt(whole + part.padEnd(4, '0')); };
 	const unscale = (value: bigint) => { const negative = value < 0n, digits = (negative ? -value : value).toString().padStart(5, '0'); const part = digits.slice(-4).replace(/0+$/, ''); return `${negative ? '-' : ''}${digits.slice(0, -4)}${part ? `.${part}` : ''}`; };
-	const lines = $derived(rows.flatMap((row) => {
+	const lines = $derived(sizes.flatMap((row) => {
 		const value = (inputs[row.key] ?? '').trim();
 		if (!value) return [];
 		if (!valid(row, value)) return [{ row, value, problem: true, after: '', change: '' }];
@@ -45,7 +51,10 @@
 	function defaultReason() { return mode === 'count' ? `Opname ${new Date().toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric' })}` : ''; }
 	export async function reload() {
 		loading = true; loadError = '';
-		try { const result = (await graphql('{ adminStockCatalog { rows { key kind weight name unit item_id balance version price in_price_list } published_at } }')).adminStockCatalog; rows = result.rows; publishedAt = result.published_at; }
+		try {
+			const result = await graphql('{ adminStockCatalog { rows { key kind weight name unit item_id balance version price in_price_list } published_at pure_price } adminStockBatches { id mode reason created_at actor_name line_count changed pure_only } }');
+			rows = result.adminStockCatalog.rows; publishedAt = result.adminStockCatalog.published_at; purePrice = result.adminStockCatalog.pure_price; batches = result.adminStockBatches;
+		}
 		catch { loadError = 'Stok logam mulia tidak dapat dimuat. Periksa koneksi dan muat ulang.'; }
 		finally { loading = false; }
 	}
@@ -56,7 +65,7 @@
 	function close() { mode = null; inputs = {}; reason = ''; reviewing = false; formError = ''; batchId = null; }
 	async function review() {
 		formError = '';
-		if (problems.length) { formError = mode === 'in' ? 'Periksa isian yang ditandai: logam mulia dalam keping utuh lebih dari 0, emas murni dalam gram (paling banyak 4 desimal).' : 'Periksa isian yang ditandai: logam mulia dalam keping utuh, emas murni dalam gram (paling banyak 4 desimal).'; return; }
+		if (problems.length) { formError = mode === 'in' ? 'Periksa isian yang ditandai: jumlah dalam keping utuh, lebih dari 0.' : 'Periksa isian yang ditandai: jumlah dalam keping utuh (0 bila habis).'; return; }
 		if (!lines.length) { formError = mode === 'in' ? 'Isi jumlah masuk pada setidaknya satu baris.' : 'Isi jumlah fisik pada setidaknya satu baris yang dihitung.'; return; }
 		if (reason.trim().length < 3) { formError = mode === 'in' ? 'Tulis keterangan, misalnya asal kiriman atau nomor faktur (minimal 3 karakter).' : 'Tulis catatan opname (minimal 3 karakter).'; return; }
 		reviewing = true; batchId = null;
@@ -83,7 +92,7 @@
 
 <div class="page-panel catalog" data-unsaved={dirty}>
 	<div class="panel-heading">
-		<div><h2>Logam mulia dan emas murni</h2><p>Ukuran mengikuti Harga acuan{publishedAt ? `; harga jual dari terbitan ${wib(publishedAt)}` : ''}. Saldo logam mulia dalam keping.</p></div>
+		<div><h2>Logam mulia</h2><p>Ukuran mengikuti Harga acuan{publishedAt ? `; harga jual dari terbitan ${wib(publishedAt)}` : ''}. Saldo dalam keping.</p></div>
 		{#if !mode}<div class="heading-actions"><button type="button" disabled={loading || locked} onclick={() => open('in')}>Stok masuk</button><button type="button" class="secondary" disabled={loading || locked} onclick={() => open('count')}>Hitung fisik (opname)</button></div>{/if}
 	</div>
 	{#if notice}<p class="message ok" role="status">{notice}</p>{/if}
@@ -95,6 +104,8 @@
 				<h3 tabindex="-1" bind:this={formHeading}>{mode === 'in' ? 'Stok masuk' : 'Hitung fisik (opname)'}</h3>
 				<p>{mode === 'in' ? 'Isi jumlah yang masuk pada ukuran yang datang; kosongkan yang lain.' : 'Isi jumlah fisik yang ada di lemari untuk setiap ukuran yang dihitung. Selisihnya dicatat sebagai pergerakan opname; ukuran yang dikosongkan tidak diubah.'}</p>
 			</div>
+		{:else if sizes.some((row) => row.balance === '0')}
+			<label class="toggle"><input type="checkbox" bind:checked={hideEmpty} /> Sembunyikan ukuran yang kosong</label>
 		{/if}
 		<div class="table-wrap">
 			<table class="catalog-table" class:editing={mode}>
@@ -104,10 +115,9 @@
 					{:else}<th scope="col" class="num">Harga jual</th><th scope="col" class="num">Nilai stok</th><th scope="col"><span class="sr-only">Tindakan</span></th>{/if}
 				</tr></thead>
 				<tbody>
-					{#each sizes as row (row.key)}{@render line(row)}{/each}
-					<tr class="total"><th scope="row">Total logam mulia</th><td class="num" data-label="Saldo">{qty(totals.pieces)} keping · {qty(totals.grams)} gram</td>
-						{#if mode}<td class="input-col"></td><td></td>{:else}<td class="spacer"></td><td class="num" data-label="Nilai stok"><span class="value">Rp {qty(totals.value)}{#if totals.unpriced}<span class="sub">tanpa ukuran yang belum ada harganya</span>{/if}</span></td><td class="spacer"></td>{/if}</tr>
-					{#if pure}{@render line(pure)}{/if}
+					{#each shownSizes as row (row.key)}{@render line(row)}{/each}
+					<tr class="total"><th scope="row">Total logam mulia{#if shownSizes.length < sizes.length}<span class="sub">termasuk {sizes.length - shownSizes.length} ukuran kosong yang disembunyikan</span>{/if}</th><td class="num" data-label="Saldo">{qty(totals.pieces)} keping · {qty(totals.grams)} gram</td>
+						{#if mode}<td class="input-col"></td><td></td>{:else}<td class="spacer"></td><td class="num" data-label="Nilai stok"><span class="value">Rp {qty(totals.value)}<span class="sub">{publishedAt ? `harga jual ${wib(publishedAt)}` : 'belum ada harga terbit'}{totals.unpriced ? '; tanpa ukuran yang belum ada harganya' : ''}</span></span></td><td class="spacer"></td>{/if}</tr>
 				</tbody>
 			</table>
 		</div>
@@ -129,21 +139,34 @@
 				</section>
 			{/if}
 		{/if}
+		{#if batches.length && !mode}
+			<section class="recent" aria-labelledby="recent-batches">
+				<h3 id="recent-batches">Catatan terakhir</h3>
+				<ul>{#each batches as batch (batch.id)}<li>
+					<span class="when">{wib(batch.created_at)}</span>
+					<span class="kind">{modeNames[batch.mode]}{batch.pure_only ? ' · emas murni' : ''}</span>
+					<span class="what">{batch.reason}</span>
+					<span class="rows">{batch.mode === 'count' ? `${batch.line_count} dihitung, ${batch.changed} disesuaikan` : `${batch.changed} baris`} · {batch.actor_name}</span>
+				</li>{/each}</ul>
+			</section>
+		{/if}
 	{/if}
 </div>
 
+<PureGold row={pure} price={purePrice} {publishedAt} {locked} {chosenId} {onChoose} onSaved={async () => { await reload(); onSaved(); }} onStale={reload} />
+
 {#snippet line(row: Row)}
 	{@const entry = lines.find((candidate) => candidate.row.key === row.key)}
-	<tr class:pure={row.kind === 'pure'} class:chosen={chosenId !== null && row.item_id === chosenId}>
-		<th scope="row" class="size">{label(row)}{#if row.kind === 'pure'}<span class="sub">Hasil pengolahan masuk ke sini</span>{:else if !row.in_price_list}<span class="tag">Tidak ada di Harga acuan</span>{/if}</th>
+	<tr class:chosen={chosenId !== null && row.item_id === chosenId}>
+		<th scope="row" class="size">{label(row)}{#if !row.in_price_list}<span class="tag">Tidak ada di Harga acuan</span>{/if}</th>
 		<td class="num" data-label="Saldo">{qty(row.balance)} {row.unit}</td>
 		{#if mode}
-			<td class="input-col"><label class="cell"><span class="sr-only">{mode === 'in' ? 'Jumlah masuk' : 'Jumlah fisik'} {label(row)} ({row.unit})</span><input inputmode={row.kind === 'lm' ? 'numeric' : 'decimal'} maxlength="12" bind:value={inputs[row.key]} disabled={reviewing || saving} aria-invalid={entry?.problem ? 'true' : undefined} /><span class="unit" aria-hidden="true">{row.unit}</span></label></td>
+			<td class="input-col"><label class="cell"><span class="sr-only">{mode === 'in' ? 'Jumlah masuk' : 'Jumlah fisik'} {label(row)} ({row.unit})</span><input inputmode="numeric" maxlength="12" bind:value={inputs[row.key]} disabled={reviewing || saving} aria-invalid={entry?.problem ? 'true' : undefined} /><span class="unit" aria-hidden="true">{row.unit}</span></label></td>
 			<td class="num after" data-label="Sesudah">{#if entry && !entry.problem}<span>{qty(entry.after)} <span class="delta" class:down={entry.change.startsWith('-')} class:same={entry.change === '0'}>{entry.change === '0' ? 'cocok' : signed(entry.change)}</span></span>{:else}—{/if}</td>
 		{:else}
 			<td class="num" data-label="Harga jual">{row.price ? `Rp ${qty(row.price)}` : '—'}</td>
 			<td class="num" data-label="Nilai stok">{row.price ? `Rp ${qty((BigInt(row.balance) * BigInt(row.price)).toString())}` : '—'}</td>
-			<td class="act">{#if row.item_id}<button type="button" class="secondary small" disabled={locked} aria-label={`Riwayat ${row.name}`} onclick={() => onChoose({ id: row.item_id!, name: row.name, unit: row.unit, balance: row.balance })}>Riwayat</button>{/if}</td>
+			<td class="act">{#if row.item_id}<button type="button" class="secondary small" disabled={locked} aria-label={`Riwayat ${row.name}`} onclick={() => onChoose({ id: row.item_id!, name: `LM ${label(row)}`, unit: row.unit, balance: row.balance, catalog_key: row.key })}>Riwayat</button>{/if}</td>
 		{/if}
 	</tr>
 {/snippet}
@@ -167,7 +190,14 @@
 	.value { display: inline-grid; justify-items: end; }
 	.tag { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 99px; background: #f6ecd0; color: #6a4b05; font-size: .72rem; font-weight: 700; }
 	tr.total th, tr.total td { background: #f6efe0; color: #182332; font-weight: 700; }
-	tr.pure th, tr.pure td { border-top: 2px solid #e9e1d2; }
+	.toggle { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 10px; color: #3f4b5a; font-size: .9rem; font-weight: 600; cursor: pointer; }
+	.toggle input { width: 18px; height: 18px; accent-color: #9b7110; }
+	.recent { margin-top: 20px; padding-top: 16px; border-top: 1px solid #eeeae2; }
+	.recent h3 { margin: 0 0 8px; color: #182332; font-size: 1rem; }
+	.recent ul { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+	.recent li { display: grid; grid-template-columns: 10.5rem 8.5rem minmax(0, 1fr) auto; align-items: baseline; gap: 4px 14px; padding: 8px 0; border-bottom: 1px dashed #e9e1d2; font-size: .9rem; }
+	.recent .when { color: #526070; font-variant-numeric: tabular-nums; } .recent .kind { color: #182332; font-weight: 700; }
+	.recent .what { color: #3f4b5a; overflow-wrap: anywhere; } .recent .rows { color: #526070; text-align: right; }
 	tr.chosen th, tr.chosen td { background: #fdf6e3; }
 	.act { width: 1%; text-align: right; }
 	.input-col { width: 11rem; }
@@ -204,5 +234,6 @@
 		.catalog-table td.spacer, .catalog-table tr.total td.input-col, .catalog-table tr.total td:empty { display: none; }
 		.catalog-table td.input-col { grid-column: 1 / -1; width: auto; }
 		.review-lines li { grid-template-columns: 1fr auto; } .review-lines .num { grid-column: 1 / -1; grid-row: 2; }
+		.recent li { grid-template-columns: 1fr auto; } .recent .what { grid-column: 1 / -1; } .recent .rows { grid-column: 1 / -1; text-align: left; }
 	}
 </style>

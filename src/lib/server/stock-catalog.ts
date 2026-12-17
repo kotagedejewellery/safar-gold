@@ -14,11 +14,18 @@ export const catalogItem = (key: string) => (key === pureKey ? { name: 'Emas mur
 
 export type CatalogRow = { key: string; kind: 'lm' | 'pure'; weight: string | null; name: string; unit: string; item_id: string | null; balance: string; version: string; price: string | null; in_price_list: boolean };
 
-/** Sell prices (per keping) of the latest publication, by weight; empty before the first daily-sheet publication. */
+/**
+ * Prices of the latest publication: logam mulia sell per keping by weight, logam mulia buyback per gram by row id, and
+ * the fine-gold (K24 99,99%) buyback per gram. Empty before the first daily-sheet publication.
+ */
 export async function sellPrices(pool: Pool | PoolClient) {
 	const row = (await pool.query('SELECT published_at::text AS published_at, price_table FROM reference_price_publications ORDER BY published_at DESC, id DESC LIMIT 1')).rows[0];
-	const sell: { weight: string; amount: string }[] = Array.isArray(row?.price_table?.sell) ? row.price_table.sell : [];
-	return { published_at: (row?.published_at ?? null) as string | null, byWeight: new Map(sell.map((entry) => [entry.weight, entry.amount])) };
+	const list = <T>(value: unknown): T[] => (Array.isArray(value) ? value : []);
+	const sell = list<{ weight: string; amount: string }>(row?.price_table?.sell);
+	const buyback = list<{ id: string; perGram: string }>(row?.price_table?.buyback);
+	const pure = list<{ key: string; amount: string }>(row?.price_table?.jewelry).find((entry) => entry.key === 'jewelry:pure');
+	return { published_at: (row?.published_at ?? null) as string | null, byWeight: new Map(sell.map((entry) => [entry.weight, entry.amount])),
+		buybackById: new Map(buyback.map((entry) => [entry.id, entry.perGram])), purePerGram: (pure?.amount ?? null) as string | null };
 }
 
 /**
@@ -37,7 +44,26 @@ export async function stockCatalog(pool: Pool) {
 		return { key, kind: weight === null ? 'pure' : 'lm', weight, name: item?.name ?? fallback.name, unit: item?.unit ?? fallback.unit, item_id: item?.id ?? null, balance: item?.balance ?? '0', version: item?.version ?? '0',
 			price: weight === null ? null : prices.byWeight.get(weight) ?? null, in_price_list: weight === null || weights.includes(weight) };
 	};
-	return { rows: [...sizes.map((weight) => row(lmKey(weight), weight)), row(pureKey, null)], published_at: prices.published_at };
+	return { rows: [...sizes.map((weight) => row(lmKey(weight), weight)), row(pureKey, null)], published_at: prices.published_at, pure_price: prices.purePerGram };
+}
+
+/**
+ * The logam mulia buyback rows of the formula in force (RM 1-2 gr, …, Retro, Lainnya), in its order, with the latest
+ * published price per gram (null when the latest publication has no price for the row). The CS picks one for an item
+ * a customer sells in the logam mulia lane; Barang masuk groups by them.
+ */
+export async function buybackCategories(pool: Pool) {
+	const rows: { id: string; label: string }[] = (await currentReferenceFormula(pool)).parameters.buybackRows;
+	const prices = await sellPrices(pool);
+	return rows.map((row) => ({ key: row.id, label: row.label.trim(), per_gram: prices.buybackById.get(row.id) ?? null }));
+}
+
+/** The latest stock-ins, counts and fine-gold removals, newest first: what was saved, by whom, and how many rows moved. */
+export async function recentStockBatches(pool: Pool, limit = 5) {
+	return (await pool.query(`SELECT b.id, b.mode, b.reason, b.created_at::text AS created_at, u.name AS actor_name, jsonb_array_length(b.lines) AS line_count,
+		(SELECT count(*)::int FROM stock_movements m WHERE m.batch_id = b.id) AS changed,
+		(SELECT bool_and(l->>'key' = 'pure') FROM jsonb_array_elements(b.lines) l) AS pure_only
+		FROM stock_batches b JOIN "user" u ON u.id = b.actor_id ORDER BY b.created_at DESC, b.id DESC LIMIT $1`, [limit])).rows;
 }
 
 /** Makes the stock items of these catalog keys when they do not exist yet (by the given admin), inside the caller's transaction. */
@@ -53,18 +79,19 @@ export type BatchLine = { key: string; quantity: string; expectedVersion: string
 export type BatchInput = { id: string; mode: string; reason: string; lines: BatchLine[] };
 
 /**
- * Saves a stock-in ("in": each quantity is added) or a physical count ("count": each quantity is what is on hand, and
- * the difference is moved) over several catalog rows at once, as one batch with one movement per changed row. Each
+ * Saves a stock-in ("in": each quantity is added), a physical count ("count": each quantity is what is on hand, and
+ * the difference is moved) or a fine-gold removal ("out": fine gold only, never more than is held) over catalog rows, as one batch with one movement per changed row. Each
  * row must still be at the version the admin reviewed, else nothing is saved ("Stock changed"). A retry of the same
  * batch returns it; a different batch under the same id is refused.
  */
 export async function saveStockBatch(pool: Pool, actor: string, input: BatchInput) {
 	const mode = input?.mode, reason = typeof input?.reason === 'string' ? input.reason.trim() : '';
-	if (!uuid.test(input?.id ?? '') || (mode !== 'in' && mode !== 'count') || reason.length < 3 || reason.length > 500 || !Array.isArray(input.lines) || input.lines.length < 1 || input.lines.length > 100) throw new Error('Invalid batch');
+	if (!uuid.test(input?.id ?? '') || (mode !== 'in' && mode !== 'count' && mode !== 'out') || reason.length < 3 || reason.length > 500 || !Array.isArray(input.lines) || input.lines.length < 1 || input.lines.length > 100) throw new Error('Invalid batch');
 	const lines = input.lines.map((line) => {
 		if (!line || typeof line.key !== 'string' || !catalogKey.test(line.key) || typeof line.quantity !== 'string' || typeof line.expectedVersion !== 'string' || !/^\d{1,18}$/.test(line.expectedVersion)) throw new Error('Invalid batch');
 		const quantity = line.quantity.trim().replace(',', '.');
-		if (!(line.key === pureKey ? gramCount : wholeCount).test(quantity) || (mode === 'in' && !/[1-9]/.test(quantity))) throw new Error('Invalid batch');
+		// Only fine gold leaves through a batch; logam mulia leaves through sales.
+		if (!(line.key === pureKey ? gramCount : wholeCount).test(quantity) || (mode !== 'count' && !/[1-9]/.test(quantity)) || (mode === 'out' && line.key !== pureKey)) throw new Error('Invalid batch');
 		return { key: line.key, quantity, expectedVersion: line.expectedVersion };
 	});
 	if (new Set(lines.map((line) => line.key)).size !== lines.length) throw new Error('Invalid batch');
@@ -88,10 +115,13 @@ export async function saveStockBatch(pool: Pool, actor: string, input: BatchInpu
 		const items = (await client.query('SELECT id, catalog_key, version::text AS version FROM stock_items WHERE catalog_key = ANY($1::text[]) ORDER BY id FOR UPDATE', [lines.map((line) => line.key)])).rows as { id: string; catalog_key: string; version: string }[];
 		const byKey = new Map(items.map((item) => [item.catalog_key, item]));
 		if (lines.some((line) => byKey.get(line.key)?.version !== line.expectedVersion)) throw new Error('Stock changed');
+		// What leaves cannot exceed what is held (the version check above means it is the balance the admin reviewed).
+		if (mode === 'out' && (await client.query('SELECT bool_or(s.balance < t.q) AS short FROM stock_items s JOIN unnest($1::uuid[], $2::numeric[]) AS t(id, q) ON t.id = s.id',
+			[lines.map((line) => byKey.get(line.key)!.id), lines.map((line) => line.quantity)])).rows[0].short) throw new Error('Stock insufficient');
 		await client.query('INSERT INTO stock_batches (id, mode, reason, lines, actor_id) VALUES ($1, $2, $3, $4::jsonb, $5)', [input.id, mode, reason, JSON.stringify(lines), actor]);
 		let changed = 0;
 		for (const line of lines) {
-			const target = mode === 'in' ? 's.balance + $2::numeric' : '$2::numeric';
+			const target = mode === 'in' ? 's.balance + $2::numeric' : mode === 'out' ? 's.balance - $2::numeric' : '$2::numeric';
 			const updated = (await client.query(`WITH before AS (SELECT balance AS old FROM stock_items WHERE id = $1)
 				UPDATE stock_items s SET balance = ${target}, version = s.version + 1 FROM before WHERE s.id = $1 AND ${target} <> before.old
 				RETURNING s.balance::text AS balance, s.version::text AS version, (s.balance - before.old)::text AS change`, [byKey.get(line.key)!.id, line.quantity])).rows[0];

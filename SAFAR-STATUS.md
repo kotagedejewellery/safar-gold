@@ -292,3 +292,25 @@ Hasil pemeriksaan:
   - pilihan Emas murni di form hasil;
   - tanpa luapan.
 - Form CS saat pelanggan membeli belum diperiksa di browser; hanya svelte-check, build dan tes server.
+
+Stok disempurnakan: emas murni terpisah, laci riwayat, Barang masuk mengikuti Harga acuan (17 Desember 2026), atas keputusan pemilik ("Pakai rekomendasi anda semua, kerjakan sekaligus"):
+- Emas murni punya panel sendiri, terpisah dari logam mulia: Saldo (gram), Nilai acuan (saldo × harga K24 99,99% terbitan terakhir), "Catat keluar", "Timbang ulang" dan "Riwayat". Tujuan keluar disarankan: "Dijual ke pabrik", "Ditukar logam mulia ke supplier", "Dipakai produksi" (boleh diketik lain). Keluar melebihi saldo ditolak, juga di server ("Stock insufficient"). Keluar hanya untuk emas murni.
+- Logam mulia dan emas murni tidak lagi bisa ditambah/kurangi bebas; perubahan lewat Stok masuk, Opname, Catat keluar, Timbang ulang, penjualan, hasil pengolahan, dan kesalahan dibetulkan dengan Koreksi. Tambah/kurangi tetap untuk Barang lain.
+- Riwayat dibuka sebagai laci samping (lembar bawah di ponsel) dengan saringan jenis (Stok masuk, Opname, Keluar, Penjualan, Pengolahan, Koreksi, Tambah/kurangi) dan tabel Waktu | Jenis | Perubahan | Saldo | Keterangan | Koreksi.
+- Tabel logam mulia: pilihan "Sembunyikan ukuran yang kosong", tanggal harga jual di baris total, dan daftar "Catatan terakhir" (lima kelompok terakhir). Barang lain: tombol "Tambah barang" membuka form. Tab Stok menampilkan jumlah barang di toko dan serah terima yang masih dalam pengolahan.
+- Barang masuk: kelompok kadar kini mengikuti rentang kadar di Harga acuan (K24 99,99%, K24 sampai K6, Di bawah K6). Saringan "Jalur" menjadi "Layanan", ditambah saringan "Kategori LM" dan tabel "Logam mulia per kategori" dengan harga buyback acuan per gram.
+- Bug ditemukan dan diperbaiki: kadar dibulatkan ke karat terdekat, sehingga 74% tampil sebagai K18 padahal rentang K18 di Harga acuan mulai 75,00%. Kini 74% tampil K17 dan 99,99% tampil "K24 99,99%". Label yang sama dipakai di PDF serah terima.
+- Kategori buyback logam mulia: CS memilih kategori sesuai Harga acuan saat mencatat barang LM yang dibeli toko (wajib bila kategori tersedia, dengan harga acuan per gram sebagai rujukan). Barang lama tanpa kategori ditandai "Belum ada kategori" dan dapat dilengkapi admin lewat "Lengkapi"/"Ubah data" di Barang masuk (wajib untuk LM).
+- Migrasi baru `073_stock_out_and_buyback_category.sql` (tambahan saja): mode `out` di `stock_batches`, kolom `buyback_key`/`buyback_label` di `service_items` dan `stock_intake_fixes`. Data lama tidak diubah.
+  - Atas persetujuan pemilik, migrasi ini sudah dijalankan di database lokal `safar_system_local` pada 17 Desember 2026. Jumlah barang pelayanan (79), koreksi Barang masuk (0), kelompok stok (0) dan pergerakan stok (9) tidak berubah.
+  - Produksi wajib dimigrasi sebelum versi ini dipakai, karena daftar barang pelayanan, Barang masuk dan Stok membaca kolom barunya.
+
+Hasil pemeriksaan:
+- `npm run test:db`: 59 berkas / 210 tes lulus (migrasi 073 berjalan di container sementara). Tes baru dan perubahan:
+  - `processing.test.ts`: batas kadar Harga acuan (74 → K17, 75 → K18, 99,99 → K24 99,99%, 24,999 → Di bawah K6).
+  - `stock-catalog.test.ts`: emas murni keluar dan timbang ulang, penolakan saldo kurang, keluar ditolak untuk LM dan nol, saringan riwayat, catatan terakhir, jumlah tab, tambah/kurangi manual ditolak untuk barang katalog, akses `buybackCategories` CS dan admin.
+  - `processing-handovers.test.ts`: kategori dari CS dan dari koreksi Barang masuk, koreksi tanpa kategori mempertahankan kategori terakhir.
+  - `buy-from-stock.test.ts`: kategori pada pelayanan LM; ditolak untuk pelanggan membeli dan kunci yang tidak ada.
+- `svelte-check`: 0 error, 0 peringatan. Build berhasil. Impeccable detect bersih.
+- Pemeriksaan Chrome DevTools sebagai admin di 1440 dan 390. Permintaan GraphQL dijawab data tiruan dan mutasi diblokir, sehingga tidak ada yang tersimpan. Yang diperiksa: jumlah tab; panel logam mulia, sembunyikan ukuran kosong, catatan terakhir; emas murni keluar (validasi, tinjau, simpan); laci riwayat (fokus, saringan, Koreksi, Esc, lembar bawah di ponsel); form Barang lain; Barang masuk (kelompok kadar, tabel kategori, saringan, pilihan kategori di form); tanpa luapan.
+- Pilihan kategori di form CS belum diperiksa di browser; hanya svelte-check, build dan tes server.

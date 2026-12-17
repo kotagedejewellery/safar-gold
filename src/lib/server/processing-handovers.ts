@@ -1,5 +1,5 @@
 import type { Pool, PoolClient } from 'pg';
-import { ensureCatalogItems, pureKey } from './stock-catalog';
+import { buybackCategories, ensureCatalogItems, pureKey } from './stock-catalog';
 import { estimateGrams, readDecimal, sumDecimals } from '../processing';
 import { inspectionBasis } from './inspection-basis';
 
@@ -27,25 +27,29 @@ export type IntakeItem = {
 	item_id: string; source_label: string; lane: 'lm' | 'perhiasan'; ticket_id: string; completed_at: string; cs_name: string;
 	description: string; amount_rupiah: string; weight_grams: string | null; purity_percent: string | null; estimate_grams: string | null;
 	recorded_weight: string | null; recorded_purity: string | null; fix: { reason: string; actor_name: string; created_at: string } | null;
+	buyback_key: string | null; buyback_label: string | null;
 };
 
 // The items of the paid version of each completed session where Safar paid the customer, with their latest fix.
 // A session has at most one confirmed request; DISTINCT keeps one row per item regardless.
 const paidItemsSql = `SELECT DISTINCT ON (vi.item_id) vi.item_id, vi.description, vi.inspections, vi.amount_rupiah::text AS amount_rupiah,
 	t.id AS ticket_id, t.lane, t.number, t.service_date::text AS service_date, s.completed_at::text AS completed_at, u.name AS cs_name,
-	f.weight_grams::text AS fix_weight, f.purity_percent::text AS fix_purity, f.reason AS fix_reason, f.created_at::text AS fix_at, fa.name AS fix_actor
+	f.weight_grams::text AS fix_weight, f.purity_percent::text AS fix_purity, f.reason AS fix_reason, f.created_at::text AS fix_at, fa.name AS fix_actor,
+	COALESCE(fc.buyback_key, si.buyback_key) AS buyback_key, CASE WHEN fc.buyback_key IS NOT NULL THEN fc.buyback_label ELSE si.buyback_label END AS buyback_label
 	FROM payment_requests r
 	JOIN service_sessions s ON s.ticket_id = r.ticket_id AND s.completed_at IS NOT NULL
 	JOIN queue_tickets t ON t.id = r.ticket_id JOIN "user" u ON u.id = s.owner_id
-	JOIN transaction_version_items vi ON vi.version_id = r.version_id
+	JOIN transaction_version_items vi ON vi.version_id = r.version_id JOIN service_items si ON si.id = vi.item_id
 	LEFT JOIN LATERAL (SELECT x.* FROM stock_intake_fixes x WHERE x.item_id = vi.item_id ORDER BY x.created_at DESC, x.id DESC LIMIT 1) f ON true
 	LEFT JOIN "user" fa ON fa.id = f.actor_id
+	-- The buyback row: the latest fix that set one, otherwise the CS's choice.
+	LEFT JOIN LATERAL (SELECT x.buyback_key, x.buyback_label FROM stock_intake_fixes x WHERE x.item_id = vi.item_id AND x.buyback_key IS NOT NULL ORDER BY x.created_at DESC, x.id DESC LIMIT 1) fc ON true
 	WHERE r.direction = 'pay' AND (SELECT e.action FROM payment_events e WHERE e.request_id = r.id ORDER BY e.sequence DESC LIMIT 1) = 'confirmed'`;
 // An item belongs to a handover that was not cancelled.
 const handedOverSql = (item: string) => `EXISTS (SELECT 1 FROM processing_handover_items hi WHERE hi.item_id = ${item}
 	AND NOT EXISTS (SELECT 1 FROM processing_handover_cancellations c WHERE c.handover_id = hi.handover_id))`;
 
-type PaidRow = { item_id: string; description: string; inspections: { phase: string; kind: string; status: string; weight_grams: string | null; purity_percent: string | null }[]; amount_rupiah: string; ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; completed_at: string; cs_name: string; fix_weight: string | null; fix_purity: string | null; fix_reason: string | null; fix_at: string | null; fix_actor: string | null };
+type PaidRow = { item_id: string; description: string; inspections: { phase: string; kind: string; status: string; weight_grams: string | null; purity_percent: string | null }[]; amount_rupiah: string; ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; completed_at: string; cs_name: string; fix_weight: string | null; fix_purity: string | null; fix_reason: string | null; fix_at: string | null; fix_actor: string | null; buyback_key: string | null; buyback_label: string | null };
 function intakeItem(row: PaidRow): IntakeItem {
 	const recorded = inspectionBasis(row.inspections ?? []);
 	const weight = row.fix_weight ?? recorded.weight, purity = row.fix_purity ?? recorded.purity;
@@ -54,7 +58,8 @@ function intakeItem(row: PaidRow): IntakeItem {
 		completed_at: row.completed_at, cs_name: row.cs_name, description: row.description, amount_rupiah: row.amount_rupiah,
 		weight_grams: weight, purity_percent: purity, estimate_grams: weight && purity ? estimateGrams(weight, purity) : null,
 		recorded_weight: recorded.weight, recorded_purity: recorded.purity,
-		fix: row.fix_reason ? { reason: row.fix_reason, actor_name: row.fix_actor ?? '', created_at: row.fix_at ?? '' } : null
+		fix: row.fix_reason ? { reason: row.fix_reason, actor_name: row.fix_actor ?? '', created_at: row.fix_at ?? '' } : null,
+		buyback_key: row.buyback_key, buyback_label: row.buyback_label
 	};
 }
 async function inStore(client: Pool | PoolClient, itemIds: string[] | null) {
@@ -70,6 +75,15 @@ export async function stockIntake(pool: Pool) {
 	return { items: items.slice(0, 2000), truncated: items.length > 2000 };
 }
 
+/** The figures beside the Stok tabs: items in the store (Barang masuk) and handovers still at processing (Serah terima). */
+export async function stockTabCounts(pool: Pool) {
+	const intake = (await pool.query(`SELECT count(*)::int AS n FROM (${paidItemsSql} ORDER BY vi.item_id) paid WHERE NOT ${handedOverSql('paid.item_id')}`)).rows[0].n as number;
+	const processing = (await pool.query(`SELECT count(*)::int AS n FROM processing_handovers h
+		WHERE NOT EXISTS (SELECT 1 FROM processing_handover_results r WHERE r.handover_id = h.id)
+		AND NOT EXISTS (SELECT 1 FROM processing_handover_cancellations c WHERE c.handover_id = h.id)`)).rows[0].n as number;
+	return { intake, processing };
+}
+
 async function locked<T>(pool: Pool, work: (client: PoolClient) => Promise<T>) {
 	const client = await pool.connect();
 	try {
@@ -83,16 +97,22 @@ async function locked<T>(pool: Pool, work: (client: PoolClient) => Promise<T>) {
 }
 
 /** An admin completes or corrects an item's weight and purity while it is in the store. A replay returns the same fix. */
-export async function fixStockIntake(pool: Pool, actor: string, input: { id: string; itemId: string; weight: string; purity: string; reason: string }) {
+export async function fixStockIntake(pool: Pool, actor: string, input: { id: string; itemId: string; weight: string; purity: string; reason: string; buybackKey?: string | null }) {
 	const weight = typeof input?.weight === 'string' ? readDecimal(input.weight, 4) : null, purity = typeof input?.purity === 'string' ? readDecimal(input.purity, 3) : null;
-	if (!uuid.test(input?.id ?? '') || !uuid.test(input?.itemId ?? '') || !weight || !purity || Number(weight) <= 0 || Number(weight) >= 100000 || Number(purity) <= 0 || Number(purity) > 100 || !text(input.reason, 500, 3)) throw new Error('Invalid fix');
+	const buybackKey = input?.buybackKey ?? null;
+	if (!uuid.test(input?.id ?? '') || !uuid.test(input?.itemId ?? '') || !weight || !purity || Number(weight) <= 0 || Number(weight) >= 100000 || Number(purity) <= 0 || Number(purity) > 100 || !text(input.reason, 500, 3)
+		|| (buybackKey !== null && (typeof buybackKey !== 'string' || !/^[a-z0-9-]{1,30}$/.test(buybackKey)))) throw new Error('Invalid fix');
 	return locked(pool, async (client) => {
-		const saved = (await client.query('SELECT item_id, actor_id, weight_grams = $2::numeric AND purity_percent = $3::numeric AND reason = $4 AS same FROM stock_intake_fixes WHERE id = $1', [input.id, weight, purity, input.reason.trim()])).rows[0];
+		const saved = (await client.query('SELECT item_id, actor_id, weight_grams = $2::numeric AND purity_percent = $3::numeric AND reason = $4 AND buyback_key IS NOT DISTINCT FROM $5 AS same FROM stock_intake_fixes WHERE id = $1', [input.id, weight, purity, input.reason.trim(), buybackKey])).rows[0];
 		if (saved) {
 			if (saved.item_id !== input.itemId.toLowerCase() || saved.actor_id !== actor || !saved.same) throw new Error('Fix unavailable');
 		} else {
-			if (!(await inStore(client, [input.itemId])).length) throw new Error('Item unavailable');
-			await client.query('INSERT INTO stock_intake_fixes (id, item_id, weight_grams, purity_percent, reason, actor_id) VALUES ($1, $2, $3::numeric, $4::numeric, $5, $6)', [input.id, input.itemId, weight, purity, input.reason.trim(), actor]);
+			const [item] = await inStore(client, [input.itemId]);
+			if (!item) throw new Error('Item unavailable');
+			// The buyback row (logam mulia only) must be one of Harga acuan's; its label is kept as it reads now.
+			const label = buybackKey === null ? null : (await buybackCategories(client as unknown as Pool)).find((row) => row.key === buybackKey)?.label ?? null;
+			if (buybackKey !== null && (item.lane !== 'lm' || !label)) throw new Error('Invalid fix');
+			await client.query('INSERT INTO stock_intake_fixes (id, item_id, weight_grams, purity_percent, reason, actor_id, buyback_key, buyback_label) VALUES ($1, $2, $3::numeric, $4::numeric, $5, $6, $7, $8)', [input.id, input.itemId, weight, purity, input.reason.trim(), actor, buybackKey, label]);
 		}
 		return (await inStore(client, [input.itemId]))[0] ?? null;
 	});

@@ -4,16 +4,18 @@
 	import { goto } from '$app/navigation';
 	import StockTabs from '../StockTabs.svelte';
 	import { graphql, grams, grams2, purity, rupiah, wib, RequestError } from '../processing-client';
-	import { estimateGrams, karatLabel, readDecimal, sumDecimals } from '../../../../lib/processing';
+	import { estimateGrams, karatGroup, karatGroups, readDecimal, sumDecimals } from '../../../../lib/processing';
 
-	type Item = { item_id: string; source_label: string; lane: 'lm' | 'perhiasan'; completed_at: string; cs_name: string; description: string; amount_rupiah: string; weight_grams: string | null; purity_percent: string | null; estimate_grams: string | null; recorded_weight: string | null; recorded_purity: string | null; fix: { reason: string; actor_name: string; created_at: string } | null };
+	type Item = { item_id: string; source_label: string; lane: 'lm' | 'perhiasan'; completed_at: string; cs_name: string; description: string; amount_rupiah: string; weight_grams: string | null; purity_percent: string | null; estimate_grams: string | null; recorded_weight: string | null; recorded_purity: string | null; fix: { reason: string; actor_name: string; created_at: string } | null; buyback_key: string | null; buyback_label: string | null };
+	type Category = { key: string; label: string; per_gram: string | null };
 	let { data } = $props();
 
 	// Barang masuk: what Safar bought from customers and still holds. Items are chosen here for a handover
 	// (Serah terima pengolahan): fill in its details, review, then publish; the handover opens on its own page.
-	const itemFields = 'item_id source_label lane completed_at cs_name description amount_rupiah weight_grams purity_percent estimate_grams recorded_weight recorded_purity fix { reason actor_name created_at }';
+	const itemFields = 'item_id source_label lane completed_at cs_name description amount_rupiah weight_grams purity_percent estimate_grams recorded_weight recorded_purity fix { reason actor_name created_at } buyback_key buyback_label';
 	let items = $state<Item[]>([]), truncated = $state(false), loading = $state(true), loadError = $state('');
-	let lane = $state(''), karat = $state(''), search = $state(''), onlyIncomplete = $state(false);
+	let lane = $state(''), karat = $state(''), category = $state(''), search = $state(''), onlyIncomplete = $state(false);
+	let categories = $state<Category[]>([]), allKarats = $state(false), fixCategory = $state('');
 	let chosen = $state<string[]>([]);
 	let fixing = $state<Item | null>(null), fixWeight = $state(''), fixPurity = $state(''), fixReason = $state(''), fixId: string | null = null, fixError = $state(''), fixBusy = $state(false);
 	let notice = $state(''), noticeOk = $state(false);
@@ -23,23 +25,35 @@
 	let formHeading = $state<HTMLElement | null>(null), reviewHeading = $state<HTMLElement | null>(null);
 
 	const complete = (item: Item) => Boolean(item.weight_grams && item.purity_percent);
-	const karatOf = (item: Item) => (item.purity_percent ? karatLabel(item.purity_percent) : '');
-	const karats = $derived([...new Set(items.map(karatOf).filter(Boolean))].sort((a, b) => Number(b.slice(1)) - Number(a.slice(1))));
-	const shown = $derived(items.filter((item) => (!lane || item.lane === lane) && (!karat || karatOf(item) === karat) && (!onlyIncomplete || !complete(item))
+	// Kadar groups as in Harga acuan (K24 99,99%, K24 … K6), from the XRF purity; '' while an item has no purity yet.
+	const karatOf = (item: Item) => (item.purity_percent ? karatGroup(item.purity_percent).key : '');
+	const karatName = (key: string) => karatGroups.find((group) => group.key === key)?.label ?? 'Belum ada kadar';
+	// Logam mulia items carry the buyback row of Harga acuan they were bought under; 'none' when not chosen yet.
+	const categoryOf = (item: Item) => (item.lane === 'lm' ? item.buyback_key ?? 'none' : '');
+	const hasLm = $derived(items.some((item) => item.lane === 'lm'));
+	const shown = $derived(items.filter((item) => (!lane || item.lane === lane) && (!karat || karatOf(item) === karat) && (!category || categoryOf(item) === category) && (!onlyIncomplete || !complete(item))
 		&& (!search.trim() || `${item.description} ${item.source_label}`.toLowerCase().includes(search.trim().toLowerCase()))));
 	const picked = $derived(items.filter((item) => chosen.includes(item.item_id)));
 	const totals = (list: Item[]) => ({ weight: sumDecimals(list.flatMap((item) => (item.weight_grams ? [item.weight_grams] : []))), estimate: sumDecimals(list.flatMap((item) => (item.estimate_grams ? [item.estimate_grams] : []))), amount: list.reduce((sum, item) => sum + BigInt(item.amount_rupiah), 0n).toString() });
 	const all = $derived(totals(items)), pickedTotals = $derived(totals(picked));
 	const incomplete = $derived(items.filter((item) => !complete(item)).length);
-	// Per karat: what the store holds of each, heaviest purity first; items without a purity yet last.
-	const byKarat = $derived.by(() => {
-		const groups = new Map<string, Item[]>();
-		for (const item of items) groups.set(karatOf(item) || '—', [...(groups.get(karatOf(item) || '—') ?? []), item]);
-		return [...groups.entries()].sort(([a], [b]) => (a === '—' ? 1 : b === '—' ? -1 : Number(b.slice(1)) - Number(a.slice(1)))).map(([label, list]) => ({ label, count: list.length, ...totals(list) }));
+	// Per kadar in Harga acuan's order (highest first), only the groups that hold something unless all are asked for;
+	// items without a purity yet last.
+	const byKarat = $derived([...karatGroups.map((group) => group.key), '']
+		.map((key) => { const list = items.filter((item) => karatOf(item) === key); return { key, label: key ? karatName(key) : 'Belum ada kadar', count: list.length, ...totals(list) }; })
+		.filter((group) => group.count > 0 || (allKarats && group.key !== '' && group.key !== 'below')));
+	// Per buyback row for logam mulia, in Harga acuan's order, then rows no longer listed, then items without one.
+	const byCategory = $derived.by(() => {
+		const lm = items.filter((item) => item.lane === 'lm');
+		const keys = [...new Set([...categories.map((row) => row.key), ...lm.flatMap((item) => (item.buyback_key ? [item.buyback_key] : [])), 'none'])];
+		return keys.map((key) => {
+			const list = lm.filter((item) => categoryOf(item) === key), listed = categories.find((row) => row.key === key);
+			return { key, label: key === 'none' ? 'Belum ada kategori' : listed?.label ?? list[0]?.buyback_label ?? key, per_gram: listed?.per_gram ?? null, count: list.length, ...totals(list) };
+		}).filter((group) => group.count > 0);
 	});
 	const shownChoosable = $derived(shown.filter(complete));
 	const allShownChosen = $derived(shownChoosable.length > 0 && shownChoosable.every((item) => chosen.includes(item.item_id)));
-	const unsaved = $derived(chosen.length > 0 || Boolean(fixing && (fixReason.trim() || fixWeight !== (fixing.weight_grams ?? '') || fixPurity !== (fixing.purity_percent ?? ''))));
+	const unsaved = $derived(chosen.length > 0 || Boolean(fixing && (fixReason.trim() || fixWeight !== (fixing.weight_grams ?? '') || fixPurity !== (fixing.purity_percent ?? '') || fixCategory !== (fixing.buyback_key ?? ''))));
 
 	async function load() {
 		loading = true; loadError = '';
@@ -54,18 +68,19 @@
 	function toggle(item: Item, on: boolean) { chosen = on ? [...chosen.filter((id) => id !== item.item_id), item.item_id] : chosen.filter((id) => id !== item.item_id); }
 	function toggleShown(on: boolean) { const ids = shownChoosable.map((item) => item.item_id); chosen = on ? [...new Set([...chosen, ...ids])] : chosen.filter((id) => !ids.includes(id)); }
 
-	function openFix(item: Item) { fixing = item; fixWeight = (item.weight_grams ?? '').replace('.', ','); fixPurity = (item.purity_percent ?? '').replace('.', ','); fixReason = ''; fixError = ''; fixId = null; }
+	function openFix(item: Item) { fixing = item; fixWeight = (item.weight_grams ?? '').replace('.', ','); fixPurity = (item.purity_percent ?? '').replace('.', ','); fixReason = ''; fixError = ''; fixId = null; fixCategory = categories.some((row) => row.key === item.buyback_key) ? item.buyback_key! : ''; }
 	async function saveFix() {
 		if (!fixing || fixBusy) return;
 		const weight = readDecimal(fixWeight, 4), percent = readDecimal(fixPurity, 3);
 		if (!weight || Number(weight) <= 0) { fixError = 'Isi berat dalam gram, lebih dari 0 (paling banyak 4 angka desimal).'; return; }
 		if (!percent || Number(percent) <= 0 || Number(percent) > 100) { fixError = 'Isi kadar XRF dalam persen, lebih dari 0 sampai 100 (paling banyak 3 angka desimal).'; return; }
+		if (fixing.lane === 'lm' && !fixCategory) { fixError = 'Pilih kategori buyback logam mulia sesuai Harga acuan.'; return; }
 		if (fixReason.trim().length < 3) { fixError = 'Tulis alasan, minimal 3 karakter.'; return; }
 		fixBusy = true; fixError = ''; fixId ??= crypto.randomUUID();
 		try {
-			const saved = (await graphql(`mutation($input: IntakeFixInput!) { fixStockIntake(input: $input) { ${itemFields} } }`, { input: { id: fixId, itemId: fixing.item_id, weight, purity: percent, reason: fixReason.trim() } })).fixStockIntake;
+			const saved = (await graphql(`mutation($input: IntakeFixInput!) { fixStockIntake(input: $input) { ${itemFields} } }`, { input: { id: fixId, itemId: fixing.item_id, weight, purity: percent, reason: fixReason.trim(), buybackKey: fixing.lane === 'lm' ? fixCategory : null } })).fixStockIntake;
 			items = items.map((item) => (item.item_id === saved.item_id ? saved : item));
-			notice = `Data ${saved.description} disimpan: ${grams(saved.weight_grams)} gram, kadar ${purity(saved.purity_percent)}.`; noticeOk = true;
+			notice = `Data ${saved.description} disimpan: ${grams(saved.weight_grams)} gram, kadar ${purity(saved.purity_percent)}${saved.buyback_label ? `, kategori ${saved.buyback_label}` : ''}.`; noticeOk = true;
 			fixing = null; fixId = null;
 		} catch (error) {
 			if (error instanceof RequestError && error.code === 'ITEM_UNAVAILABLE') { fixError = 'Barang ini sudah tidak di toko (mungkin baru diserahkan). Daftar dimuat ulang.'; fixId = null; await load(); }
@@ -103,6 +118,7 @@
 	}
 	onMount(() => {
 		void load();
+		graphql('query { buybackCategories { key label per_gram } }').then((result) => { categories = result.buybackCategories; }).catch(() => {});
 		// Earlier receivers are offered as suggestions.
 		graphql('query { adminProcessingHandovers { handovers { receiver_name } } }').then((result) => { receivers = [...new Set<string>(result.adminProcessingHandovers.handovers.map((handover: { receiver_name: string }) => handover.receiver_name))]; }).catch(() => {});
 	});
@@ -113,7 +129,7 @@
 	<section class="admin-workspace">
 		<StockTabs />
 		<h1>Barang masuk</h1>
-		<p>Barang yang Safar beli dari pelanggan, logam mulia dan perhiasan, masuk ke sini setelah CS menyelesaikan pelayanan yang sudah dibayar Finance. Pilih barang untuk diserahkan ke pengolahan.</p>
+		<p>Barang yang Safar beli dari pelanggan, logam mulia dan perhiasan, masuk ke sini setelah CS menyelesaikan pelayanan yang sudah dibayar Finance. Kadar dan kategori logam mulia mengikuti Harga acuan. Pilih barang untuk diserahkan ke pengolahan.</p>
 
 		{#if loadError}<p class="error" role="alert">{loadError} <button class="secondary inline" onclick={load}>Muat ulang</button></p>
 		{:else if loading && !items.length}<p aria-busy="true">Memuat barang masuk…</p>
@@ -130,11 +146,22 @@
 
 			{#if items.length}
 				<div class="page-panel">
-					<div class="panel-heading"><div><h2>Per kadar</h2><p>Kadar dari XRF; karat dihitung dari persentasenya (75% adalah K18).</p></div></div>
+					<div class="panel-heading"><div><h2>Per kadar</h2><p>Kadar dari XRF, dikelompokkan seperti Harga acuan (75,00%–79,16% adalah K18; 99,99% ke atas adalah K24 99,99%).</p></div><label class="check-line"><input type="checkbox" bind:checked={allKarats} /> Tampilkan semua kadar</label></div>
 					<div class="table-wrap">
 						<table class="karat-table">
 							<thead><tr><th scope="col">Kadar</th><th scope="col" class="num">Barang</th><th scope="col" class="num">Berat</th><th scope="col" class="num">Estimasi murni</th><th scope="col" class="num">Nilai transaksi</th></tr></thead>
-							<tbody>{#each byKarat as group (group.label)}<tr><th scope="row">{group.label === '—' ? 'Belum ada kadar' : group.label}</th><td class="num">{group.count}</td><td class="num">{group.label === '—' && group.weight === '0' ? '—' : `${grams(group.weight)} g`}</td><td class="num">{group.label === '—' ? '—' : `${grams2(group.estimate)} g`}</td><td class="num">{rupiah(group.amount)}</td></tr>{/each}</tbody>
+							<tbody>{#each byKarat as group (group.key)}<tr class:empty-row={group.count === 0}><th scope="row">{#if group.count}<button type="button" class="link-like" onclick={() => { karat = group.key; lane = ''; category = ''; }}>{group.label}</button>{:else}{group.label}{/if}</th><td class="num">{group.count}</td><td class="num">{group.count === 0 || (group.key === '' && group.weight === '0') ? '—' : `${grams(group.weight)} g`}</td><td class="num">{group.count === 0 || group.key === '' ? '—' : `${grams2(group.estimate)} g`}</td><td class="num">{group.count === 0 ? '—' : rupiah(group.amount)}</td></tr>{/each}</tbody>
+						</table>
+					</div>
+				</div>
+			{/if}
+			{#if hasLm}
+				<div class="page-panel">
+					<div class="panel-heading"><div><h2>Logam mulia per kategori</h2><p>Kategori buyback dari Harga acuan, dipilih CS saat pelayanan atau dilengkapi di sini. Harga acuan per gram dari terbitan terakhir, sebagai rujukan.</p></div></div>
+					<div class="table-wrap">
+						<table class="karat-table">
+							<thead><tr><th scope="col">Kategori</th><th scope="col" class="num">Barang</th><th scope="col" class="num">Berat</th><th scope="col" class="num">Harga acuan/gram</th><th scope="col" class="num">Nilai transaksi</th></tr></thead>
+							<tbody>{#each byCategory as group (group.key)}<tr><th scope="row"><button type="button" class="link-like" onclick={() => { category = group.key; lane = 'lm'; karat = ''; }}>{group.label}</button></th><td class="num">{group.count}</td><td class="num">{group.weight === '0' ? '—' : `${grams(group.weight)} g`}</td><td class="num">{group.per_gram ? rupiah(group.per_gram) : '—'}</td><td class="num">{rupiah(group.amount)}</td></tr>{/each}</tbody>
 						</table>
 					</div>
 				</div>
@@ -143,8 +170,9 @@
 			<div class="page-panel">
 				<div class="panel-heading"><div><h2>Barang di toko</h2><p>Terlama di atas. Centang barang untuk serah terima; barang yang belum lengkap tidak dapat dipilih.</p></div><button class="secondary" disabled={loading} onclick={load}>Muat ulang</button></div>
 				<div class="filters">
-					<label>Jalur<select bind:value={lane}><option value="">Semua</option><option value="perhiasan">Perhiasan</option><option value="lm">Logam mulia</option></select></label>
-					<label>Kadar<select bind:value={karat}><option value="">Semua</option>{#each karats as value (value)}<option {value}>{value}</option>{/each}</select></label>
+					<label>Layanan<select bind:value={lane} onchange={() => { if (lane === 'perhiasan') category = ''; }}><option value="">Semua</option><option value="perhiasan">Perhiasan</option><option value="lm">Logam mulia</option></select></label>
+					<label>Kadar<select bind:value={karat}><option value="">Semua</option>{#each karatGroups as group (group.key)}{@const count = items.filter((item) => karatOf(item) === group.key).length}<option value={group.key}>{group.label}{count ? ` (${count})` : ''}</option>{/each}</select></label>
+					{#if hasLm && lane !== 'perhiasan'}<label>Kategori LM<select bind:value={category}><option value="">Semua</option>{#each categories as row (row.key)}<option value={row.key}>{row.label}</option>{/each}<option value="none">Belum ada kategori</option></select></label>{/if}
 					<label class="grow">Cari<input type="search" bind:value={search} placeholder="Barang atau nomor antrean" /></label>
 					<label class="check-line"><input type="checkbox" bind:checked={onlyIncomplete} /> Hanya yang belum lengkap</label>
 				</div>
@@ -162,7 +190,7 @@
 									{@const ok = complete(item)}
 									<tr class:chosen={chosen.includes(item.item_id)} class:incomplete={!ok}>
 										<td class="pick"><label class="check"><input type="checkbox" checked={chosen.includes(item.item_id)} disabled={!ok || step !== 'pick'} onchange={(event) => toggle(item, event.currentTarget.checked)} /><span class="sr-only">Pilih {item.description}, {item.source_label}</span></label></td>
-										<td class="item"><strong>{item.description}</strong><span class="sub">{item.source_label} · {item.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'} · CS {item.cs_name}</span>{#if item.fix}<span class="sub fixed">Dilengkapi {item.fix.actor_name}, {wib(item.fix.created_at)}: {item.fix.reason}</span>{/if}</td>
+										<td class="item"><strong>{item.description}</strong><span class="sub">{item.source_label} · {item.lane === 'lm' ? 'Logam mulia' : 'Perhiasan'}{#if item.lane === 'lm'}{' · '}{#if item.buyback_label}{item.buyback_label}{:else}<span class="missing">Belum ada kategori</span>{/if}{/if} · CS {item.cs_name}</span>{#if item.fix}<span class="sub fixed">Dilengkapi {item.fix.actor_name}, {wib(item.fix.created_at)}: {item.fix.reason}</span>{/if}</td>
 										<td class="karat" data-label="Kadar">{#if item.purity_percent}{purity(item.purity_percent)}{:else}<span class="missing">Belum ada</span>{/if}</td>
 										<td class="num" data-label="Berat">{#if item.weight_grams}{grams(item.weight_grams)} g{:else}<span class="missing">Belum ada</span>{/if}</td>
 										<td class="num" data-label="Nilai">{rupiah(item.amount_rupiah)}</td>
@@ -177,6 +205,7 @@
 												<div class="fix-fields">
 													<label>Berat (gram)<input inputmode="decimal" maxlength="12" bind:value={fixWeight} disabled={fixBusy} /></label>
 													<label>Kadar XRF (%)<input inputmode="decimal" maxlength="8" bind:value={fixPurity} disabled={fixBusy} /></label>
+													{#if item.lane === 'lm'}<label class="wide">Kategori buyback (Harga acuan)<select bind:value={fixCategory} disabled={fixBusy}><option value="">Pilih kategori</option>{#each categories as row (row.key)}<option value={row.key}>{row.label}{row.per_gram ? ` · ${rupiah(row.per_gram)}/gram` : ''}</option>{/each}</select></label>{/if}
 													<label class="wide">Alasan<input maxlength="500" bind:value={fixReason} disabled={fixBusy} placeholder="Contoh: XRF ulang di gudang" /></label>
 												</div>
 												{#if fixError}<p class="error" role="alert">{fixError}</p>{/if}
@@ -254,7 +283,10 @@
 	button:disabled { opacity: .55; cursor: not-allowed; }
 	button.small { min-height: 40px; padding: 6px 14px; font-size: .85rem; white-space: nowrap; }
 	button.inline { min-height: 36px; margin-left: 8px; padding: 4px 12px; }
-	.link-like { min-height: 0; padding: 0; background: none !important; color: #71520b !important; text-decoration: underline; text-underline-offset: 3px; }
+	.link-like { min-height: 0; padding: 0; border-color: transparent !important; background: none !important; color: #71520b !important; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
+	.karat-table .link-like { min-height: 32px; font-weight: 700; }
+	.karat-table .empty-row th, .karat-table .empty-row td { color: #8a94a0; font-weight: 500; }
+	.panel-heading .check-line { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: .9rem; font-weight: 600; cursor: pointer; } .panel-heading .check-line input { width: 18px; height: 18px; accent-color: #9b7110; }
 	.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 	.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 	.table-wrap { position: relative; }

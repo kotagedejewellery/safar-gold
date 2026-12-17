@@ -1,5 +1,6 @@
 // Weights, purities and their sums for Barang masuk and Serah terima pengolahan, computed exactly on decimal strings
 // (never floating point): the same figures on the page, in the stored handover and on its PDF.
+import { karats } from './reference-price-formula';
 
 const decimalPattern = /^(\d+)(?:\.(\d+))?$/;
 const scaled = (value: string) => {
@@ -46,5 +47,25 @@ export function subtractDecimals(a: string, b: string) {
 	return text(x.digits * pow10(scale - x.scale) - y.digits * pow10(scale - y.scale), scale);
 }
 
-/** The karat a measured purity stands for (75% is K18, 41,7% is K10), for reading beside the percentage. */
-export const karatLabel = (purity: string) => `K${Math.round((Number(purity) * 24) / 100)}`;
+export type KaratGroup = { key: string; label: string; rank: number };
+/** The groups of Harga acuan, highest first: K24 99,99% (fine gold), K24 down to K6, then anything below K6. */
+export const karatGroups: KaratGroup[] = [
+	{ key: 'pure', label: 'K24 99,99%', rank: 25 },
+	...karats.map(({ karat }) => ({ key: `K${karat}`, label: `K${karat}`, rank: karat })),
+	{ key: 'below', label: 'Di bawah K6', rank: 0 }
+];
+// Lowest purity (in hundredths of a percent) of each karat, from the ranges of Harga acuan ("75,00%–79,16%" is K18).
+const lowest = karats.map(({ karat, purity }) => ({ karat, from: Number(purity.split('%')[0].replace(',', '')) }));
+/**
+ * The Harga acuan group a measured purity falls in: 99,99% and above is fine gold, otherwise the karat whose range holds
+ * it (74,99% is K17, 75% is K18), and below 25% is under K6. The same grouping as the jewelry buyback prices.
+ */
+export function karatGroup(purity: string): KaratGroup {
+	const { digits, scale } = scaled(purity);
+	const hundredths = Number(scale <= 2 ? digits * pow10(2 - scale) : digits / pow10(scale - 2));
+	if (hundredths >= 9999) return karatGroups[0];
+	const karat = lowest.find((entry) => hundredths >= entry.from)?.karat;
+	return karatGroups.find((group) => group.key === (karat ? `K${karat}` : 'below'))!;
+}
+/** The karat a measured purity stands for, for reading beside the percentage. */
+export const karatLabel = (purity: string) => karatGroup(purity).label;
