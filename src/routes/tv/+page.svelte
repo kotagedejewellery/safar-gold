@@ -4,9 +4,9 @@
 	import QueueIcon from '#lib/QueueIcon.svelte';
 	import { nextPriceIndex } from './price-rotation';
 	import { formatAmount } from './price-format';
-	import { groupPages, priceGroups } from './price-pages';
+	import { groupPages, priceGroups, type TvGroups } from './price-pages';
 	import { priceStamp, wibDay } from './price-stamp';
-	import type { PublicGroups } from '../../lib/reference-price-formula';
+	import type { PublicGroups, PublicRow } from '../../lib/reference-price-formula';
 	import { detectNewCalls, serviceDay, type SeenCalls } from './call-highlight';
 	import logo from '#lib/assets/safar-logo.webp';
 	type Ticket = { lane: 'lm' | 'perhiasan'; number: number; status: 'waiting' | 'called'; desk?: string; recalls?: number; waiting_total?: number };
@@ -16,7 +16,7 @@
 	let tickets = $state<Ticket[]>([]);
 	let fresh = $state<Record<string, boolean>>({});
 	let connectionState = $state<'loading' | 'ready' | 'offline'>('loading');
-	let prices = $state<{ published_at: string; entries: { name: string; unit: string; amount: string }[]; groups?: PublicGroups | null; tv_groups?: PublicGroups | null } | null>(null);
+	let prices = $state<{ published_at: string; entries: { name: string; unit: string; amount: string }[]; groups?: PublicGroups | null; tv_groups?: PublicGroups | null; tv_market?: PublicRow[] } | null>(null);
 	let priceState = $state<'loading' | 'ready' | 'offline'>('loading');
 	// The TV has its own choice of prices (tv_groups, set in "Atur tampilan"); older publications use the website's groups.
 	// A list published from the formula shows as the daily sheet's three lists side by side: logam mulia sell per piece
@@ -26,14 +26,17 @@
 	let short = $state(false);
 	let pageSize = $derived(short ? 4 : 6);
 	let priceIndex = $state(0);
-	const shownGroups = () => { const list = prices?.tv_groups ?? prices?.groups; return list && (list.sell?.length || list.buyback?.length || list.jewelry?.length) ? list : null; };
+	// The market rows chosen for the TV in "Tampilan harga" (none by default) follow as a fourth list, or as cards after
+	// a hand-typed list.
+	const shownGroups = (): TvGroups | null => { const list = prices?.tv_groups ?? prices?.groups; return list && (list.sell?.length || list.buyback?.length || list.jewelry?.length) ? { ...list, market: prices?.tv_market ?? [] } : null; };
+	const shownEntries = () => (prices ? [...prices.entries, ...(prices.tv_market ?? []).map((row) => ({ name: row.label, unit: 'gram', amount: row.amount }))] : []);
 	// Read when the rotation starts and on every turn, so it always counts the pages of the list on screen now.
-	const countPages = () => { const current = shownGroups(); return current ? groupPages(current, short).length : prices ? Math.ceil(prices.entries.length / (short ? 4 : 6)) : 0; };
+	const countPages = () => { const current = shownGroups(); return current ? groupPages(current, short).length : prices ? Math.ceil(shownEntries().length / (short ? 4 : 6)) : 0; };
 	let groups = $derived(shownGroups());
 	let groupedPages = $derived(groups ? groupPages(groups, short) : null);
 	let pageCount = $derived(countPages());
 	let currentPage = $derived(priceIndex % Math.max(pageCount, 1));
-	let pricePage = $derived(prices && !groupedPages ? prices.entries.slice(currentPage * pageSize, currentPage * pageSize + pageSize) : []);
+	let pricePage = $derived(prices && !groupedPages ? shownEntries().slice(currentPage * pageSize, currentPage * pageSize + pageSize) : []);
 	let groupPage = $derived(groupedPages?.[currentPage] ?? null);
 	let hasPrices = $derived(Boolean(groupPage || pricePage.length));
 	// Every amount on a page shares one size, scaled so the longest amount on that page fits on one line.
@@ -82,7 +85,7 @@
 				const next = await response.json();
 				if (!stopped) {
 					// A new publication or a new choice of prices starts again at the first page.
-					const choice = (value: typeof prices) => JSON.stringify(value ? [value.published_at, value.tv_groups ?? value.groups ?? value.entries] : null);
+					const choice = (value: typeof prices) => JSON.stringify(value ? [value.published_at, value.tv_groups ?? value.groups ?? value.entries, value.tv_market ?? []] : null);
 					const changed = choice(prices) !== choice(next) || priceState !== 'ready';
 					prices = next; priceState = 'ready';
 					if (changed) restartRotation();
@@ -167,7 +170,7 @@
 	@font-face { font-family: 'Safar Manrope'; src: url('../../lib/assets/fonts/manrope-latin.woff2') format('woff2'); font-style: normal; font-weight: 400 700; font-display: swap; }
 	:global(*) { box-sizing: border-box; }
 	:global(body) { margin: 0; background: #152534; font-family: 'Safar Manrope', system-ui, sans-serif; }
-	main { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; background: #0f1a26; color: #fff9ef; }
+	main { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; background: #f8f6f0; color: #202b3a; }
 	main ::selection { background: #c89116; color: #182332; }
 	header { min-height: 66px; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 10px clamp(20px, 3vw, 48px); border-bottom: 1px solid #a78a4d; background: #152534; color: #fff9ef; }
 	.brand { display: flex; align-items: center; gap: 14px; min-width: 0; font-size: clamp(1.1rem, 1.8vw, 1.8rem); }
@@ -180,10 +183,10 @@
 	.clock strong { color: #fff9ef; font-size: 1.25em; font-weight: 700; }
 	.content { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: clamp(10px, 1.5vh, 18px); padding: clamp(12px, 2vh, 24px) clamp(20px, 3vw, 48px); }
 	.lanes { min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(10px, 1.5vw, 20px); }
-	.lane { --pad: clamp(16px, 2.4vw, 32px); min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--lane-line); border-radius: 14px; background: var(--lane-bg); color: #fff9ef; }
-	/* Dark atelier lanes: the band color (gold or sapphire) is the lane's identity; the body stays navy so the ivory number carries. */
-	.lane-lm { --lane-bg: #192a3b; --lane-band: #c89116; --lane-band-text: #182332; --lane-line: #6d5a2c; --lane-muted: #e5cf98; --lane-chip: #213549; --lane-accent: #f0d79c; }
-	.lane-perhiasan { --lane-bg: #192a3b; --lane-band: #3a5ea6; --lane-band-text: #fff9ef; --lane-line: #3f5a8c; --lane-muted: #bccbeb; --lane-chip: #213549; --lane-accent: #a9c0f0; }
+	.lane { --pad: clamp(16px, 2.4vw, 32px); min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--lane-line); border-radius: 14px; background: var(--lane-bg); color: #182332; }
+	/* Light lanes on the warm ivory page: each lane keeps its color (gold or sapphire) in the band, body and chips; text stays navy. */
+	.lane-lm { --lane-bg: #f6e7b4; --lane-band: #c89116; --lane-band-text: #182332; --lane-line: #c9a24b; --lane-muted: #5b4a1d; --lane-chip: #fbf1cf; --lane-accent: #7a5a10; }
+	.lane-perhiasan { --lane-bg: #dbe4f5; --lane-band: #2f4f8f; --lane-band-text: #fff9ef; --lane-line: #7f97c6; --lane-muted: #2c3f66; --lane-chip: #ebf0fa; --lane-accent: #2f4f8f; }
 	.lane h1 { display: flex; align-items: center; gap: 12px; margin: 0; padding: clamp(10px, 1.4vw, 20px) var(--pad); background: var(--lane-band); color: var(--lane-band-text); font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.4rem, 2.8vw, 3rem); } .lane h1 svg { flex: none; width: clamp(40px, 4vw, 68px); height: clamp(40px, 4vw, 68px); }
 	.prefix { margin-left: auto; padding: .15em .5em; border-radius: 6px; background: var(--lane-band-text); color: var(--lane-band); font-family: 'Safar Manrope', system-ui, sans-serif; font-size: .55em; font-weight: 700; line-height: 1.2; }
 	/* The call area is a size container: the number, label and desk scale to the room left in the lane, so a long desk
@@ -191,8 +194,8 @@
 	.call { container-type: size; flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 0 var(--pad); text-align: center; }
 	.label { margin: 0 0 8px; color: var(--lane-muted); font-size: clamp(1.1rem, 1.6vw, 2rem); }
 	.call .label { margin-bottom: min(8px, 1.5cqh); font-size: max(1rem, min(clamp(1.1rem, 1.6vw, 2rem), 7cqh)); }
-	.number { margin: 0; color: #fff9ef; font-size: clamp(2.6rem, min(22cqi, 40cqh), 12rem); line-height: 1.08; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-	.number.empty { display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 1.5vh, 16px); color: #fff9ef; font-size: clamp(1.2rem, 2.1vw, 2.4rem); font-weight: 650; } .number.empty :global(svg) { width: clamp(56px, 6vw, 100px); height: clamp(56px, 6vw, 100px); color: var(--lane-accent); }
+	.number { margin: 0; color: #182332; font-size: clamp(2.6rem, min(22cqi, 40cqh), 12rem); line-height: 1.08; font-weight: 750; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+	.number.empty { display: flex; flex-direction: column; align-items: center; gap: clamp(8px, 1.5vh, 16px); color: #182332; font-size: clamp(1.2rem, 2.1vw, 2.4rem); font-weight: 650; } .number.empty :global(svg) { width: clamp(56px, 6vw, 100px); height: clamp(56px, 6vw, 100px); color: var(--lane-accent); }
 	.hint { margin: min(14px, 2.5cqh) 0 0; color: var(--lane-muted); font-size: max(1rem, min(clamp(1rem, 1.6vw, 1.9rem), 7cqh)); }
 	.desk { max-width: 100%; display: flex; flex-direction: column; align-items: center; gap: min(6px, 1cqh); margin: min(20px, 3cqh) 0 0; color: var(--lane-muted); font-size: max(1.05rem, min(clamp(1.2rem, 2.2vw, 2.6rem), 8cqh)); font-weight: 600; line-height: 1.3; }
 	/* The desk name keeps one line; its size shrinks with its length (up to 40 characters) to fit the panel. */
@@ -207,22 +210,22 @@
 	.next { margin: 0 var(--pad); padding: clamp(10px, 2vh, 20px) 0 var(--pad); border-top: 1px solid var(--lane-line); }
 	.next-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 8px; } .next-heading .label { margin: 0; }
 	.count { margin: 0; color: var(--lane-accent); font-size: clamp(1rem, 1.5vw, 1.8rem); font-weight: 700; font-variant-numeric: tabular-nums; }
-	.waiting { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(6px, .6vw, 10px); margin: 0; font-size: clamp(.95rem, 1.75vw, 1.9rem); line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; } .waiting span { min-width: 0; padding: clamp(8px, 1.2vh, 14px) 3px; border: 1px solid var(--lane-line); border-radius: 8px; background: var(--lane-chip); color: #fff9ef; text-align: center; overflow-wrap: anywhere; } .waiting .first { border: 2px solid var(--lane-band); color: var(--lane-accent); font-weight: 750; } .waiting .no-waiting { grid-column: 1 / -1; border: 0; background: none; padding-left: 0; color: var(--lane-muted); text-align: left; font-weight: 400; }
+	.waiting { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: clamp(6px, .6vw, 10px); margin: 0; font-size: clamp(.95rem, 1.75vw, 1.9rem); line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; } .waiting span { min-width: 0; padding: clamp(8px, 1.2vh, 14px) 3px; border: 1px solid var(--lane-line); border-radius: 8px; background: var(--lane-chip); color: #182332; text-align: center; overflow-wrap: anywhere; } .waiting .first { border: 2px solid var(--lane-band); color: var(--lane-accent); font-weight: 750; } .waiting .no-waiting { grid-column: 1 / -1; border: 0; background: none; padding-left: 0; color: var(--lane-muted); text-align: left; font-weight: 400; }
 	/* Without a fresh queue the lanes stay hidden (no stale numbers); a calm centered panel says why and since when. */
-	.notice { align-self: center; justify-self: center; max-width: min(100%, 960px); display: grid; justify-items: center; gap: clamp(8px, 1.5vh, 16px); padding: clamp(24px, 4vw, 56px); border: 1px solid #3d5266; border-radius: 14px; background: #192a3b; color: #fff9ef; font-size: clamp(1.25rem, 2vw, 2rem); text-align: center; }
-	.notice p { margin: 0; line-height: 1.35; } .notice strong { color: #f2c48a; }
-	.notice :global(svg) { width: clamp(48px, 5vw, 84px); height: clamp(48px, 5vw, 84px); color: #f2c48a; }
-	.notice .notice-time { color: #c9d1db; font-size: .75em; font-variant-numeric: tabular-nums; }
+	.notice { align-self: center; justify-self: center; max-width: min(100%, 960px); display: grid; justify-items: center; gap: clamp(8px, 1.5vh, 16px); padding: clamp(24px, 4vw, 56px); border: 1px solid #ded6c8; border-radius: 14px; background: #fffcf6; color: #202b3a; font-size: clamp(1.25rem, 2vw, 2rem); text-align: center; }
+	.notice p { margin: 0; line-height: 1.35; } .notice strong { color: #8e1e1e; }
+	.notice :global(svg) { width: clamp(48px, 5vw, 84px); height: clamp(48px, 5vw, 84px); color: #8e1e1e; }
+	.notice .notice-time { color: #5c6470; font-size: .75em; font-variant-numeric: tabular-nums; }
 	/* The price board: a navy band under the lanes with one card per price, read from across the room. */
 	.prices { container-type: inline-size; min-width: 0; display: grid; gap: clamp(8px, 1.2vh, 14px); padding: clamp(10px, 1.6vh, 20px) clamp(14px, 2vw, 28px); border: 1px solid #a78a4d; border-radius: 14px; background: #152534; color: #fff9ef; }
-	.prices.compact { grid-template-columns: minmax(150px, 24%) minmax(0, 1fr); align-items: center; gap: 20px; padding-block: clamp(8px, .8vw, 12px); border-color: #3d5266; }
+	.prices.compact { grid-template-columns: minmax(150px, 24%) minmax(0, 1fr); align-items: center; gap: 20px; padding-block: clamp(8px, .8vw, 12px); border-color: #ded6c8; background: #fffcf6; color: #202b3a; }
 	.price-heading { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; }
 	.price-heading h2 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.15rem, 1.8vw, 1.9rem); }
 	.price-heading p { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; color: #c9d1db; font-size: clamp(.9rem, 1.05vw, 1.25rem); }
 	/* Prices of an earlier day stay readable but are marked in the notice amber. */
 	.price-heading .stale { color: #f2c48a; font-weight: 700; }
 	.price-count { color: #f0d79c; font-variant-numeric: tabular-nums; white-space: nowrap; }
-	.price-message { margin: 0; color: #c9d1db; font-size: clamp(1rem, 1.4vw, 1.4rem); }
+	.price-message { margin: 0; color: #5c6470; font-size: clamp(1rem, 1.4vw, 1.4rem); }
 	.price-board { min-width: 0; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); grid-auto-rows: auto; gap: clamp(8px, 1vw, 14px); margin: 0; padding: 0; list-style: none; }
 	/* Cards share the board's rows (subgrid): a two-line name lowers every amount on the page together, so they line up. */
 	.price-entry { min-width: 0; display: grid; grid-row: span 3; grid-template-rows: subgrid; align-content: start; gap: 4px; padding: clamp(8px, 1.4vh, 16px) clamp(10px, 1.2vw, 18px); border: 1px solid #3d5266; border-radius: 10px; background: #1f3346; }
@@ -238,6 +241,7 @@
 	.price-group { min-width: 0; display: grid; align-content: start; gap: clamp(4px, .6vh, 8px); padding: clamp(8px, 1.1vh, 14px) clamp(12px, 1.4vw, 20px); border: 1px solid #3d5266; border-radius: 10px; background-color: #1f3346; background-image: linear-gradient(var(--group-band), var(--group-band)); background-size: 100% 4px; background-repeat: no-repeat; }
 	.group-sell, .group-buyback { --group-band: #c89116; --group-accent: #f0d79c; }
 	.group-jewelry { --group-band: #3a5ea6; --group-accent: #a9c0f0; }
+	.group-market { --group-band: #8a99ab; --group-accent: #d5dde6; }
 	.price-group h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin: 0; color: #fff9ef; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.05rem, 1.4vw, 1.6rem); }
 	.price-group h3 span { color: var(--group-accent); font-family: 'Safar Manrope', system-ui, sans-serif; font-size: .7em; font-weight: 600; }
 	.group-list { display: grid; grid-template-columns: repeat(var(--list-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), auto); grid-auto-flow: column; column-gap: clamp(16px, 2.4vw, 40px); margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }

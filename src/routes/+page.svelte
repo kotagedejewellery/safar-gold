@@ -343,7 +343,9 @@
 								<li><span class="price-name">Emas dunia</span><span class="price-value"><strong class="num">{rupiah(market.gold.idr_per_gram)}</strong><span class="price-unit">per gram</span>{@render trend(market.gold.change_idr_per_gram, ' dari kemarin')}</span></li>
 							{/if}
 							{#if market.antam}
-								<li><span class="price-name">Emas Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.idr_per_gram)}</strong><span class="price-unit">per gram</span>{@render trend(market.antam.change_idr_per_gram, '')}</span></li>
+								{#if market.antam.idr_per_gram}
+									<li><span class="price-name">Emas Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.idr_per_gram)}</strong><span class="price-unit">per gram</span>{@render trend(market.antam.change_idr_per_gram, '')}</span></li>
+								{/if}
 								{#if market.antam.buyback_idr_per_gram}
 									<li><span class="price-name">Buyback Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.buyback_idr_per_gram)}</strong><span class="price-unit">per gram</span>{@render trend(market.antam.buyback_change_idr_per_gram, '')}</span></li>
 								{/if}

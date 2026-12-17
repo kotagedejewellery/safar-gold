@@ -1,5 +1,7 @@
 import type { Pool } from 'pg';
-import { chosenEntries, computePriceTable, defaultParameters, inputsProblem, parametersProblem, publicEntries, publicGroups, upgradeParameters, type FormulaInputs, type FormulaParameters } from '../reference-price-formula';
+import type { PriceDisplay } from '../price-display';
+import { chosenEntries, computePriceTable, defaultParameters, inputsProblem, maxPublic, parametersProblem, publicEntries, publicGroups, upgradeParameters, type FormulaInputs, type FormulaParameters } from '../reference-price-formula';
+import { currentPriceDisplay } from './price-display';
 
 type Entry = { name: string; unit: string; amount: string };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,18 +35,17 @@ export async function currentReferencePrices(pool: Pool) {
 }
 
 /**
- * The live list for the website, TV and /api/reference-prices. A daily-sheet publication shows the prices chosen in the
- * latest saved settings ("Atur tampilan" takes effect without publishing again): `entries` and `groups` for the website
+ * The live list for the website, TV and /api/reference-prices. A daily-sheet publication shows the prices chosen in
+ * "Tampilan harga" (in force as soon as it is saved, without publishing again): `entries` and `groups` for the website
  * and the CS list, `tv_groups` for the TV. An older publication keeps its stored list (`groups` from its own choice
- * when it has a table, otherwise null) and `tv_groups` is null.
+ * when it has a table, otherwise null) and `tv_groups` is null. The choice may be passed when the caller has it.
  */
-export async function publicReferencePrices(pool: Pool) {
+export async function publicReferencePrices(pool: Pool, display?: PriceDisplay) {
 	const row = (await pool.query('SELECT published_at::text AS published_at, entries, parameters, price_table FROM reference_price_publications ORDER BY published_at DESC, id DESC LIMIT 1')).rows[0];
 	if (!row) return null;
 	if (Array.isArray(row.price_table?.sell)) {
-		const saved = (await pool.query('SELECT parameters FROM reference_price_formulas ORDER BY saved_at DESC, id DESC LIMIT 1')).rows[0];
-		const chosen = upgradeParameters(saved?.parameters ?? row.parameters);
-		return { published_at: row.published_at as string, entries: chosenEntries(row.price_table, chosen.public), groups: publicGroups(row.price_table, chosen.public), tv_groups: publicGroups(row.price_table, chosen.tv) };
+		const chosen = display ?? (await currentPriceDisplay(pool)).settings;
+		return { published_at: row.published_at as string, entries: chosenEntries(row.price_table, chosen.website.prices), groups: publicGroups(row.price_table, chosen.website.prices), tv_groups: publicGroups(row.price_table, chosen.tv.prices) };
 	}
 	const chosen = Array.isArray(row.parameters?.public) ? (row.parameters.public as string[]) : null;
 	return { published_at: row.published_at as string, entries: row.entries as Entry[], groups: row.price_table && chosen ? publicGroups(row.price_table, chosen) : null, tv_groups: null };
@@ -126,8 +127,11 @@ export async function publishFormulaPrices(pool: Pool, actorId: string, id: stri
 		const problem = inputsProblem(cleanInputs, parameters);
 		if (problem) throw new Error(problem);
 		const table = computePriceTable(cleanInputs, parameters);
+		// The stored list is the website's choice in "Tampilan harga" (the formula's own list when none of it is left).
+		const website = chosenEntries(table, (await currentPriceDisplay(client, parameters)).settings.website.prices);
+		const entries = website.length >= 1 && website.length <= maxPublic ? website : publicEntries(table, parameters);
 		const result = await client.query(`INSERT INTO reference_price_publications (id, published_by, entries, inputs, parameters, price_table) VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb) RETURNING id, published_at::text AS published_at, entries, inputs, price_table`,
-			[id, actorId, JSON.stringify(publicEntries(table, parameters)), JSON.stringify(cleanInputs), JSON.stringify(parameters), JSON.stringify(table)]);
+			[id, actorId, JSON.stringify(entries), JSON.stringify(cleanInputs), JSON.stringify(parameters), JSON.stringify(table)]);
 		await client.query('COMMIT');
 		return { status: 'published', publication: result.rows[0] };
 	} catch (error) { await client.query('ROLLBACK'); throw error; }

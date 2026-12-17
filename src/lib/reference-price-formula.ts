@@ -132,7 +132,8 @@ function rupiahFromTenths(value: bigint) {
 	const integer = value / 10n, rest = value % 10n;
 	return rest === 0n ? integer.toString() : `${integer}.${rest}`;
 }
-function allKeys(p: FormulaParameters) {
+/** Every price key of a formula, in the sheet's order (sell, buyback, jewelry). */
+export function allKeys(p: FormulaParameters) {
 	return [...p.weights.map(sellKey), ...p.buybackRows.map((r) => buybackKey(r.id)), pureKey, ...karats.map((k) => karatKey(k.karat))];
 }
 

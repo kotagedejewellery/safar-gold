@@ -21,4 +21,10 @@ describe('TV price pages', () => {
 		expect(groupPages({ sell: [], buyback: [], jewelry: [] }, false)).toEqual([]);
 		expect(sizes(groupPages({ sell: [], buyback: [], jewelry: rows(2, 'K') }, false))).toEqual(['jewelry:2']);
 	});
+	it('adds the market rows chosen for the TV as a fourth list', () => {
+		const groups = { sell: rows(6, 'S'), buyback: rows(7, 'B'), jewelry: rows(7, 'K'), market: rows(2, 'M') };
+		expect(sizes(groupPages(groups, false))).toEqual(['sell:6 buyback:7 jewelry:7 market:2']);
+		expect(sizes(groupPages(groups, true))).toEqual(['sell:6', 'buyback:7', 'jewelry:7', 'market:2']);
+		expect(sizes(groupPages({ ...groups, market: [] }, false))).toEqual(['sell:6 buyback:7 jewelry:7']);
+	});
 });

@@ -51,6 +51,7 @@
 		{ href: '/admin/users', label: 'Pengguna', roles: ['admin'] },
 		{ href: '/admin/meja', label: 'Meja & tablet', roles: ['admin'] },
 		{ href: '/admin/harga', label: 'Harga acuan', roles: ['admin'] },
+		{ href: '/admin/tampilan-harga', label: 'Tampilan harga', roles: ['admin'] },
 		{ href: '/admin/stok', label: 'Stok manual', roles: ['admin'] },
 		{ href: '/admin/naskah-persetujuan', label: 'Naskah persetujuan', roles: ['admin'] },
 		{ href: '/admin/video', label: 'Video TV', roles: ['admin'] },
@@ -65,7 +66,7 @@
 		{ label: 'Pembayaran', paths: ['/admin/pembayaran'] },
 		{ label: 'Tutup kas', paths: ['/admin/tutup-kas'] },
 		{ label: 'Ringkasan harian', paths: ['/admin/ringkasan-harian'] },
-		{ label: 'Pengelolaan', paths: ['/admin/harga', '/admin/stok', '/admin/naskah-persetujuan'] },
+		{ label: 'Pengelolaan', paths: ['/admin/harga', '/admin/tampilan-harga', '/admin/stok', '/admin/naskah-persetujuan'] },
 		{ label: 'Media', paths: ['/admin/video'] },
 		{ label: 'Administrasi', paths: ['/admin/users', '/admin/meja'] }
 	];

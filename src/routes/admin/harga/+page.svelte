@@ -3,7 +3,7 @@
 	import { onMount } from 'svelte';
 	import { formatAmount } from '../../tv/price-format';
 	import {
-		buybackKey, chosenEntries, computePriceTable, defaultInputs, defaultParameters, jewelryInputKeys, karatKey, karats, maxPublic, parametersProblem, priceName, pureKey, publicEntries, sellKey, tableAmount, weightLabel,
+		buybackKey, chosenEntries, computePriceTable, defaultInputs, defaultParameters, jewelryInputKeys, karatKey, karats, maxPublic, parametersProblem, pureKey, publicEntries, sellKey, tableAmount, weightLabel,
 		type FormulaInputs, type FormulaParameters, type PriceTable
 	} from '../../../lib/reference-price-formula';
 	type Entry = { name: string; unit: string; amount: string };
@@ -12,6 +12,8 @@
 	type Prices = { id: string; published_at: string; entries: Entry[]; inputs: StoredInputs | null; price_table: PriceTable | null };
 	type Publication = { id: string; published_at: string; publisher_name: string; entries: Entry[]; inputs: StoredInputs | null };
 	type Formula = { id: string | null; saved_at: string | null; saved_by_name: string | null; parameters: FormulaParameters };
+	// The prices the website and the TV show, chosen in "Tampilan harga".
+	type Display = { website: { prices: string[] }; tv: { prices: string[] } };
 	type Pending = { id: string; expectedId: string | null; formulaId: string | null; inputs: FormulaInputs; weights: string[]; rowIds: string[] };
 	type InputKey = (typeof jewelryInputKeys)[number];
 	// The daily fields typed as Naik/Turun from a starting price: both jewelry inputs and the top logam mulia buyback row.
@@ -20,6 +22,7 @@
 
 	let current = $state<Prices | null>(null), currentReady = $state(false), loading = $state(true);
 	let formula = $state<Formula | null>(null), formulaError = $state('');
+	let display = $state<Display | null>(null);
 	let pending = $state<Pending | null>(null);
 	let review = $state(false), busy = $state(false), storageError = $state(false);
 	let message = $state(''), error = $state('');
@@ -101,19 +104,23 @@
 	/** Typed rupiah: thousands dots and spaces are allowed and dropped ("2.125.000" → "2125000"). */
 	const digits = (value: string) => value.replace(/[.\s]/g, '');
 	const signedDigits = (value: string) => value.replace(/[.\s]/g, '').replace(/^−/, '-');
+	/** A whole rupiah shown with thousands dots ("2125000" → "2.125.000", "-50000" → "-50.000"); anything else unchanged. */
+	function group(value: string) {
+		const raw = signedDigits(value);
+		return /^-?\d{1,13}$/.test(raw) ? `${raw.startsWith('-') ? '-' : ''}${BigInt(raw.replace('-', '')).toLocaleString('id-ID')}` : value;
+	}
 	/** "+20.000" → up 20000, "-20.000" or "−20.000" → down; null without a sign. */
 	function signed(value: string) {
 		const match = /^([+\-−])\s*([\d.\s]*)$/.exec(value.trim());
 		return match ? { direction: (match[1] === '+' ? 'up' : 'down') as 'up' | 'down', amount: digits(match[2]) } : null;
 	}
 
-	// ---- Pengaturan tabel: the saved settings, or the draft while one of the two modes is on ----
+	// ---- Pengaturan tabel: the saved settings, or the draft while "Ubah susunan" is on ----
 	// "Ubah susunan" changes the table itself (weights, buyback rows, the jewelry rule); it applies to prices from the next
-	// publication. "Atur tampilan" chooses which prices the website and the TV show; it applies at once, without
-	// publishing again. Both save one new version of the settings.
-	type Mode = 'layout' | 'display';
+	// publication. Which prices the website and the TV show is chosen on its own page, "Tampilan harga".
+	type Mode = 'layout';
 	let mode = $state<Mode | null>(null);
-	const editing = $derived(mode === 'layout'), choosing = $derived(mode === 'display');
+	const editing = $derived(mode === 'layout');
 	let settings = $state<FormulaParameters>(structuredClone(defaultParameters));
 	let settingsBusy = $state(false), settingsMessage = $state(''), settingsError = $state('');
 	let settingsAttempt: string | null = null;
@@ -129,7 +136,6 @@
 	const shownRules = $derived(mode ? settings : formula?.parameters ?? null);
 	// What the prices are computed with: the draft as soon as it is valid, so a changed row shows its effect at once.
 	const rules = $derived(mode && !settingsProblem ? settings : formula?.parameters ?? null);
-	const webKeys = $derived(new Set(shownRules?.public ?? [])), tvKeys = $derived(new Set(shownRules?.tv ?? []));
 
 	// ---- Harga hari ini ----
 	// Jewelry: today's buyback base and K24 99,99%; logam mulia: the top buyback row (RM 1-2 gr). Each is typed as a
@@ -140,25 +146,25 @@
 	const last = $derived(current?.inputs ?? null);
 	const wholePattern = /^\d{1,13}$/;
 	// The price a base field moves from: the last publication's jewelry inputs, and for the top buyback row its starting
-	// per gram (the last publication, or the sheet's number before the first daily-sheet publication).
-	const baseFrom = (key: BaseKey): string | null => (key === 'buybackTop' ? (topId && startBuyback[topId]) || null : last?.[key] ?? null);
+	// per gram (the last publication). Before there is one, both start from the sheet's example numbers.
+	const baseFrom = (key: BaseKey): string | null => (key === 'buybackTop' ? (topId && startBuyback[topId]) || null : last?.[key] || defaultInputs[key]);
 	function fromChange(key: BaseKey) {
 		// A sign typed in front of the change sets Naik or Turun.
 		const sign = signed(bases[key].change);
 		if (sign) { bases[key].direction = sign.direction; bases[key].change = sign.amount; }
 		const base = bases[key], amount = digits(base.change), from = baseFrom(key);
 		if (!from) return;
-		if (amount === '') { base.value = from; return; }
+		if (amount === '') { base.value = group(from); return; }
 		if (!wholePattern.test(amount)) return;
 		const next = BigInt(from) + (base.direction === 'up' ? 1n : -1n) * BigInt(amount);
-		base.value = next > 0n ? next.toString() : '0';
+		base.value = next > 0n ? group(next.toString()) : '0';
 	}
 	function fromValue(key: BaseKey) {
 		const base = bases[key], value = digits(base.value), from = baseFrom(key);
 		if (!from || !wholePattern.test(value)) return;
 		const delta = BigInt(value) - BigInt(from);
 		base.direction = delta < 0n ? 'down' : 'up';
-		base.change = delta === 0n ? '' : (delta < 0n ? -delta : delta).toString();
+		base.change = delta === 0n ? '' : group((delta < 0n ? -delta : delta).toString());
 	}
 	function priceProblem(value: string) {
 		if (!value) return 'Isi harga.';
@@ -168,7 +174,9 @@
 		const change = digits(bases[key].change);
 		return [key, change && !wholePattern.test(change) ? 'Selisih harus rupiah bulat, tanpa koma.' : priceProblem(digits(bases[key].value))];
 	})) as Record<BaseKey, string>);
-	const baseSource = (key: BaseKey) => (key === 'buybackTop' && !hasLastLists ? 'angka awal' : 'terbitan terakhir');
+	// Where a starting price comes from: the last publication, or the sheet's example numbers (not today's prices).
+	const isExample = (key: BaseKey) => (key === 'buybackTop' ? !hasLastLists : !last?.[key]);
+	const baseSource = (key: BaseKey) => (isExample(key) ? 'angka contoh' : 'terbitan terakhir');
 	function baseReadback(key: BaseKey) {
 		const value = digits(bases[key].value), from = baseFrom(key);
 		if (baseProblems[key] || !value) return '';
@@ -202,7 +210,7 @@
 		gapAll = value;
 		const amount = signedDigits(value);
 		if (!gapPattern.test(amount)) return;
-		for (const row of (shownRules?.buybackRows ?? []).slice(1)) gaps[row.id] = amount;
+		for (const row of (shownRules?.buybackRows ?? []).slice(1)) gaps[row.id] = group(amount);
 	}
 	// Per gram of every buyback row from the top price down; '' where a price or a selisih is missing (that row and the
 	// rows below it then show "—").
@@ -238,12 +246,12 @@
 			const start = starts[kind][key];
 			if (!start || custom[kind][key] || !wholePattern.test(start)) continue;
 			const next = BigInt(start) + step;
-			listValues(kind)[key] = next > 0n ? next.toString() : '0';
+			listValues(kind)[key] = next > 0n ? group(next.toString()) : '0';
 		}
 	}
 	const shiftProblem = (kind: ListKind) => { const amount = digits(shifts[kind].change); return amount && !wholePattern.test(amount) ? 'Selisih harus rupiah bulat, tanpa koma.' : ''; };
 	function shiftReadback(kind: ListKind) {
-		const keys = listKeys(kind, shownRules), noun = 'berat', from = hasLastLists ? 'terbitan terakhir' : 'angka awal';
+		const keys = listKeys(kind, shownRules), noun = 'berat', from = hasLastLists ? 'terbitan terakhir' : 'angka contoh';
 		const changed = keys.filter((key) => { const start = starts[kind][key], value = digits(listValues(kind)[key] ?? ''); return start && value !== start; }).length;
 		const own = keys.filter((key) => custom[kind][key]).length;
 		const moved = changed === 0 ? `Semua ${noun} tetap, sama dengan ${from}` : `${changed} dari ${keys.length} ${noun} berubah dari ${from}`;
@@ -258,17 +266,18 @@
 		if (!start || !wholePattern.test(start)) return;
 		const shifted = BigInt(start) + (wholePattern.test(step) ? (shift.direction === 'up' ? 1n : -1n) * BigInt(step) : 0n);
 		const next = shifted + (sign.direction === 'up' ? 1n : -1n) * BigInt(sign.amount);
-		listValues(kind)[key] = next > 0n ? next.toString() : '0';
+		listValues(kind)[key] = next > 0n ? group(next.toString()) : '0';
 	}
 	function followShift(kind: ListKind, key: string) { delete custom[kind][key]; applyShift(kind); }
-	// Starting values: the last publication, or for a list it does not have yet, the sheet's numbers.
+	// Starting values: the last publication, or for what it does not have (a publication typed by hand has no inputs),
+	// the sheet's example numbers, the same way for jewelry and logam mulia.
 	function resetBases() {
 		const p = formula?.parameters ?? defaultParameters;
-		for (const key of jewelryInputKeys) bases[key] = { direction: 'up', change: '', value: last?.[key] ?? (current ? '' : defaultInputs[key]) };
+		for (const key of jewelryInputKeys) bases[key] = { direction: 'up', change: '', value: group(last?.[key] || defaultInputs[key]) };
 		const sell: Record<string, string> = {}, buyback: Record<string, string> = {};
 		p.weights.forEach((weight) => { sell[weight] = lastSell.get(weight) ?? defaultInputs.sellPerGram[defaultParameters.weights.indexOf(weight)] ?? ''; });
 		p.buybackRows.forEach((row) => { buyback[row.id] = lastBuyback.get(row.id) ?? defaultInputs.buybackPerGram[defaultParameters.buybackRows.findIndex((d) => d.id === row.id)] ?? ''; });
-		sellValues = sell;
+		sellValues = Object.fromEntries(Object.entries(sell).map(([weight, value]) => [weight, group(value)]));
 		starts = { sell: { ...sell } };
 		custom = { sell: {} };
 		shifts = { sell: { direction: 'up', change: '' } };
@@ -277,9 +286,9 @@
 	}
 	// The buyback fields from a list of per gram prices: the top price and each row's step from the row above.
 	function fillBuyback(ids: string[], perGram: string[]) {
-		bases.buybackTop = { direction: 'up', change: '', value: perGram[0] ?? '' };
+		bases.buybackTop = { direction: 'up', change: '', value: group(perGram[0] ?? '') };
 		const next: Record<string, string> = {};
-		ids.slice(1).forEach((id, i) => { const above = perGram[i], value = perGram[i + 1]; next[id] = wholePattern.test(above ?? '') && wholePattern.test(value ?? '') ? (BigInt(above) - BigInt(value)).toString() : ''; });
+		ids.slice(1).forEach((id, i) => { const above = perGram[i], value = perGram[i + 1]; next[id] = wholePattern.test(above ?? '') && wholePattern.test(value ?? '') ? group((BigInt(above) - BigInt(value)).toString()) : ''; });
 		gaps = next;
 		const values = Object.values(next);
 		gapAll = values.length && values.every((value) => value === values[0]) ? values[0] : '';
@@ -305,11 +314,7 @@
 		if (formula) settings = clone(formula.parameters);
 		mode = null; settingsError = ''; settingsAttempt = null;
 	}
-	type Channel = 'public' | 'tv';
-	function toggleChannel(channel: Channel, key: string) {
-		settings[channel] = settings[channel].includes(key) ? settings[channel].filter((k) => k !== key) : [...settings[channel], key];
-	}
-	// A renamed or removed row keeps the website and TV choices in step.
+	// A renamed or removed row keeps the formula's own lists in step (used before anything is chosen in Tampilan harga).
 	const mapChoices = (change: (key: string) => string | null) => {
 		for (const channel of ['public', 'tv'] as const) settings[channel] = settings[channel].map(change).filter((key): key is string => key !== null);
 	};
@@ -341,11 +346,10 @@
 		try {
 			const result = (await graphql(`mutation($id: ID!, $expectedId: ID, $parameters: ReferenceFormulaInput!) { saveReferenceFormula(id: $id, expectedId: $expectedId, parameters: $parameters) { status formula { id saved_at saved_by_name ${parameterFields} } } }`,
 				{ id: settingsAttempt, expectedId: formula.id, parameters })).saveReferenceFormula;
-			const saved = mode;
 			setFormula(result.formula);
 			if (result.status === 'saved') {
 				mode = null;
-				settingsMessage = saved === 'display' ? 'Tampilan tersimpan dan langsung berlaku di website, TV dan panel CS.' : 'Susunan tersimpan. Harga di bawah memakai susunan ini; terbitkan untuk menampilkan harganya.';
+				settingsMessage = 'Susunan tersimpan. Harga di bawah memakai susunan ini; terbitkan untuk menampilkan harganya. Berat atau jenis baru dipilih untuk website dan TV di Tampilan harga.';
 			} else settingsError = 'Pengaturan sudah diubah di sesi lain. Tabel kini menampilkan versi terbaru; ulangi perubahan Anda bila masih perlu.';
 		} catch { settingsError = 'Pengaturan belum dapat dipastikan tersimpan. Coba lagi; menyimpan lagi tidak membuat salinan ganda.'; }
 		finally { settingsBusy = false; }
@@ -379,11 +383,14 @@
 	const cellCount = $derived(preview.table ? tableKeys(preview.table).length : 0);
 	// A price without an earlier value (a new weight or row, or the first daily-sheet publication) counts as changed.
 	const changedCount = $derived(preview.table && current?.price_table ? tableKeys(preview.table).filter((key) => !lastAmount(key) || movement(key, tableAmount(preview.table!, key)!)).length : null);
-	const publicNow = $derived(preview.table && rules ? publicEntries(preview.table, rules) : []);
-	const tvNow = $derived(preview.table && rules ? chosenEntries(preview.table, rules.tv).length : 0);
-	// What the website shows now: a daily-sheet publication with the saved choice, an older one with its stored list.
-	const currentShown = $derived(current?.price_table?.sell && formula ? chosenEntries(current.price_table, formula.parameters.public) : current?.entries ?? []);
-	const currentTvCount = $derived(current?.price_table?.sell && formula ? chosenEntries(current.price_table, formula.parameters.tv).length : null);
+	const webKeys = $derived(display?.website.prices ?? formula?.parameters.public ?? []), tvKeys = $derived(display?.tv.prices ?? formula?.parameters.tv ?? []);
+	// The website list a publication stores, as the server makes it: the Tampilan harga choice, else the formula's list.
+	const websiteList = (table: PriceTable, p: FormulaParameters) => { const list = chosenEntries(table, webKeys); return list.length >= 1 && list.length <= maxPublic ? list : publicEntries(table, p); };
+	const publicNow = $derived(preview.table && rules ? websiteList(preview.table, rules) : []);
+	const tvNow = $derived(preview.table ? chosenEntries(preview.table, tvKeys).length : 0);
+	// What the website shows now: a daily-sheet publication with the current choice, an older one with its stored list.
+	const currentShown = $derived(current?.price_table?.sell ? chosenEntries(current.price_table, webKeys) : current?.entries ?? []);
+	const currentTvCount = $derived(current?.price_table?.sell ? chosenEntries(current.price_table, tvKeys).length : null);
 	const rowKey = (entry: Entry) => `${entry.name.trim().toLowerCase()}|${entry.unit.trim().toLowerCase()}`;
 	type Mark = { label: string; tone: 'new' | 'up' | 'down' | 'same' | 'gone' };
 	const reviewMarks = $derived(current ? publicNow.map((entry): Mark => {
@@ -419,6 +426,10 @@
 		try { setFormula((await graphql(`query { adminReferenceFormula { id saved_at saved_by_name ${parameterFields} } }`)).adminReferenceFormula); }
 		catch { formulaError = 'Pengaturan tabel tidak dapat dimuat. Periksa koneksi dan muat ulang.'; }
 	}
+	async function loadDisplay() {
+		try { display = (await graphql('query { adminPriceDisplay { settings { website { prices } tv { prices } } } }')).adminPriceDisplay.settings; }
+		catch { display = null; }
+	}
 	async function loadHistory(next: (string | null)[]) {
 		const request = ++historyRequest;
 		historyLoading = true; historyError = '';
@@ -433,7 +444,7 @@
 	const pendingKey = 'safar-formula-prices-pending';
 	function prepare() {
 		error = ''; message = ''; settingsMessage = '';
-		if (mode) { error = 'Simpan atau batalkan perubahan susunan atau tampilan dulu.'; return; }
+		if (mode) { error = 'Simpan atau batalkan perubahan susunan dulu.'; return; }
 		if (!preview.table) { error = preview.problem || 'Lengkapi isian harian dengan rupiah bulat lebih dari 0.'; return; }
 		if (preview.hidden.size) { error = `${preview.hidden.size} harga belum dapat dihitung (tampil "—"). Isi per gram atau harga barunya dengan rupiah bulat lebih dari 0.`; return; }
 		review = true;
@@ -459,7 +470,7 @@
 			if (result.status === 'published') resetBases();
 			message = result.status === 'published' ? 'Harga acuan dipublikasikan.'
 				: result.status === 'conflict' ? 'Harga acuan sudah berubah di sesi lain. Periksa harga terbaru dan tinjau kembali sebelum menerbitkan.'
-				: 'Susunan atau tampilan diubah di sesi lain. Periksa tabel lalu tinjau kembali.';
+				: 'Susunan tabel diubah di sesi lain. Periksa tabel lalu tinjau kembali.';
 		} catch { error = 'Hasil belum dapat dipastikan. Coba lagi pada tab ini atau hubungi administrator.'; }
 		finally { busy = false; }
 	}
@@ -483,6 +494,7 @@
 		void Promise.all([loadCurrent(), loadFormula()]).then(() => { if (!pending) resetBases(); }, () => {});
 		void loadHistory([null]);
 		void loadMarket();
+		void loadDisplay();
 	});
 </script>
 
@@ -494,7 +506,7 @@
 		<p>Susunannya sama dengan lembar harga harian Safar. Setiap hari cukup isi kenaikan atau penurunannya, periksa hasilnya, lalu terbitkan. Harga ini ditampilkan sebagai acuan dan belum dipakai untuk menghitung transaksi.</p>
 		<div class="page-panel market-panel" aria-busy={marketLoading}>
 			<div class="panel-heading"><div><h2>Data pasar</h2>
-			<p>Acuan untuk menentukan kenaikan atau penurunan hari ini. Nilai terakhir yang berhasil diambil juga tampil di website sebagai harga pasar, terpisah dari harga yang Anda terbitkan, dan tidak tampil di TV.</p></div><button class="secondary" disabled={marketLoading} onclick={loadMarket}>Muat ulang data pasar</button></div>
+			<p>Acuan untuk menentukan kenaikan atau penurunan hari ini. Nilai terakhir yang berhasil diambil dapat tampil di website dan TV sebagai harga pasar, terpisah dari harga yang Anda terbitkan; atur di <a href="/admin/tampilan-harga">Tampilan harga</a>.</p></div><button class="secondary" disabled={marketLoading} onclick={loadMarket}>Muat ulang data pasar</button></div>
 			{#if marketError}<p class="error" role="alert">{marketError}</p>{:else if !market}<p>Memuat data pasar…</p>{:else}
 				<div class="market-grid">
 					{#each [{ source: 'metalpriceapi' as const, title: 'Emas dunia', status: market.goldStatus, value: market.gold }, { source: 'antam' as const, title: 'Logam Mulia Antam', status: market.antamStatus, value: market.antam }] as card (card.source)}
@@ -539,8 +551,9 @@
 
 		<div class="page-panel today-panel" class:editing={!!mode} aria-busy={loading || !formula}>
 			<div class="panel-heading"><div><h2>Harga hari ini</h2>
-			<p>{#if editing}Berat, jenis buyback dan aturan perhiasan kini bisa diubah; harga langsung dihitung ulang. Susunan baru berlaku untuk harga mulai terbitan berikutnya.{:else if choosing}Pilih harga yang tampil di website dan di TV dengan tombol Web dan TV di samping setiap harga. Tampilan berlaku langsung setelah disimpan, tanpa menerbitkan ulang.{:else if current}Isi kotak emas (isian harian) dengan Naik atau Turun dan selisihnya. Untuk logam mulia satu selisih menggeser semua harga per gram, dan per gram tiap baris tetap bisa diketik sendiri. Dibandingkan dengan terbitan {wib(current.published_at)}.{:else}Belum ada terbitan: isian harian terisi angka lembar harga. Sesuaikan, lalu terbitkan.{/if}</p></div>
-			{#if formula && !loading && !mode}<div class="actions heading-actions"><button class="secondary" disabled={review || !!pending} onclick={() => startMode('display')}>Atur tampilan</button><button class="secondary" disabled={review || !!pending} onclick={() => startMode('layout')}>Ubah susunan</button></div>{/if}</div>
+			<p>{#if editing}Berat, jenis buyback dan aturan perhiasan kini bisa diubah; harga langsung dihitung ulang. Susunan baru berlaku untuk harga mulai terbitan berikutnya.{:else}Isi kotak bertanda Isian harian. Perhiasan dan buyback {shownRules?.buybackRows[0]?.label ?? 'logam mulia teratas'} diisi Naik atau Turun dan selisihnya; harga jual logam mulia digeser bersama dengan Geser semua, dan tiap berat tetap bisa diketik sendiri; buyback jenis lain mengikuti selisih antar jenis.{#if hasLastLists && current}{' '}Kolom Sebelum berisi terbitan {wib(current.published_at)}.{/if}{/if}</p></div>
+			{#if formula && !loading && !mode}<div class="actions heading-actions"><a class="text-link" href="/admin/tampilan-harga">Atur yang tampil di website dan TV <span aria-hidden="true">→</span></a><button class="secondary" disabled={review || !!pending} onclick={() => startMode('layout')}>Ubah susunan</button></div>{/if}</div>
+			{#if !mode && !loading && formula && !hasLastLists}<p class="example-note" role="note"><strong>Angka contoh lembar, bukan harga hari ini.</strong> {current ? `Terbitan terakhir (${wib(current.published_at)}) diisi manual tanpa lembar harga harian, jadi` : 'Belum ada terbitan, jadi'} isian di bawah terisi angka contoh dari lembar harga. Ganti setiap isian dengan harga hari ini sebelum meninjau.</p>{/if}
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
 			{#if message}<p class="notice" class:warn={message !== 'Harga acuan dipublikasikan.'} role="status">{message}</p>{/if}
 			{#if settingsMessage}<p class="notice" role="status">{settingsMessage}</p>{/if}
@@ -608,7 +621,7 @@
 							<fieldset class="input-cell" disabled={review}>
 								<legend>Selisih antar jenis<span class="tag-input">Isian harian</span></legend>
 								<p class="cell-last">Setiap jenis = jenis di atasnya − selisih. Mengisi di sini mengubah selisih semua jenis; selisih satu jenis tetap bisa diubah di tabel.</p>
-								<label class="field">Selisih per gram<span class="money"><span aria-hidden="true">Rp</span><input inputmode="numeric" maxlength="16" placeholder="Berbeda per jenis" value={gapAll} aria-invalid={!!gapAll && !!gapProblem(gapAll)} oninput={(e) => setAllGaps(e.currentTarget.value)} /></span></label>
+								<label class="field">Selisih per gram<span class="money"><span aria-hidden="true">Rp</span><input inputmode="numeric" maxlength="16" placeholder="Berbeda per jenis" value={gapAll} aria-invalid={!!gapAll && !!gapProblem(gapAll)} oninput={(e) => setAllGaps(e.currentTarget.value)} onblur={() => gapAll = group(gapAll)} /></span></label>
 								<small class="base-read" class:bad={!!gapAll && !!gapProblem(gapAll)}>{gapAll && gapProblem(gapAll) ? gapProblem(gapAll) : gapReadback()}</small>
 							</fieldset>
 						</div>
@@ -624,7 +637,7 @@
 											<td class="num before">{before ? shown(before) : '—'}</td>
 											<td class="num">
 												{#if i === 0}<span class="gap-note">Isian {row.label || 'baris pertama'} di atas</span>
-												{:else}<span class="money row-money gap-money"><span aria-hidden="true">−Rp</span><input inputmode="numeric" maxlength="17" aria-label={`Selisih ${row.label || 'jenis baru'} dari jenis di atasnya`} disabled={review} value={gaps[row.id] ?? ''} aria-invalid={!!gapProblem(gaps[row.id] ?? '')} oninput={(e) => { gaps[row.id] = e.currentTarget.value; gapAll = ''; }} /></span>{/if}
+												{:else}<span class="money row-money gap-money"><span aria-hidden="true">−Rp</span><input inputmode="numeric" maxlength="17" aria-label={`Selisih ${row.label || 'jenis baru'} dari jenis di atasnya`} disabled={review} value={gaps[row.id] ?? ''} aria-invalid={!!gapProblem(gaps[row.id] ?? '')} oninput={(e) => { gaps[row.id] = e.currentTarget.value; gapAll = ''; }} onblur={() => gaps[row.id] = group(gaps[row.id] ?? '')} /></span>{/if}
 											</td>
 											{@render priceCell(key)}
 											{#if editing}<td class="remove-cell"><button type="button" class="secondary small" aria-label={`Hapus jenis ${row.label || i + 1}`} disabled={p.buybackRows.length <= 1} onclick={() => removeRow(i)}>Hapus</button></td>{/if}
@@ -637,19 +650,14 @@
 					</section>
 
 {#if mode}
-						<div class="edit-bar" role="region" aria-label={editing ? 'Ubah susunan' : 'Atur tampilan'}>
+						<div class="edit-bar" role="region" aria-label="Ubah susunan">
 							<div class="edit-text-block">
-								{#if editing}
-									<strong>Mengubah susunan tabel</strong>
-									<span>Berlaku untuk harga mulai terbitan berikutnya. Berat atau jenis baru belum tampil di website dan TV; pilih lewat Atur tampilan.</span>
-								{:else}
-									<strong>Mengatur tampilan</strong>
-									<span><span class:over={settings.public.length > maxPublic}>Website {settings.public.length} dari paling banyak {maxPublic} harga</span> · TV {settings.tv.length} harga. Berlaku langsung setelah disimpan.</span>
-								{/if}
+								<strong>Mengubah susunan tabel</strong>
+								<span>Berlaku untuk harga mulai terbitan berikutnya. Berat atau jenis baru, atau berat yang diganti, belum tampil di website dan TV; pilih di Tampilan harga setelah menyimpan.</span>
 								{#if settingsError}<span class="bar-error" role="alert">{settingsError}</span>{:else if settingsProblem}<span class="bar-error">{settingsProblem}</span>{/if}
 							</div>
 							<div class="actions">
-								<button type="button" disabled={settingsBusy || !settingsDirty || !!settingsProblem} onclick={saveSettings}>{settingsBusy ? 'Menyimpan…' : editing ? 'Simpan susunan' : 'Simpan tampilan'}</button>
+								<button type="button" disabled={settingsBusy || !settingsDirty || !!settingsProblem} onclick={saveSettings}>{settingsBusy ? 'Menyimpan…' : 'Simpan susunan'}</button>
 								<button type="button" class="secondary" disabled={settingsBusy} onclick={stopMode}>{settingsDirty ? 'Batalkan perubahan' : 'Selesai'}</button>
 							</div>
 						</div>
@@ -669,7 +677,8 @@
 				{#if review && preview.table}
 					<div class="review-box" aria-labelledby="review-title">
 						<h3 id="review-title">Tinjau sebelum menerbitkan</h3>
-						<p>{changedCount === null ? `${cellCount} harga dihitung dari isian harian.` : changedCount === 0 ? `Tidak ada dari ${cellCount} harga yang berubah dibanding terbitan terakhir.` : `${changedCount} dari ${cellCount} harga berubah dibanding terbitan terakhir.`} Yang tampil di website dan panel CS (TV menampilkan {tvNow} harga):</p>
+					{#if !hasLastLists}<p class="example-note" role="note"><strong>Terbitan pertama dengan lembar harga harian.</strong> Pastikan setiap isian sudah harga hari ini, bukan angka contoh lembar.</p>{/if}
+						<p>{changedCount === null ? `${cellCount} harga dihitung dari isian harian.` : changedCount === 0 ? `Tidak ada dari ${cellCount} harga yang berubah dibanding terbitan terakhir.` : `${changedCount} dari ${cellCount} harga berubah dibanding terbitan terakhir.`} Yang tampil di website dan panel CS (TV menampilkan {tvNow} harga, diatur di Tampilan harga):</p>
 						{@render priceRows(publicNow, reviewMarks)}
 						{#if removedRows.length}<p class="review-note">Tidak tampil lagi di website:</p>{@render priceRows(removedRows, removedRows.map(() => ({ label: 'Dihapus', tone: 'gone' as const })))}{/if}
 						{#if pending}<p>Hasil penerbitan sebelumnya belum dipastikan. Gunakan Coba lagi pada tab ini.</p>{/if}
@@ -704,16 +713,16 @@
 	{@const from = baseFrom(key)}
 	<fieldset class="input-cell" disabled={review}>
 		<legend>{title}<span class="tag-input">Isian harian</span></legend>
-		{#if from}<p class="cell-last">{baseSource(key) === 'angka awal' ? 'Angka awal' : 'Terbitan terakhir'} <strong>{shown(from)}</strong></p>{/if}
+		{#if from}<p class="cell-last">{isExample(key) ? 'Angka contoh lembar' : 'Terbitan terakhir'} <strong>{shown(from)}</strong></p>{/if}
 		<div class="cell-row" class:single={!from}>
 			{#if from}
 				<div class="direction" role="radiogroup" aria-label={`Arah perubahan ${title}`}>
 					<label class:active={base.direction === 'up'}><input type="radio" name={`dir-${key}`} value="up" checked={base.direction === 'up'} onchange={() => { base.direction = 'up'; fromChange(key); }} />Naik</label>
 					<label class:active={base.direction === 'down'}><input type="radio" name={`dir-${key}`} value="down" checked={base.direction === 'down'} onchange={() => { base.direction = 'down'; fromChange(key); }} />Turun</label>
 				</div>
-				<label class="field">Selisih<span class="money"><span aria-hidden="true">Rp</span><input inputmode="numeric" maxlength="16" placeholder="0" value={base.change} oninput={(e) => { base.change = e.currentTarget.value; fromChange(key); }} /></span></label>
+				<label class="field">Selisih<span class="money"><span aria-hidden="true">Rp</span><input inputmode="numeric" maxlength="16" value={base.change} oninput={(e) => { base.change = e.currentTarget.value; fromChange(key); }} onblur={() => base.change = group(base.change)} /></span></label>
 			{/if}
-			<label class="field">Harga baru<span class="money"><span aria-hidden="true">Rp</span><input required inputmode="numeric" maxlength="18" value={base.value} oninput={(e) => { base.value = e.currentTarget.value; fromValue(key); }} aria-invalid={!!baseProblems[key] && !!base.value} aria-describedby={`base-read-${key}`} /></span></label>
+			<label class="field">Harga baru<span class="money"><span aria-hidden="true">Rp</span><input required inputmode="numeric" maxlength="18" value={base.value} oninput={(e) => { base.value = e.currentTarget.value; fromValue(key); }} onblur={() => base.value = group(base.value)} aria-invalid={!!baseProblems[key] && !!base.value} aria-describedby={`base-read-${key}`} /></span></label>
 		</div>
 		<small class="base-read" class:bad={!!baseProblems[key] && !!base.value} class:up={baseReadback(key).startsWith('Naik')} class:down={baseReadback(key).startsWith('Turun')} id={`base-read-${key}`}>{base.value && baseProblems[key] ? baseProblems[key] : baseReadback(key)}</small>
 	</fieldset>
@@ -721,29 +730,16 @@
 
 {#snippet priceCell(key: string)}
 	{@const amount = amountOf(key)}
-	<td class="num price" class:public={webKeys.has(key) || tvKeys.has(key)}>
-		<span class="amount-line">{@render publicMark(key)}<span class="amount" class:muted={!amount}>{amount ? shown(amount) : '—'}</span></span>
+	<td class="num price">
+		<span class="amount-line"><span class="amount" class:muted={!amount}>{amount ? shown(amount) : '—'}</span></span>
 		{#if amount}{@render delta(movement(key, amount))}{/if}
 	</td>
-{/snippet}
-
-{#snippet publicMark(key: string)}
-	{@const web = webKeys.has(key)}
-	{@const tv = tvKeys.has(key)}
-	{#if choosing}
-		<span class="channels">
-			<button type="button" class="channel-toggle" class:on={web} aria-pressed={web} aria-label={`Tampil di website: ${priceName(key, settings)}`} disabled={!web && settings.public.length >= maxPublic} onclick={() => toggleChannel('public', key)}>Web</button>
-			<button type="button" class="channel-toggle" class:on={tv} aria-pressed={tv} aria-label={`Tampil di TV: ${priceName(key, settings)}`} onclick={() => toggleChannel('tv', key)}>TV</button>
-		</span>
-	{:else if web || tv}
-		<span class="channels" role="img" aria-label={web && tv ? 'Tampil di website dan TV' : web ? 'Tampil di website' : 'Tampil di TV'}>{#if web}<span class="channel">Web</span>{/if}{#if tv}<span class="channel">TV</span>{/if}</span>
-	{/if}
 {/snippet}
 
 {#snippet perGramInput(kind: ListKind, key: string, label: string)}
 	{@const values = listValues(kind)}
 	{@const value = values[key] ?? ''}
-	<span class="money row-money"><span aria-hidden="true">Rp</span><input inputmode="numeric" maxlength="18" aria-label={label} disabled={review} value={value} aria-invalid={!!priceProblem(digits(value))} oninput={(e) => typeRow(kind, key, e.currentTarget.value)} onchange={() => finishRow(kind, key)} /></span>
+	<span class="money row-money"><span aria-hidden="true">Rp</span><input inputmode="numeric" maxlength="18" aria-label={label} disabled={review} value={value} aria-invalid={!!priceProblem(digits(value))} oninput={(e) => typeRow(kind, key, e.currentTarget.value)} onchange={() => finishRow(kind, key)} onblur={() => values[key] = group(values[key] ?? '')} /></span>
 {/snippet}
 
 {#snippet ownRow(kind: ListKind, key: string, name: string)}
@@ -754,13 +750,13 @@
 	{@const shift = shifts[kind]}
 	<fieldset class="input-cell" disabled={review}>
 		<legend>{title}<span class="tag-input">Isian harian</span></legend>
-		<p class="cell-last">{hasLastLists ? 'Dari harga per gram terbitan terakhir.' : 'Dari angka awal di tabel; belum ada terbitan dengan susunan ini.'} Per gram tiap baris tetap bisa diketik sendiri untuk harga khusus; baris itu tidak ikut bergeser.</p>
+		<p class="cell-last">{hasLastLists ? 'Dari harga per gram terbitan terakhir.' : 'Dari angka contoh lembar di tabel, bukan harga hari ini; belum ada terbitan dengan susunan ini.'} Per gram tiap baris tetap bisa diketik sendiri untuk harga khusus; baris itu tidak ikut bergeser.</p>
 		<div class="cell-row shift-row">
 			<div class="direction" role="radiogroup" aria-label={`Arah perubahan: ${title}`}>
 				<label class:active={shift.direction === 'up'}><input type="radio" name={`shift-${kind}`} value="up" checked={shift.direction === 'up'} onchange={() => { shift.direction = 'up'; applyShift(kind); }} />Naik</label>
 				<label class:active={shift.direction === 'down'}><input type="radio" name={`shift-${kind}`} value="down" checked={shift.direction === 'down'} onchange={() => { shift.direction = 'down'; applyShift(kind); }} />Turun</label>
 			</div>
-			<label class="field">Selisih per gram<span class="money"><span aria-hidden="true">Rp</span><input inputmode="numeric" maxlength="16" placeholder="0" value={shift.change} aria-invalid={!!shiftProblem(kind)} oninput={(e) => { shift.change = e.currentTarget.value; applyShift(kind); }} /></span></label>
+			<label class="field">Selisih per gram<span class="money"><span aria-hidden="true">Rp</span><input inputmode="numeric" maxlength="16" value={shift.change} aria-invalid={!!shiftProblem(kind)} oninput={(e) => { shift.change = e.currentTarget.value; applyShift(kind); }} onblur={() => shift.change = group(shift.change)} /></span></label>
 		</div>
 		<small class="base-read" class:bad={!!shiftProblem(kind)}>{shiftProblem(kind) || shiftReadback(kind)}</small>
 	</fieldset>
@@ -857,7 +853,6 @@
 	.amount-line { display: inline-flex; align-items: center; gap: 6px; }
 	.amount { color: #1a1a1a; font-weight: 650; font-variant-numeric: tabular-nums; }
 	.amount.muted { color: #8a8478; }
-	td.public .amount { color: #182332; font-weight: 750; }
 	.delta { display: block; font-size: .75rem; font-weight: 650; font-variant-numeric: tabular-nums; }
 	.delta.up { color: #6b4e0c; } .delta.down { color: #8a3a12; }
 	.rule-line { margin: 0; font-size: .8rem; line-height: 1.9; }
@@ -870,17 +865,17 @@
 	.inline-field { display: inline-block; width: 6rem; vertical-align: middle; }
 	.inline-field input { min-height: 36px; padding: 4px 26px 4px 8px; font-size: .8rem; }
 	.weight-field { width: 5.5rem; }
-	/* Where a price shows: small tags in the table, toggles while "Atur tampilan" is on. */
-	.channels { display: inline-flex; flex: none; gap: 3px; }
-	.channel { padding: 1px 5px; border-radius: 4px; background: #f6e7b4; color: #6b4e0c; font-size: .66rem; font-weight: 750; line-height: 1.4; }
-	.channel-toggle { min-width: 38px; min-height: 30px !important; height: 30px; padding: 0 8px !important; border: 1px solid #c9c5bb !important; border-radius: 6px !important; background: #fff !important; color: #6b6458 !important; font-size: .75rem !important; font-weight: 750; }
-	.channel-toggle.on { border-color: #c89116 !important; background: #f6e7b4 !important; color: #5a410a !important; }
-	.channel-toggle:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	/* The way to Tampilan harga, and the note on the sheet's example numbers before the first daily-sheet publication. */
+	.text-link { display: inline-flex; align-items: center; min-height: 48px; color: #71520b; font-weight: 650; text-underline-offset: 4px; }
+	.text-link:focus-visible, .market-panel a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; border-radius: 4px; }
+	.market-panel a { color: #71520b; font-weight: 650; text-underline-offset: 3px; }
+	.example-note { padding: 12px 14px; border: 1px solid #e2c873; border-radius: 8px; background: #f6ecd0; color: #4d3808; }
+	.example-note strong { color: #4d3808; }
 	.remove-cell { width: 1%; }
 	.edit-bar { position: sticky; bottom: 12px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 14px 18px; border: 1px solid #c89116; border-radius: 12px; background: #182332; box-shadow: 0 8px 24px rgba(24, 35, 50, .18); }
 	.edit-text-block { display: grid; gap: 2px; color: #e7dcc2; font-size: .875rem; }
 	.edit-text-block strong { color: #fff; }
-	.edit-text-block .over, .bar-error { color: #ffb4a8; font-weight: 650; }
+	.bar-error { color: #ffb4a8; font-weight: 650; }
 	.edit-bar button.secondary { border-color: #5b6878; background: transparent; color: #fff; }
 	.edit-bar button.secondary:hover:not(:disabled) { background: #26354a; }
 
