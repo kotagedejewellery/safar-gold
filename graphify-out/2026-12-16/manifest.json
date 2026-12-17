@@ -6,9 +6,9 @@
     "semantic_hash": ""
   },
   "DESIGN.md": {
-    "mtime": 1797412431.8950808,
-    "seen": 1797412458.991334,
-    "ast_hash": "2b0820eba7291b0dcecb40e66853bf1e",
+    "mtime": 1797413659.281283,
+    "seen": 1797413729.1261144,
+    "ast_hash": "c787cd55ef65875dfe1dc02ed0ab5b77",
     "semantic_hash": ""
   },
   "graphify-out/memory/query_20260903_045738_analisa_codegraph_dan_graphify_untuk_project_ini_d.md": {
@@ -234,9 +234,9 @@
     "semantic_hash": ""
   },
   "src/routes/+page.svelte": {
-    "mtime": 1796970688.5519042,
-    "seen": 1796971376.5081818,
-    "ast_hash": "eddf6236afb93db8212b9591800f5e11",
+    "mtime": 1797413148.658687,
+    "seen": 1797413729.125651,
+    "ast_hash": "9c9469b1fc7df972fa644bd63b1710af",
     "semantic_hash": ""
   },
   "src/routes/api/graphql/+server.ts": {
@@ -252,9 +252,9 @@
     "semantic_hash": ""
   },
   "SAFAR-STATUS.md": {
-    "mtime": 1797412431.8950808,
-    "seen": 1797412458.9913445,
-    "ast_hash": "d25c632b165ce563e76ecb69b0873469",
+    "mtime": 1797413659.283286,
+    "seen": 1797413729.126125,
+    "ast_hash": "5da3b740b5e49937ca07ac1dbbf5464a",
     "semantic_hash": ""
   },
   "compose.local.yml": {
@@ -504,9 +504,9 @@
     "semantic_hash": ""
   },
   "src/routes/tv/+page.svelte": {
-    "mtime": 1797319490.6513886,
-    "seen": 1797319874.5164964,
-    "ast_hash": "fc3173082d3d18214acb9c6cb65405f1",
+    "mtime": 1797413598.0094397,
+    "seen": 1797413729.1260517,
+    "ast_hash": "5e3ea9b430b33069dffc9b708faf31b9",
     "semantic_hash": ""
   },
   "migrations/011_queue_recalls.sql": {
@@ -672,15 +672,15 @@
     "semantic_hash": ""
   },
   "src/lib/server/reference-prices.test.ts": {
-    "mtime": 1797411551.5170176,
-    "seen": 1797412458.990836,
-    "ast_hash": "ebd9c6b4e59010082d4249c0ac044e01",
+    "mtime": 1797412774.1885097,
+    "seen": 1797413729.1255364,
+    "ast_hash": "cd744aa6413b131862811045c970ba3b",
     "semantic_hash": ""
   },
   "src/lib/server/reference-prices.ts": {
-    "mtime": 1797411541.6195788,
-    "seen": 1797412458.9908388,
-    "ast_hash": "729aa528d13dd4a7075bdd0ffa7b6e8f",
+    "mtime": 1797412774.1865084,
+    "seen": 1797413729.1255403,
+    "ast_hash": "5481ed34613ea18699fc72c8f7aa0dd3",
     "semantic_hash": ""
   },
   "src/routes/admin/harga/+page.server.ts": {
@@ -696,9 +696,9 @@
     "semantic_hash": ""
   },
   "src/routes/api/reference-prices/+server.ts": {
-    "mtime": 1796089097.724103,
-    "seen": 1796089628.6381903,
-    "ast_hash": "00cde9bb99e036222ed4519a307a47b5",
+    "mtime": 1797412774.1865084,
+    "seen": 1797413729.1259978,
+    "ast_hash": "244def0c7a3b327ccd2f47ac03c3cf45",
     "semantic_hash": ""
   },
   "src/routes/admin/antrean/ReferencePrices.svelte": {
@@ -1290,9 +1290,9 @@
     "semantic_hash": ""
   },
   "scripts/test-tv-ui.mjs": {
-    "mtime": 1797319501.8586788,
-    "seen": 1797319874.5158057,
-    "ast_hash": "185d86926e16960b37ef186d41caae2d",
+    "mtime": 1797413336.1751628,
+    "seen": 1797413729.1252048,
+    "ast_hash": "5db7e953969e81a64b1f03c8b005a778",
     "semantic_hash": ""
   },
   "scripts/test-kiosk-password-visibility.mjs": {
@@ -1842,9 +1842,9 @@
     "semantic_hash": ""
   },
   "src/routes/+page.server.ts": {
-    "mtime": 1796803691.7351415,
-    "seen": 1796804085.7688112,
-    "ast_hash": "5e00c2f7db391b44e0ef624d7c0621af",
+    "mtime": 1797412774.1875098,
+    "seen": 1797413729.1256468,
+    "ast_hash": "f6f04953cb4d65b6c0b61ede71e4a3f0",
     "semantic_hash": ""
   },
   "src/lib/assets/landing/alat-xrf.webp": {
@@ -2514,15 +2514,27 @@
     "semantic_hash": ""
   },
   "src/lib/reference-price-formula.test.ts": {
-    "mtime": 1797411511.2231722,
-    "seen": 1797412458.9906642,
-    "ast_hash": "7efcc9ef520f5fa606ad4d9223007925",
+    "mtime": 1797412750.2895024,
+    "seen": 1797413729.125351,
+    "ast_hash": "c5fc79f2f421d2eda087c5f46d2db5c7",
     "semantic_hash": ""
   },
   "src/lib/reference-price-formula.ts": {
-    "mtime": 1797411511.2213502,
-    "seen": 1797412458.9906673,
-    "ast_hash": "e5abf2b7012638f8debb05e25906c1d8",
+    "mtime": 1797412927.100147,
+    "seen": 1797413729.1253545,
+    "ast_hash": "faaf99a006473de16eb11193261ae8e1",
+    "semantic_hash": ""
+  },
+  "src/routes/tv/price-pages.test.ts": {
+    "mtime": 1797412927.1027277,
+    "seen": 1797413729.1260731,
+    "ast_hash": "1d342147f2c8a11c61ba37d4778d4ec8",
+    "semantic_hash": ""
+  },
+  "src/routes/tv/price-pages.ts": {
+    "mtime": 1797412927.1931112,
+    "seen": 1797413729.1260765,
+    "ast_hash": "274e8ff25cdbef306b5e43777c8ccb0d",
     "semantic_hash": ""
   }
 }

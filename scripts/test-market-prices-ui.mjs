@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { waitForLoginHydration } from './ui-login-hydration.mjs';
-import { computePriceTable, defaultParameters, publicEntries } from '../src/lib/reference-price-formula.ts';
+import { computePriceTable, defaultInputs, defaultParameters, publicEntries } from '../src/lib/reference-price-formula.ts';
 
 const origin = new URL(process.env.SAFAR_UI_TEST_URL ?? 'http://127.0.0.1:4178');
 if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(origin.hostname)) throw new Error('Loopback test server required');
@@ -77,11 +77,11 @@ try {
 		assert(panel.outside === 0, `Elements outside the viewport at ${width}px`);
 		if (process.env.SAFAR_UI_SCREENSHOT_DIR) run('screenshot', `${process.env.SAFAR_UI_SCREENSHOT_DIR}/market-${width}.png`);
 	}
-	// Harga hari ini, with browser-only data so nothing is published: the last formula publication (the sheet's example)
-	// prefills the four base prices; "Naik" 25.000 on the LM sell price moves only the LM sell prices, the review compares
-	// the public list, and the history names the base prices.
+	// Harga hari ini, with browser-only data so nothing is published: the last publication (the daily sheet's example)
+	// prefills both jewelry bases and the Sebelum columns; "Naik" 25.000 on the sell shift moves every sell price per gram,
+	// one weight can still be typed by itself, the review compares the public list, and the history names the inputs.
 	run('set', 'viewport', '1440', '900');
-	const inputs = { jewelryBuyback: '2100000', jewelryPure: '1800000', lmBuyback: '2900000', lmSell: '2980000' };
+	const inputs = defaultInputs;
 	const table = computePriceTable(inputs, defaultParameters), entries = publicEntries(table, defaultParameters);
 	const status = { configured: true, last_attempt_at: null, last_status: null, last_error: null, next_run_at: null, behind: false };
 	const publication = { id: '11111111-1111-4111-8111-111111111111', published_at: '2026-12-14T02:10:00Z', entries, inputs };
@@ -92,28 +92,32 @@ try {
 	run('network', 'route', '**/api/graphql', '--body', JSON.stringify(mock));
 	run('open', new URL('/admin/harga', origin).href);
 	run('wait', '--text', 'Admin contoh');
-	run('wait', '.sheet');
-	// The four gold "Isian harian" cells in sheet order: LM buyback per gram, jewelry base, K24 99,99%, LM sell 1 gram.
-	const before = value(`({ cards: [...document.querySelectorAll('.input-cell')].map((f) => f.querySelector('legend').firstChild.textContent + '|' + f.querySelector('.cell-last strong').textContent + '|' + f.querySelector('input[required]').value), perGram: [...document.querySelectorAll('.sheet-table')][0].innerText.replace(/\\s+/g, ' '), history: document.querySelector('.history')?.innerText.replace(/\\s+/g, ' ') })`);
-	assert(JSON.stringify(before.cards) === JSON.stringify(['Buyback RM 2024–2025 per gram|Rp 2.900.000|2900000', 'Harga buyback hari ini|Rp 2.100.000|2100000', 'Buyback K24 99,99%|Rp 1.800.000|1800000', 'Jual RM 2024–2025 1 gram|Rp 2.980.000|2980000']), `Input cells wrong: ${JSON.stringify(before.cards)}`);
-	assert(before.perGram.includes('2023 ke bawah RM 2024–2025 − Rp 125.000 Rp 2.775.000') && before.perGram.includes('Lainnya Retro − Rp 200.000 Rp 2.475.000'), `Per gram rules wrong: ${before.perGram}`);
-	assert(before.history?.includes('Senin, 14 Desember pukul 09.10 WIB, Admin contoh') && before.history.includes('Harga dasar: jual LM Rp 2.980.000, buyback LM Rp 2.900.000') && !before.history.includes('·'), `History wrong: ${before.history}`);
-	run('eval', `(() => { const change = document.querySelectorAll('.input-cell')[3].querySelector('.cell-row input:not([type=radio])'); change.value = '25.000'; change.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-	const after = value(`({ value: document.querySelectorAll('.input-cell')[3].querySelector('input[required]').value, read: document.querySelectorAll('.base-read')[3].textContent, cell: [...document.querySelectorAll('.grid-table')].at(-1).querySelector('tbody tr:nth-child(2) td').innerText.replace(/\\s+/g, ' '), buyback: document.querySelector('.grid-table tbody tr:nth-child(2) td.price').innerText.replace(/\\s+/g, ' ') })`);
-	assert(after.value === '3005000' && after.read === 'Naik Rp 25.000 dari terbitan terakhir.', `Change field wrong: ${JSON.stringify(after)}`);
-	assert(after.cell.startsWith('Rp 3.005.000') && after.cell.includes('25.000') && after.buyback === 'Rp 2.900.000 (tampil di website dan TV)', `Preview wrong: ${JSON.stringify(after)}`);
-	// "Ubah rumus" makes the rule numbers fields in place and recomputes at once; cancelling restores the saved rule.
+	run('wait', '.shift-row');
+	const listRows = (i) => `[...document.querySelectorAll('.list-table')[${i}].querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => (c.querySelector('input')?.value ?? c.innerText).replace(/\\s+/g, ' ').trim()))`;
+	const before = value(`({ cards: [...document.querySelectorAll('.input-cell')].filter((f) => f.querySelector('input[required]')).map((f) => f.querySelector('legend').firstChild.textContent + '|' + f.querySelector('.cell-last strong').textContent + '|' + f.querySelector('input[required]').value), shifts: document.querySelectorAll('.shift-row').length, sell: ${listRows(0)}, buyback: ${listRows(1)}, history: document.querySelector('.history')?.innerText.replace(/\\s+/g, ' ') })`);
+	assert(JSON.stringify(before.cards) === JSON.stringify(['Harga buyback hari ini|Rp 2.100.000|2100000', 'Buyback K24 99,99%|Rp 1.800.000|1800000']) && before.shifts === 2, `Input cells wrong: ${JSON.stringify(before.cards)}`);
+	assert(before.sell.length === 9 && before.sell[1][0] === '1 gr' && before.sell[1][1] === 'Rp 2.550.000' && before.sell[1].at(-1) === '2550000', `Sell table wrong: ${JSON.stringify(before.sell)}`);
+	assert(before.buyback.length === 7 && before.buyback[0][0] === 'RM 1-2 gr' && before.buyback[6][0] === 'Lainnya' && before.buyback[6].at(-1) === '1900000', `Buyback table wrong: ${JSON.stringify(before.buyback)}`);
+	assert(before.history?.includes('Senin, 14 Desember pukul 09.10 WIB, Admin contoh') && before.history.includes('Isian harian: buyback perhiasan Rp 2.100.000') && !before.history.includes('·'), `History wrong: ${before.history}`);
+	run('eval', `(() => { const change = document.querySelectorAll('.shift-row')[0].querySelector('.field input'); change.value = '25.000'; change.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+	run('eval', `(() => { const input = document.querySelectorAll('.list-table')[0].querySelectorAll('tbody tr')[4].querySelector('input'); input.value = '2500000'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+	const after = value(`({ sell: ${listRows(0)}, buyback: ${listRows(1)}, read: [...document.querySelectorAll('.base-read')][2].textContent })`);
+	assert(after.sell[0].at(-1) === '2750000' && after.sell[0][2].includes('Rp 1.375.000') && after.sell[1][2].includes('Rp 2.575.000') && after.sell[4][2].includes('Rp 12.500.000') && after.read === '9 dari 9 berat berubah dari terbitan terakhir.', `Sell shift wrong: ${JSON.stringify(after)}`);
+	assert(after.buyback.every((row, i) => row.at(-1) === before.buyback[i].at(-1)), `Buyback moved with the sell shift: ${JSON.stringify(after.buyback)}`);
+	// "Ubah rumus" makes weights and buyback names fields in place; an added weight is computed at once; cancelling restores the saved list.
 	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Ubah rumus').click()`);
 	run('wait', '.edit-bar');
-	run('eval', `(() => { const input = document.querySelector('input[aria-label="Selisih buyback 2023 ke bawah"]'); input.value = '100000'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-	const edited = value(`[...document.querySelectorAll('.sheet-table')][0].querySelectorAll('tbody tr')[1].lastElementChild.previousElementSibling.innerText.replace(/\\s+/g, ' ')`);
-	assert(edited.startsWith('Rp 2.800.000'), `Edited rule not applied: ${edited}`);
+	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tambah berat').click()`);
+	run('eval', `(() => { const weight = [...document.querySelectorAll('.weight-field input')].at(-1); weight.value = '250'; weight.dispatchEvent(new Event('change', { bubbles: true })); })()`);
+	run('eval', `(() => { const price = [...document.querySelectorAll('.list-table')[0].querySelectorAll('tbody tr')].at(-1).querySelector('.row-money input'); price.value = '2400000'; price.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+	const added = value(`[...document.querySelectorAll('.list-table')[0].querySelectorAll('tbody tr')].at(-1).innerText.replace(/\\s+/g, ' ')`);
+	assert(added.includes('Rp 600.000.000'), `Added weight not computed: ${added}`);
 	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Batalkan perubahan').click()`);
-	run('wait', '--fn', `!document.querySelector('.edit-bar')`);
+	run('wait', '--fn', `!document.querySelector('.edit-bar') && document.querySelectorAll('.list-table')[0].querySelectorAll('tbody tr').length === 9`);
 	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tinjau harga').click()`);
 	run('wait', '.review-box .mark');
 	const marks = value(`[...document.querySelectorAll('.review-box .mark')].map((mark) => mark.textContent)`);
-	assert(marks.length === 16 && marks[0] === 'Naik Rp 25.000' && marks.slice(4).every((mark) => mark === 'Tetap'), `Review marks wrong: ${JSON.stringify(marks)}`);
+	assert(marks.length === 20 && marks[0] === 'Naik Rp 12.500' && marks[1] === 'Naik Rp 25.000' && marks[4] === 'Naik Rp 200.000' && marks.slice(6).every((mark) => mark === 'Tetap'), `Review marks wrong: ${JSON.stringify(marks)}`);
 	const outside = value(`[...document.querySelectorAll('main *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && !el.closest('.table-wrap'); }).length`);
 	assert(outside === 0, 'Elements outside the viewport on the formula form');
 	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Ubah isian harian').click()`);

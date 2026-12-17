@@ -5,19 +5,18 @@
 	let prices = $state<Prices | null>(null);
 	let priceState = $state<'loading' | 'ready' | 'offline'>('loading');
 	// The full table of a formula publication, loaded when the CS opens it and again after a new publication.
-	type Table = { weights: string[]; jewelry: { key: string; label: string; purity: string; amount: string }[]; lm: { typeId: string; label: string; sell: string[]; buyback: string[] }[] };
+	type Table = { jewelry: { key: string; label: string; purity: string; amount: string }[]; sell: { weight: string; perGram: string; amount: string }[] | null; buyback: { id: string; label: string; perGram: string }[] | null };
 	let tableOpen = $state(false), table = $state<Table | null>(null), tableFor = $state(''), tableState = $state<'idle' | 'loading' | 'ready' | 'none' | 'error'>('idle');
-	let typeId = $state('');
-	const lmType = $derived(table?.lm.find((type) => type.typeId === typeId) ?? table?.lm[0] ?? null);
-	const weightLabel = (weight: string) => `${weight.replace('.', ',')} gr`;
+			const weightLabel = (weight: string) => `${weight.replace('.', ',')} gr`;
 	async function loadTable(publishedAt: string) {
 		tableState = 'loading'; tableFor = publishedAt;
 		try {
-			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'query { staffReferencePrices { published_at price_table { weights jewelry { key label purity amount } lm { typeId label sell buyback } } } }' }) });
+			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'query { staffReferencePrices { published_at price_table { jewelry { key label purity amount } sell { weight perGram amount } buyback { id label perGram } } } }' }) });
 			const body = await response.json();
 			if (!response.ok || body.errors) throw new Error('Unavailable');
 			const result = body.data.staffReferencePrices;
-			table = result?.price_table ?? null; tableState = table ? 'ready' : 'none';
+			// A table stored in the earlier layout has no sell and buyback lists; its prices are the list above.
+			table = result?.price_table?.sell ? result.price_table : null; tableState = table ? 'ready' : 'none';
 		} catch { tableState = 'error'; }
 	}
 	$effect(() => {
@@ -54,15 +53,16 @@
 			<summary>Tabel lengkap</summary>
 			{#if tableState === 'loading' && !table}<p>Memuat tabel…</p>
 			{:else if tableState === 'error'}<p role="alert">Tabel tidak dapat dimuat.</p><button class="retry" onclick={() => prices && loadTable(prices.published_at)}>Coba lagi</button>
-			{:else if tableState === 'none'}<p>Harga ini diterbitkan tanpa rumus, jadi tidak ada tabel lengkap.</p>
+			{:else if tableState === 'none'}<p>Tabel lengkap tidak tersedia untuk terbitan ini; harganya adalah daftar di atas.</p>
 			{:else if table}
-				{#if lmType}
-					<label class="type">Logam mulia<select bind:value={typeId}>{#each table.lm as type (type.typeId)}<option value={type.typeId}>{type.label}</option>{/each}</select></label>
-					<table><caption>{lmType.label}, per keping</caption>
-						<thead><tr><th scope="col">Berat</th><th scope="col">Jual</th><th scope="col">Buyback</th></tr></thead>
-						<tbody>{#each table.weights as weight, index (weight)}<tr><th scope="row">{weightLabel(weight)}</th><td>{formatAmount(lmType.sell[index])}</td><td>{formatAmount(lmType.buyback[index])}</td></tr>{/each}</tbody>
-					</table>
-				{/if}
+				<table><caption>Jual logam mulia</caption>
+					<thead><tr><th scope="col">Berat</th><th scope="col">Per gram</th><th scope="col">Per keping</th></tr></thead>
+					<tbody>{#each table.sell ?? [] as row (row.weight)}<tr><th scope="row">{weightLabel(row.weight)}</th><td>{formatAmount(row.perGram)}</td><td>{formatAmount(row.amount)}</td></tr>{/each}</tbody>
+				</table>
+				<table><caption>Buyback logam mulia, per gram</caption>
+					<thead><tr><th scope="col">Jenis</th><th scope="col">Harga</th></tr></thead>
+					<tbody>{#each table.buyback ?? [] as row (row.id)}<tr><th scope="row">{row.label}</th><td>{formatAmount(row.perGram)}</td></tr>{/each}</tbody>
+				</table>
 				<table><caption>Buyback perhiasan, per gram</caption>
 					<thead><tr><th scope="col">Karat</th><th scope="col">Harga</th></tr></thead>
 					<tbody>{#each table.jewelry as row (row.key)}<tr><th scope="row">{row.label}</th><td>{formatAmount(row.amount)}</td></tr>{/each}</tbody>
@@ -81,10 +81,8 @@
 	strong { font-variant-numeric: tabular-nums; }
 	.full { border-top: 1px solid #e8e4d8; padding-top: 12px; }
 	.full summary { min-height: 44px; display: flex; align-items: center; color: #182332; font-weight: 650; cursor: pointer; }
-	.full summary:focus-visible, .type select:focus-visible, .retry:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
-	.type { display: grid; gap: 6px; margin: 8px 0 4px; color: #182332; font-size: .875rem; font-weight: 650; }
-	.type select { min-height: 44px; padding: 8px 10px; border: 1px solid #bfc6ce; border-radius: 8px; background: #fff; font: inherit; }
-	table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; }
+	.full summary:focus-visible, .retry:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+			table { width: 100%; margin-top: 12px; border-collapse: collapse; font-size: .875rem; font-variant-numeric: tabular-nums; }
 	caption { padding-bottom: 6px; color: #182332; font-weight: 650; text-align: left; }
 	th, td { padding: 7px 4px; border-top: 1px solid #eee7d9; text-align: right; }
 	th:first-child { text-align: left; }

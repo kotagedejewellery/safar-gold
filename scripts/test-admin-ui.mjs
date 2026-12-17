@@ -82,7 +82,7 @@ try {
 	if (geometry.scroll < 100 || Math.abs(geometry.top - 12) > 1 || Math.abs(geometry.height - 876) > 1 || geometry.overflow) throw new Error('Sticky header or full-height sidebar geometry failed');
 	run('open', new URL('/admin/harga', base).href);
 	run('wait', '.input-cell input[required]');
-	// The first "Harga baru" field (the LM buyback per gram) holds the last published base price (or is empty before the first formula publication).
+	// The first "Harga baru" field (the jewelry buyback base) holds the last published base price, or the sheet's example before the first publication.
 	const original = JSON.parse(run('eval', `document.querySelector('.input-cell input[required]').value`).trim());
 	snapshot = run('snapshot', '-i');
 	run('fill', ref(snapshot, 'textbox "Harga baru"'), '1234567');

@@ -2,17 +2,18 @@
 	import '#lib/admin-workspace.css';
 	import { onMount } from 'svelte';
 	import { formatAmount } from '../../tv/price-format';
-	import type { Snippet } from 'svelte';
 	import {
-		computePriceTable, defaultParameters, inputKeys, karatKey, karats, lmKey, maxPublic, parametersProblem, priceName, pureKey, publicEntries, tableAmount, weightLabel,
+		buybackKey, computePriceTable, defaultInputs, defaultParameters, jewelryInputKeys, karatKey, karats, maxPublic, parametersProblem, priceName, pureKey, publicEntries, sellKey, tableAmount, weightLabel,
 		type FormulaInputs, type FormulaParameters, type PriceTable
 	} from '../../../lib/reference-price-formula';
 	type Entry = { name: string; unit: string; amount: string };
-	type Prices = { id: string; published_at: string; entries: Entry[]; inputs: FormulaInputs | null; price_table: PriceTable | null };
-	type Publication = { id: string; published_at: string; publisher_name: string; entries: Entry[]; inputs: FormulaInputs | null };
+	// Inputs of an earlier layout carry lmBuyback/lmSell instead of the per gram lists.
+	type StoredInputs = { jewelryBuyback: string; jewelryPure: string; sellPerGram?: string[] | null; buybackPerGram?: string[] | null; lmBuyback?: string | null; lmSell?: string | null };
+	type Prices = { id: string; published_at: string; entries: Entry[]; inputs: StoredInputs | null; price_table: PriceTable | null };
+	type Publication = { id: string; published_at: string; publisher_name: string; entries: Entry[]; inputs: StoredInputs | null };
 	type Formula = { id: string | null; saved_at: string | null; saved_by_name: string | null; parameters: FormulaParameters };
-	type Pending = { id: string; expectedId: string | null; formulaId: string | null; inputs: FormulaInputs };
-	type InputKey = (typeof inputKeys)[number];
+	type Pending = { id: string; expectedId: string | null; formulaId: string | null; inputs: FormulaInputs; weights: string[]; rowIds: string[] };
+	type InputKey = (typeof jewelryInputKeys)[number];
 
 	let current = $state<Prices | null>(null), currentReady = $state(false), loading = $state(true);
 	let formula = $state<Formula | null>(null), formulaError = $state('');
@@ -98,10 +99,30 @@
 	const digits = (value: string) => value.replace(/[.\s]/g, '');
 	const signedDigits = (value: string) => value.replace(/[.\s]/g, '').replace(/^−/, '-');
 
-	// ---- Harga hari ini: four base prices, each typed as a change from the last formula publication or as a new value ----
+	// ---- Rumus: the saved formula, or the draft while "Ubah rumus" is on ----
+	let editing = $state(false);
+	let settings = $state<FormulaParameters>(structuredClone(defaultParameters));
+	let settingsBusy = $state(false), settingsMessage = $state(''), settingsError = $state('');
+	let settingsAttempt: string | null = null;
+	const clone = (p: FormulaParameters): FormulaParameters => JSON.parse(JSON.stringify(p));
+	function setFormula(next: Formula) {
+		// The API leaves the version out; the shared formula code checks it.
+		formula = { ...next, parameters: { version: 3 as const, ...(next.parameters as Omit<FormulaParameters, 'version'>) } };
+		settings = clone(formula.parameters); settingsAttempt = null;
+	}
+	const settingsDirty = $derived(!!formula && JSON.stringify(settings) !== JSON.stringify(formula.parameters));
+	const settingsProblem = $derived(parametersProblem(settings));
+	// What the tables show: the draft while it is being edited, the saved formula otherwise.
+	const shownRules = $derived(editing ? settings : formula?.parameters ?? null);
+	// What the prices are computed with: the draft as soon as it is valid, so a changed row shows its effect at once.
+	const rules = $derived(editing && !settingsProblem ? settings : formula?.parameters ?? null);
+	const publicKeys = $derived(new Set(shownRules?.public ?? []));
+
+	// ---- Harga hari ini ----
+	// Jewelry: today's buyback base and K24 99,99%, each typed as a change from the last publication or as a new price.
 	type Base = { direction: 'up' | 'down'; change: string; value: string };
-	const emptyBase = (): Record<InputKey, Base> => ({ lmSell: { direction: 'up', change: '', value: '' }, lmBuyback: { direction: 'up', change: '', value: '' }, jewelryBuyback: { direction: 'up', change: '', value: '' }, jewelryPure: { direction: 'up', change: '', value: '' } });
-	let bases = $state(emptyBase());
+	const emptyBase = (): Base => ({ direction: 'up', change: '', value: '' });
+	let bases = $state<Record<InputKey, Base>>({ jewelryBuyback: emptyBase(), jewelryPure: emptyBase() });
 	const last = $derived(current?.inputs ?? null);
 	const wholePattern = /^\d{1,13}$/;
 	function fromChange(key: InputKey) {
@@ -119,46 +140,77 @@
 		base.direction = delta < 0n ? 'down' : 'up';
 		base.change = delta === 0n ? '' : (delta < 0n ? -delta : delta).toString();
 	}
-	function resetBases() {
-		const next = emptyBase();
-		if (last) for (const key of inputKeys) next[key].value = last[key];
-		bases = next;
+	function priceProblem(value: string) {
+		if (!value) return 'Isi harga.';
+		return wholePattern.test(value) && /[1-9]/.test(value) ? '' : 'Harga harus rupiah bulat lebih dari 0, tanpa koma.';
 	}
-	const draftInputs = $derived(Object.fromEntries(inputKeys.map((key) => [key, digits(bases[key].value)])) as FormulaInputs);
-	const baseProblems = $derived(Object.fromEntries(inputKeys.map((key) => {
-		const value = draftInputs[key], change = digits(bases[key].change);
-		if (change && !wholePattern.test(change)) return [key, 'Selisih harus rupiah bulat, tanpa koma.'];
-		if (!value) return [key, 'Isi harga baru.'];
-		if (!wholePattern.test(value) || !/[1-9]/.test(value)) return [key, 'Harga harus rupiah bulat lebih dari 0, tanpa koma.'];
-		return [key, ''];
+	const baseProblems = $derived(Object.fromEntries(jewelryInputKeys.map((key) => {
+		const change = digits(bases[key].change);
+		return [key, change && !wholePattern.test(change) ? 'Selisih harus rupiah bulat, tanpa koma.' : priceProblem(digits(bases[key].value))];
 	})) as Record<InputKey, string>);
 	function baseReadback(key: InputKey) {
-		const value = draftInputs[key];
+		const value = digits(bases[key].value);
 		if (baseProblems[key] || !value) return '';
 		if (!last) return `Terbaca: ${shown(value)}`;
-		const delta = BigInt(value) - BigInt(last[key]);
+		return movementText(value, last[key]);
+	}
+	function movementText(value: string, before: string) {
+		const delta = BigInt(value) - BigInt(before);
 		return delta === 0n ? 'Tetap, sama dengan terbitan terakhir.' : `${delta > 0n ? 'Naik' : 'Turun'} Rp ${formatAmount((delta < 0n ? -delta : delta).toString())} dari terbitan terakhir.`;
 	}
-	const changedBases = $derived(!!last && inputKeys.some((key) => draftInputs[key] !== last[key]));
 
-	// ---- Rumus: the saved formula, or the draft while "Ubah rumus" is on ----
-	let editing = $state(false);
-	let settings = $state<FormulaParameters>(structuredClone(defaultParameters));
-	let settingsBusy = $state(false), settingsMessage = $state(''), settingsError = $state('');
-	let settingsAttempt: string | null = null;
-	const clone = (p: FormulaParameters): FormulaParameters => JSON.parse(JSON.stringify(p));
-	function setFormula(next: Formula) {
-		// The API leaves the version out; the shared formula code checks it.
-		formula = { ...next, parameters: { version: 2 as const, ...(next.parameters as Omit<FormulaParameters, 'version'>) } };
-		settings = clone(formula.parameters); settingsAttempt = null;
+	// Logam mulia: the price per gram of every sell weight and every buyback row, as in the sheet. One change moves a
+	// whole list from the last publication; any row can still be typed by itself. Values are kept by weight and row id,
+	// so adding or removing a row keeps what was typed in the others.
+	type ListKind = 'sell' | 'buyback';
+	type Shift = { direction: 'up' | 'down'; change: string };
+	let sellValues = $state<Record<string, string>>({}), buybackValues = $state<Record<string, string>>({});
+	let shifts = $state<Record<ListKind, Shift>>({ sell: { direction: 'up', change: '' }, buyback: { direction: 'up', change: '' } });
+	const lastSell = $derived(new Map((current?.price_table?.sell ?? []).map((row) => [row.weight, row.perGram])));
+	const lastBuyback = $derived(new Map((current?.price_table?.buyback ?? []).map((row) => [row.id, row.perGram])));
+	const hasLastLists = $derived(Boolean(current?.price_table?.sell));
+	const listKeys = (kind: ListKind, p: FormulaParameters | null) => (kind === 'sell' ? p?.weights ?? [] : p?.buybackRows.map((row) => row.id) ?? []);
+	const listValues = (kind: ListKind) => (kind === 'sell' ? sellValues : buybackValues);
+	const lastOf = (kind: ListKind, key: string) => (kind === 'sell' ? lastSell : lastBuyback).get(key) ?? null;
+	function applyShift(kind: ListKind) {
+		const shift = shifts[kind], amount = digits(shift.change);
+		if (amount !== '' && !wholePattern.test(amount)) return;
+		const step = (shift.direction === 'up' ? 1n : -1n) * BigInt(amount || '0');
+		for (const key of listKeys(kind, shownRules)) {
+			const before = lastOf(kind, key);
+			if (!before) continue;
+			const next = BigInt(before) + step;
+			listValues(kind)[key] = next > 0n ? next.toString() : '0';
+		}
 	}
-	const settingsDirty = $derived(!!formula && JSON.stringify(settings) !== JSON.stringify(formula.parameters));
-	const settingsProblem = $derived(parametersProblem(settings));
-	// What the tables show: the draft while it is being edited (its rule fields), the saved formula otherwise.
-	const shownRules = $derived(editing ? settings : formula?.parameters ?? null);
-	// What the prices are computed with: the draft as soon as it is valid, so a changed rule shows its effect at once.
-	const rules = $derived(editing && !settingsProblem ? settings : formula?.parameters ?? null);
-	const publicKeys = $derived(new Set(shownRules?.public ?? []));
+	const shiftProblem = (kind: ListKind) => { const amount = digits(shifts[kind].change); return amount && !wholePattern.test(amount) ? 'Selisih harus rupiah bulat, tanpa koma.' : ''; };
+	function shiftReadback(kind: ListKind) {
+		const keys = listKeys(kind, shownRules), noun = kind === 'sell' ? 'berat' : 'jenis';
+		const changed = keys.filter((key) => { const before = lastOf(kind, key), value = digits(listValues(kind)[key] ?? ''); return before && value !== before; }).length;
+		return changed === 0 ? `Semua ${noun} tetap, sama dengan terbitan terakhir.` : `${changed} dari ${keys.length} ${noun} berubah dari terbitan terakhir.`;
+	}
+	// Starting values: the last publication, or for a list it does not have yet, the sheet's numbers.
+	function resetBases() {
+		const p = formula?.parameters ?? defaultParameters;
+		for (const key of jewelryInputKeys) bases[key] = { direction: 'up', change: '', value: last?.[key] ?? (current ? '' : defaultInputs[key]) };
+		const sell: Record<string, string> = {}, buyback: Record<string, string> = {};
+		p.weights.forEach((weight) => { sell[weight] = lastSell.get(weight) ?? defaultInputs.sellPerGram[defaultParameters.weights.indexOf(weight)] ?? ''; });
+		p.buybackRows.forEach((row) => { buyback[row.id] = lastBuyback.get(row.id) ?? defaultInputs.buybackPerGram[defaultParameters.buybackRows.findIndex((d) => d.id === row.id)] ?? ''; });
+		sellValues = sell; buybackValues = buyback;
+		shifts = { sell: { direction: 'up', change: '' }, buyback: { direction: 'up', change: '' } };
+	}
+	const draftInputs = $derived<FormulaInputs | null>(rules ? {
+		jewelryBuyback: digits(bases.jewelryBuyback.value), jewelryPure: digits(bases.jewelryPure.value),
+		sellPerGram: rules.weights.map((weight) => digits(sellValues[weight] ?? '')),
+		buybackPerGram: rules.buybackRows.map((row) => digits(buybackValues[row.id] ?? ''))
+	} : null);
+	const changedInputs = $derived.by(() => {
+		if (!draftInputs || !rules) return false;
+		if (jewelryInputKeys.some((key) => last && draftInputs[key] !== last[key])) return true;
+		if (!hasLastLists) return false;
+		return rules.weights.some((w, i) => draftInputs.sellPerGram[i] !== lastSell.get(w)) || rules.buybackRows.some((row, i) => draftInputs.buybackPerGram[i] !== lastBuyback.get(row.id));
+	});
+
 	function startEditing() {
 		if (!formula) return;
 		settings = clone(formula.parameters); settingsAttempt = null;
@@ -174,34 +226,20 @@
 	function renameWeight(index: number, raw: string) {
 		const before = settings.weights[index], after = raw.trim().replace(',', '.');
 		settings.weights[index] = after;
-		settings.public = settings.public.map((key) => { const [side, id, w] = key.split(':'); return (side === 'sell' || side === 'buyback') && w === before ? `${side}:${id}:${after}` : key; });
+		settings.public = settings.public.map((key) => (key === sellKey(before) ? sellKey(after) : key));
+		if (sellValues[after] === undefined) sellValues[after] = sellValues[before] ?? '';
 	}
-	function addWeight() {
-		if (settings.weights.length >= 12) return;
-		settings.weights.push(''); settings.buybackCut.push('0');
-		for (const type of settings.lmTypes) type.sellCut.push('0');
-	}
+	function addWeight() { if (settings.weights.length < 12) settings.weights.push(''); }
 	function removeWeight(index: number) {
 		const weight = settings.weights[index];
-		settings.weights.splice(index, 1); settings.buybackCut.splice(index, 1);
-		for (const type of settings.lmTypes) type.sellCut.splice(index, 1);
-		settings.public = settings.public.filter((key) => !/^(sell|buyback):/.test(key) || key.split(':')[2] !== weight);
+		settings.weights.splice(index, 1);
+		settings.public = settings.public.filter((key) => key !== sellKey(weight));
 	}
-	function addType() {
-		if (settings.lmTypes.length >= 6) return;
-		const previous = settings.lmTypes[settings.lmTypes.length - 1].id;
-		settings.lmTypes.push({ id: `j${Date.now().toString(36)}`, label: '', buybackFrom: previous, buybackMinus: '0', halfFrom: previous, halfAmount: '0', oneGramMinus: '0', sellCut: settings.weights.map(() => '0') });
-	}
-	function removeType(index: number) {
-		const id = settings.lmTypes[index].id;
-		settings.lmTypes.splice(index, 1);
-		// A type taken from the removed one is taken from the type above it instead.
-		settings.lmTypes.forEach((type, i) => {
-			if (i === 0) return;
-			if (type.buybackFrom === id) type.buybackFrom = settings.lmTypes[i - 1].id;
-			if (type.halfFrom === id) type.halfFrom = settings.lmTypes[i - 1].id;
-		});
-		settings.public = settings.public.filter((key) => key.startsWith('jewelry:') || key.split(':')[1] !== id);
+	function addRow() { if (settings.buybackRows.length < 12) settings.buybackRows.push({ id: `j${Date.now().toString(36)}`, label: '' }); }
+	function removeRow(index: number) {
+		const id = settings.buybackRows[index].id;
+		settings.buybackRows.splice(index, 1);
+		settings.public = settings.public.filter((key) => key !== buybackKey(id));
 	}
 	async function saveSettings() {
 		if (settingsBusy || !formula) return;
@@ -222,33 +260,23 @@
 
 	// ---- Hasil ----
 	const preview = $derived.by(() => {
-		if (!rules || inputKeys.some((key) => baseProblems[key])) return { table: null, problem: '' };
+		if (!rules || !draftInputs || jewelryInputKeys.some((key) => baseProblems[key])) return { table: null, problem: '' };
 		try { return { table: computePriceTable(draftInputs, rules), problem: '' }; }
 		catch (problem) { return { table: null, problem: problem instanceof Error ? problem.message : 'Harga tidak dapat dihitung.' }; }
 	});
-	// A price's change from the last formula publication; null when there is nothing to compare with.
+	// A price's change from the last publication; null when there is nothing to compare with.
+	const lastAmount = (key: string) => (current?.price_table ? tableAmount(current.price_table, key) : null);
 	function movement(key: string, amount: string) {
-		const before = current?.price_table ? tableAmount(current.price_table, key) : null;
-		if (!before) return null;
-		const { delta, text } = difference(amount, before);
-		return delta === 0n ? null : { up: delta > 0n, text };
-	}
-	function perGramMovement(typeId: string, amount: string) {
-		const before = current?.price_table?.lm.find((t) => t.typeId === typeId)?.buybackPerGram;
+		const before = lastAmount(key);
 		if (!before) return null;
 		const { delta, text } = difference(amount, before);
 		return delta === 0n ? null : { up: delta > 0n, text };
 	}
 	const amountOf = (key: string) => (preview.table ? tableAmount(preview.table, key) : null);
-	const cellCount = $derived(preview.table ? preview.table.jewelry.length + preview.table.lm.length * preview.table.weights.length * 2 : 0);
-	const changedCount = $derived.by(() => {
-		const table = preview.table;
-		if (!table || !current?.price_table) return null;
-		let count = 0;
-		for (const row of table.jewelry) if (movement(row.key, row.amount)) count++;
-		for (const type of table.lm) table.weights.forEach((w, i) => { if (movement(lmKey('sell', type.typeId, w), type.sell[i])) count++; if (movement(lmKey('buyback', type.typeId, w), type.buyback[i])) count++; });
-		return count;
-	});
+	const tableKeys = (table: PriceTable) => [...table.jewelry.map((row) => row.key), ...table.sell.map((row) => sellKey(row.weight)), ...table.buyback.map((row) => buybackKey(row.id))];
+	const cellCount = $derived(preview.table ? tableKeys(preview.table).length : 0);
+	// A price without an earlier value (a new weight or row, or the first daily-sheet publication) counts as changed.
+	const changedCount = $derived(preview.table && current?.price_table ? tableKeys(preview.table).filter((key) => !lastAmount(key) || movement(key, tableAmount(preview.table!, key)!)).length : null);
 	const publicNow = $derived(preview.table && rules ? publicEntries(preview.table, rules) : []);
 	const rowKey = (entry: Entry) => `${entry.name.trim().toLowerCase()}|${entry.unit.trim().toLowerCase()}`;
 	type Mark = { label: string; tone: 'new' | 'up' | 'down' | 'same' | 'gone' };
@@ -260,22 +288,8 @@
 	}) : null);
 	const removedRows = $derived(review && current ? current.entries.filter((old) => !publicNow.some((entry) => rowKey(entry) === rowKey(old))) : []);
 
-	// The rules in the sheet's own words.
 	const rp = (value: string) => `Rp ${formatAmount(value)}`;
 	const grams = (weight: string) => weight.replace('.', ',');
-	const typeName = (p: FormulaParameters, id: string | null) => p.lmTypes.find((t) => t.id === id)?.label || 'jenis baru';
-	const perGramRule = (p: FormulaParameters, i: number) => (i === 0 ? 'Isian harian' : `${typeName(p, p.lmTypes[i].buybackFrom)} − ${rp(p.lmTypes[i].buybackMinus)}`);
-	function buybackRule(p: FormulaParameters, j: number) {
-		const cut = p.buybackCut[j], weight = p.weights[j];
-		if (cut === '0') return weight === '0.5' ? 'Per gram ÷ 2' : weight === '1' ? 'Sama dengan per gram' : `Per gram × ${grams(weight)}`;
-		return `(Per gram − ${rp(cut)}) × ${grams(weight)}`;
-	}
-	function sellRule(p: FormulaParameters, i: number, j: number) {
-		const type = p.lmTypes[i];
-		if (j === 0) return i === 0 ? `1 gr ÷ 2 + ${rp(type.halfAmount)}` : `0,5 gr ${typeName(p, type.halfFrom)} − ${rp(type.halfAmount)}`;
-		if (j === 1) return i === 0 ? 'Isian harian' : `0,5 gr × 2 − ${rp(type.oneGramMinus)}`;
-		return `(1 gr − ${rp(type.sellCut[j])}) × ${grams(p.weights[j])}`;
-	}
 
 	async function graphql(query: string, variables: Record<string, unknown> = {}) {
 		const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
@@ -283,9 +297,9 @@
 		if (!response.ok || body.errors) throw new Error('Unavailable');
 		return body.data;
 	}
-	const tableFields = 'price_table { weights jewelry { key label purity percent amount } lm { typeId label buybackPerGram sell buyback } }';
-	const inputFields = 'inputs { jewelryBuyback jewelryPure lmBuyback lmSell }';
-	const parameterFields = 'parameters { jewelryPercent jewelryRoundTo pureLabel weights buybackCut lmTypes { id label buybackFrom buybackMinus halfFrom halfAmount oneGramMinus sellCut } public }';
+	const tableFields = 'price_table { jewelry { key label purity percent amount } sell { weight perGram amount } buyback { id label perGram } }';
+	const inputFields = 'inputs { jewelryBuyback jewelryPure sellPerGram buybackPerGram lmBuyback lmSell }';
+	const parameterFields = 'parameters { jewelryPercent jewelryRoundTo pureLabel weights buybackRows { id label } public }';
 	async function loadCurrent() {
 		loading = true;
 		try {
@@ -314,7 +328,7 @@
 	function prepare() {
 		error = ''; message = ''; settingsMessage = '';
 		if (editing) { error = 'Simpan atau batalkan perubahan rumus dulu.'; return; }
-		if (!preview.table) { error = preview.problem || 'Lengkapi keempat isian harian dengan rupiah bulat lebih dari 0.'; return; }
+		if (!preview.table) { error = preview.problem || 'Lengkapi isian harian dengan rupiah bulat lebih dari 0.'; return; }
 		review = true;
 	}
 	async function publish() {
@@ -322,14 +336,14 @@
 		error = ''; message = '';
 		try {
 			if (!pending) {
-				if (!review || !preview.table) return;
-				const next: Pending = { id: crypto.randomUUID(), expectedId: current?.id ?? null, formulaId: formula.id, inputs: { ...draftInputs } };
+				if (!review || !preview.table || !draftInputs || !rules) return;
+				const next: Pending = { id: crypto.randomUUID(), expectedId: current?.id ?? null, formulaId: formula.id, inputs: $state.snapshot(draftInputs), weights: [...rules.weights], rowIds: rules.buybackRows.map((row) => row.id) };
 				sessionStorage.setItem(pendingKey, JSON.stringify(next)); pending = next;
 			}
 		} catch { error = 'Penyimpanan browser tidak tersedia. Harga belum dikirim.'; return; }
 		busy = true;
 		try {
-			const result = (await graphql('mutation($id: ID!, $expectedId: ID, $formulaId: ID, $inputs: ReferencePriceInputsInput!) { publishFormulaPrices(id: $id, expectedId: $expectedId, formulaId: $formulaId, inputs: $inputs) { status } }', pending)).publishFormulaPrices;
+			const result = (await graphql('mutation($id: ID!, $expectedId: ID, $formulaId: ID, $inputs: ReferencePriceInputsInput!) { publishFormulaPrices(id: $id, expectedId: $expectedId, formulaId: $formulaId, inputs: $inputs) { status } }', { id: pending.id, expectedId: pending.expectedId, formulaId: pending.formulaId, inputs: pending.inputs })).publishFormulaPrices;
 			if (!['published', 'conflict', 'formula_changed'].includes(result.status)) throw new Error('Invalid response');
 			sessionStorage.removeItem(pendingKey); pending = null; review = false;
 			void loadHistory([null]);
@@ -348,24 +362,29 @@
 			const saved = sessionStorage.getItem(pendingKey);
 			if (saved) {
 				const value = JSON.parse(saved);
-				if (typeof value.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(value.id) || !value.inputs || inputKeys.some((key) => typeof value.inputs[key] !== 'string')) throw new Error('Invalid pending request');
+				const strings = (list: unknown) => Array.isArray(list) && list.every((item) => typeof item === 'string');
+				if (typeof value.id !== 'string' || !/^[0-9a-f-]{36}$/i.test(value.id) || !value.inputs || jewelryInputKeys.some((key) => typeof value.inputs[key] !== 'string')
+					|| !strings(value.inputs.sellPerGram) || !strings(value.inputs.buybackPerGram) || !strings(value.weights) || !strings(value.rowIds)
+					|| value.weights.length !== value.inputs.sellPerGram.length || value.rowIds.length !== value.inputs.buybackPerGram.length) throw new Error('Invalid pending request');
 				pending = value; review = true;
-				for (const key of inputKeys) bases[key].value = value.inputs[key];
+				for (const key of jewelryInputKeys) bases[key].value = value.inputs[key];
+				sellValues = Object.fromEntries(value.weights.map((weight: string, i: number) => [weight, value.inputs.sellPerGram[i]]));
+				buybackValues = Object.fromEntries(value.rowIds.map((id: string, i: number) => [id, value.inputs.buybackPerGram[i]]));
 			}
 		} catch { storageError = true; error = 'Permintaan sebelumnya tidak dapat dibaca. Hubungi administrator.'; }
-		void loadCurrent().then(() => { if (!pending) resetBases(); }, () => {});
-		void loadFormula();
+		// The starting values need both the last publication and the rows of the formula.
+		void Promise.all([loadCurrent(), loadFormula()]).then(() => { if (!pending) resetBases(); }, () => {});
 		void loadHistory([null]);
 		void loadMarket();
 	});
 </script>
 
 <svelte:head><title>Harga acuan — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main data-unsaved={Boolean(pending || changedBases || (!last && inputKeys.some((key) => bases[key].value)) || (editing && settingsDirty))}>
+<main data-unsaved={Boolean(pending || changedInputs || (editing && settingsDirty))}>
 
 	<section class="admin-workspace">
 		<h1>Harga acuan</h1>
-		<p>Semua harga dihitung dari empat harga dasar dengan rumus Safar. Setiap hari cukup isi kenaikan atau penurunannya, periksa hasilnya, lalu terbitkan. Harga ini ditampilkan sebagai acuan dan belum dipakai untuk menghitung transaksi.</p>
+		<p>Susunannya sama dengan lembar harga harian Safar. Setiap hari cukup isi kenaikan atau penurunannya, periksa hasilnya, lalu terbitkan. Harga ini ditampilkan sebagai acuan dan belum dipakai untuk menghitung transaksi.</p>
 		<div class="page-panel market-panel" aria-busy={marketLoading}>
 			<div class="panel-heading"><div><h2>Data pasar</h2>
 			<p>Acuan untuk menentukan kenaikan atau penurunan hari ini. Nilai terakhir yang berhasil diambil juga tampil di website sebagai harga pasar, terpisah dari harga yang Anda terbitkan, dan tidak tampil di TV.</p></div><button class="secondary" disabled={marketLoading} onclick={loadMarket}>Muat ulang data pasar</button></div>
@@ -413,7 +432,7 @@
 
 		<div class="page-panel today-panel" class:editing aria-busy={loading || !formula}>
 			<div class="panel-heading"><div><h2>Harga hari ini</h2>
-			<p>{#if editing}Angka aturan di tabel kini bisa diubah; harga langsung dihitung ulang. Simpan rumus untuk memakainya.{:else if last && current}Susunannya sama dengan tab RUMUS. Isi kotak emas (isian harian) dengan Naik atau Turun dan selisihnya, atau ketik harga barunya. Dibandingkan dengan terbitan {wib(current.published_at)}.{:else}Susunannya sama dengan tab RUMUS. Belum ada terbitan dengan rumus: isi keempat kotak emas (isian harian) untuk terbitan pertama.{/if}</p></div>
+			<p>{#if editing}Berat, jenis buyback, persentase perhiasan dan harga yang tampil di website dan TV kini bisa diubah; harga langsung dihitung ulang. Simpan rumus untuk memakainya.{:else if current}Isi kotak emas (isian harian) dengan Naik atau Turun dan selisihnya. Untuk logam mulia satu selisih menggeser semua harga per gram, dan per gram tiap baris tetap bisa diketik sendiri. Dibandingkan dengan terbitan {wib(current.published_at)}.{:else}Belum ada terbitan: isian harian terisi angka lembar harga. Sesuaikan, lalu terbitkan.{/if}</p></div>
 			{#if formula && !loading && !editing}<button class="secondary" disabled={review || !!pending} onclick={startEditing}>Ubah rumus</button>{/if}</div>
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
 			{#if message}<p class="notice" class:warn={message !== 'Harga acuan dipublikasikan.'} role="status">{message}</p>{/if}
@@ -424,80 +443,51 @@
 				<form class="sheet" onsubmit={(event) => { event.preventDefault(); prepare(); }}>
 					<section class="sheet-col" aria-labelledby="sheet-beli">
 						<h3 id="sheet-beli" class="sheet-title">Harga beli Safar Gold</h3>
-
-						<h4 class="block-title">Logam mulia per gram</h4>
-						{@render inputCell('lmBuyback', `Buyback ${p.lmTypes[0]?.label || 'jenis pertama'} per gram`)}
-						<div class="table-wrap">
-							<table class="sheet-table">
-								<thead><tr><th scope="col">Jenis</th><th scope="col">Aturan</th><th scope="col" class="num">Harga per gram</th>{#if editing}<th scope="col"><span class="sr-only">Hapus</span></th>{/if}</tr></thead>
-								<tbody>
-									{#each p.lmTypes as type, i (type.id)}
-										{@const perGram = preview.table?.lm.find((t) => t.typeId === type.id)?.buybackPerGram ?? null}
-										<tr>
-											<th scope="row">{#if editing}<input class="edit-text" aria-label={`Nama jenis ${i + 1}`} maxlength="60" value={type.label} oninput={(e) => type.label = e.currentTarget.value} />{:else}{type.label}{/if}</th>
-											<td class="rule">
-												{#if i === 0}<span class="tag-input">Isian harian</span>
-												{:else if editing}
-													<span class="rule-edit"><select aria-label={`${type.label || 'Jenis'} dihitung dari`} value={type.buybackFrom} onchange={(e) => type.buybackFrom = e.currentTarget.value}>{#each p.lmTypes.slice(0, i) as from (from.id)}<option value={from.id}>{from.label || 'jenis baru'}</option>{/each}</select><span aria-hidden="true">−</span>{@render ruleMoney(type.buybackMinus, `Selisih buyback ${type.label}`, (v) => type.buybackMinus = v)}</span>
-												{:else}{perGramRule(p, i)}{/if}
-											</td>
-											<td class="num">{#if perGram}<span class="amount">{shown(perGram)}</span>{@render delta(perGramMovement(type.id, perGram))}{:else}<span class="amount muted">—</span>{/if}</td>
-											{#if editing}<td class="remove-cell">{#if i > 0}<button type="button" class="secondary small" aria-label={`Hapus jenis ${type.label || i + 1}`} onclick={() => removeType(i)}>Hapus</button>{/if}</td>{/if}
-										</tr>
-									{/each}
-								</tbody>
-							</table>
-						</div>
-						{#if editing}<div class="actions"><button type="button" class="secondary small" disabled={settings.lmTypes.length >= 6} onclick={addType}>Tambah jenis</button></div>{/if}
-
-						<h4 class="block-title">Perhiasan per gram</h4>
 						<div class="inputs-pair">
 							{@render inputCell('jewelryBuyback', 'Harga buyback hari ini')}
 							{@render inputCell('jewelryPure', `Buyback ${p.pureLabel || 'K24 99,99%'}`)}
 						</div>
 						<p class="rule-line">
 							{#if editing}
-								Harga per gram = persentase × harga buyback hari ini ×
+								Harga per gram = karat ÷ 24 × harga buyback hari ini ×
 								<span class="suffix inline-field"><input aria-label="Persentase buyback perhiasan" inputmode="decimal" maxlength="6" value={settings.jewelryPercent} oninput={(e) => settings.jewelryPercent = e.currentTarget.value.trim()} /><span aria-hidden="true">%</span></span>,
 								dibulatkan ke atas ke kelipatan {@render ruleMoney(settings.jewelryRoundTo, 'Pembulatan perhiasan', (v) => settings.jewelryRoundTo = v)}.
 							{:else}
-								Harga per gram = persentase × harga buyback hari ini × {p.jewelryPercent.replace('.', ',')}%, dibulatkan ke atas ke kelipatan {rp(p.jewelryRoundTo)}.
+								Harga per gram = karat ÷ 24 × harga buyback hari ini × {p.jewelryPercent.replace('.', ',')}%, dibulatkan ke atas ke kelipatan {rp(p.jewelryRoundTo)}.
 							{/if}
 						</p>
 						<div class="table-wrap">
 							<table class="sheet-table">
-								<thead><tr><th scope="col">Karat</th><th scope="col">Kadar</th><th scope="col" class="num">Persentase</th><th scope="col" class="num">Harga per gram</th></tr></thead>
+								<thead><tr><th scope="col">Kadar karat perhiasan</th><th scope="col">Persentase (%)</th><th scope="col" class="num">Harga /gram</th></tr></thead>
 								<tbody>
 									<tr>
 										<th scope="row">{#if editing}<input class="edit-text" aria-label="Nama kadar 99,99%" maxlength="40" value={settings.pureLabel} oninput={(e) => settings.pureLabel = e.currentTarget.value} />{:else}{p.pureLabel}{/if}</th>
-										<td class="purity">99,99%</td><td class="num"><span class="tag-input">Isian harian</span></td>
-										{@render priceCell(pureKey, null)}
+										<td class="purity">99,99% <span class="tag-input">Isian harian</span></td>
+										{@render priceCell(pureKey)}
 									</tr>
 									{#each karats as row (row.karat)}
-										{@const percent = preview.table?.jewelry.find((j) => j.key === karatKey(row.karat))?.percent ?? ''}
-										<tr><th scope="row">K{row.karat}</th><td class="purity">{row.purity}</td><td class="num purity">{percent}</td>{@render priceCell(karatKey(row.karat), null)}</tr>
+										<tr><th scope="row">K{row.karat}</th><td class="purity">{row.purity}</td>{@render priceCell(karatKey(row.karat))}</tr>
 									{/each}
 								</tbody>
 							</table>
 						</div>
 					</section>
 
-					<section class="sheet-col" aria-labelledby="sheet-buyback">
-						<h3 id="sheet-buyback" class="sheet-title">Harga buyback</h3>
-						<p class="block-note">Logam mulia per keping, dari harga per gram tiap jenis di kiri.</p>
+					<section class="sheet-col" aria-labelledby="sheet-jual">
+						<h3 id="sheet-jual" class="sheet-title">Harga jual logam mulia</h3>
+						{#if hasLastLists}{@render shiftCell('sell', 'Geser semua harga jual per gram')}{:else}<p class="block-note">Belum ada terbitan dengan susunan ini: harga per gram terisi angka lembar harga. Sesuaikan, lalu terbitkan.</p>{/if}
 						<div class="table-wrap">
-							<table class="sheet-table grid-table">
-								<thead><tr><th scope="col">Berat</th><th scope="col">Aturan</th>{#each p.lmTypes as type (type.id)}<th scope="col" class="num">{type.label || 'Jenis baru'}</th>{/each}{#if editing}<th scope="col"><span class="sr-only">Hapus</span></th>{/if}</tr></thead>
+							<table class="sheet-table list-table" aria-labelledby="sheet-jual">
+								<thead><tr><th scope="col">Berat</th><th scope="col" class="num">Sebelum</th><th scope="col" class="num">Sesudah</th><th scope="col" class="num">Per gram</th>{#if editing}<th scope="col"><span class="sr-only">Hapus</span></th>{/if}</tr></thead>
 								<tbody>
 									{#each p.weights as weight, j (j)}
+										{@const before = lastAmount(sellKey(weight))}
 										<tr>
-											<th scope="row">{#if editing && j >= 2}<span class="suffix inline-field weight-field"><input aria-label={`Berat baris ${j + 1}`} inputmode="decimal" maxlength="7" value={grams(weight)} onchange={(e) => renameWeight(j, e.currentTarget.value)} /><span aria-hidden="true">gr</span></span>{:else}{weightLabel(weight)}{/if}</th>
-											<td class="rule">
-												{#if editing}<span class="rule-edit">(Per gram −{@render ruleMoney(settings.buybackCut[j], `Potongan buyback ${grams(weight)} gram`, (v) => settings.buybackCut[j] = v)}) × {grams(weight) || '…'}</span>
-												{:else}{buybackRule(p, j)}{/if}
-											</td>
-											{#each p.lmTypes as type (type.id)}{@render priceCell(lmKey('buyback', type.id, weight), null)}{/each}
-											{#if editing}<td class="remove-cell">{#if j >= 2}<button type="button" class="secondary small" aria-label={`Hapus berat ${grams(weight)} gram`} onclick={() => removeWeight(j)}>Hapus</button>{/if}</td>{/if}
+											<th scope="row">{#if editing}<span class="suffix inline-field weight-field"><input aria-label={`Berat baris ${j + 1}`} inputmode="decimal" maxlength="7" value={grams(weight)} onchange={(e) => renameWeight(j, e.currentTarget.value)} /><span aria-hidden="true">gr</span></span>{:else}{weightLabel(weight)}{/if}</th>
+											<td class="num before">{before ? shown(before) : '—'}</td>
+											{@render priceCell(sellKey(weight))}
+											<td class="num">{@render perGramInput('sell', weight, `Harga jual per gram ${grams(weight) || 'berat baru'} gram`)}</td>
+											{#if editing}<td class="remove-cell"><button type="button" class="secondary small" aria-label={`Hapus berat ${grams(weight)} gram`} disabled={p.weights.length <= 1} onclick={() => removeWeight(j)}>Hapus</button></td>{/if}
 										</tr>
 									{/each}
 								</tbody>
@@ -505,33 +495,33 @@
 						</div>
 						{#if editing}<div class="actions"><button type="button" class="secondary small" disabled={settings.weights.length >= 12} onclick={addWeight}>Tambah berat</button></div>{/if}
 
-						<h3 class="sheet-title">Harga jual</h3>
-						{@render inputCell('lmSell', `Jual ${p.lmTypes[0]?.label || 'jenis pertama'} 1 gram`)}
+						<h3 id="sheet-buyback" class="sheet-title">Buyback logam mulia</h3>
+						{#if hasLastLists}{@render shiftCell('buyback', 'Geser semua buyback per gram')}{/if}
 						<div class="table-wrap">
-							<table class="sheet-table grid-table" class:with-rules={editing}>
-								<thead><tr><th scope="col">Berat</th>{#each p.lmTypes as type (type.id)}<th scope="col" class="num">{type.label || 'Jenis baru'}</th>{/each}</tr></thead>
+							<table class="sheet-table list-table" aria-labelledby="sheet-buyback">
+								<thead><tr><th scope="col">Jenis</th><th scope="col" class="num">Sebelum</th><th scope="col" class="num">Sesudah, per gram</th>{#if editing}<th scope="col"><span class="sr-only">Hapus</span></th>{/if}</tr></thead>
 								<tbody>
-									{#each p.weights as weight, j (j)}
+									{#each p.buybackRows as row, i (row.id)}
+										{@const key = buybackKey(row.id)}
+										{@const before = lastAmount(key)}
+										{@const value = amountOf(key)}
 										<tr>
-											<th scope="row">{weightLabel(weight)}</th>
-											{#each p.lmTypes as type, i (type.id)}
-												{#snippet sellEditor()}
-													{#if j === 0 && i === 0}<span class="rule-edit">1 gr ÷ 2 +{@render ruleMoney(type.halfAmount, `Tambahan 0,5 gram ${type.label}`, (v) => type.halfAmount = v)}</span>
-													{:else if j === 0}<span class="rule-edit">0,5 gr <select aria-label={`0,5 gram ${type.label} dihitung dari`} value={type.halfFrom} onchange={(e) => type.halfFrom = e.currentTarget.value}>{#each p.lmTypes.slice(0, i) as from (from.id)}<option value={from.id}>{from.label || 'jenis baru'}</option>{/each}</select> −{@render ruleMoney(type.halfAmount, `Selisih 0,5 gram ${type.label}`, (v) => type.halfAmount = v)}</span>
-													{:else if j === 1 && i === 0}<span class="tag-input">Isian harian</span>
-													{:else if j === 1}<span class="rule-edit">0,5 gr × 2 −{@render ruleMoney(type.oneGramMinus, `Selisih 1 gram ${type.label}`, (v) => type.oneGramMinus = v)}</span>
-													{:else}<span class="rule-edit">(1 gr −{@render ruleMoney(type.sellCut[j], `Potongan jual ${type.label} ${grams(weight)} gram`, (v) => type.sellCut[j] = v)}) × {grams(weight) || '…'}</span>{/if}
-												{/snippet}
-												{@render priceCell(lmKey('sell', type.id, weight), editing ? sellEditor : null, sellRule(p, i, j))}
-											{/each}
+											<th scope="row">{#if editing}<input class="edit-text" aria-label={`Nama jenis buyback ${i + 1}`} maxlength="60" value={row.label} oninput={(e) => row.label = e.currentTarget.value} />{:else}{row.label}{/if}</th>
+											<td class="num before">{before ? shown(before) : '—'}</td>
+											<td class="num price" class:public={publicKeys.has(key)}>
+												<span class="amount-line">{@render publicMark(key)}{@render perGramInput('buyback', row.id, `Buyback per gram ${row.label || 'jenis baru'}`)}</span>
+												{#if value}{@render delta(movement(key, value))}{/if}
+											</td>
+											{#if editing}<td class="remove-cell"><button type="button" class="secondary small" aria-label={`Hapus jenis ${row.label || i + 1}`} disabled={p.buybackRows.length <= 1} onclick={() => removeRow(i)}>Hapus</button></td>{/if}
 										</tr>
 									{/each}
 								</tbody>
 							</table>
 						</div>
+						{#if editing}<div class="actions"><button type="button" class="secondary small" disabled={settings.buybackRows.length >= 12} onclick={addRow}>Tambah jenis</button></div>{/if}
 					</section>
 
-					{#if editing}
+{#if editing}
 						<div class="edit-bar" role="region" aria-label="Ubah rumus">
 							<div class="edit-text-block">
 								<strong>Mengubah rumus</strong>
@@ -541,8 +531,7 @@
 							<div class="actions">
 								<button type="button" disabled={settingsBusy || !settingsDirty || !!settingsProblem} onclick={saveSettings}>{settingsBusy ? 'Menyimpan…' : 'Simpan rumus'}</button>
 								<button type="button" class="secondary" disabled={settingsBusy} onclick={stopEditing}>{settingsDirty ? 'Batalkan perubahan' : 'Selesai'}</button>
-								<button type="button" class="secondary" disabled={settingsBusy || JSON.stringify(settings) === JSON.stringify(defaultParameters)} onclick={() => { settings = clone(defaultParameters); }}>Isi nilai spreadsheet</button>
-							</div>
+															</div>
 						</div>
 					{:else}
 						<div class="sheet-actions">
@@ -550,7 +539,7 @@
 							{#if !review}
 								<div class="actions">
 									<button disabled={loading || storageError || !currentReady || !preview.table}>Tinjau harga</button>
-									{#if changedBases}<button type="button" class="secondary" onclick={resetBases}>Kembalikan ke terbitan terakhir</button>{/if}
+									{#if changedInputs}<button type="button" class="secondary" onclick={resetBases}>Kembalikan ke terbitan terakhir</button>{/if}
 								</div>
 							{/if}
 						</div>
@@ -577,7 +566,8 @@
 		<p>Nama penerbit mengikuti nama akun saat ini. Harga dalam riwayat adalah daftar yang diterbitkan pada waktu tersebut.</p></div><button class="secondary" disabled={historyLoading} onclick={() => loadHistory([null])}>Muat ulang riwayat</button></div>
 		{#if historyError}<p class="error" role="alert">{historyError}</p>{:else if historyLoading}<p>Memuat riwayat…</p>{:else if publications.length === 0}<p class="empty">Belum ada publikasi harga.</p>{:else}
 			<ul class="history">{#each publications as publication (publication.id)}<li><p class="history-head"><strong>{wib(publication.published_at)}, {publication.publisher_name}</strong>{#if publication.id === current?.id}<span class="live">Berlaku</span>{/if}</p>
-				{#if publication.inputs}<p class="history-inputs">Harga dasar: jual LM {shown(publication.inputs.lmSell)}, buyback LM {shown(publication.inputs.lmBuyback)}, perhiasan {shown(publication.inputs.jewelryBuyback)}, 99,99% {shown(publication.inputs.jewelryPure)}</p>{:else}<p class="history-inputs">Diisi manual, tanpa rumus.</p>{/if}
+				{#if publication.inputs?.sellPerGram}<p class="history-inputs">Isian harian: buyback perhiasan {shown(publication.inputs.jewelryBuyback)}, 99,99% {shown(publication.inputs.jewelryPure)}, harga per gram {publication.inputs.sellPerGram.length} berat jual dan {publication.inputs.buybackPerGram?.length ?? 0} jenis buyback logam mulia.</p>
+				{:else if publication.inputs}<p class="history-inputs">Susunan sebelumnya. Harga dasar: jual LM {publication.inputs.lmSell ? shown(publication.inputs.lmSell) : '—'}, buyback LM {publication.inputs.lmBuyback ? shown(publication.inputs.lmBuyback) : '—'}, perhiasan {shown(publication.inputs.jewelryBuyback)}, 99,99% {shown(publication.inputs.jewelryPure)}</p>{:else}<p class="history-inputs">Diisi manual, tanpa rumus.</p>{/if}
 				{@render priceRows(publication.entries)}</li>{/each}</ul>
 		{/if}
 		{#if historyCursors.length > 1 || historyNext}<nav class="actions" aria-label="Halaman riwayat harga"><button class="secondary" disabled={historyLoading || historyCursors.length === 1} onclick={() => loadHistory(historyCursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {historyCursors.length}</span><button class="secondary" disabled={historyLoading || !historyNext} onclick={() => historyNext && loadHistory([...historyCursors, historyNext])}>Berikutnya</button></nav>{/if}
@@ -608,18 +598,40 @@
 	</fieldset>
 {/snippet}
 
-{#snippet priceCell(key: string, editor: Snippet | null, rule: string | null = null)}
+{#snippet priceCell(key: string)}
 	{@const amount = amountOf(key)}
-	{@const onPublic = publicKeys.has(key)}
-	<td class="num price" class:public={onPublic} title={!editing && rule ? rule : undefined}>
-		<span class="amount-line">
-			{#if editing}<button type="button" class="web-toggle" class:on={onPublic} aria-pressed={onPublic} aria-label={`Tampil di website dan TV: ${priceName(key, settings)}`} disabled={!onPublic && settings.public.length >= maxPublic} onclick={() => togglePublic(key)}><span class="dot" aria-hidden="true"></span></button>{:else if onPublic}<span class="dot" aria-hidden="true"></span>{/if}
-			<span class="amount" class:muted={!amount}>{amount ? shown(amount) : '—'}</span>
-		</span>
-		{#if onPublic && !editing}<span class="sr-only"> (tampil di website dan TV)</span>{/if}
+	<td class="num price" class:public={publicKeys.has(key)}>
+		<span class="amount-line">{@render publicMark(key)}<span class="amount" class:muted={!amount}>{amount ? shown(amount) : '—'}</span></span>
 		{#if amount}{@render delta(movement(key, amount))}{/if}
-		{#if editor}<span class="cell-rule">{@render editor()}</span>{/if}
 	</td>
+{/snippet}
+
+{#snippet publicMark(key: string)}
+	{@const onPublic = publicKeys.has(key)}
+	{#if editing}<button type="button" class="web-toggle" class:on={onPublic} aria-pressed={onPublic} aria-label={`Tampil di website dan TV: ${priceName(key, settings)}`} disabled={!onPublic && settings.public.length >= maxPublic} onclick={() => togglePublic(key)}><span class="dot" aria-hidden="true"></span></button>
+	{:else if onPublic}<span class="dot" aria-hidden="true"></span><span class="sr-only">Tampil di website dan TV. </span>{/if}
+{/snippet}
+
+{#snippet perGramInput(kind: ListKind, key: string, label: string)}
+	{@const values = listValues(kind)}
+	{@const value = values[key] ?? ''}
+	<span class="money row-money"><span aria-hidden="true">Rp</span><input inputmode="numeric" maxlength="18" aria-label={label} disabled={review} value={value} aria-invalid={!!priceProblem(digits(value))} oninput={(e) => { values[key] = e.currentTarget.value; }} /></span>
+{/snippet}
+
+{#snippet shiftCell(kind: ListKind, title: string)}
+	{@const shift = shifts[kind]}
+	<fieldset class="input-cell" disabled={review}>
+		<legend>{title}<span class="tag-input">Isian harian</span></legend>
+		<p class="cell-last">Dari harga per gram terbitan terakhir. Per gram tiap baris di tabel tetap bisa diubah sendiri.</p>
+		<div class="cell-row shift-row">
+			<div class="direction" role="radiogroup" aria-label={`Arah perubahan: ${title}`}>
+				<label class:active={shift.direction === 'up'}><input type="radio" name={`shift-${kind}`} value="up" checked={shift.direction === 'up'} onchange={() => { shift.direction = 'up'; applyShift(kind); }} />Naik</label>
+				<label class:active={shift.direction === 'down'}><input type="radio" name={`shift-${kind}`} value="down" checked={shift.direction === 'down'} onchange={() => { shift.direction = 'down'; applyShift(kind); }} />Turun</label>
+			</div>
+			<label class="field">Selisih per gram<span class="money"><span aria-hidden="true">Rp</span><input inputmode="numeric" maxlength="16" placeholder="0" value={shift.change} aria-invalid={!!shiftProblem(kind)} oninput={(e) => { shift.change = e.currentTarget.value; applyShift(kind); }} /></span></label>
+		</div>
+		<small class="base-read" class:bad={!!shiftProblem(kind)}>{shiftProblem(kind) || shiftReadback(kind)}</small>
+	</fieldset>
 {/snippet}
 
 {#snippet delta(move: { up: boolean; text: string } | null)}
@@ -661,15 +673,14 @@
 	.notice.warn { border-color: #e2c873; background: #f6ecd0; color: #4d3808; }
 	.hint-warn { margin: 0; padding: 10px 12px; border-radius: 8px; background: #fbf3df; color: #6b4b06; font-size: .875rem; }
 
-	/* Harga hari ini: laid out as tab RUMUS (left: Harga beli Safar Gold; right: Harga buyback and Harga jual) */
+	/* Harga hari ini: laid out as the daily price sheet (left: Harga beli Safar Gold; right: logam mulia sell and buyback) */
 	.today-panel { margin-top: 24px; }
 	.today-panel.editing { border-color: #c89116; box-shadow: 0 0 0 1px #c89116 inset; }
-	.sheet { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1.3fr); gap: 20px 28px; align-items: start; }
+	.sheet { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr); gap: 20px 28px; align-items: start; }
 	@container admin-content (max-width: 1240px) { .sheet { grid-template-columns: minmax(0, 1fr); } }
 	.sheet-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-width: 0; }
 	.sheet-title { margin: 6px 0 0; padding-bottom: 8px; border-bottom: 2px solid #c89116; color: #182332; font: 700 1.15rem/1.3 'Safar Playfair', Georgia, serif; }
 	.sheet-col .sheet-title ~ .sheet-title { margin-top: 18px; }
-	.block-title { margin: 8px 0 0; color: #182332; font-size: .95rem; }
 	.block-note { margin: 0; font-size: .8rem; }
 	.sheet-actions, .edit-bar { grid-column: 1 / -1; }
 
@@ -695,12 +706,14 @@
 	/* Tables */
 	.sheet-table :is(th, td) { padding: 8px 12px !important; vertical-align: top; }
 	.sheet-table thead th { background: #f8f4ea; vertical-align: bottom; }
-	.grid-table thead th.num { min-width: 8.5rem; }
-	.grid-table.with-rules thead th.num { min-width: 12rem; }
+	.list-table { min-width: 30rem; }
+	.before { color: #526070; font-variant-numeric: tabular-nums; white-space: nowrap; }
+	.row-money { display: inline-block; width: 10.5rem; }
+	.row-money input { min-height: 40px; padding: 6px 10px 6px 36px; text-align: right; }
+	.shift-row { grid-template-columns: auto minmax(0, 1fr); }
 	.sheet-table tbody th { color: #182332; font-weight: 650; white-space: nowrap; }
 	.sheet-table tbody tr:last-child :is(th, td) { border-bottom: 0 !important; }
 	td.num, th.num { text-align: right !important; }
-	.rule { color: #526070; font-size: .8rem; }
 	.purity { color: #526070; font-size: .8rem; white-space: nowrap; }
 	.price { white-space: nowrap; }
 	.amount-line { display: inline-flex; align-items: center; gap: 6px; }
@@ -714,16 +727,12 @@
 
 	/* Ubah rumus: rule numbers become fields in place. */
 	.edit-text { min-height: 38px !important; min-width: 9rem; padding: 6px 10px !important; font-size: .875rem; }
-	.rule-edit { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 6px; color: #526070; font-size: .8rem; white-space: nowrap; }
-	td.rule .rule-edit { justify-content: flex-start; }
-	.rule-edit select { min-height: 36px; max-width: 10rem; padding: 4px 8px; border: 1px solid #bfc6ce; border-radius: 8px; background: #fff; font: inherit; color: #202b3a; }
 	.rule-money { display: inline-block; width: 8.5rem; }
 	.rule-money > span { left: 9px; font-size: .75rem; }
 	.rule-money input { min-height: 36px; padding: 4px 8px 4px 30px; font-size: .8rem; }
 	.inline-field { display: inline-block; width: 6rem; vertical-align: middle; }
 	.inline-field input { min-height: 36px; padding: 4px 26px 4px 8px; font-size: .8rem; }
 	.weight-field { width: 5.5rem; }
-	.cell-rule { display: block; margin-top: 6px; }
 	.web-toggle { display: inline-grid; place-items: center; width: 28px; min-height: 28px !important; height: 28px; padding: 0 !important; border: 1px solid #c9c5bb !important; border-radius: 50% !important; background: #fff !important; }
 	.web-toggle .dot { background: #d9d3c4; }
 	.web-toggle.on { border-color: #c89116 !important; background: #f6e7b4 !important; }

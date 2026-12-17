@@ -2,7 +2,7 @@
 	import './landing.css';
 	import { page } from '$app/state';
 	import { landingContact as contact } from '../lib/landing-contact';
-	import { sharedWeight, type PublicGroups } from '../lib/reference-price-formula';
+	import type { PublicGroups, PublicRow } from '../lib/reference-price-formula';
 	import logo from '#lib/assets/safar-logo.webp';
 	import playfairFont from '#lib/assets/fonts/playfair-display-latin.woff2';
 	import manropeFont from '#lib/assets/fonts/manrope-latin.woff2';
@@ -41,21 +41,25 @@
 	const wibDay = (value: string | Date) => new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 	let priceTitle = $derived(data.prices && wibDay(data.prices.published_at) === wibDay(new Date()) ? 'Harga acuan hari ini' : 'Harga acuan terbaru');
 	let entries = $derived(data.prices?.entries ?? []);
-	// A list published from the formula shows as tables: logam mulia (type, sell, buyback) and jewelry (karat, buyback
-	// per gram), one at a time in the hero card behind two tabs and side by side in "Semua harga acuan". A list typed by
-	// hand keeps the plain list.
-	let groups = $derived<PublicGroups | null>(data.prices?.groups && (data.prices.groups.lm.length || data.prices.groups.jewelry.length) ? data.prices.groups : null);
-	let bothGroups = $derived(Boolean(groups?.lm.length && groups.jewelry.length));
-	let lmWeight = $derived(groups ? sharedWeight(groups) : null);
-	let showSell = $derived(Boolean(groups?.lm.some((row) => row.sell)));
-	let showBuyback = $derived(Boolean(groups?.lm.some((row) => row.buyback)));
-	let chosenTab = $state<'lm' | 'jewelry'>('lm');
-	let priceTab = $derived(groups && !groups.lm.length ? 'jewelry' : groups && !groups.jewelry.length ? 'lm' : chosenTab);
+	// A list published from the formula shows as the daily sheet's three lists: logam mulia sell per piece by weight,
+	// logam mulia buyback per gram, jewelry buyback per gram; one at a time in the hero card behind tabs and side by side
+	// in "Semua harga acuan". A list typed by hand keeps the plain list.
+	const groupInfo = [
+		{ id: 'sell', tab: 'Jual LM', title: 'Jual logam mulia', head: 'Berat', column: 'Harga', caption: 'Rupiah per keping' },
+		{ id: 'buyback', tab: 'Buyback LM', title: 'Buyback logam mulia', head: 'Jenis', column: 'Buyback', caption: 'Rupiah per gram' },
+		{ id: 'jewelry', tab: 'Perhiasan', title: 'Buyback perhiasan', head: 'Kadar', column: 'Buyback', caption: 'Rupiah per gram' }
+	] as const;
+	type GroupId = (typeof groupInfo)[number]['id'];
+	let groups = $derived<PublicGroups | null>(data.prices?.groups && (data.prices.groups.sell?.length || data.prices.groups.buyback?.length || data.prices.groups.jewelry?.length) ? data.prices.groups : null);
+	let shownGroups = $derived(groups ? groupInfo.filter((group) => groups![group.id].length) : []);
+	let tabbed = $derived(shownGroups.length > 1);
+	let chosenTab = $state<GroupId>('sell');
+	let priceTab = $derived(shownGroups.some((group) => group.id === chosenTab) ? chosenTab : (shownGroups[0]?.id ?? 'sell'));
 	let showBoard = $derived(Boolean(groups) || entries.length > CARD_LIMIT);
-	const priceTabs = [{ id: 'lm', label: 'Logam mulia' }, { id: 'jewelry', label: 'Perhiasan' }] as const;
-	// Arrow keys, Home and End move between the two tabs, as in any tab list.
+	// Arrow keys, Home and End move between the tabs, as in any tab list.
 	function tabKey(event: KeyboardEvent) {
-		const next = event.key === 'ArrowRight' || event.key === 'ArrowLeft' ? (priceTab === 'lm' ? 'jewelry' : 'lm') : event.key === 'Home' ? 'lm' : event.key === 'End' ? 'jewelry' : null;
+		const ids = shownGroups.map((group) => group.id), at = ids.indexOf(priceTab);
+		const next = event.key === 'ArrowRight' ? ids[(at + 1) % ids.length] : event.key === 'ArrowLeft' ? ids[(at - 1 + ids.length) % ids.length] : event.key === 'Home' ? ids[0] : event.key === 'End' ? ids[ids.length - 1] : null;
 		if (!next) return;
 		event.preventDefault();
 		chosenTab = next;
@@ -205,22 +209,10 @@
 	{#if shown}<span class="price-change {shown.trend}">{@render icon(`trend-${shown.trend}`)}<span class="num">{shown.text}{basis}</span></span>{/if}
 {/snippet}
 
-{#snippet lmTable(rows: PublicGroups['lm'])}
+{#snippet groupTable(group: (typeof groupInfo)[number], rows: PublicRow[])}
 	<table class="price-table">
-		<caption>Rupiah per keping{lmWeight ? ` ${lmWeight}` : ''}</caption>
-		<thead><tr><th scope="col">Jenis</th>{#if showSell}<th scope="col">Jual</th>{/if}{#if showBuyback}<th scope="col">Buyback</th>{/if}</tr></thead>
-		<tbody>
-			{#each rows as row, index (index)}
-				<tr><th scope="row">{row.type}{#if !lmWeight} <span class="row-weight">{row.weight}</span>{/if}</th>{#if showSell}<td class="num">{row.sell ? digits(row.sell) : '–'}</td>{/if}{#if showBuyback}<td class="num">{row.buyback ? digits(row.buyback) : '–'}</td>{/if}</tr>
-			{/each}
-		</tbody>
-	</table>
-{/snippet}
-
-{#snippet karatTable(rows: PublicGroups['jewelry'])}
-	<table class="price-table">
-		<caption>Rupiah per gram</caption>
-		<thead><tr><th scope="col">Kadar</th><th scope="col">Buyback</th></tr></thead>
+		<caption>{group.caption}</caption>
+		<thead><tr><th scope="col">{group.head}</th><th scope="col">{group.column}</th></tr></thead>
 		<tbody>
 			{#each rows as row, index (index)}<tr><th scope="row">{row.label}</th><td class="num">{digits(row.amount)}</td></tr>{/each}
 		</tbody>
@@ -297,26 +289,20 @@
 			<aside id="harga" class="price-card" aria-labelledby="harga-title">
 				<h2 id="harga-title">{cardTitle}</h2>
 				{#if groups}
-					{#if bothGroups}
+					{#if tabbed}
 						<div class="price-tabs" role="tablist" aria-label="Kelompok harga">
-							{#each priceTabs as tab (tab.id)}
-								<button type="button" role="tab" id="harga-tab-{tab.id}" aria-controls="harga-panel-{tab.id}" aria-selected={priceTab === tab.id} tabindex={priceTab === tab.id ? 0 : -1} onclick={() => (chosenTab = tab.id)} onkeydown={tabKey}>{tab.label}</button>
+							{#each shownGroups as group (group.id)}
+								<button type="button" role="tab" id="harga-tab-{group.id}" aria-controls="harga-panel-{group.id}" aria-selected={priceTab === group.id} tabindex={priceTab === group.id ? 0 : -1} onclick={() => (chosenTab = group.id)} onkeydown={tabKey}>{group.tab}</button>
 							{/each}
 						</div>
 					{/if}
 					<div class="price-panels">
-					{#if groups.lm.length}
-						<div class="price-panel" id="harga-panel-lm" role={bothGroups ? 'tabpanel' : undefined} aria-labelledby={bothGroups ? 'harga-tab-lm' : undefined} aria-label={bothGroups ? undefined : 'Logam mulia'} hidden={priceTab !== 'lm'}>
-							<h3 class="panel-title">Logam mulia</h3>
-							{@render lmTable(groups.lm)}
-						</div>
-					{/if}
-					{#if groups.jewelry.length}
-						<div class="price-panel" id="harga-panel-jewelry" role={bothGroups ? 'tabpanel' : undefined} aria-labelledby={bothGroups ? 'harga-tab-jewelry' : undefined} aria-label={bothGroups ? undefined : 'Perhiasan'} hidden={priceTab !== 'jewelry'}>
-							<h3 class="panel-title">Buyback perhiasan</h3>
-							{@render karatTable(groups.jewelry)}
-						</div>
-					{/if}
+						{#each shownGroups as group (group.id)}
+							<div class="price-panel" id="harga-panel-{group.id}" role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? `harga-tab-${group.id}` : undefined} aria-label={tabbed ? undefined : group.title} hidden={priceTab !== group.id}>
+								<h3 class="panel-title">{group.title}</h3>
+								{@render groupTable(group, groups[group.id])}
+							</div>
+						{/each}
 					</div>
 					{#if data.prices}<p class="stamp">Diterbitkan {published(data.prices.published_at)}</p>{/if}
 					<a class="more" href="#daftar-harga">Lihat semua harga acuan</a>
@@ -358,8 +344,7 @@
 					<div class="section-head"><h2 id="daftar-harga-title">Semua harga acuan</h2><span class="rule" aria-hidden="true"></span></div>
 					{#if groups}
 						<div class="board-groups">
-							{#if groups.lm.length}<section class="board-group lm" aria-labelledby="papan-lm"><h3 id="papan-lm">Logam mulia</h3>{@render lmTable(groups.lm)}</section>{/if}
-							{#if groups.jewelry.length}<section class="board-group jewelry" aria-labelledby="papan-perhiasan"><h3 id="papan-perhiasan">Buyback perhiasan</h3>{@render karatTable(groups.jewelry)}</section>{/if}
+							{#each shownGroups as group (group.id)}<section class="board-group {group.id}" aria-labelledby="papan-{group.id}"><h3 id="papan-{group.id}">{group.title}</h3>{@render groupTable(group, groups[group.id])}</section>{/each}
 						</div>
 						{#if data.prices}<p class="stamp">Diterbitkan {published(data.prices.published_at)}</p>{/if}
 					{:else}

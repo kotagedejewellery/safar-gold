@@ -128,15 +128,16 @@ export const yoga = createYoga({
 			type TransactionVersionResult { status: String!, version: Int! }
 			type ReferencePriceEntry { name: String!, unit: String!, amount: String! }
 			input ReferencePriceInput { name: String!, unit: String!, amount: String! }
-			type ReferencePriceInputs { jewelryBuyback: String!, jewelryPure: String!, lmBuyback: String!, lmSell: String! }
-			input ReferencePriceInputsInput { jewelryBuyback: String!, jewelryPure: String!, lmBuyback: String!, lmSell: String! }
+			type ReferencePriceInputs { jewelryBuyback: String!, jewelryPure: String!, sellPerGram: [String!], buybackPerGram: [String!], lmBuyback: String, lmSell: String }
+			input ReferencePriceInputsInput { jewelryBuyback: String!, jewelryPure: String!, sellPerGram: [String!]!, buybackPerGram: [String!]! }
 			type ReferenceJewelryPrice { key: String!, label: String!, purity: String!, percent: String, amount: String! }
-			type ReferenceLmPrices { typeId: String!, label: String!, buybackPerGram: String, sell: [String!]!, buyback: [String!]! }
-			type ReferencePriceTable { jewelry: [ReferenceJewelryPrice!]!, weights: [String!]!, lm: [ReferenceLmPrices!]! }
-			type ReferenceLmType { id: String!, label: String!, buybackFrom: String, buybackMinus: String!, halfFrom: String, halfAmount: String!, oneGramMinus: String!, sellCut: [String!]! }
-			input ReferenceLmTypeInput { id: String!, label: String!, buybackFrom: String, buybackMinus: String!, halfFrom: String, halfAmount: String!, oneGramMinus: String!, sellCut: [String!]! }
-			type ReferenceFormulaParameters { jewelryPercent: String!, jewelryRoundTo: String!, pureLabel: String!, weights: [String!]!, buybackCut: [String!]!, lmTypes: [ReferenceLmType!]!, public: [String!]! }
-			input ReferenceFormulaInput { jewelryPercent: String!, jewelryRoundTo: String!, pureLabel: String!, weights: [String!]!, buybackCut: [String!]!, lmTypes: [ReferenceLmTypeInput!]!, public: [String!]! }
+			type ReferenceSellPrice { weight: String!, perGram: String!, amount: String! }
+			type ReferenceBuybackPrice { id: String!, label: String!, perGram: String! }
+			type ReferencePriceTable { jewelry: [ReferenceJewelryPrice!]!, sell: [ReferenceSellPrice!], buyback: [ReferenceBuybackPrice!] }
+			type ReferenceBuybackRow { id: String!, label: String! }
+			input ReferenceBuybackRowInput { id: String!, label: String! }
+			type ReferenceFormulaParameters { jewelryPercent: String!, jewelryRoundTo: String!, pureLabel: String!, weights: [String!]!, buybackRows: [ReferenceBuybackRow!]!, public: [String!]! }
+			input ReferenceFormulaInput { jewelryPercent: String!, jewelryRoundTo: String!, pureLabel: String!, weights: [String!]!, buybackRows: [ReferenceBuybackRowInput!]!, public: [String!]! }
 			type ReferenceFormula { id: ID, saved_at: String, saved_by_name: String, parameters: ReferenceFormulaParameters! }
 			type SaveReferenceFormulaResult { status: String!, formula: ReferenceFormula! }
 			type ReferencePrices { id: ID!, published_at: String!, entries: [ReferencePriceEntry!]!, inputs: ReferencePriceInputs, price_table: ReferencePriceTable }

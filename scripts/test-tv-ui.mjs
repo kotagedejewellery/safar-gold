@@ -46,17 +46,21 @@ try {
 		const board = evaluate(`(() => ({ amounts: [...document.querySelectorAll('.price-amount')].map((el) => el.textContent), lines: [...document.querySelectorAll('.price-amount')].map((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight))), page: !!document.querySelector('.price-count'), aligned: new Set([...document.querySelectorAll('.price-amount')].map((el) => Math.round(el.getBoundingClientRect().top))).size === 1, larger: [...document.querySelectorAll('.price-entry')].every((card) => parseFloat(getComputedStyle(card.querySelector('.price-amount')).fontSize) > parseFloat(getComputedStyle(card.querySelector('.price-name')).fontSize) * 1.4), overflow: document.documentElement.scrollHeight > innerHeight, crowded: [...document.querySelectorAll('.lane')].some((lane) => { const parts = [...lane.querySelectorAll('h1, .call > *, .next')].map((el) => el.getBoundingClientRect()); return parts.some((r, i) => i > 0 && r.top < parts[i - 1].bottom - 1) || parts[parts.length - 1].bottom > lane.getBoundingClientRect().bottom; }) }))()`);
 		if (board.amounts.join('|') !== 'Rp 2.650.000|Rp 12.950.000|Rp 2.310.000|Rp 1.580.000,5' || board.page || board.overflow || board.crowded || !board.aligned || !board.larger || board.lines.some((n) => n !== 1)) throw new Error(`TV price board failed at ${width}x${height}: ${JSON.stringify(board)}`);
 	}
-	// A list published from the formula: logam mulia and jewelry tables side by side on a tall screen, one at a time on 720p.
-	const lmRow = (type, sell, buyback) => ({ type, weight: '1 gr', sell, buyback });
-	const grouped = { published_at: '2026-12-16T02:10:00Z', entries: [{ name: 'Jual LM RM 2024–2025 1 gr', unit: 'keping', amount: '2980000' }], groups: { lm: [lmRow('RM 2024–2025', '2980000', '2900000'), lmRow('2023 ke bawah', '2890000', '2775000'), lmRow('Retro', '2860000', '2675000'), lmRow('Lainnya', '2560000', '2475000')], jewelry: ['K24 99,99%', 'K24', 'K23', 'K22', 'K20', 'K18', 'K17', 'K16'].map((label, i) => ({ label, amount: String(1800000 - i * 70000) })) } };
+	// A list published from the daily sheet: LM sell per weight, LM buyback per gram and jewelry buyback side by side on a
+	// tall screen, one group at a time on 720p.
+	const rows = (labels, first, step) => labels.map((label, i) => ({ label, amount: String(first - i * step) }));
+	const grouped = { published_at: '2026-12-16T02:10:00Z', entries: [{ name: 'Jual LM 0,5 gr', unit: 'keping', amount: '1362500' }], groups: {
+		sell: [['0,5 gr', '1362500'], ['1 gr', '2550000'], ['2 gr', '5080000'], ['3 gr', '7560000'], ['5 gr', '12300000'], ['10 gr', '24500000']].map(([label, amount]) => ({ label, amount })),
+		buyback: rows(['RM 1-2 gr', 'RM 3-5 gr', 'RM 10-25 gr', 'RM 50-100 gr', 'Non RM', 'Retro', 'Lainnya'], 2200000, 50000),
+		jewelry: rows(['K24 99,99%', 'K24', 'K23', 'K22', 'K20', 'K18', 'K17'], 1800000, 70000) } };
 	run('network', 'unroute', '**/api/reference-prices');
 	run('network', 'route', '**/api/reference-prices', '--body', JSON.stringify(grouped));
-	run('reload'); run('wait', '--text', '2023 ke bawah');
-	for (const [width, height, groups] of [[1920, 1080, 2], [1280, 720, 1]]) {
+	run('reload'); run('wait', '--text', 'RM 10-25 gr');
+	for (const [width, height, groups] of [[1920, 1080, 3], [1280, 720, 1]]) {
 		run('set', 'viewport', String(width), String(height));
 		if (process.env.SAFAR_UI_SCREENSHOT_DIR) run('screenshot', `${process.env.SAFAR_UI_SCREENSHOT_DIR}/safar-tv-groups-${width}.png`);
-		const board = evaluate(`(() => ({ groups: document.querySelectorAll('.price-group').length, rows: [...document.querySelectorAll('.lm-table tbody tr')].map((tr) => tr.innerText.replace(/\\s+/g, ' ').trim()), overflow: document.documentElement.scrollHeight > innerHeight || [...document.querySelectorAll('.price-group, .lm-table, .karat-list')].some((el) => el.scrollWidth > el.clientWidth + 1) }))()`);
-		if (board.groups !== groups || board.rows[1] !== '2023 ke bawah Rp 2.890.000 Rp 2.775.000' || board.overflow) throw new Error(`TV grouped prices failed at ${width}x${height}: ${JSON.stringify(board)}`);
+		const board = evaluate(`(() => ({ groups: document.querySelectorAll('.price-group').length, rows: [...document.querySelectorAll('.group-sell .group-list li')].map((li) => li.innerText.replace(/\\s+/g, ' ').trim()), overflow: document.documentElement.scrollHeight > innerHeight || [...document.querySelectorAll('.price-group, .group-list')].some((el) => el.scrollWidth > el.clientWidth + 1) }))()`);
+		if (board.groups !== groups || board.rows[0] !== '0,5 gr Rp 1.362.500' || board.overflow) throw new Error(`TV grouped prices failed at ${width}x${height}: ${JSON.stringify(board)}`);
 	}
 	run('set', 'viewport', '1280', '720');
 	run('press', 'Tab');

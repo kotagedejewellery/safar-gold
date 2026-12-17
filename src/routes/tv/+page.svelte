@@ -4,8 +4,8 @@
 	import QueueIcon from '#lib/QueueIcon.svelte';
 	import { nextPriceIndex } from './price-rotation';
 	import { formatAmount } from './price-format';
-	import { groupPages } from './price-pages';
-	import { sharedWeight, type PublicGroups } from '../../lib/reference-price-formula';
+	import { groupPages, priceGroups } from './price-pages';
+	import type { PublicGroups } from '../../lib/reference-price-formula';
 	import { detectNewCalls, serviceDay, type SeenCalls } from './call-highlight';
 	import logo from '#lib/assets/safar-logo.webp';
 	type Ticket = { lane: 'lm' | 'perhiasan'; number: number; status: 'waiting' | 'called'; desk?: string; recalls?: number; waiting_total?: number };
@@ -17,13 +17,14 @@
 	let connectionState = $state<'loading' | 'ready' | 'offline'>('loading');
 	let prices = $state<{ published_at: string; entries: { name: string; unit: string; amount: string }[]; groups?: PublicGroups | null } | null>(null);
 	let priceState = $state<'loading' | 'ready' | 'offline'>('loading');
-	// A list published from the formula shows as two tables: logam mulia (type, sell, buyback) beside jewelry (karat,
-	// buyback per gram); short 720p/768p screens show one table at a time. A list typed by hand keeps the cards: up to
-	// six at once (four on short screens). Anything longer turns over page by page every ten seconds.
+	// A list published from the formula shows as the daily sheet's three lists side by side: logam mulia sell per piece
+	// by weight, logam mulia buyback per gram, jewelry buyback per gram; short 720p/768p screens show one list at a time.
+	// A list typed by hand keeps the cards: up to six at once (four on short screens). Anything longer turns over page by
+	// page every ten seconds.
 	let short = $state(false);
 	let pageSize = $derived(short ? 4 : 6);
 	let priceIndex = $state(0);
-	const shownGroups = () => (prices?.groups && (prices.groups.lm.length || prices.groups.jewelry.length) ? prices.groups : null);
+	const shownGroups = () => (prices?.groups && (prices.groups.sell?.length || prices.groups.buyback?.length || prices.groups.jewelry?.length) ? prices.groups : null);
 	// Read when the rotation starts and on every turn, so it always counts the pages of the list on screen now.
 	const countPages = () => { const current = shownGroups(); return current ? groupPages(current, short).length : prices ? Math.ceil(prices.entries.length / (short ? 4 : 6)) : 0; };
 	let groups = $derived(shownGroups());
@@ -32,9 +33,6 @@
 	let currentPage = $derived(priceIndex % Math.max(pageCount, 1));
 	let pricePage = $derived(prices && !groupedPages ? prices.entries.slice(currentPage * pageSize, currentPage * pageSize + pageSize) : []);
 	let groupPage = $derived(groupedPages?.[currentPage] ?? null);
-	let lmWeight = $derived(groups ? sharedWeight(groups) : null);
-	let showSell = $derived(Boolean(groups?.lm.some((row) => row.sell)));
-	let showBuyback = $derived(Boolean(groups?.lm.some((row) => row.buyback)));
 	let hasPrices = $derived(Boolean(groupPage || pricePage.length));
 	// Every amount on a page shares one size, scaled so the longest amount on that page fits on one line.
 	let amountLength = $derived(Math.max(0, ...pricePage.map((entry) => formatAmount(entry.amount).length)));
@@ -102,10 +100,6 @@
 	});
 </script>
 
-{#snippet amount(value: string | null)}
-	{#if value}<span class="group-amount"><span class="price-currency">Rp</span> {formatAmount(value)}</span>{:else}<span class="group-none" aria-label="Tidak ditampilkan">–</span>{/if}
-{/snippet}
-
 <svelte:head><title>TV antrean | Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main>
 	<header>
@@ -142,30 +136,17 @@
 			{:else if priceState === 'offline'}<p class="price-message" role="alert"><QueueIcon name="wifi-off" /> Harga belum dapat diperbarui. Periksa koneksi.</p>
 			{:else if !prices || !hasPrices}<p class="price-message">Harga acuan belum dipublikasikan.</p>
 			{:else if groupPage}
-				{@const single = !groupPage.lm || !groupPage.jewelry}
-				{@const columns = single ? 4 : 2}
-				<div class="price-groups" class:single>
-					{#if groupPage.lm}
-						<section class="price-group group-lm" aria-label="Logam mulia">
-							<h3>Logam mulia <span>per keping{lmWeight ? ` ${lmWeight}` : ''}</span></h3>
-							<table class="lm-table">
-								<thead><tr><th scope="col">Jenis</th>{#if showSell}<th scope="col">Jual</th>{/if}{#if showBuyback}<th scope="col">Buyback</th>{/if}</tr></thead>
-								<tbody>
-									{#each groupPage.lm as row, index (`${priceIndex}-${index}`)}
-										<tr><th scope="row">{row.type}{#if !lmWeight}<span class="row-weight"> {row.weight}</span>{/if}</th>{#if showSell}<td>{@render amount(row.sell)}</td>{/if}{#if showBuyback}<td>{@render amount(row.buyback)}</td>{/if}</tr>
-									{/each}
-								</tbody>
-							</table>
-						</section>
-					{/if}
-					{#if groupPage.jewelry}
-						<section class="price-group group-jewelry" aria-label="Perhiasan">
-							<h3>Perhiasan <span>buyback per gram</span></h3>
-							<ul class="karat-list" style:--rows={Math.ceil(groupPage.jewelry.length / columns)} style:--karat-columns={columns}>
-								{#each groupPage.jewelry as row, index (`${priceIndex}-${index}`)}<li><span class="karat">{row.label}</span>{@render amount(row.amount)}</li>{/each}
+				{@const columns = groupPage.length === 1 ? 4 : 1}
+				<div class="price-groups" style:--groups={groupPage.length}>
+					{#each groupPage as group (group.key)}
+						{@const info = priceGroups.find((item) => item.key === group.key)!}
+						<section class="price-group group-{group.key}" aria-label={`${info.title} ${info.unit}`}>
+							<h3>{info.title} <span>{info.unit}</span></h3>
+							<ul class="group-list" style:--rows={Math.ceil(group.rows.length / columns)} style:--list-columns={columns}>
+								{#each group.rows as row, index (`${priceIndex}-${index}`)}<li><span class="row-label">{row.label}</span><span class="group-amount"><span class="price-currency">Rp</span> {formatAmount(row.amount)}</span></li>{/each}
 							</ul>
 						</section>
-					{/if}
+					{/each}
 				</div>
 			{:else}
 				<ul class="price-board" style:--columns={pricePage.length} style:--amount-len={amountLength}>
@@ -244,30 +225,20 @@
 	.price-amount { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; color: #f0d79c; font-size: clamp(1rem, min(calc(100cqi / var(--columns, 6) * .86 / (var(--amount-len, 12) * .62 + 1.5)), 4.6vh), 2.6rem); font-weight: 750; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 	.price-currency { color: #e5d7bf; font-size: .6em; font-weight: 650; }
 	.price-unit { overflow: hidden; color: #c3cbd5; font-size: clamp(.85rem, 1.05vw, 1.2rem); white-space: nowrap; text-overflow: ellipsis; }
-	/* Formula prices: two tables side by side, each headed by its lane's band color, so logam mulia reads as one block
-	   (type, sell, buyback) and jewelry as another (karat, buyback per gram). Rows are ruled, amounts right-aligned. */
-	.price-groups { min-width: 0; display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: clamp(10px, 1.5vw, 20px); }
-	.price-groups.single { grid-template-columns: minmax(0, 1fr); }
-	.price-group { min-width: 0; display: grid; align-content: start; gap: clamp(4px, .8vh, 10px); padding: clamp(8px, 1.2vh, 14px) clamp(12px, 1.4vw, 20px); border: 1px solid #3d5266; border-radius: 10px; background-color: #1f3346; background-image: linear-gradient(var(--group-band), var(--group-band)); background-size: 100% 4px; background-repeat: no-repeat; }
-	.group-lm { --group-band: #c89116; --group-accent: #f0d79c; }
+	/* Formula prices: the daily sheet's lists side by side, each topped by a strip in its colour (gold for logam mulia,
+	   sapphire for jewelry), label left and amount right on ruled rows. */
+	.price-groups { min-width: 0; display: grid; grid-template-columns: repeat(var(--groups), minmax(0, 1fr)); gap: clamp(10px, 1.5vw, 20px); }
+	.price-group { min-width: 0; display: grid; align-content: start; gap: clamp(4px, .6vh, 8px); padding: clamp(8px, 1.1vh, 14px) clamp(12px, 1.4vw, 20px); border: 1px solid #3d5266; border-radius: 10px; background-color: #1f3346; background-image: linear-gradient(var(--group-band), var(--group-band)); background-size: 100% 4px; background-repeat: no-repeat; }
+	.group-sell, .group-buyback { --group-band: #c89116; --group-accent: #f0d79c; }
 	.group-jewelry { --group-band: #3a5ea6; --group-accent: #a9c0f0; }
-	.price-group h3 { display: flex; align-items: baseline; gap: 12px; margin: 0; color: #fff9ef; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.05rem, 1.5vw, 1.7rem); }
+	.price-group h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin: 0; color: #fff9ef; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.05rem, 1.4vw, 1.6rem); }
 	.price-group h3 span { color: var(--group-accent); font-family: 'Safar Manrope', system-ui, sans-serif; font-size: .7em; font-weight: 600; }
-	.lm-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
-	.lm-table th, .lm-table td { padding: clamp(3px, .7vh, 8px) 0; border-bottom: 1px solid #304559; text-align: right; white-space: nowrap; }
-	.lm-table tr > :first-child { text-align: left; white-space: normal; }
-	.lm-table tr > :not(:first-child) { padding-left: clamp(12px, 2vw, 32px); }
-	.lm-table tbody tr:last-child > * { border-bottom: 0; }
-	.lm-table thead th { color: #c9d1db; font-size: clamp(.8rem, .95vw, 1.1rem); font-weight: 600; }
-	.lm-table tbody th { color: #e5d7bf; font-size: clamp(.95rem, 1.3vw, 1.5rem); font-weight: 600; }
-	.row-weight { color: #c3cbd5; font-weight: 500; }
-	.karat-list { display: grid; grid-template-columns: repeat(var(--karat-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), auto); grid-auto-flow: column; column-gap: clamp(16px, 2.4vw, 40px); margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
-	.karat-list li { min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: clamp(3px, .7vh, 8px) 0; border-bottom: 1px solid #304559; }
-	.karat { color: #e5d7bf; font-size: clamp(.95rem, 1.3vw, 1.5rem); font-weight: 600; white-space: nowrap; }
-	.group-amount { color: #f0d79c; font-size: clamp(1.05rem, min(1.9vw, 4vh), 2.2rem); font-weight: 750; line-height: 1.15; white-space: nowrap; }
-	.group-none { color: #768293; font-size: clamp(1.05rem, 1.6vw, 1.8rem); }
-	/* Short 720p/768p screens keep the queue numbers large: one table at a time, in tighter rows. */
-	@media (max-height: 800px) { .prices { gap: 6px; padding-block: 8px; } .price-group { gap: 2px; padding-block: 6px 4px; background-size: 100% 3px; } .lm-table th, .lm-table td, .karat-list li { padding-block: 1px; } .group-amount { font-size: clamp(1rem, 3.3vh, 1.6rem); } .lm-table tbody th, .karat { font-size: clamp(.9rem, 2.6vh, 1.25rem); } }
+	.group-list { display: grid; grid-template-columns: repeat(var(--list-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), auto); grid-auto-flow: column; column-gap: clamp(16px, 2.4vw, 40px); margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
+	.group-list li { min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: clamp(2px, .5vh, 6px) 0; border-bottom: 1px solid #304559; }
+	.row-label { min-width: 0; overflow: hidden; color: #e5d7bf; font-size: clamp(.95rem, 1.2vw, 1.4rem); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
+	.group-amount { flex: none; color: #f0d79c; font-size: clamp(1.05rem, min(1.6vw, 3.3vh), 1.9rem); font-weight: 750; line-height: 1.15; white-space: nowrap; }
+	/* Short 720p/768p screens keep the queue numbers large: one list at a time, in tighter rows. */
+	@media (max-height: 800px) { .prices { gap: 6px; padding-block: 8px; } .price-group { gap: 2px; padding-block: 6px 4px; background-size: 100% 3px; } .group-list li { padding-block: 1px; } .group-amount { font-size: clamp(1rem, 3.3vh, 1.6rem); } .row-label { font-size: clamp(.9rem, 2.6vh, 1.25rem); } }
 	@media (max-width: 1100px) { .clock-date { display: none; } }
-	@media (max-width: 700px) { header { gap: 8px; padding-inline: 12px; } .clock { display: none; } .brand span:not(.divider), .divider { display: none; } .content { padding-inline: 12px; } .lane { --pad: 12px; } .prefix { display: none; } .number { font-size: 9vw; white-space: nowrap; overflow-wrap: normal; } .waiting { grid-template-columns: repeat(auto-fill, minmax(4.6em, 1fr)); font-size: .85rem; } .waiting span { white-space: nowrap; overflow-wrap: normal; } .prices.compact { grid-template-columns: minmax(0, 1fr); gap: 6px; } .price-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } .price-groups { grid-template-columns: minmax(0, 1fr); } .karat-list { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-flow: row; } }
+	@media (max-width: 700px) { header { gap: 8px; padding-inline: 12px; } .clock { display: none; } .brand span:not(.divider), .divider { display: none; } .content { padding-inline: 12px; } .lane { --pad: 12px; } .prefix { display: none; } .number { font-size: 9vw; white-space: nowrap; overflow-wrap: normal; } .waiting { grid-template-columns: repeat(auto-fill, minmax(4.6em, 1fr)); font-size: .85rem; } .waiting span { white-space: nowrap; overflow-wrap: normal; } .prices.compact { grid-template-columns: minmax(0, 1fr); gap: 6px; } .price-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } .price-groups { grid-template-columns: minmax(0, 1fr); } .group-list { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-flow: row; } }
 </style>

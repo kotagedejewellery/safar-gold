@@ -154,7 +154,8 @@ main:focus { outline: none; }
 .market.after-prices { margin-top: var(--space-lg); padding-top: var(--space-md); border-top: 1px solid var(--color-rule); }
 .market h3 { font: 600 var(--text-sm) / 1.4 var(--font-body); letter-spacing: 0; color: var(--color-muted); }
 .market h3 + .price-list { margin-top: var(--space-2xs); }
-/* Formula prices: two tables (logam mulia: type, sell, buyback; jewelry: karat, buyback per gram), amounts right-aligned
+/* Formula prices: the daily sheet's three lists (logam mulia sell per piece by weight, logam mulia buyback per gram,
+   jewelry buyback per gram), amounts right-aligned
    in tabular Playfair under a caption that names the currency and unit once. In the hero card they sit behind a
    segmented tab pair; without JavaScript both show, one under the other. */
 .price-tabs { display: flex; gap: var(--space-2xs); margin-top: var(--space-md); padding: var(--space-2xs); border-radius: var(--radius-control); background: var(--color-glass-tint); }
@@ -191,8 +192,7 @@ main:focus { outline: none; }
 	.price-table td, .price-card .price-table td { font-size: 1rem; }
 	.price-table tbody th { font-size: var(--text-xs); }
 }
-.row-weight { font-weight: 500; color: var(--color-muted); }
-.price-card .price-table caption, .price-card .price-table thead th, .price-card .row-weight { color: var(--color-band-muted); }
+.price-card .price-table caption, .price-card .price-table thead th { color: var(--color-band-muted); }
 .price-card .price-table th, .price-card .price-table td { border-bottom-color: var(--color-glass-rule); }
 .price-card .price-table tbody th { color: var(--color-band-ink); }
 .price-card .price-table td { color: var(--color-band-ink); font-size: clamp(1.125rem, 0.5vw + 0.95rem, 1.375rem); }
@@ -201,9 +201,9 @@ main:focus { outline: none; }
 .price-card .market.after-groups h3 { font-size: var(--text-md); color: var(--color-band-ink); }
 .price-card .market.after-groups .price-value strong { font-size: clamp(1.125rem, 0.5vw + 0.95rem, 1.375rem); }
 .price-card .market.after-groups .price-list li { padding: var(--space-md) 0; }
-.board-groups { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-columns); margin-top: var(--space-xl); align-items: start; }
+.board-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: var(--gap-columns); margin-top: var(--space-xl); align-items: start; }
 .board-group { padding: var(--space-lg) var(--space-xl) var(--space-xl); border-radius: var(--radius-card); background-color: var(--color-white); background-image: linear-gradient(var(--group-edge), var(--group-edge)); background-size: 100% 4px; background-repeat: no-repeat; box-shadow: var(--shadow-card); }
-.board-group.lm { --group-edge: var(--color-lane-lm-edge); }
+.board-group.sell, .board-group.buyback { --group-edge: var(--color-lane-lm-edge); }
 .board-group.jewelry { --group-edge: var(--color-lane-ph-edge); }
 .board-group h3 { margin-bottom: var(--space-md); font-size: var(--text-title); }
 .board .stamp { margin-top: var(--space-lg); }

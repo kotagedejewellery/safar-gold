@@ -60,8 +60,8 @@ const latestFormula = 'SELECT f.id, f.saved_at::text AS saved_at, f.parameters, 
 // Only the known fields, so stored parameters never carry anything the browser added.
 function cleanParameters(p: FormulaParameters): FormulaParameters {
 	return {
-		version: 2, jewelryPercent: p.jewelryPercent.replace(',', '.'), jewelryRoundTo: p.jewelryRoundTo, pureLabel: p.pureLabel.trim(), weights: [...p.weights], buybackCut: [...p.buybackCut],
-		lmTypes: p.lmTypes.map((t) => ({ id: t.id, label: t.label.trim(), buybackFrom: t.buybackFrom ?? null, buybackMinus: t.buybackMinus, halfFrom: t.halfFrom ?? null, halfAmount: t.halfAmount, oneGramMinus: t.oneGramMinus, sellCut: [...t.sellCut] })),
+		version: 3, jewelryPercent: p.jewelryPercent.replace(',', '.'), jewelryRoundTo: p.jewelryRoundTo, pureLabel: p.pureLabel.trim(), weights: [...p.weights],
+		buybackRows: p.buybackRows.map((row) => ({ id: row.id, label: row.label.trim() })),
 		public: [...p.public]
 	};
 }
@@ -69,13 +69,13 @@ function cleanParameters(p: FormulaParameters): FormulaParameters {
 /** The formula in force: the latest saved one, or the sheet's values (id null) before the first save. */
 export async function currentReferenceFormula(pool: Pool) {
 	const row = (await pool.query(latestFormula)).rows[0];
-	// Formulas saved in the first layout are shown, and used, in the sheet layout with the same prices.
+	// Formulas saved in an earlier layout keep their jewelry settings and take the daily sheet's logam mulia rows.
 	return row ? { ...row, parameters: upgradeParameters(row.parameters) } : { id: null, saved_at: null, saved_by_name: null, parameters: defaultParameters };
 }
 
 export async function saveReferenceFormula(pool: Pool, actorId: string, id: string, expectedId: string | null, parameters: Omit<FormulaParameters, 'version'>) {
 	if (!uuid.test(id) || (expectedId !== null && !uuid.test(expectedId))) throw new Error('Invalid formula');
-	parameters = { ...parameters, version: 2 } as FormulaParameters;
+	parameters = { ...parameters, version: 3 } as FormulaParameters;
 	const problem = parametersProblem(parameters as FormulaParameters);
 	if (problem) throw new Error(problem);
 	const clean = cleanParameters(parameters as FormulaParameters);
@@ -96,15 +96,14 @@ export async function saveReferenceFormula(pool: Pool, actorId: string, id: stri
 }
 
 /**
- * Publishes prices computed here from the four base prices and the formula in force. formulaId is the formula the admin
+ * Publishes prices computed here from today's inputs and the formula in force. formulaId is the formula the admin
  * previewed (null for the sheet's values); a different formula in force answers formula_changed, a newer publication
  * conflict. A retry with the same id and inputs returns the stored publication.
  */
 export async function publishFormulaPrices(pool: Pool, actorId: string, id: string, expectedId: string | null, formulaId: string | null, inputs: FormulaInputs) {
 	if (!uuid.test(id) || (expectedId !== null && !uuid.test(expectedId)) || (formulaId !== null && !uuid.test(formulaId))) throw new Error('Invalid price list');
-	const problem = inputsProblem(inputs);
-	if (problem) throw new Error(problem);
-	const cleanInputs: FormulaInputs = { jewelryBuyback: inputs.jewelryBuyback, jewelryPure: inputs.jewelryPure, lmBuyback: inputs.lmBuyback, lmSell: inputs.lmSell };
+	if (!inputs || !Array.isArray(inputs.sellPerGram) || !Array.isArray(inputs.buybackPerGram)) throw new Error('Invalid price list');
+	const cleanInputs: FormulaInputs = { jewelryBuyback: inputs.jewelryBuyback, jewelryPure: inputs.jewelryPure, sellPerGram: [...inputs.sellPerGram], buybackPerGram: [...inputs.buybackPerGram] };
 	const select = 'SELECT id, published_at::text AS published_at, entries, inputs, price_table FROM reference_price_publications';
 	const client = await pool.connect();
 	try {
@@ -117,6 +116,8 @@ export async function publishFormulaPrices(pool: Pool, actorId: string, id: stri
 		const formula = (await client.query('SELECT id, parameters FROM reference_price_formulas ORDER BY saved_at DESC, id DESC LIMIT 1')).rows[0];
 		if ((formula?.id ?? null) !== formulaId) { await client.query('COMMIT'); return { status: 'formula_changed', publication: null }; }
 		const parameters: FormulaParameters = formula ? upgradeParameters(formula.parameters) : defaultParameters;
+		const problem = inputsProblem(cleanInputs, parameters);
+		if (problem) throw new Error(problem);
 		const table = computePriceTable(cleanInputs, parameters);
 		const result = await client.query(`INSERT INTO reference_price_publications (id, published_by, entries, inputs, parameters, price_table) VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb) RETURNING id, published_at::text AS published_at, entries, inputs, price_table`,
 			[id, actorId, JSON.stringify(publicEntries(table, parameters)), JSON.stringify(cleanInputs), JSON.stringify(parameters), JSON.stringify(table)]);
