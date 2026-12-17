@@ -136,8 +136,8 @@ export const yoga = createYoga({
 			type ReferencePriceTable { jewelry: [ReferenceJewelryPrice!]!, sell: [ReferenceSellPrice!], buyback: [ReferenceBuybackPrice!] }
 			type ReferenceBuybackRow { id: String!, label: String! }
 			input ReferenceBuybackRowInput { id: String!, label: String! }
-			type ReferenceFormulaParameters { jewelryPercent: String!, jewelryRoundTo: String!, pureLabel: String!, weights: [String!]!, buybackRows: [ReferenceBuybackRow!]!, public: [String!]! }
-			input ReferenceFormulaInput { jewelryPercent: String!, jewelryRoundTo: String!, pureLabel: String!, weights: [String!]!, buybackRows: [ReferenceBuybackRowInput!]!, public: [String!]! }
+			type ReferenceFormulaParameters { jewelryPercent: String!, jewelryRoundTo: String!, pureLabel: String!, weights: [String!]!, buybackRows: [ReferenceBuybackRow!]!, public: [String!]!, tv: [String!]! }
+			input ReferenceFormulaInput { jewelryPercent: String!, jewelryRoundTo: String!, pureLabel: String!, weights: [String!]!, buybackRows: [ReferenceBuybackRowInput!]!, public: [String!]!, tv: [String!]! }
 			type ReferenceFormula { id: ID, saved_at: String, saved_by_name: String, parameters: ReferenceFormulaParameters! }
 			type SaveReferenceFormulaResult { status: String!, formula: ReferenceFormula! }
 			type ReferencePrices { id: ID!, published_at: String!, entries: [ReferencePriceEntry!]!, inputs: ReferencePriceInputs, price_table: ReferencePriceTable }

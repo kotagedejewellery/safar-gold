@@ -1,5 +1,5 @@
 import type { Pool } from 'pg';
-import { computePriceTable, defaultParameters, inputsProblem, parametersProblem, publicEntries, publicGroups, upgradeParameters, type FormulaInputs, type FormulaParameters } from '../reference-price-formula';
+import { chosenEntries, computePriceTable, defaultParameters, inputsProblem, parametersProblem, publicEntries, publicGroups, upgradeParameters, type FormulaInputs, type FormulaParameters } from '../reference-price-formula';
 
 type Entry = { name: string; unit: string; amount: string };
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,15 +33,21 @@ export async function currentReferencePrices(pool: Pool) {
 }
 
 /**
- * The live list for the website, TV and /api/reference-prices: the flat entries as before, plus the same prices grouped
- * (logam mulia per type and weight, jewelry per karat) when the list was published from the formula; null for a list
- * typed by hand.
+ * The live list for the website, TV and /api/reference-prices. A daily-sheet publication shows the prices chosen in the
+ * latest saved settings ("Atur tampilan" takes effect without publishing again): `entries` and `groups` for the website
+ * and the CS list, `tv_groups` for the TV. An older publication keeps its stored list (`groups` from its own choice
+ * when it has a table, otherwise null) and `tv_groups` is null.
  */
 export async function publicReferencePrices(pool: Pool) {
 	const row = (await pool.query('SELECT published_at::text AS published_at, entries, parameters, price_table FROM reference_price_publications ORDER BY published_at DESC, id DESC LIMIT 1')).rows[0];
 	if (!row) return null;
+	if (Array.isArray(row.price_table?.sell)) {
+		const saved = (await pool.query('SELECT parameters FROM reference_price_formulas ORDER BY saved_at DESC, id DESC LIMIT 1')).rows[0];
+		const chosen = upgradeParameters(saved?.parameters ?? row.parameters);
+		return { published_at: row.published_at as string, entries: chosenEntries(row.price_table, chosen.public), groups: publicGroups(row.price_table, chosen.public), tv_groups: publicGroups(row.price_table, chosen.tv) };
+	}
 	const chosen = Array.isArray(row.parameters?.public) ? (row.parameters.public as string[]) : null;
-	return { published_at: row.published_at as string, entries: row.entries as Entry[], groups: row.price_table && chosen ? publicGroups(row.price_table, chosen) : null };
+	return { published_at: row.published_at as string, entries: row.entries as Entry[], groups: row.price_table && chosen ? publicGroups(row.price_table, chosen) : null, tv_groups: null };
 }
 
 export async function referencePriceHistory(pool: Pool, after: string | null) {
@@ -62,7 +68,8 @@ function cleanParameters(p: FormulaParameters): FormulaParameters {
 	return {
 		version: 3, jewelryPercent: p.jewelryPercent.replace(',', '.'), jewelryRoundTo: p.jewelryRoundTo, pureLabel: p.pureLabel.trim(), weights: [...p.weights],
 		buybackRows: p.buybackRows.map((row) => ({ id: row.id, label: row.label.trim() })),
-		public: [...p.public]
+		public: [...p.public],
+		tv: [...p.tv]
 	};
 }
 

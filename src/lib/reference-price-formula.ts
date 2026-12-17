@@ -18,7 +18,10 @@ export type FormulaParameters = {
 	pureLabel: string;
 	weights: string[];
 	buybackRows: BuybackRow[];
+	/** Prices on the website (and the CS price list), at most maxPublic. */
 	public: string[];
+	/** Prices on the queue TV, which turns pages and may show more. */
+	tv: string[];
 };
 export type JewelryPrice = { key: string; label: string; purity: string; percent: string; amount: string };
 export type SellPrice = { weight: string; perGram: string; amount: string };
@@ -57,6 +60,12 @@ export const defaultParameters: FormulaParameters = {
 	],
 	public: [
 		'sell:0.5', 'sell:1', 'sell:2', 'sell:3', 'sell:5', 'sell:10',
+		'buyback:rm-1-2', 'buyback:rm-3-5', 'buyback:rm-10-25', 'buyback:rm-50-100', 'buyback:non-rm', 'buyback:retro', 'buyback:lainnya',
+		'jewelry:pure', 'jewelry:K24', 'jewelry:K23', 'jewelry:K22', 'jewelry:K20', 'jewelry:K18', 'jewelry:K17'
+	],
+	// Every weight and every buyback row; the same karats as the website.
+	tv: [
+		'sell:0.5', 'sell:1', 'sell:2', 'sell:3', 'sell:5', 'sell:10', 'sell:25', 'sell:50', 'sell:100',
 		'buyback:rm-1-2', 'buyback:rm-3-5', 'buyback:rm-10-25', 'buyback:rm-50-100', 'buyback:non-rm', 'buyback:retro', 'buyback:lainnya',
 		'jewelry:pure', 'jewelry:K24', 'jewelry:K23', 'jewelry:K22', 'jewelry:K20', 'jewelry:K18', 'jewelry:K17'
 	]
@@ -100,10 +109,13 @@ export function parametersProblem(p: FormulaParameters): string | null {
 		if (typeof row.label !== 'string' || !row.label.trim() || row.label.trim().length > 60) return 'Nama jenis buyback wajib diisi, paling banyak 60 karakter.';
 	}
 	if (new Set(p.buybackRows.map((r) => r.id)).size !== p.buybackRows.length || new Set(p.buybackRows.map((r) => r.label.trim().toLowerCase())).size !== p.buybackRows.length) return 'Nama jenis buyback harus berbeda.';
-	if (!Array.isArray(p.public) || !p.public.every((key) => typeof key === 'string')) return 'Pilihan tampil di website tidak terbaca.';
 	const known = new Set(allKeys(p));
-	if (new Set(p.public).size !== p.public.length || !p.public.every((key) => known.has(key))) return 'Pilihan tampil di website memuat harga yang tidak ada.';
-	if (p.public.length < 1 || p.public.length > maxPublic) return `Pilih 1 sampai ${maxPublic} harga untuk website dan TV.`;
+	for (const [list, place] of [[p.public, 'website'], [p.tv, 'TV']] as const) {
+		if (!Array.isArray(list) || !list.every((key) => typeof key === 'string')) return `Pilihan tampil di ${place} tidak terbaca.`;
+		if (new Set(list).size !== list.length || !list.every((key) => known.has(key))) return `Pilihan tampil di ${place} memuat harga yang tidak ada.`;
+	}
+	if (p.public.length < 1 || p.public.length > maxPublic) return `Pilih 1 sampai ${maxPublic} harga untuk website.`;
+	if (p.tv.length < 1) return 'Pilih paling sedikit 1 harga untuk TV.';
 	return null;
 }
 
@@ -160,11 +172,21 @@ export function tableAmount(table: PriceTable, key: string): string | null {
 	return table.buyback?.find((row) => buybackKey(row.id) === key)?.perGram ?? null;
 }
 
-/** The list shown on the website, TV and API: the chosen prices in the sheet's order (sell, buyback, jewelry). */
-export function publicEntries(table: PriceTable, p: FormulaParameters): PriceEntry[] {
-	const chosen = new Set(p.public);
-	return allKeys(p).filter((key) => chosen.has(key)).map((key) => ({ name: priceName(key, p), unit: key.startsWith('sell:') ? 'keping' : 'gram', amount: tableAmount(table, key)! }));
+/**
+ * The chosen prices of a table as a plain list in the sheet's order (sell, buyback, jewelry), named from the table's own
+ * rows; keys the table does not have are left out.
+ */
+export function chosenEntries(table: PriceTable, keys: string[]): PriceEntry[] {
+	const chosen = new Set(keys);
+	return [
+		...table.sell.filter((row) => chosen.has(sellKey(row.weight))).map((row) => ({ name: `Jual LM ${weightLabel(row.weight)}`, unit: 'keping', amount: row.amount })),
+		...table.buyback.filter((row) => chosen.has(buybackKey(row.id))).map((row) => ({ name: `Buyback ${lmName(row.label.trim())}`, unit: 'gram', amount: row.perGram })),
+		...table.jewelry.filter((row) => chosen.has(row.key)).map((row) => ({ name: `Buyback perhiasan ${row.label.trim()}`, unit: 'gram', amount: row.amount }))
+	];
 }
+
+/** The website list of a table (what a publication stores as its entries). */
+export const publicEntries = (table: PriceTable, p: FormulaParameters): PriceEntry[] => chosenEntries(table, p.public);
 
 export type PublicRow = { label: string; amount: string };
 export type PublicGroups = { sell: PublicRow[]; buyback: PublicRow[]; jewelry: PublicRow[] };
@@ -184,13 +206,19 @@ export function publicGroups(table: PriceTable, chosenKeys: string[]): PublicGro
 	};
 }
 
+/** The TV list for parameters saved before the TV had its own (17 December 2026): every weight and row, the website's karats. */
+function defaultTv(p: Omit<FormulaParameters, 'tv'>) {
+	const jewelry = Array.isArray(p.public) ? p.public.filter((key) => key.startsWith('jewelry:')) : [];
+	return [...(p.weights ?? []).map(sellKey), ...(p.buybackRows ?? []).map((row) => buybackKey(row.id)), ...jewelry];
+}
+
 /**
  * Parameters saved in an earlier layout (16 December 2026): the jewelry settings carry over; logam mulia takes the daily
- * sheet's rows. Anything unreadable gives the sheet's values.
+ * sheet's rows. Anything unreadable gives the sheet's values. Daily-sheet parameters without a TV list get one.
  */
 export function upgradeParameters(stored: unknown): FormulaParameters {
 	const p = stored as Partial<FormulaParameters> | null;
-	if (p?.version === 3) return p as FormulaParameters;
+	if (p?.version === 3) return Array.isArray(p.tv) ? (p as FormulaParameters) : { ...(p as FormulaParameters), tv: defaultTv(p as FormulaParameters) };
 	const next: FormulaParameters = { ...defaultParameters, jewelryPercent: p?.jewelryPercent ?? '', jewelryRoundTo: p?.jewelryRoundTo ?? '', pureLabel: p?.pureLabel ?? '' };
 	return parametersProblem(next) ? defaultParameters : next;
 }

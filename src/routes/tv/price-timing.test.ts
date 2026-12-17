@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { nextPriceIndex } from './price-rotation';
+import { priceStamp, wibDay } from './price-stamp';
 
 describe('TV price timing', () => {
 	it('shows the first page of prices for ten seconds after a new publication and recovery', async () => {
@@ -17,8 +18,8 @@ describe('TV price timing', () => {
 			const source = readFileSync(new URL('./+page.svelte', import.meta.url), 'utf8').split('<script lang="ts">')[1].split('</script>')[0].replace(/^\s*import .*;\s*$/gm, '');
 			const js = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022 } }).outputText;
 			let mounted: () => () => void = () => () => {};
-			const getIndex = new Function('onMount', '$state', '$derived', 'fetch', 'nextPriceIndex', `${js}; return () => priceIndex;`)(
-				(fn: () => () => void) => { mounted = fn; }, (value: unknown) => value, (value: unknown) => value, fetchMock, nextPriceIndex
+			const getIndex = new Function('onMount', '$state', '$derived', 'fetch', 'nextPriceIndex', 'priceStamp', 'wibDay', `${js}; return () => priceIndex;`)(
+				(fn: () => () => void) => { mounted = fn; }, (value: unknown) => value, (value: unknown) => value, fetchMock, nextPriceIndex, priceStamp, wibDay
 			) as () => number;
 			const cleanup = mounted();
 			await vi.advanceTimersByTimeAsync(14000);

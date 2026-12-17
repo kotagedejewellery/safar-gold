@@ -5,6 +5,7 @@
 	import { nextPriceIndex } from './price-rotation';
 	import { formatAmount } from './price-format';
 	import { groupPages, priceGroups } from './price-pages';
+	import { priceStamp, wibDay } from './price-stamp';
 	import type { PublicGroups } from '../../lib/reference-price-formula';
 	import { detectNewCalls, serviceDay, type SeenCalls } from './call-highlight';
 	import logo from '#lib/assets/safar-logo.webp';
@@ -15,8 +16,9 @@
 	let tickets = $state<Ticket[]>([]);
 	let fresh = $state<Record<string, boolean>>({});
 	let connectionState = $state<'loading' | 'ready' | 'offline'>('loading');
-	let prices = $state<{ published_at: string; entries: { name: string; unit: string; amount: string }[]; groups?: PublicGroups | null } | null>(null);
+	let prices = $state<{ published_at: string; entries: { name: string; unit: string; amount: string }[]; groups?: PublicGroups | null; tv_groups?: PublicGroups | null } | null>(null);
 	let priceState = $state<'loading' | 'ready' | 'offline'>('loading');
+	// The TV has its own choice of prices (tv_groups, set in "Atur tampilan"); older publications use the website's groups.
 	// A list published from the formula shows as the daily sheet's three lists side by side: logam mulia sell per piece
 	// by weight, logam mulia buyback per gram, jewelry buyback per gram; short 720p/768p screens show one list at a time.
 	// A list typed by hand keeps the cards: up to six at once (four on short screens). Anything longer turns over page by
@@ -24,7 +26,7 @@
 	let short = $state(false);
 	let pageSize = $derived(short ? 4 : 6);
 	let priceIndex = $state(0);
-	const shownGroups = () => (prices?.groups && (prices.groups.sell?.length || prices.groups.buyback?.length || prices.groups.jewelry?.length) ? prices.groups : null);
+	const shownGroups = () => { const list = prices?.tv_groups ?? prices?.groups; return list && (list.sell?.length || list.buyback?.length || list.jewelry?.length) ? list : null; };
 	// Read when the rotation starts and on every turn, so it always counts the pages of the list on screen now.
 	const countPages = () => { const current = shownGroups(); return current ? groupPages(current, short).length : prices ? Math.ceil(prices.entries.length / (short ? 4 : 6)) : 0; };
 	let groups = $derived(shownGroups());
@@ -38,7 +40,8 @@
 	let amountLength = $derived(Math.max(0, ...pricePage.map((entry) => formatAmount(entry.amount).length)));
 	const clockDate = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 	const clockTime = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
-	let today = $state(''), time = $state('');
+	let today = $state(''), time = $state(''), todayWib = $state('');
+	let stamp = $derived(prices ? priceStamp(prices.published_at, todayWib) : null);
 	let lastQueueUpdate = $state('');
 	let lanes = [{ id: 'lm', name: 'Logam mulia', prefix: 'LM' }, { id: 'perhiasan', name: 'Perhiasan', prefix: 'P' }] as const;
 	const format = (prefix: string, number: number) => `${prefix}-${String(number).padStart(3, '0')}`;
@@ -48,7 +51,7 @@
 		let priceTimer: ReturnType<typeof setTimeout>;
 		let rotation: ReturnType<typeof setInterval>;
 		// A clock tells waiting customers the time and shows staff at a glance that the screen has not frozen.
-		const tick = () => { const now = new Date(); today = clockDate.format(now); time = clockTime.format(now); };
+		const tick = () => { const now = new Date(); today = clockDate.format(now); time = clockTime.format(now); todayWib = wibDay(now); };
 		tick();
 		const clock = setInterval(tick, 1000);
 		function restartRotation() {
@@ -78,7 +81,9 @@
 				if (!response.ok) throw new Error('Unavailable');
 				const next = await response.json();
 				if (!stopped) {
-					const changed = prices?.published_at !== next?.published_at || priceState !== 'ready';
+					// A new publication or a new choice of prices starts again at the first page.
+					const choice = (value: typeof prices) => JSON.stringify(value ? [value.published_at, value.tv_groups ?? value.groups ?? value.entries] : null);
+					const changed = choice(prices) !== choice(next) || priceState !== 'ready';
 					prices = next; priceState = 'ready';
 					if (changed) restartRotation();
 				}
@@ -130,7 +135,7 @@
 		{/if}
 		<section class="prices" class:compact={priceState !== 'ready' || !hasPrices} aria-label="Harga acuan">
 			<div class="price-heading"><h2>Harga acuan</h2>
-				{#if prices && priceState === 'ready' && hasPrices}<p>Diperbarui {new Date(prices.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'long', timeStyle: 'short' })} WIB{#if pageCount > 1}<span class="price-count">Halaman {priceIndex % pageCount + 1} dari {pageCount}</span>{/if}</p>{/if}
+				{#if prices && priceState === 'ready' && hasPrices && stamp}<p><span class:stale={stamp.stale}>{stamp.text}</span>{#if pageCount > 1}<span class="price-count">Halaman {priceIndex % pageCount + 1} dari {pageCount}</span>{/if}</p>{/if}
 			</div>
 			{#if priceState === 'loading'}<p class="price-message">Memuat harga...</p>
 			{:else if priceState === 'offline'}<p class="price-message" role="alert"><QueueIcon name="wifi-off" /> Harga belum dapat diperbarui. Periksa koneksi.</p>
@@ -214,6 +219,8 @@
 	.price-heading { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; }
 	.price-heading h2 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.15rem, 1.8vw, 1.9rem); }
 	.price-heading p { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; color: #c9d1db; font-size: clamp(.9rem, 1.05vw, 1.25rem); }
+	/* Prices of an earlier day stay readable but are marked in the notice amber. */
+	.price-heading .stale { color: #f2c48a; font-weight: 700; }
 	.price-count { color: #f0d79c; font-variant-numeric: tabular-nums; white-space: nowrap; }
 	.price-message { margin: 0; color: #c9d1db; font-size: clamp(1rem, 1.4vw, 1.4rem); }
 	.price-board { min-width: 0; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); grid-auto-rows: auto; gap: clamp(8px, 1vw, 14px); margin: 0; padding: 0; list-style: none; }

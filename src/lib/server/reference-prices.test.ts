@@ -42,9 +42,10 @@ describe.skipIf(!local)('reference prices', () => {
 			const publicResult = await publicPrices({} as Parameters<typeof publicPrices>[0]);
 			expect(publicResult.headers.get('cache-control')).toBe('no-store');
 			const payload = await publicResult.json();
-			expect(Object.keys(payload).sort()).toEqual(['entries', 'groups', 'published_at']);
+			expect(Object.keys(payload).sort()).toEqual(['entries', 'groups', 'published_at', 'tv_groups']);
 			expect(payload.entries).toEqual(first.publication.entries);
 			expect(payload.groups).toBeNull();
+			expect(payload.tv_groups).toBeNull();
 			expect((await graphql(mutation, vars, admin)).data.publishReferencePrices).toEqual(first);
 		} finally {
 			for (const id of ids) await authPool.query('DELETE FROM reference_price_publications WHERE id = $1 AND published_by = $2', [id, actor!.user.id]);
@@ -78,7 +79,7 @@ describe.skipIf(!local)('reference prices', () => {
 		const publish = 'mutation($id: ID!, $expectedId: ID, $formulaId: ID, $inputs: ReferencePriceInputsInput!) { publishFormulaPrices(id: $id, expectedId: $expectedId, formulaId: $formulaId, inputs: $inputs) { status publication { id entries { name unit amount } inputs { sellPerGram buybackPerGram } } } }';
 		const staff = 'query { staffReferencePrices { id inputs { jewelryBuyback } price_table { jewelry { label amount } sell { weight perGram amount } buyback { id label perGram } } } }';
 		const inputs = defaultInputs;
-		const formulaIds = [randomUUID(), randomUUID()], publicationIds = [randomUUID(), randomUUID()];
+		const formulaIds = [randomUUID(), randomUUID(), randomUUID()], publicationIds = [randomUUID(), randomUUID()];
 		const { version: _version, ...sheet } = defaultParameters;
 		try {
 			const before = (await graphql(formulaQuery, {}, admin)).data.adminReferenceFormula;
@@ -91,6 +92,7 @@ describe.skipIf(!local)('reference prices', () => {
 			}
 			for (const cookie of ['', finance]) expect((await graphql(staff, {}, cookie)).errors).toBeDefined();
 			expect((await graphql(save, { id: formulaIds[0], expectedId: before.id, parameters: { ...sheet, public: [] } }, admin)).errors).toBeDefined();
+			expect((await graphql(save, { id: formulaIds[0], expectedId: before.id, parameters: { ...sheet, tv: [] } }, admin)).errors).toBeDefined();
 			const parameters = { ...sheet, jewelryPercent: '75' };
 			const saved = (await graphql(save, { id: formulaIds[0], expectedId: before.id, parameters }, admin)).data.saveReferenceFormula;
 			expect(saved).toEqual({ status: 'saved', formula: { id: formulaIds[0], parameters: { jewelryPercent: '75' } } });
@@ -115,12 +117,24 @@ describe.skipIf(!local)('reference prices', () => {
 			expect(table.price_table.sell[4]).toEqual({ weight: '5', perGram: '2460000', amount: '12300000' });
 			expect(table.price_table.buyback[6]).toEqual({ id: 'lainnya', label: 'Lainnya', perGram: '1900000' });
 			const payload = await (await publicPrices({} as Parameters<typeof publicPrices>[0])).json();
-			expect(Object.keys(payload).sort()).toEqual(['entries', 'groups', 'published_at']);
+			expect(Object.keys(payload).sort()).toEqual(['entries', 'groups', 'published_at', 'tv_groups']);
 			expect(payload.entries).toEqual(published.publication.entries);
 			expect(payload.groups.sell[1]).toEqual({ label: '1 gr', amount: '2550000' });
 			expect(payload.groups.buyback[0]).toEqual({ label: 'RM 1-2 gr', amount: '2200000' });
 			expect(payload.groups.jewelry).toContainEqual({ label: 'K18', amount: '1182000' });
 			expect([payload.groups.sell.length, payload.groups.buyback.length, payload.groups.jewelry.length]).toEqual([6, 7, 7]);
+			// The TV has its own choice: every weight and buyback row by default, the website's karats.
+			expect([payload.tv_groups.sell.length, payload.tv_groups.buyback.length, payload.tv_groups.jewelry.length]).toEqual([9, 7, 7]);
+			// "Atur tampilan": a saved choice applies to the live publication at once, without publishing again.
+			const display = { ...parameters, public: parameters.public.filter((key) => key !== 'sell:0.5'), tv: ['sell:100', 'buyback:retro'] };
+			expect((await graphql(save, { id: formulaIds[2], expectedId: formulaIds[0], parameters: display }, admin)).data.saveReferenceFormula.status).toBe('saved');
+			const shown = await (await publicPrices({} as Parameters<typeof publicPrices>[0])).json();
+			expect(shown.published_at).toBe(payload.published_at);
+			expect(shown.entries).toEqual(published.publication.entries.slice(1));
+			expect(shown.groups.sell[0]).toEqual({ label: '1 gr', amount: '2550000' });
+			expect(shown.tv_groups).toEqual({ sell: [{ label: '100 gr', amount: '241000000' }], buyback: [{ label: 'Retro', amount: '1950000' }], jewelry: [] });
+			// The publication itself still records the list it was published with.
+			expect((await graphql('query { adminReferencePrices { entries { name } } }', {}, admin)).data.adminReferencePrices.entries).toHaveLength(20);
 		} finally {
 			for (const id of publicationIds) await authPool.query('DELETE FROM reference_price_publications WHERE id = $1 AND published_by = $2', [id, actor]);
 			for (const id of formulaIds) await authPool.query('DELETE FROM reference_price_formulas WHERE id = $1 AND saved_by = $2', [id, actor]);

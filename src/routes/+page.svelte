@@ -1,6 +1,7 @@
 <script lang="ts">
 	import './landing.css';
 	import { page } from '$app/state';
+	import { onMount } from 'svelte';
 	import { landingContact as contact } from '../lib/landing-contact';
 	import type { PublicGroups, PublicRow } from '../lib/reference-price-formula';
 	import logo from '#lib/assets/safar-logo.webp';
@@ -39,8 +40,25 @@
 		...(contact.instagram ? { sameAs: [`https://www.instagram.com/${contact.instagram}/`] } : {})
 	}).replace(/</g, '\\u003c');
 	const wibDay = (value: string | Date) => new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
-	let priceTitle = $derived(data.prices && wibDay(data.prices.published_at) === wibDay(new Date()) ? 'Harga acuan hari ini' : 'Harga acuan terbaru');
-	let entries = $derived(data.prices?.entries ?? []);
+	// The prices from the server, replaced in place when a newer list is published (or the shown prices change) while the
+	// page stays open; checked every minute while the tab is visible and at once when it becomes visible again.
+	let livePrices = $state<typeof data.prices | undefined>(undefined);
+	let prices = $derived(livePrices === undefined ? data.prices : livePrices);
+	onMount(() => {
+		let timer: ReturnType<typeof setInterval>;
+		async function check() {
+			if (document.visibilityState !== 'visible') return;
+			try {
+				const response = await fetch('/api/reference-prices', { cache: 'no-store', signal: AbortSignal.timeout(8000) });
+				if (response.ok) livePrices = await response.json();
+			} catch { /* Keep the prices on screen; the next check tries again. */ }
+		}
+		timer = setInterval(check, 60000);
+		document.addEventListener('visibilitychange', check);
+		return () => { clearInterval(timer); document.removeEventListener('visibilitychange', check); };
+	});
+	let priceTitle = $derived(prices && wibDay(prices.published_at) === wibDay(new Date()) ? 'Harga acuan hari ini' : 'Harga acuan terbaru');
+	let entries = $derived(prices?.entries ?? []);
 	// A list published from the formula shows as the daily sheet's three lists: logam mulia sell per piece by weight,
 	// logam mulia buyback per gram, jewelry buyback per gram; one at a time in the hero card behind tabs and side by side
 	// in "Semua harga acuan". A list typed by hand keeps the plain list.
@@ -50,7 +68,7 @@
 		{ id: 'jewelry', tab: 'Perhiasan', title: 'Buyback perhiasan', head: 'Kadar', column: 'Buyback', caption: 'Rupiah per gram' }
 	] as const;
 	type GroupId = (typeof groupInfo)[number]['id'];
-	let groups = $derived<PublicGroups | null>(data.prices?.groups && (data.prices.groups.sell?.length || data.prices.groups.buyback?.length || data.prices.groups.jewelry?.length) ? data.prices.groups : null);
+	let groups = $derived<PublicGroups | null>(prices?.groups && (prices.groups.sell?.length || prices.groups.buyback?.length || prices.groups.jewelry?.length) ? prices.groups : null);
 	let shownGroups = $derived(groups ? groupInfo.filter((group) => groups![group.id].length) : []);
 	let tabbed = $derived(shownGroups.length > 1);
 	let chosenTab = $state<GroupId>('sell');
@@ -304,7 +322,7 @@
 							</div>
 						{/each}
 					</div>
-					{#if data.prices}<p class="stamp">Diterbitkan {published(data.prices.published_at)}</p>{/if}
+					{#if prices}<p class="stamp">Diterbitkan {published(prices.published_at)}</p>{/if}
 					<a class="more" href="#daftar-harga">Lihat semua harga acuan</a>
 				{:else if entries.length}
 					<ul class="price-list">
@@ -312,10 +330,10 @@
 							<li><span class="price-name">{entry.name}</span><span class="price-value"><strong class="num">{rupiah(entry.amount)}</strong><span class="price-unit">per {entry.unit}</span></span></li>
 						{/each}
 					</ul>
-					{#if data.prices}<p class="stamp">Diterbitkan {published(data.prices.published_at)}</p>{/if}
+					{#if prices}<p class="stamp">Diterbitkan {published(prices.published_at)}</p>{/if}
 					{#if entries.length > CARD_LIMIT}<a class="more" href="#daftar-harga">Lihat semua {entries.length} harga</a>{/if}
 				{:else if !hasMarket}
-					<p class="price-empty">{data.pricesAvailable ? 'Harga hari ini belum diterbitkan. Silakan tanyakan langsung kepada petugas kami.' : 'Harga tidak dapat dimuat saat ini. Silakan muat ulang halaman beberapa saat lagi.'}</p>
+					<p class="price-empty">{data.pricesAvailable || livePrices !== undefined ? 'Harga hari ini belum diterbitkan. Silakan tanyakan langsung kepada petugas kami.' : 'Harga tidak dapat dimuat saat ini. Silakan muat ulang halaman beberapa saat lagi.'}</p>
 				{/if}
 				{#if hasMarket}
 					<section class="market" class:after-prices={entries.length > 0} class:after-groups={Boolean(groups)} aria-label="Harga pasar">
@@ -346,7 +364,7 @@
 						<div class="board-groups">
 							{#each shownGroups as group (group.id)}<section class="board-group {group.id}" aria-labelledby="papan-{group.id}"><h3 id="papan-{group.id}">{group.title}</h3>{@render groupTable(group, groups[group.id])}</section>{/each}
 						</div>
-						{#if data.prices}<p class="stamp">Diterbitkan {published(data.prices.published_at)}</p>{/if}
+						{#if prices}<p class="stamp">Diterbitkan {published(prices.published_at)}</p>{/if}
 					{:else}
 					<ul class="board-list">
 						{#each entries as entry, index (index)}
