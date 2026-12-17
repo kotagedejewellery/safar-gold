@@ -2,19 +2,20 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFP
 import type { Pool } from 'pg';
 import { parseSignature, signatureHeight, signatureWidth } from '../signature';
 import { paymentMethodText } from '../payment-method';
+import { inspectionBasis, type InspectionEntry } from './inspection-basis';
+import { getProcessingHandover } from './processing-handovers';
+import { karatLabel } from '../processing';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-type Inspection = { phase: string; kind: string; status: string; weight_grams: string | null; purity_percent: string | null };
+type Inspection = InspectionEntry;
 type Line = { description: string; inspections: Inspection[]; amount_rupiah: string };
 
 const rupiah = (digits: string) => `Rp ${BigInt(digits).toLocaleString('id-ID')}`;
 const wib = (value: Date | string) => `${new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'long', timeStyle: 'short' })} WIB`;
 const ticketLabel = (lane: string, number: number) => `${lane === 'lm' ? 'LM' : 'P'}-${String(number).padStart(3, '0')}`;
-// What an amount rests on: the latest validated weight and purity, otherwise the first check's.
+// What an amount rests on, as one line: the latest validated weight and purity, otherwise the first check's.
 function basis(inspections: Inspection[]) {
-	const pick = (kind: string, field: 'weight_grams' | 'purity_percent') => ['validation', 'initial']
-		.map((phase) => inspections.find((entry) => entry.phase === phase && entry.kind === kind && entry.status === 'recorded')?.[field]).find((value) => value != null);
-	const weight = pick('weight', 'weight_grams'), purity = pick('xrf', 'purity_percent');
+	const { weight, purity } = inspectionBasis(inspections);
 	return [weight && `${weight.replace('.', ',')} gram`, purity && `kadar ${purity.replace('.', ',')}%`].filter(Boolean).join(', ');
 }
 
@@ -95,6 +96,34 @@ class Writer {
 		}
 		this.y -= height + 22;
 	}
+	// A ruled table: wrapped cells, a shaded header row repeated on each new page, label columns shaded, an optional
+	// bold total row. Column widths add up to the column width.
+	table(columns: { title?: string; width: number; align?: 'left' | 'right' | 'center'; label?: boolean }[], rows: string[][], { size = 8, total = null as string[] | null } = {}) {
+		const pad = 4, line = size * 1.3, edge = rgb(0.78, 0.74, 0.64), shade = rgb(0.96, 0.92, 0.82);
+		const cells = (row: string[], bold: boolean) => row.map((cell, index) => this.wrap(cell, size, bold || columns[index].label ? this.bold : this.font, columns[index].width - 2 * pad));
+		const draw = (row: string[], { bold = false, fill = false } = {}) => {
+			const wrapped = cells(row, bold), height = Math.max(...wrapped.map((lines) => lines.length)) * line + 2 * pad;
+			if (this.y - height < 60) { this.addPage(); if (header) drawHeader(); }
+			let x = this.margin;
+			wrapped.forEach((lines, index) => {
+				const column = columns[index], font = bold || column.label ? this.bold : this.font;
+				this.page.drawRectangle({ x, y: this.y - height, width: column.width, height, borderColor: edge, borderWidth: 0.5, ...(fill || column.label ? { color: shade } : {}) });
+				lines.forEach((text, n) => {
+					const width = font.widthOfTextAtSize(text, size);
+					const left = column.align === 'right' ? x + column.width - pad - width : column.align === 'center' ? x + (column.width - width) / 2 : x + pad;
+					this.page.drawText(text, { x: left, y: this.y - pad - (n + 1) * line + size * 0.3, size, font, color: rgb(0.1, 0.11, 0.13) });
+				});
+				x += column.width;
+			});
+			this.y -= height;
+		};
+		const header = columns.some((column) => column.title);
+		const drawHeader = () => draw(columns.map((column) => column.title ?? ''), { bold: true, fill: true });
+		if (header) { this.room(line * 3 + 4 * pad); drawHeader(); }
+		for (const row of rows) draw(row);
+		if (total) draw(total, { bold: true, fill: true });
+		this.y -= 8;
+	}
 	// Empty boxes side by side, each with its label above, to be signed by hand on the printed page.
 	signBoxes(labels: string[]) {
 		const gap = 24, width = (this.width - gap * (labels.length - 1)) / labels.length;
@@ -105,6 +134,20 @@ class Writer {
 			this.page.drawText(this.clean(label), { x, y: top - 12, size: 9, font: this.font });
 			this.page.drawRectangle({ x, y: top - 92, width, height: 72, borderColor: rgb(0.8, 0.77, 0.7), borderWidth: 0.6 });
 			this.page.drawText('Nama dan tanda tangan', { x: x + 6, y: top - 88, size: 7, font: this.font, color: rgb(0.4, 0.42, 0.45) });
+		});
+		this.y = top - 104;
+	}
+	// Two signing places side by side: the role above, room to sign, then the name in bold over a line.
+	signNames(people: [string, string][]) {
+		const width = this.width / people.length;
+		this.room(120);
+		const top = this.y;
+		people.forEach(([role, name], index) => {
+			const centre = this.margin + index * width + width / 2;
+			const put = (text: string, y: number, font: PDFFont) => { const value = this.clean(text); this.page.drawText(value, { x: centre - font.widthOfTextAtSize(value, 10) / 2, y, size: 10, font }); };
+			put(role, top - 12, this.font);
+			put(name, top - 86, this.bold);
+			this.page.drawLine({ start: { x: centre - 80, y: top - 92 }, end: { x: centre + 80, y: top - 92 }, thickness: 0.6, color: rgb(0.4, 0.42, 0.45) });
 		});
 		this.y = top - 104;
 	}
@@ -308,4 +351,54 @@ export async function reportPdf(pool: Pool, ticketId: string, ownerId: string | 
 	out.space(6);
 	out.text('Hasil pada laporan ini dicatat oleh CS saat pelayanan. Foto saat hasil ditetapkan ditampilkan bila diambil: foto kamera alat diambil otomatis dari kamera di atas alat, foto unggahan CS diambil CS secara manual.', { size: 9 });
 	return { bytes: await doc.save(), filename: `laporan-hasil-uji-${ticket}.pdf` };
+}
+
+const grams = (value: string) => Number(value).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+const purityText = (value: string) => `${karatLabel(value)} · ${Number(value).toLocaleString('id-ID', { maximumFractionDigits: 3 })}%`;
+const longDate = (value: string) => new Date(`${value.slice(0, 10)}T00:00:00Z`).toLocaleDateString('id-ID', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' });
+
+// The handover form of Serah terima pengolahan, for admins: the header grid, the items with their purity, weight,
+// amount and estimated fine weight, the totals, and the result (filled once recorded, otherwise blank lines to fill by
+// hand), closed by the two parties' signatures. The layout follows Safar's own handover form.
+export async function processingHandoverPdf(pool: Pool, id: string) {
+	const handover = await getProcessingHandover(pool, id);
+	if (!handover) return null;
+	const { doc, out } = await start(`Serah terima ${handover.number}`, `Safar Gold. Form serah terima ${handover.number}. Ref. ${handover.id}`);
+	const blank = '______________';
+	const createdOn = new Date(handover.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+	out.text('Safar Gold', { size: 11, bold: true, gap: 0, color: rgb(0.44, 0.32, 0.04) });
+	out.text('Form serah terima barang untuk pengolahan', { size: 15, bold: true, gap: 2 });
+	out.text('Dokumen serah terima internal', { size: 9, gap: 10, color: rgb(0.35, 0.37, 0.4) });
+	if (handover.status === 'cancelled') out.text(`DIBATALKAN ${new Date(handover.cancelled_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'long', timeStyle: 'short' })} WIB oleh ${handover.cancelled_by_name}: ${handover.cancel_reason}`, { size: 10, bold: true, color: rgb(0.7, 0.15, 0.12) });
+	const half = out.width / 2;
+	const grid = [{ width: 112, label: true }, { width: half - 112 }, { width: 112, label: true }, { width: half - 112 }];
+	out.table(grid, [
+		['No. dokumen', handover.number, 'Tanggal', longDate(createdOn)],
+		['Pihak penyerah', handover.giver_name, 'Pihak penerima', handover.receiver_name],
+		['Keperluan', handover.purpose, 'Jumlah data', `${handover.item_count} barang`],
+		['No. segel/kemasan', handover.seal_number ?? blank, 'Jumlah kemasan', handover.package_count ? String(handover.package_count) : blank]
+	], { size: 9 });
+	out.text('Dengan ini pihak penyerah menyerahkan barang kepada pihak penerima untuk dilakukan proses pengolahan, dengan rincian sebagai berikut:', { size: 9, gap: 6 });
+	const totals = { weight: handover.total_weight, estimate: handover.total_estimate, amount: handover.total_amount };
+	out.table([
+		{ title: 'No.', width: 22, align: 'center' }, { title: 'Asal', width: 70 }, { title: 'Barang', width: 117 }, { title: 'Kadar', width: 66, align: 'center' },
+		{ title: 'Gramasi (gram)', width: 52, align: 'right' }, { title: 'Total transaksi', width: 86, align: 'right' }, { title: 'Estimasi pemurnian (gram)', width: out.width - 413, align: 'right' }
+	], handover.items.map((item: { position: number; source_label: string; description: string; purity_percent: string; weight_grams: string; amount_rupiah: string; estimate_grams: string }) =>
+		[String(item.position), item.source_label, item.description, purityText(item.purity_percent), grams(item.weight_grams), rupiah(item.amount_rupiah), grams(item.estimate_grams)]),
+	{ total: ['', '', 'Total', '', grams(totals.weight), rupiah(totals.amount), grams(totals.estimate)] });
+	out.text('Ringkasan serah terima', { size: 10, bold: true, gap: 4 });
+	out.table(grid, [
+		['Total gramasi', `${grams(totals.weight)} gram`, 'Estimasi pemurnian', `${grams(totals.estimate)} gram`],
+		['Total nilai transaksi', rupiah(totals.amount), 'Jumlah data', `${handover.item_count} barang`]
+	], { size: 9 });
+	out.text(`Catatan: estimasi pemurnian adalah perkiraan awal dari berat dan kadar hasil pemeriksaan (gramasi × kadar). Hasil akhir mengikuti hasil timbang dan kadar aktual setelah proses pengolahan. Setiap selisih wajib dicatat dan dikonfirmasi oleh kedua pihak.${handover.note ? ` ${handover.note}` : ''}`, { size: 8.5, gap: 6 });
+	const done = handover.status === 'done';
+	const difference = done ? Number(handover.fine_weight) - Number(totals.estimate) : null;
+	out.table(grid, [
+		['Tanggal selesai', done ? longDate(handover.finished_on) : blank, 'Berat hasil murni aktual', done ? `${grams(handover.fine_weight)} gram` : `${blank} gram`],
+		['Selisih vs estimasi', difference === null ? `${blank} gram` : `${difference > 0 ? '+' : ''}${difference.toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} gram`, 'Keterangan', done ? handover.result_note ?? '-' : blank]
+	], { size: 9 });
+	out.text('Form ini dibuat sebagai bukti serah terima dan tanggung jawab atas barang yang diserahkan untuk proses pengolahan. Dengan menandatangani dokumen ini, kedua pihak menyatakan bahwa data dan barang telah diperiksa serta disepakati pada saat serah terima.', { size: 8.5, gap: 10 });
+	out.signNames([['Yang menyerahkan,', handover.giver_name], ['Yang menerima,', handover.receiver_name]]);
+	return { bytes: await doc.save(), filename: `serah-terima-${handover.number}.pdf` };
 }

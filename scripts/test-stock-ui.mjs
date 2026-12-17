@@ -1,4 +1,4 @@
-// Browser check for Stok manual (/admin/stok) with the synthetic admin account. Every GraphQL request is answered
+// Browser check for Stok barang (/admin/stok) with the synthetic admin account. Every GraphQL request is answered
 // with browser-only data, so nothing is written to the database: the list, the chosen item, the history rows,
 // a reviewed and saved movement, the correction form under its row and the narrow card layout.
 import { spawnSync } from 'node:child_process';

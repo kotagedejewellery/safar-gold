@@ -132,7 +132,7 @@
 			const result = (await graphql('mutation($ticketId: ID!) { completeServiceSession(ticketId: $ticketId) { status completed_at short_items } }', { ticketId })).completeServiceSession as { status: string; completed_at: string | null; short_items: string[] | null };
 			if (result.status === 'completed' && result.completed_at) { onCompleted(result.completed_at); paymentMessage = 'Pelayanan selesai.'; }
 			// The sold quantities leave the stock on completion; a balance that no longer covers them stops it.
-			else if (result.status === 'stock_short') paymentError = `Stok tidak cukup untuk menyelesaikan pelayanan: ${(result.short_items ?? []).join(', ')}. Minta admin memeriksa Stok manual, lalu selesaikan lagi.`;
+			else if (result.status === 'stock_short') paymentError = `Stok tidak cukup untuk menyelesaikan pelayanan: ${(result.short_items ?? []).join(', ')}. Minta admin memeriksa menu Stok, lalu selesaikan lagi.`;
 			else paymentError = 'Pembayaran belum berstatus dibayar. Muat ulang untuk melihat status terbaru.';
 			await refresh();
 		} catch { paymentError = 'Penyelesaian belum dapat dipastikan. Coba lagi; menekan tombol yang sama tidak mencatatnya dua kali.'; }

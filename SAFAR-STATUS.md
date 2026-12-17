@@ -226,3 +226,34 @@ Hasil pemeriksaan:
   - pesan gagal simpan di dalam kartu;
   - "Kembali ubah" dan "Batalkan perubahan";
   - tanpa luapan.
+
+Barang masuk dan Serah terima pengolahan (17 Desember 2026), atas keputusan pemilik ("Pakai rekomendasi anda semua, kerjakan barang masuk dan serah terima dulu"):
+- Menu "Stok manual" kini bernama "Stok" dengan tiga tab: Stok barang (halaman lama), Barang masuk dan Serah terima. Semuanya khusus admin.
+- Barang masuk dihitung dari data, tanpa langkah input baru: setiap barang dari pelayanan pelanggan menjual (logam mulia dan perhiasan) yang pembayarannya dikonfirmasi Finance dan pelayanannya diselesaikan CS. Transaksi lama ikut tampil. Barang tetap "di toko" sampai masuk serah terima yang tidak dibatalkan.
+  - Berat dan kadar diambil dari hasil validasi; bila tidak ada, dari pemeriksaan awal. Kadar ditampilkan dari persentase XRF, misalnya "K10 · 41,667%". Estimasi murni = berat × kadar / 100, dibulatkan 2 desimal.
+  - Barang tanpa berat atau kadar ditandai "belum lengkap" dan tidak dapat diserahkan. Admin dapat melengkapi atau mengubahnya dengan alasan (tabel `stock_intake_fixes`); data pelayanan tidak berubah.
+- Serah terima pengolahan: admin memilih barang, mengisi keperluan, pihak penyerah, pihak penerima (teks bebas, dengan saran dari serah terima sebelumnya), no. segel, jumlah kemasan dan catatan, meninjau, lalu menerbitkan.
+  - Nomor ST-TAHUN-0001 berurutan per tahun (WIB). Data barang disalin tetap ke dokumen.
+  - Ada PDF form untuk dicetak dan ditandatangani (`/api/documents/serah-terima/{id}`).
+  - Hasil (tanggal selesai, berat hasil murni, keterangan) dicatat sekali dan tidak dapat diubah. Berat hasil dapat dimasukkan ke salah satu barang stok sebagai pergerakan "Hasil pengolahan ST-…", yang tidak dapat dikoreksi dari halaman Stok barang.
+  - Serah terima yang belum ada hasilnya dapat dibatalkan dengan alasan. Barangnya kembali ke Barang masuk.
+  - Menerbitkan, mencatat hasil dan membatalkan aman dicoba ulang.
+- Belum termasuk (bagian C, nanti): stok logam mulia per ukuran yang terhubung ke baris Harga acuan Jual LM.
+- Migrasi baru `071_processing_handovers.sql` (tambahan saja, tidak menghapus data). Atas persetujuan pemilik, migrasi ini sudah dijalankan di database lokal `safar_system_local` pada 17 Desember 2026. Database lokal tidak memakai catatan migrasi, jadi berkasnya dijalankan langsung dalam satu transaksi; migrasi 070 sudah dipastikan ada lebih dulu, dan data stok lama tetap utuh (8 barang, 9 pergerakan). Produksi belum dimigrasi dan wajib dimigrasi sebelum versi ini dipakai. Riwayat Stok barang juga membaca kolom baru `stock_movements.handover_id`, sehingga halaman itu ikut memerlukan migrasi ini.
+
+Hasil pemeriksaan:
+- `npm run test:db`: 58 berkas / 207 tes lulus. Tes baru:
+  - `processing.test.ts`: angka desimal dan estimasi.
+  - `processing-handovers.test.ts`: barang masuk, melengkapi data, terbit, coba ulang dan konflik, hasil ke stok, pembatalan, dan PDF.
+  - Saat diulang beberapa kali, satu tes baru gagal sekali karena urutan barang berkadar sama bergantung pada ID acak. Ekspektasi tes diperbaiki; urutan di sistem tidak berubah. `service-stage.test.ts`, yang tidak diubah, sekali melewati batas waktu 5 detik saat suite berjalan penuh, dan lulus pada run lainnya serta saat dijalankan sendiri.
+- `svelte-check`: 0 error, 0 peringatan. Build berhasil. Impeccable detect bersih.
+- Pemeriksaan Chrome DevTools sebagai admin di 1440 dan 390. Semua permintaan GraphQL stok dijawab data tiruan, karena database lokal belum dimigrasi, sehingga tidak ada yang tersimpan. Yang diperiksa:
+  - tab dan menu;
+  - ringkasan dan tabel per kadar;
+  - "Lengkapi" beserta validasinya;
+  - saringan;
+  - bilah pilihan, form, tinjau dan terbit, lalu pindah ke halaman detail;
+  - selisih langsung, peringatan satuan, tinjau dan simpan hasil;
+  - pembatalan;
+  - daftar dan serah terima yang tidak ditemukan;
+  - tanpa luapan di semua halaman.

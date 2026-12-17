@@ -68,7 +68,7 @@ try {
 	run('click', ref(snapshot, 'link "Harga acuan"'));
 	run('wait', '--url', '**/admin/harga');
 	snapshot = run('snapshot', '-i');
-	if (!snapshot.includes('link "Stok manual"')) throw new Error('Submenu did not persist after navigation');
+	if (!snapshot.includes('link "Stok"')) throw new Error('Submenu did not persist after navigation');
 	run('open', new URL('/admin/stok', base).href);
 	snapshot = run('snapshot', '-i');
 	if (!snapshot.includes('link "Harga acuan"')) throw new Error('Direct route did not expand its submenu');
@@ -100,10 +100,10 @@ try {
 	if (!snapshot.includes('button "Tutup menu"')) throw new Error('Tablet menu did not open');
 	run('click', ref(snapshot, 'button "Pengelolaan"'));
 	snapshot = run('snapshot', '-i');
-	if (snapshot.includes('link "Stok manual"')) throw new Error('Tablet submenu did not collapse');
+	if (snapshot.includes('link "Stok"')) throw new Error('Tablet submenu did not collapse');
 	run('click', ref(snapshot, 'button "Pengelolaan"'));
 	snapshot = run('snapshot', '-i');
-	if (!snapshot.includes('link "Stok manual"')) throw new Error('Tablet submenu did not expand');
+	if (!snapshot.includes('link "Stok"')) throw new Error('Tablet submenu did not expand');
 	run('press', 'Escape');
 	snapshot = run('snapshot', '-i');
 	if (!snapshot.includes('button "Buka menu" [expanded=false')) throw new Error('Escape did not close tablet menu');

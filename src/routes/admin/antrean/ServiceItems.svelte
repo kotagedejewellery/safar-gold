@@ -109,7 +109,7 @@
 				<label>Jumlah{#if chosen} <span class="unit">({chosen.unit})</span>{/if}<input bind:value={quantity} inputmode="decimal" maxlength="15" required disabled={busy || storageError || pending !== null || readonly()} aria-invalid={(!quantityValid && quantity !== '') || overBalance ? 'true' : undefined} aria-describedby="quantity-help-{ticketId}" /></label>
 			</div>
 			<p id="quantity-help-{ticketId}" class:invalid={overBalance || (!quantityValid && quantity !== '')}>{overBalance && chosen ? `Melebihi sisa stok (${chosen.balance} ${chosen.unit}).` : !quantityValid && quantity !== '' ? 'Isi jumlah lebih dari 0, contoh 1 atau 2,5.' : 'Stok yang sudah dipilih di sesi ini ikut diperhitungkan saat menambah.'}</p>
-			{#if !stock.length && !stockError}<p class="hint">Belum ada stok dengan sisa. Admin dapat menambah stok di menu Stok manual.</p>{/if}
+			{#if !stock.length && !stockError}<p class="hint">Belum ada stok dengan sisa. Admin dapat menambah stok di menu Stok.</p>{/if}
 		{:else}
 			<label>Nama atau keterangan barang<input required maxlength="200" bind:value={description} disabled={busy || storageError || pending !== null || readonly()} /></label>
 		{/if}

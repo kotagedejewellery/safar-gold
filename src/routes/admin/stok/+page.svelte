@@ -2,6 +2,7 @@
 	import '#lib/admin-workspace.css';
 	import { onMount, tick } from 'svelte';
 	import { formatAmount } from '../../tv/price-format';
+	import StockTabs from './StockTabs.svelte';
 	type Item = { id: string; name: string; unit: string; balance: string };
 	type Movement = { id: string; direction: string; quantity: string; reason: string; balance: string; actor_name: string; created_at: string; kind: string; corrected: boolean; correction_original_id: string | null };
 	type Pending = { kind: 'create'; id: string; name: string; unit: string } | { kind: 'movement'; id: string; itemId: string; direction: string; quantity: string; reason: string; expectedVersion?: string } | { kind: 'correction'; id: string; itemId: string; originalId: string; reversalId: string; replacementId: string; quantity: string; reason: string; expectedVersion: string };
@@ -20,7 +21,8 @@
 	const qty = (value: string) => formatAmount(value);
 	const when = (value: string) => new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
 	// A sale leaves the stock when the CS completes a paid service; it is corrected through that session, not here.
-	const kinds: Record<string, string> = { reversal: 'Pembalik koreksi', replacement: 'Pengganti koreksi', sale: 'Penjualan' };
+	// A processing result enters with its handover (Serah terima) and is not corrected here either.
+	const kinds: Record<string, string> = { reversal: 'Pembalik koreksi', replacement: 'Pengganti koreksi', sale: 'Penjualan', processing: 'Hasil pengolahan' };
 	function corrects(originalId: string) {
 		const original = movements.find((movement) => movement.id === originalId);
 		return original ? `Mengoreksi pergerakan ${when(original.created_at)}` : 'Mengoreksi pergerakan sebelumnya';
@@ -105,12 +107,13 @@
 	onMount(() => { try { const saved = sessionStorage.getItem(key); if (saved) { const value = JSON.parse(saved); if (!value || !['create', 'movement', 'correction'].includes(value.kind) || typeof value.id !== 'string') throw new Error(); pending = value; } } catch { storageError = true; say('Permintaan sebelumnya tidak dapat dibaca. Hubungi administrator.', 'top'); } void loadItems([null]); });
 </script>
 
-<svelte:head><title>Stok manual — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
+<svelte:head><title>Stok barang — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main data-unsaved={Boolean(pending || name || unit || quantity || reason || (correcting && (correctionReason || correctionQuantity !== correcting.quantity)))}>
 
 	<section class="admin-workspace">
-		<h1>Stok manual</h1>
-		<p>Catat barang dan pergerakan stok yang dilakukan admin. Pergerakan ini belum terhubung ke transaksi.</p>
+		<StockTabs />
+		<h1>Stok barang</h1>
+		<p>Catat barang dan pergerakan stok yang dilakukan admin. Penjualan mengurangi stok saat pelayanan selesai, dan hasil pengolahan dari serah terima dapat masuk ke sini.</p>
 		{@render note('top')}
 		{#if pendingAt === 'top'}{@render pendingBox()}{/if}
 		<div class="page-grid"><div class="page-panel"><h2>Tambah barang</h2>
@@ -149,7 +152,7 @@
 				<span class="move-balance">Saldo {qty(movement.balance)} {selected.unit}</span>
 			</div>
 			<div class="move-sub"><span>{movement.reason}, {movement.actor_name}{#if movement.correction_original_id}. {corrects(movement.correction_original_id)}{/if}</span>
-				{#if movement.kind !== 'reversal' && movement.kind !== 'sale' && !movement.corrected && correcting?.id !== movement.id}<button type="button" class="secondary small" disabled={busy || !!pending || storageError} aria-label={`Koreksi pergerakan ${when(movement.created_at)}`} onclick={() => { correcting = movement; correctionQuantity = movement.quantity; correctionReason = ''; preview = null; if (messageAt === 'correct') message = ''; }}>Koreksi</button>{/if}</div>
+				{#if movement.kind !== 'reversal' && movement.kind !== 'sale' && movement.kind !== 'processing' && !movement.corrected && correcting?.id !== movement.id}<button type="button" class="secondary small" disabled={busy || !!pending || storageError} aria-label={`Koreksi pergerakan ${when(movement.created_at)}`} onclick={() => { correcting = movement; correctionQuantity = movement.quantity; correctionReason = ''; preview = null; if (messageAt === 'correct') message = ''; }}>Koreksi</button>{/if}</div>
 			{#if correcting?.id === movement.id}
 				<form class="correct" onsubmit={(event) => { event.preventDefault(); void prepareCorrection(); }}><h4>Koreksi pergerakan ini</h4><p class="quiet">Jumlah awal {qty(correcting.quantity)} {selected.unit}; riwayat lama tetap tersimpan.</p>{@render note('correct')}<label>Jumlah pengganti<input bind:value={correctionQuantity} required maxlength="30" inputmode="decimal" disabled={busy || !!pending} /></label><label>Alasan koreksi<input bind:value={correctionReason} required maxlength="500" disabled={busy || !!pending} /></label><div class="actions"><button class:secondary={correctionReady} disabled={busy || !!pending}>Tinjau koreksi</button><button type="button" class="secondary" disabled={busy || !!pending} onclick={() => { correcting = null; preview = null; }}>Batalkan</button></div></form>
 				{#if correctionReady && preview}

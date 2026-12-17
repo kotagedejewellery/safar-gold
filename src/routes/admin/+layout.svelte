@@ -52,7 +52,7 @@
 		{ href: '/admin/meja', label: 'Meja & tablet', roles: ['admin'] },
 		{ href: '/admin/harga', label: 'Harga acuan', roles: ['admin'] },
 		{ href: '/admin/tampilan-harga', label: 'Tampilan harga', roles: ['admin'] },
-		{ href: '/admin/stok', label: 'Stok manual', roles: ['admin'] },
+		{ href: '/admin/stok', label: 'Stok', roles: ['admin'] },
 		{ href: '/admin/naskah-persetujuan', label: 'Naskah persetujuan', roles: ['admin'] },
 		{ href: '/admin/video', label: 'Video TV', roles: ['admin'] },
 		// Reached from the account menu, not the sidebar.
