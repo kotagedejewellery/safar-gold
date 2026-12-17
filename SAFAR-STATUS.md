@@ -201,3 +201,28 @@ Hasil pemeriksaan:
 - `npm run test:db`: 56 berkas / 202 tes lulus. Tes baru: teks perubahan TV (`price-format.test.ts`) dan perubahan yang ikut ke kartu slide (`price-pages.test.ts`).
 - `svelte-check`: 0 error, 0 peringatan. Build berhasil. Impeccable detect bersih.
 - Pemeriksaan Chrome DevTools TV 1920×1080 dan 1280×720 dengan data tiruan (9 dan 12 kartu Jual LM yang semuanya berubah, satu buyback turun): urutan slide tetap, tanda dan catatan tampil hanya pada slide yang memuat perubahan, dan tidak ada luapan atau angka terpotong.
+
+Status dan tahap tinjau di Tampilan harga (17 Desember 2026), atas keputusan pemilik ("Pakai rekomendasi anda, status dan tahap tinjau perubahan"):
+- Latar belakang: kalimat "Belum pernah disimpan: pilihan di atas adalah pilihan awal." membingungkan. Selama belum pernah disimpan, website dan TV sudah memakai pilihan awal dari rumus Harga acuan. Selain itu, tombol simpan baru muncul setelah ada perubahan.
+- Kini di bawah kartu ringkasan selalu ada baris status:
+  - Sudah pernah disimpan: "Berlaku sekarang: pilihan yang disimpan {tanggal} oleh {nama}."
+  - Belum pernah disimpan (berwarna amber): "Berlaku sekarang: pilihan awal dari rumus Harga acuan, karena belum pernah disimpan di sini. Sampai disimpan, pilihan ini ikut berubah bila daftar website atau TV di rumus diubah."
+  - Saat ada perubahan, baris ini menambah "Ada perubahan di bawah yang belum disimpan."
+- Pengantar halaman kini berbunyi "Perubahan di sini berlaku setelah ditinjau dan disimpan, tanpa menerbitkan ulang harga."
+- Tombol di bar bawah kini "Tinjau perubahan". Tombol ini membuka kartu tinjau yang membandingkan perubahan dengan pilihan yang berlaku, untuk Website dan TV antrean:
+  - jumlah harga acuan dan data pasar (sebelum → sesudah);
+  - harga dan data pasar yang ditambahkan atau tidak tampil lagi;
+  - perubahan waktu slide;
+  - jumlah slide dan lama satu putaran TV.
+
+  "Simpan tampilan" ada di kartu itu, bersama tombol "Kembali ubah". Cara menyimpan, deteksi konflik, database, dan API tidak berubah.
+
+Hasil pemeriksaan:
+- `npm run test:db`: 56 berkas / 203 tes lulus. Tes baru: daftar perubahan per saluran (`displayChanges` di `price-display.test.ts`).
+- `svelte-check`: 0 error, 0 peringatan. Build berhasil. Impeccable detect bersih.
+- Pemeriksaan Chrome DevTools sebagai admin di 1440 dan 390. Penyimpanan diblokir di browser, sehingga tidak ada yang tersimpan ke database. Yang diperiksa:
+  - status untuk pilihan yang sudah disimpan, dan untuk pilihan awal (respons belum-pernah-disimpan ditiru);
+  - isi kartu tinjau, fokus ke judulnya, dan perubahan isi kartu saat pilihan diubah lagi;
+  - pesan gagal simpan di dalam kartu;
+  - "Kembali ubah" dan "Batalkan perubahan";
+  - tanpa luapan.

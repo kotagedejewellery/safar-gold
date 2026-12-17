@@ -1,9 +1,9 @@
 <script lang="ts">
 	import '#lib/admin-workspace.css';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { formatAmount } from '../../tv/price-format';
 	import { priceSlides } from '../../tv/price-pages';
-	import { cleanDisplay, displayProblem, marketItems, priceSecondsRange, queueSecondsRange, type Channel, type MarketChoice, type PriceDisplay } from '../../../lib/price-display';
+	import { cleanDisplay, displayChanges, displayProblem, marketItems, priceSecondsRange, queueSecondsRange, type Channel, type MarketChoice, type PriceDisplay } from '../../../lib/price-display';
 	import { allKeys, buybackKey, karatKey, karats, otherKey, pureKey, sellKey, tableAmount, weightLabel, type FormulaParameters, type PriceTable } from '../../../lib/reference-price-formula';
 	type Saved = { id: string | null; saved_at: string | null; saved_by_name: string | null; settings: PriceDisplay };
 	type Row = { key: string; label: string };
@@ -11,12 +11,13 @@
 	type Market = { gold: { idr_per_gram: string } | null; antam: { idr_per_gram: string; buyback_idr_per_gram: string | null } | null };
 
 	// Which prices the website and the queue TV show. The numbers stay those published in Harga acuan; a saved choice is
-	// in force at once (the website and the TV check every minute), without publishing again.
+	// in force at once (the website and the TV check every minute), without publishing again. Until something is saved
+	// here, the formula's own lists are in force. A change is reviewed against the choice in force before it is saved.
 	let formula = $state<FormulaParameters | null>(null);
 	let saved = $state<Saved | null>(null), draft = $state<PriceDisplay | null>(null);
 	let table = $state<PriceTable | null>(null), manualList = $state(false), market = $state<Market | null>(null);
 	let loading = $state(true), loadError = $state(''), busy = $state(false), message = $state(''), error = $state('');
-	let attempt: string | null = null;
+	let attempt: string | null = null, reviewing = $state(false), reviewHeading = $state<HTMLElement | null>(null);
 	const channels: { id: Channel; title: string; short: string }[] = [{ id: 'website', title: 'Website', short: 'website' }, { id: 'tv', title: 'TV antrean', short: 'TV' }];
 
 	const groups = $derived<Group[]>(formula ? [
@@ -39,6 +40,23 @@
 		return priceSlides({ sell: pick('sell'), buyback: pick('buyback'), jewelry: pick('jewelry'), other: pick('other') }, [], Array.from({ length: marketCount('tv') }, () => ({ label: '', amount: '0' }))).length;
 	});
 	const cycleSeconds = $derived(draft ? tvSlides * (draft.tv.queueSeconds + draft.tv.priceSeconds) : 0);
+	// What the draft changes, worded for the review card: names in the sheet's order, market rows, slide seconds.
+	const rowLabels = $derived(new Map(groups.flatMap((group) => group.rows.map((row) => [row.key, group.id === 'other' ? row.label : `${group.title} ${row.label}`] as const))));
+	const changes = $derived(dirty && saved && draft && formula ? displayChanges(saved.settings, draft, formula) : null);
+	const marketLabel = (key: keyof MarketChoice) => marketItems.find((item) => item.key === key)!.label;
+	const timingLabel = { queueSeconds: 'Lama slide antrean', priceSeconds: 'Lama setiap slide harga' } as const;
+	const savedCount = (channel: Channel) => (saved && formula ? cleanDisplay(saved.settings, formula)[channel].prices.length : 0);
+	const savedMarket = (channel: Channel) => (saved ? marketItems.filter((item) => saved!.settings[channel].market[item.key]).length : 0);
+	// A review closes when the draft is back to the choice in force.
+	$effect(() => { if (!dirty) reviewing = false; });
+	async function openReview() {
+		message = ''; error = '';
+		if (problem) { error = problem; return; }
+		reviewing = true;
+		await tick();
+		reviewHeading?.scrollIntoView({ block: 'start', behavior: 'smooth' });
+		reviewHeading?.focus({ preventScroll: true });
+	}
 	const duration = (seconds: number) => (seconds >= 60 ? `${Math.floor(seconds / 60)} menit${seconds % 60 ? ` ${seconds % 60} detik` : ''}` : `${seconds} detik`);
 
 	function setRow(channel: Channel, key: string, on: boolean) {
@@ -55,7 +73,7 @@
 	// Seconds typed in a field; anything else keeps the field as it is until it reads as a number.
 	function setSeconds(field: 'queueSeconds' | 'priceSeconds', value: string) { if (draft && /^\d{1,3}$/.test(value.trim())) draft.tv[field] = Number(value.trim()); }
 	const chosenCount = (channel: Channel) => (draft ? draft[channel].prices.filter((key) => known.has(key)).length : 0);
-	function reset() { if (saved && formula) draft = cleanDisplay(saved.settings, formula); message = ''; error = ''; attempt = null; }
+	function reset() { if (saved && formula) draft = cleanDisplay(saved.settings, formula); message = ''; error = ''; attempt = null; reviewing = false; }
 
 	async function graphql(query: string, variables: Record<string, unknown> = {}) {
 		const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
@@ -91,7 +109,7 @@
 		try {
 			const result = (await graphql(`mutation($id: ID!, $expectedId: ID, $settings: PriceDisplayInput!) { savePriceDisplay(id: $id, expectedId: $expectedId, settings: $settings) { status display { ${displayFields} } } }`,
 				{ id: attempt, expectedId: saved.id, settings: cleanDisplay(draft, formula) })).savePriceDisplay;
-			attempt = null;
+			attempt = null; reviewing = false;
 			useSaved(result.display);
 			if (result.status === 'saved') message = 'Tampilan tersimpan. Website dan TV memakai pilihan ini paling lambat satu menit lagi.';
 			else error = 'Tampilan sudah diubah di sesi lain. Pilihan di bawah kini versi terbaru; ulangi perubahan Anda bila masih perlu.';
@@ -106,7 +124,7 @@
 <main data-unsaved={dirty}>
 	<section class="admin-workspace">
 		<h1>Tampilan harga</h1>
-		<p>Pilih harga yang tampil di website dan di TV antrean, dan berapa lama TV menampilkan setiap slide. Angkanya tetap dari <a href="/admin/harga">Harga acuan</a> dan data pasar terakhir; pilihan berlaku setelah disimpan, tanpa menerbitkan ulang.</p>
+		<p>Pilih harga yang tampil di website dan di TV antrean, dan berapa lama TV menampilkan setiap slide. Angkanya tetap dari <a href="/admin/harga">Harga acuan</a> dan data pasar terakhir. Perubahan di sini berlaku setelah ditinjau dan disimpan, tanpa menerbitkan ulang harga.</p>
 
 		{#if loadError}<p class="error" role="alert">{loadError} <button class="secondary inline" onclick={load}>Muat ulang</button></p>
 		{:else if loading || !draft || !formula}<p aria-busy="true">Memuat pengaturan tampilan…</p>
@@ -125,6 +143,12 @@
 					</article>
 				{/each}
 			</div>
+			<!-- Which choice the website and the TV use right now: the saved one, or the formula's own lists. -->
+			<p class="status-line" class:is-default={!saved?.id}>
+				{#if saved?.id && saved.saved_at}<strong>Berlaku sekarang:</strong> pilihan yang disimpan {wib(saved.saved_at)}{saved.saved_by_name ? ` oleh ${saved.saved_by_name}` : ''}.
+				{:else}<strong>Berlaku sekarang:</strong> pilihan awal dari rumus Harga acuan, karena belum pernah disimpan di sini. Sampai disimpan, pilihan ini ikut berubah bila daftar website atau TV di rumus diubah.{/if}
+				{#if dirty}<span class="status-pending">Ada perubahan di bawah yang belum disimpan.</span>{/if}
+			</p>
 
 			<div class="page-panel">
 				<div class="panel-heading"><div><h2>Harga acuan Safar</h2>
@@ -191,8 +215,42 @@
 			</div>
 
 			{#if message}<p class="success" role="status">{message}</p>{/if}
-			{#if saved?.saved_at && !dirty}<p class="saved-line">Terakhir disimpan {wib(saved.saved_at)} oleh {saved.saved_by_name}.</p>{:else if !saved?.id && !dirty}<p class="saved-line">Belum pernah disimpan: pilihan di atas adalah pilihan awal.</p>{/if}
-			{#if dirty || error}
+			{#if reviewing && changes && saved}
+				<section class="review-box" aria-labelledby="review-title">
+					<h2 id="review-title" tabindex="-1" bind:this={reviewHeading}>Tinjau perubahan</h2>
+					<p>Dibandingkan dengan {saved.id ? 'pilihan yang berlaku sekarang' : 'pilihan awal yang berlaku sekarang'}. Website dan TV memakai pilihan baru paling lambat satu menit setelah disimpan.</p>
+					<div class="review-grid">
+						{#each channels as channel (channel.id)}
+							{@const change = changes[channel.id]}
+							{@const same = !change.added.length && !change.removed.length && !change.marketOn.length && !change.marketOff.length && !change.timing.length}
+							<article class="review-channel">
+								<h3>{channel.title}</h3>
+								<p class="review-count"><span>{savedCount(channel.id)} → <strong>{chosenCount(channel.id)}</strong> harga acuan</span> · <span>{savedMarket(channel.id)} → <strong>{marketCount(channel.id)}</strong> data pasar</span></p>
+								{#if same}<p class="review-same">Tidak berubah.</p>
+								{:else}
+									<dl class="review-list">
+										{#if change.added.length || change.marketOn.length}
+											<div class="added"><dt>Ditambahkan</dt><dd><ul>{#each change.added as key (key)}<li>{rowLabels.get(key) ?? key}</li>{/each}{#each change.marketOn as key (key)}<li>Data pasar {marketLabel(key)}</li>{/each}</ul></dd></div>
+										{/if}
+										{#if change.removed.length || change.marketOff.length}
+											<div class="removed"><dt>Tidak tampil lagi</dt><dd><ul>{#each change.removed as key (key)}<li>{rowLabels.get(key) ?? key}</li>{/each}{#each change.marketOff as key (key)}<li>Data pasar {marketLabel(key)}</li>{/each}</ul></dd></div>
+										{/if}
+										{#if change.timing.length}
+											<div><dt>Waktu slide</dt><dd><ul>{#each change.timing as item (item.field)}<li>{timingLabel[item.field]} {item.from} → <strong>{item.to} detik</strong></li>{/each}</ul></dd></div>
+										{/if}
+									</dl>
+								{/if}
+								{#if channel.id === 'tv'}<p class="review-cycle">{tvSlides} slide harga; satu putaran {duration(cycleSeconds)}.</p>{/if}
+							</article>
+						{/each}
+					</div>
+					{#if error}<p class="error" role="alert">{error}</p>{/if}
+					<div class="actions">
+						<button type="button" disabled={busy} onclick={save}>{busy ? 'Menyimpan…' : 'Simpan tampilan'}</button>
+						<button type="button" class="secondary" disabled={busy} onclick={() => (reviewing = false)}>Kembali ubah</button>
+					</div>
+				</section>
+			{:else if dirty || error}
 				<div class="save-bar" role="region" aria-label="Simpan tampilan">
 					<div class="save-text">
 						<strong>{dirty ? 'Perubahan belum disimpan' : 'Belum tersimpan'}</strong>
@@ -200,7 +258,7 @@
 						{#if error}<span class="bar-error" role="alert">{error}</span>{:else if problem}<span class="bar-error">{problem}</span>{/if}
 					</div>
 					<div class="actions">
-						<button type="button" disabled={busy || !dirty || !!problem} onclick={save}>{busy ? 'Menyimpan…' : 'Simpan tampilan'}</button>
+						<button type="button" disabled={busy || !dirty || !!problem} onclick={openReview}>Tinjau perubahan</button>
 						<button type="button" class="secondary" disabled={busy} onclick={reset}>Batalkan perubahan</button>
 					</div>
 				</div>
@@ -260,7 +318,32 @@
 	.suffix { position: relative; display: block; }
 	.suffix input { width: 100%; min-height: 48px; padding: 10px 64px 10px 12px; border-radius: 8px; font: inherit; font-variant-numeric: tabular-nums; }
 	.suffix > span { position: absolute; top: 50%; right: 12px; color: #526070; transform: translateY(-50%); pointer-events: none; }
-	.saved-line { margin: 16px 0 0; font-size: .875rem; }
+	/* The choice in force, under the summary; amber while the formula's own lists apply. */
+	.status-line { margin: -8px 0 24px; padding: 12px 14px; border: 1px solid #e9e1d2; border-radius: 8px; background: #fffcf6; color: #202b3a; font-size: .9rem; }
+	.status-line strong { color: #182332; }
+	.status-line.is-default { border-color: #e2c873; background: #f6ecd0; color: #4d3808; }
+	.status-line.is-default strong { color: #4d3808; }
+	.status-pending { display: block; margin-top: 4px; color: #8a5a00; font-weight: 650; }
+
+	/* The review before saving: what changes on each channel against the choice in force. */
+	.review-box { display: grid; gap: 14px; margin-top: 24px; padding: 20px; border: 1px solid #e2c873; border-radius: 12px; background: #fdf7e7; scroll-margin-top: 96px; }
+	.review-box > p { margin: 0; color: #4d3808; }
+	.review-box h2:focus-visible { outline: 3px solid #9b7110; outline-offset: 4px; border-radius: 4px; }
+	.review-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+	.review-channel { display: grid; gap: 8px; align-content: start; padding: 16px 18px; border: 1px solid #eadfc4; border-radius: 10px; background: #fff; }
+	.review-channel h3 { margin: 0; color: #182332; font-size: 1rem; }
+	.review-channel p { margin: 0; }
+	.review-count { color: #202b3a; font-variant-numeric: tabular-nums; }
+	.review-count span { white-space: nowrap; }
+	.review-same, .review-cycle { font-size: .875rem; }
+	.review-list { display: grid; gap: 10px; margin: 0; }
+	.review-list dt { color: #526070; font-size: .78rem; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; }
+	.review-list dd { margin: 4px 0 0; }
+	.review-list ul { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+	.review-list li { position: relative; padding-left: 20px; color: #202b3a; font-size: .9rem; }
+	.review-list li::before { position: absolute; left: 0; color: #526070; font-weight: 800; content: '•'; }
+	.review-list .added li::before { color: #1d6b40; content: '+'; }
+	.review-list .removed li::before { color: #b3261e; content: '−'; }
 
 	.save-bar { position: sticky; bottom: 12px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-top: 20px; padding: 14px 18px; border: 1px solid #c89116; border-radius: 12px; background: #182332; box-shadow: 0 8px 24px rgba(24, 35, 50, .18); }
 	.save-text { display: grid; gap: 2px; color: #e7dcc2; font-size: .875rem; }
@@ -269,7 +352,7 @@
 	.save-bar button.secondary { border-color: #5b6878 !important; background: transparent !important; color: #fff !important; }
 
 	@container admin-content (max-width: 640px) {
-		.summary { grid-template-columns: minmax(0, 1fr); }
+		.summary, .review-grid { grid-template-columns: minmax(0, 1fr); }
 		.check-col { width: 4.25rem; }
 		.choice-table th, .choice-table td { padding-inline: 6px !important; }
 		.choice-table .num { display: none; }

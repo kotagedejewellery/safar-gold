@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanDisplay, displayFromFormula, displayProblem, marketRows, readDisplay, shownMarket, type PriceDisplay } from './price-display';
+import { cleanDisplay, displayChanges, displayFromFormula, displayProblem, marketRows, readDisplay, shownMarket, type PriceDisplay } from './price-display';
 import { allKeys, defaultParameters } from './reference-price-formula';
 
 const off = { gold: false, antamBuy: false, antamBuyback: false };
@@ -10,6 +10,21 @@ const market = {
 };
 
 describe('price display', () => {
+	it('lists what a draft changes against the choice in force, per channel and in the sheet\'s order', () => {
+		const before = displayFromFormula(defaultParameters);
+		const after: PriceDisplay = structuredClone(before);
+		after.website.prices = [...after.website.prices.filter((key) => key !== before.website.prices[0]), 'other:xrf', 'sell:100', 'sell:gone'];
+		after.tv.market.antamBuy = true;
+		after.website.market.gold = false;
+		after.tv.priceSeconds = 12;
+		const changes = displayChanges(before, after, defaultParameters);
+		const order = allKeys(defaultParameters);
+		expect(changes.website.added).toEqual(['sell:100', 'other:xrf'].filter((key) => !before.website.prices.includes(key)).sort((a, b) => order.indexOf(a) - order.indexOf(b)));
+		expect(changes.website.removed).toEqual([before.website.prices[0]]);
+		expect([changes.website.marketOn, changes.website.marketOff, changes.website.timing]).toEqual([[], ['gold'], []]);
+		expect(changes.tv).toEqual({ added: [], removed: [], marketOn: ['antamBuy'], marketOff: [], timing: [{ field: 'priceSeconds', from: 10, to: 12 }] });
+		expect(displayChanges(before, structuredClone(before), defaultParameters)).toEqual({ website: { added: [], removed: [], marketOn: [], marketOff: [], timing: [] }, tv: { added: [], removed: [], marketOn: [], marketOff: [], timing: [] } });
+	});
 	it('starts from the formula\'s lists, with market data on the website and off on the TV', () => {
 		expect(displayFromFormula(defaultParameters)).toEqual(choice(defaultParameters.public, defaultParameters.tv));
 		expect(displayProblem(displayFromFormula(defaultParameters), defaultParameters)).toBeNull();

@@ -53,6 +53,25 @@ export function cleanDisplay(d: PriceDisplay, p: FormulaParameters): PriceDispla
 	return { website: part(d.website), tv: { ...part(d.tv), queueSeconds: d.tv.queueSeconds, priceSeconds: d.tv.priceSeconds } };
 }
 
+export type ChannelChanges = { added: string[]; removed: string[]; marketOn: (keyof MarketChoice)[]; marketOff: (keyof MarketChoice)[]; timing: { field: 'queueSeconds' | 'priceSeconds'; from: number; to: number }[] };
+
+/**
+ * What a draft changes against the choice in force, per channel, in the sheet's order: prices added and removed,
+ * market rows switched on and off, and (TV) the slide seconds. Both sides are cleaned first, so rows no longer in
+ * the formula do not count as changes.
+ */
+export function displayChanges(before: PriceDisplay, after: PriceDisplay, p: FormulaParameters): Record<Channel, ChannelChanges> {
+	const was = cleanDisplay(before, p), now = cleanDisplay(after, p);
+	const channel = (c: Channel): ChannelChanges => ({
+		added: now[c].prices.filter((key) => !was[c].prices.includes(key)),
+		removed: was[c].prices.filter((key) => !now[c].prices.includes(key)),
+		marketOn: marketItems.map((item) => item.key).filter((key) => now[c].market[key] && !was[c].market[key]),
+		marketOff: marketItems.map((item) => item.key).filter((key) => !now[c].market[key] && was[c].market[key]),
+		timing: c === 'tv' ? (['queueSeconds', 'priceSeconds'] as const).filter((field) => was.tv[field] !== now.tv[field]).map((field) => ({ field, from: was.tv[field], to: now.tv[field] })) : []
+	});
+	return { website: channel('website'), tv: channel('tv') };
+}
+
 /** A stored choice as read back; anything unreadable in it falls back to the formula's choice for that part. */
 export function readDisplay(stored: unknown, p: FormulaParameters): PriceDisplay {
 	const fallback = displayFromFormula(p);
