@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { allKeys, chosenEntries, computePriceTable, defaultInputs, defaultParameters, inputsProblem, parametersProblem, publicEntries, publicGroups, upgradeParameters, type FormulaParameters } from './reference-price-formula';
+import { allKeys, amountDifference, chosenEntries, computePriceTable, defaultInputs, defaultParameters, inputsProblem, parametersProblem, publicEntries, publicGroups, upgradeParameters, type FormulaParameters } from './reference-price-formula';
 
 // The daily sheet ("Harga beli Safar Gold", Rabu, 26 Agustus 2026): buyback base 2.100.000, K24* 1.800.000, the sell
 // prices per gram per weight and the buyback per gram per row ("after" columns).
@@ -77,6 +77,18 @@ describe('reference price formula', () => {
 		expect(chosenEntries(priced, ['other:xrf', 'other:perak', 'sell:1'])).toEqual([{ name: 'Jual LM 1 gr', unit: 'keping', amount: '2550000' }, { name: 'Jasa lab XRF logam', unit: 'tes', amount: '50000' }]);
 		expect(publicGroups(priced, defaultParameters.public)!.other).toEqual([{ label: 'Buyback palladium', amount: '900000', unit: 'gram' }, { label: 'Jasa lab XRF logam', amount: '50000', unit: 'tes' }]);
 		expect(publicEntries(priced, defaultParameters)).toHaveLength(22);
+	});
+	it('gives the website rows their change from the previous publication', () => {
+		const earlier = computePriceTable({ ...inputs, sellPerGram: ['2700000', '2530000', ...inputs.sellPerGram.slice(2)], otherPrices: ['', '', '45000'] }, defaultParameters);
+		const now = computePriceTable({ ...inputs, otherPrices: ['900000', '', '50000'] }, defaultParameters);
+		const groups = publicGroups(now, defaultParameters.public, earlier)!;
+		// 0,5 gr: 1.362.500 now, 1.350.000 before; 1 gr: 2.550.000 now, 2.530.000 before; unchanged rows say 0.
+		expect(groups.sell.slice(0, 3).map((row) => row.change)).toEqual(['12500', '20000', '0']);
+		// Palladium had no price before, so it carries no change; XRF went up by 5.000.
+		expect(groups.other).toEqual([{ label: 'Buyback palladium', amount: '900000', unit: 'gram' }, { label: 'Jasa lab XRF logam', amount: '50000', unit: 'tes', change: '5000' }]);
+		expect(publicGroups(now, defaultParameters.public)!.sell[0]).toEqual({ label: '0,5 gr', amount: '1362500' });
+		expect(publicGroups(now, defaultParameters.public, { jewelry: [] } as never)!.sell[0].change).toBeUndefined();
+		expect([amountDifference('1362500.5', '1362500'), amountDifference('100', '250'), amountDifference('2', '2.5'), amountDifference('7', '7')]).toEqual(['0.5', '-150', '-0.5', '0']);
 	});
 	it('carries the jewelry settings of an earlier layout over to the daily sheet\'s rows', () => {
 		const earlier = { version: 2, jewelryPercent: '75', jewelryRoundTo: '500', pureLabel: 'Emas murni', weights: ['0.5', '1'], buybackCut: ['0', '0'], lmTypes: [], public: ['jewelry:pure'] };

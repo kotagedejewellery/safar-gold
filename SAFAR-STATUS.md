@@ -171,3 +171,33 @@ Hasil pemeriksaan:
   - Admin: Tampilan harga (39 harga terpilih, panel waktu) dan bagian harga lainnya di Harga acuan. Tidak ada yang disimpan.
 - `scripts/test-tv-ui.mjs` ditulis ulang untuk slide, tetapi belum dijalankan karena `agent-browser` tidak terpasang. `price-rotation.ts` dan tesnya dihapus karena tidak dipakai lagi.
 
+
+Hero hanya harga pasar, papan harga seimbang, dan kalkulator pita penuh dengan WhatsApp di landing page (17 Desember 2026), atas keputusan pemilik ("Pakai rekomendasi anda semua, kalkulator pita penuh dengan WhatsApp"):
+- Kartu hero tidak lagi mengulang harga Safar Gold; harga itu hanya tampil sekali di papan "Harga hari ini". Kartu hero kini berisi tiga harga pasar (Emas dunia, Emas Antam, Buyback Antam), lalu "Diperbarui {hari}, {jam} WIB. Acuan harga pasar, bukan harga Safar Gold." dan tombol "Lihat harga Safar hari ini" ke papan. Catatan "bukan harga Safar Gold" ini mengubah keputusan lama bahwa kartu tanpa catatan; pemilik menyetujuinya bersama usulan ini. Tanpa harga pasar, kartu menampilkan satu kalimat waktu terbit dan tombol yang sama. Tautan "Harga" di header kini ke papan.
+- Papan harga: kartu emas mengisi baris penuh tanpa kartu tersisa sendirian. Sampai 6 kartu tampil dalam satu baris, sampai 12 kartu dalam dua baris sama rata, dan di papan sempit memakai pembagian yang sama dengan slide TV (6 kartu menjadi 3 + 3). Di ponsel tampil dua kartu per baris. Kalimat waktu terbit kini di bawah judul.
+- Naik/turun: harga di website yang berubah dibanding terbitan sebelumnya menampilkan "naik Rp …" (hijau) atau "turun Rp …" (merah) di kartunya. Catatan papan kemudian menambah "Naik dan turun dibandingkan terbitan sebelumnya." `/api/reference-prices` menambah `change` pada baris `groups` (hanya website; slide TV belum memakainya).
+- Kalkulator kini menjadi bagian sendiri, "Kalkulator perkiraan" (`#kalkulator`), selebar halaman dengan tiga langkah bernomor:
+  1. Saya ingin: ubin Beli logam mulia, Jual logam mulia, Jual perhiasan, Lainnya.
+  2. Pilihan barang sebagai chip dengan harganya. Untuk perhiasan atau lebih dari 12 pilihan, memakai daftar pilih.
+  3. Jumlah, dengan tombol −/+ untuk keping dan tes, atau kolom gram.
+
+  Subtotal tampil sebelum barang ditambahkan. Panel navy "Rincian perkiraan" bisa memuat beberapa barang sekaligus (beli dan jual digabung, misalnya tukar tambah) dan menampilkan "Perkiraan yang Anda bayar", "Perkiraan yang Anda terima", dan selisihnya. Setiap baris bisa dihapus, dan ada tombol Kosongkan. Tombol WhatsApp mengirim rincian itu sebagai pesan siap kirim. Pada mode Lainnya, barang yang namanya diawali "Buyback" dihitung sebagai diterima pelanggan; yang lain sebagai dibayar.
+
+Hasil pemeriksaan:
+- `npm run test:db`: 56 berkas / 200 tes lulus. Tes baru: perubahan harga website terhadap terbitan sebelumnya (`reference-price-formula.test.ts`). Tes API disesuaikan dengan kolom `change`.
+- `svelte-check`: 0 error, 0 peringatan. Build berhasil. Impeccable detect bersih.
+- Pemeriksaan Chrome DevTools pada landing 1440, 1024, dan 390. Payload harga di browser diganti data tiruan dengan perubahan harga, sedangkan harga pasar dari database lokal kosong, sehingga yang terlihat adalah kartu hero tanpa harga pasar. Hasilnya:
+  - Papan: 6 kartu dalam satu baris di 1440, 3 + 3 di 1024, dan 2 per baris di 390. Tanda naik/turun tampil.
+  - Kalkulator: 2 keping × Rp 1.362.500 = Rp 2.725.000 (bayar), ditambah 3,125 gram × Rp 1.800.000 = Rp 5.625.000 dan 1 gram × Rp 2.200.000 (terima). Selisih yang diterima Rp 5.100.000.
+  - Hapus baris, Kosongkan, isian salah, dan teks WhatsApp berfungsi.
+  - Tidak ada luapan atau teks terpotong.
+- `scripts/test-landing-ui.mjs` disesuaikan dengan hero dan papan baru, tetapi belum dijalankan karena `agent-browser` tidak terpasang.
+
+Tanda naik/turun di slide TV (17 Desember 2026), atas permintaan pemilik:
+- Kartu harga Safar Gold di slide TV kini menampilkan "naik Rp …" (hijau) atau "turun Rp …" (merah) dibanding terbitan sebelumnya, dalam pil terang di baris "per keping/gram/tes". Harga yang tidak berubah dan harga pasar tidak diberi tanda. Catatan di kaki slide menambah "Naik dan turun dibandingkan terbitan sebelumnya." hanya pada slide yang memuat perubahan. `/api/reference-prices` kini juga mengisi `change` pada `tv_groups`.
+- Perbaikan yang ditemukan saat pemeriksaan: pada slide 4 kolom (10–12 kartu), angka 10 digit atau lebih ("Rp 12.300.000", "Rp 241.000.000") terpotong menjadi "Rp 12.300.0…". Ukuran angka kini juga mengikuti lebar kartu; slide 3 kolom tidak berubah.
+
+Hasil pemeriksaan:
+- `npm run test:db`: 56 berkas / 202 tes lulus. Tes baru: teks perubahan TV (`price-format.test.ts`) dan perubahan yang ikut ke kartu slide (`price-pages.test.ts`).
+- `svelte-check`: 0 error, 0 peringatan. Build berhasil. Impeccable detect bersih.
+- Pemeriksaan Chrome DevTools TV 1920×1080 dan 1280×720 dengan data tiruan (9 dan 12 kartu Jual LM yang semuanya berubah, satu buyback turun): urutan slide tetap, tanda dan catatan tampil hanya pada slide yang memuat perubahan, dan tidak ada luapan atau angka terpotong.

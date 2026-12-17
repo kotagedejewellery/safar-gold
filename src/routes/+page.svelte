@@ -1,9 +1,10 @@
 <script lang="ts">
 	import './landing.css';
 	import { page } from '$app/state';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { landingContact as contact } from '../lib/landing-contact';
-	import type { PublicGroups, PublicRow } from '../lib/reference-price-formula';
+	import type { PublicGroups } from '../lib/reference-price-formula';
+	import { slideColumns } from './tv/price-pages';
 	import logo from '#lib/assets/safar-logo.webp';
 	import playfairFont from '#lib/assets/fonts/playfair-display-latin.woff2';
 	import manropeFont from '#lib/assets/fonts/manrope-latin.woff2';
@@ -18,7 +19,6 @@
 
 	let { data }: PageProps = $props();
 
-	const CARD_LIMIT = 4;
 	const description = 'Safar Gold melayani jual beli logam mulia dan perhiasan. Barang diperiksa di depan Anda dan hasil pemeriksaannya tampil di tablet meja Anda.';
 	const hasVisit = contact.address.length > 0;
 	const whatsappUrl = contact.whatsapp ? `https://wa.me/${contact.whatsapp}` : null;
@@ -61,65 +61,68 @@
 	let entries = $derived(prices?.entries ?? []);
 	// A list published from the formula shows as the daily sheet's lists: logam mulia sell per piece by weight, logam
 	// mulia buyback per gram, jewelry buyback per gram and the other prices (palladium, perak, XRF) each in its own unit;
-	// one at a time behind tabs in the hero card and on the pricelist board of "Harga hari ini". A list typed by hand
-	// keeps the plain list.
+	// one at a time behind tabs on the pricelist board of "Harga hari ini". A list typed by hand keeps the plain list. The
+	// hero card holds only the market prices, so Safar's prices appear once, on the board.
 	const groupInfo = [
-		{ id: 'sell', tab: 'Jual LM', board: 'Jual LM', title: 'Jual logam mulia', head: 'Berat', column: 'Harga', caption: 'Rupiah per keping', unit: 'keping' },
-		{ id: 'buyback', tab: 'Buyback LM', board: 'Buyback LM', title: 'Buyback logam mulia', head: 'Jenis', column: 'Buyback', caption: 'Rupiah per gram', unit: 'gram' },
-		{ id: 'jewelry', tab: 'Perhiasan', board: 'Buyback perhiasan', title: 'Buyback perhiasan', head: 'Kadar', column: 'Buyback', caption: 'Rupiah per gram', unit: 'gram' },
-		{ id: 'other', tab: 'Lainnya', board: 'Lainnya', title: 'Buyback & jasa lainnya', head: 'Nama', column: 'Harga', caption: 'Rupiah, per satuan tiap baris', unit: 'gram' }
+		{ id: 'sell', board: 'Jual LM', title: 'Jual logam mulia', unit: 'keping' },
+		{ id: 'buyback', board: 'Buyback LM', title: 'Buyback logam mulia', unit: 'gram' },
+		{ id: 'jewelry', board: 'Buyback perhiasan', title: 'Buyback perhiasan', unit: 'gram' },
+		{ id: 'other', board: 'Lainnya', title: 'Buyback & jasa lainnya', unit: 'gram' }
 	] as const;
 	type GroupId = (typeof groupInfo)[number]['id'];
 	const rowsOf = (list: PublicGroups, id: GroupId) => list[id] ?? [];
 	let groups = $derived<PublicGroups | null>(prices?.groups && groupInfo.some((group) => rowsOf(prices!.groups!, group.id).length) ? prices.groups : null);
 	let shownGroups = $derived(groups ? groupInfo.filter((group) => rowsOf(groups!, group.id).length) : []);
-	let tabbed = $derived(shownGroups.length > 1);
-	let chosenTab = $state<GroupId>('sell');
-	let priceTab = $derived(shownGroups.some((group) => group.id === chosenTab) ? chosenTab : (shownGroups[0]?.id ?? 'sell'));
 	let chosenBoard = $state<GroupId>('sell');
 	let boardTab = $derived(shownGroups.some((group) => group.id === chosenBoard) ? chosenBoard : (shownGroups[0]?.id ?? 'sell'));
 	let table = $derived(prices?.table ?? null);
-	let showBoard = $derived(Boolean(groups) || Boolean(table) || entries.length > CARD_LIMIT);
+	let showBoard = $derived(Boolean(groups) || entries.length > 0);
 	let boardTitle = $derived(prices && wibDay(prices.published_at) === wibDay(new Date()) ? 'Harga hari ini' : 'Harga terbaru');
-	// Arrow keys, Home and End move between the tabs, as in any tab list; the card and the board each have their own.
-	function tabKey(event: KeyboardEvent, place: 'harga' | 'papan') {
-		const ids = shownGroups.map((group) => group.id), at = ids.indexOf(place === 'harga' ? priceTab : boardTab);
+	// Arrow keys, Home and End move between the tabs, as in any tab list.
+	function tabKey(event: KeyboardEvent) {
+		const ids = shownGroups.map((group) => group.id), at = ids.indexOf(boardTab);
 		const next = event.key === 'ArrowRight' ? ids[(at + 1) % ids.length] : event.key === 'ArrowLeft' ? ids[(at - 1 + ids.length) % ids.length] : event.key === 'Home' ? ids[0] : event.key === 'End' ? ids[ids.length - 1] : null;
 		if (!next) return;
 		event.preventDefault();
-		if (place === 'harga') chosenTab = next; else chosenBoard = next;
-		document.getElementById(`${place}-tab-${next}`)?.focus();
+		chosenBoard = next;
+		document.getElementById(`papan-tab-${next}`)?.focus();
 	}
 	const dayLabel = (value: string) => new Date(value).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric' });
+	// Gold cards fill balanced rows: on a wide board up to six a row (nine make five and four), on a narrower one up to
+	// four (six and nine make rows of three), two on a phone.
+	const wideColumns = (count: number) => (count <= 6 ? count : count <= 12 ? Math.ceil(count / 2) : 6);
 
-	// The calculator works from every price of the publication (`table`), whatever the website lists: buying logam mulia
-	// by the piece, selling logam mulia or jewelry by the gram, and the other prices in their own unit. Amounts are
-	// counted in thousandths so a half-rupiah price and a weight such as 2,375 gram stay exact; the total is an estimate
-	// rounded to the rupiah.
+	// The calculator works from every price of the publication (`table`), whatever the website lists. Each mode picks one
+	// price and a quantity (pieces or tests as whole numbers, grams with up to three decimals); "Tambah ke rincian" adds
+	// it to a list that sums what the customer pays (buying logam mulia, services) and receives (selling logam mulia,
+	// jewelry, other buybacks), then the difference. Amounts are counted in thousandths so a half-rupiah price and a weight
+	// such as 2,375 gram stay exact; each line is rounded to the rupiah. The list can go to WhatsApp as a message.
 	type CalcMode = 'beli' | 'jual' | 'perhiasan' | 'lainnya';
-	type CalcOption = { key: string; label: string; amount: string; unit: string };
-	const calcInfo: { id: CalcMode; tab: string; pick: string; result: string }[] = [
-		{ id: 'beli', tab: 'Beli LM', pick: 'Berat logam mulia', result: 'Perkiraan yang Anda bayar' },
-		{ id: 'jual', tab: 'Jual LM', pick: 'Jenis logam mulia', result: 'Perkiraan yang Anda terima' },
-		{ id: 'perhiasan', tab: 'Jual perhiasan', pick: 'Kadar perhiasan', result: 'Perkiraan yang Anda terima' },
-		{ id: 'lainnya', tab: 'Lainnya', pick: 'Barang atau jasa', result: 'Perkiraan nilai' }
+	type CalcOption = { key: string; label: string; name: string; amount: string; unit: string; pays: boolean };
+	const calcInfo: { id: CalcMode; title: string; hint: string; pick: string }[] = [
+		{ id: 'beli', title: 'Beli logam mulia', hint: 'Per keping, menurut berat', pick: 'Pilih berat' },
+		{ id: 'jual', title: 'Jual logam mulia', hint: 'Ke Safar Gold, per gram', pick: 'Pilih jenis' },
+		{ id: 'perhiasan', title: 'Jual perhiasan', hint: 'Ke Safar Gold, per gram menurut kadar', pick: 'Pilih kadar' },
+		{ id: 'lainnya', title: 'Lainnya', hint: 'Palladium, perak, jasa XRF', pick: 'Pilih barang atau jasa' }
 	];
 	const weightName = (weight: string) => `${weight.replace('.', ',')} gr`;
 	let calcOptions = $derived<Record<CalcMode, CalcOption[]>>({
-		beli: (table?.sell ?? []).map((row) => ({ key: row.weight, label: `Logam mulia ${weightName(row.weight)}`, amount: row.amount, unit: 'keping' })),
-		jual: (table?.buyback ?? []).map((row) => ({ key: row.id, label: row.label, amount: row.perGram, unit: 'gram' })),
-		perhiasan: (table?.jewelry ?? []).map((row) => ({ key: row.key, label: row.label.includes(row.purity) ? row.label : `${row.label} (${row.purity})`, amount: row.amount, unit: 'gram' })),
-		lainnya: (table?.other ?? []).map((row) => ({ key: row.id, label: row.label, amount: row.amount, unit: row.unit }))
+		beli: (table?.sell ?? []).map((row) => ({ key: row.weight, label: weightName(row.weight), name: `Beli LM ${weightName(row.weight)}`, amount: row.amount, unit: 'keping', pays: true })),
+		jual: (table?.buyback ?? []).map((row) => ({ key: row.id, label: row.label, name: `Jual LM ${row.label}`, amount: row.perGram, unit: 'gram', pays: false })),
+		perhiasan: (table?.jewelry ?? []).map((row) => { const label = row.label.includes(row.purity) ? row.label : `${row.label} (${row.purity})`; return { key: row.key, label, name: `Jual perhiasan ${label}`, amount: row.amount, unit: 'gram', pays: false }; }),
+		// An other price named "Buyback …" is paid to the customer; anything else (the XRF test) is paid by them.
+		lainnya: (table?.other ?? []).map((row) => ({ key: row.id, label: row.label, name: row.label, amount: row.amount, unit: row.unit, pays: !/^buyback/i.test(row.label.trim()) }))
 	});
 	let calcModes = $derived(calcInfo.filter((mode) => calcOptions[mode.id].length));
 	let chosenMode = $state<CalcMode>('beli');
 	let calcMode = $derived(calcModes.some((mode) => mode.id === chosenMode) ? chosenMode : (calcModes[0]?.id ?? 'beli'));
+	let modeInfo = $derived(calcInfo.find((mode) => mode.id === calcMode)!);
 	let picked = $state<Record<CalcMode, string>>({ beli: '', jual: '', perhiasan: '', lainnya: '' });
 	let amounts = $state<Record<CalcMode, string>>({ beli: '1', jual: '', perhiasan: '', lainnya: '1' });
 	let calcOption = $derived(calcOptions[calcMode].find((option) => option.key === picked[calcMode]) ?? calcOptions[calcMode][0] ?? null);
-	// Pieces and tests are whole numbers; grams take up to three decimals, typed with a comma or a dot.
 	let wholeUnit = $derived(calcOption ? calcOption.unit !== 'gram' : false);
 	const thousandths = (value: string) => { const [whole, fraction = ''] = value.split('.'); return BigInt(whole) * 1000n + BigInt((fraction + '000').slice(0, 3)); };
+	const lineTotal = (amount: string, quantity: bigint) => ((thousandths(amount) * quantity + 500_000n) / 1_000_000n);
 	let calcQuantity = $derived.by(() => {
 		const typed = amounts[calcMode].trim().replace(',', '.');
 		if (!typed) return { value: null, problem: '' };
@@ -128,14 +131,45 @@
 		}
 		return { value: thousandths(typed), problem: '' };
 	});
-	let calcTotal = $derived(calcOption && calcQuantity.value !== null ? ((thousandths(calcOption.amount) * calcQuantity.value + 500_000n) / 1_000_000n).toString() : null);
+	let calcSubtotal = $derived(calcOption && calcQuantity.value !== null ? lineTotal(calcOption.amount, calcQuantity.value).toString() : null);
 	const quantityText = (value: bigint) => { const whole = value / 1000n, fraction = (value % 1000n).toString().padStart(3, '0').replace(/0+$/, ''); return `${whole.toLocaleString('id-ID')}${fraction ? `,${fraction}` : ''}`; };
+	function stepQuantity(by: number) {
+		const now = /^\d+$/.test(amounts[calcMode].trim()) ? Number(amounts[calcMode].trim()) : 0;
+		amounts[calcMode] = String(Math.min(99999, Math.max(1, now + by)));
+	}
+	// The list keeps the price key and quantity; amounts come from the live prices, so a newer publication updates it and
+	// a price that is gone drops out. Adding the same price again adds to its quantity.
+	type Line = { mode: CalcMode; key: string; quantity: bigint };
+	let lines = $state<Line[]>([]);
+	const maxLines = 20;
+	function addLine() {
+		if (!calcOption || calcQuantity.value === null) return;
+		const same = lines.find((line) => line.mode === calcMode && line.key === calcOption!.key);
+		if (same) same.quantity = same.quantity + calcQuantity.value > 99_999_000n ? 99_999_000n : same.quantity + calcQuantity.value;
+		else if (lines.length < maxLines) lines.push({ mode: calcMode, key: calcOption.key, quantity: calcQuantity.value });
+		if (!wholeUnit) amounts[calcMode] = '';
+	}
+	let rincian = $derived(lines.flatMap((line, index) => {
+		const option = calcOptions[line.mode].find((entry) => entry.key === line.key);
+		return option ? [{ index, option, quantity: line.quantity, total: lineTotal(option.amount, line.quantity) }] : [];
+	}));
+	let pay = $derived(rincian.filter((line) => line.option.pays).reduce((sum, line) => sum + line.total, 0n));
+	let receive = $derived(rincian.filter((line) => !line.option.pays).reduce((sum, line) => sum + line.total, 0n));
+	let paysAny = $derived(rincian.some((line) => line.option.pays));
+	let receivesAny = $derived(rincian.some((line) => !line.option.pays));
+	const money = (value: bigint) => rupiah(value.toString());
+	let whatsappText = $derived(rincian.length
+		? [`Halo Safar Gold, saya ingin menanyakan perkiraan dari kalkulator di website${prices ? ` (harga acuan ${published(prices.published_at)})` : ''}:`,
+			...rincian.map((line) => `- ${line.option.name}, ${quantityText(line.quantity)} ${line.option.unit}: ${money(line.total)}`),
+			...(paysAny ? [`Perkiraan yang saya bayar: ${money(pay)}`] : []),
+			...(receivesAny ? [`Perkiraan yang saya terima: ${money(receive)}`] : [])].join('\n')
+		: 'Halo Safar Gold, saya ingin menanyakan harga hari ini.');
 	let market = $derived(data.market);
 	let hasMarket = $derived(Boolean(market.gold || market.antam));
 	// The oldest fetch among the market rows shown: the card's one update line is never newer than any of its prices,
 	// and "hari ini" holds only when every row was fetched today.
 	let marketTime = $derived([market.gold?.fetched_at, market.antam?.fetched_at].filter((value): value is string => Boolean(value)).sort().at(0) ?? null);
-	let cardTitle = $derived(entries.length || !marketTime ? priceTitle : wibDay(marketTime) === wibDay(new Date()) ? 'Harga emas hari ini' : 'Harga emas terbaru');
+	let cardTitle = $derived(hasMarket ? (marketTime && wibDay(marketTime) === wibDay(new Date()) ? 'Harga emas hari ini' : 'Harga emas terbaru') : showBoard ? priceTitle : 'Harga hari ini');
 
 	function rupiah(amount: string) {
 		const [whole, fraction] = amount.split('.');
@@ -171,7 +205,8 @@
 		{ icon: 'xrf', name: 'XRF', body: 'Membaca kandungan logam pada permukaan tanpa merusak barang.' }
 	] as const;
 	const navSections = [
-		{ id: 'harga', label: 'Harga', extra: false },
+		// "Harga" leads to the pricelist board; before anything is published, to the hero card.
+		{ id: untrack(() => (data.prices?.entries?.length ? 'daftar-harga' : 'harga')), label: 'Harga', extra: false },
 		{ id: 'layanan', label: 'Layanan', extra: true },
 		{ id: 'pemeriksaan', label: 'Pemeriksaan', extra: true },
 		...(hasVisit ? [{ id: 'lokasi', label: 'Lokasi', extra: false }] : [])
@@ -274,16 +309,6 @@
 	{#if shown}<span class="price-change {shown.trend}">{@render icon(`trend-${shown.trend}`)}<span class="num">{shown.text}{basis}</span></span>{/if}
 {/snippet}
 
-{#snippet groupTable(group: (typeof groupInfo)[number], rows: PublicRow[])}
-	<table class="price-table">
-		<caption>{group.caption}</caption>
-		<thead><tr><th scope="col">{group.head}</th><th scope="col">{group.column}</th></tr></thead>
-		<tbody>
-			{#each rows as row, index (index)}<tr><th scope="row">{row.label}{#if group.id === 'other' && row.unit}<span class="row-unit">per {row.unit}</span>{/if}</th><td class="num">{digits(row.amount)}</td></tr>{/each}
-		</tbody>
-	</table>
-{/snippet}
-
 {#snippet icon(name: string)}
 	<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
 		{#if name === 'magnet'}<path d="M6 3h4v8a2 2 0 0 0 4 0V3h4v8a6 6 0 0 1-12 0V3Z" /><path d="M6 7h4M14 7h4" />
@@ -295,6 +320,9 @@
 		{:else if name === 'clock'}<circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" />
 		{:else if name === 'menu'}<path d="M4 7h16M4 12h16M4 17h16" />
 		{:else if name === 'close'}<path d="M6 6l12 12M18 6 6 18" />
+		{:else if name === 'minus'}<path d="M5 12h14" />
+		{:else if name === 'plus'}<path d="M12 5v14M5 12h14" />
+		{:else if name === 'arrow-right'}<path d="M5 12h14M13 6l6 6-6 6" />
 		{:else if name === 'phone'}<path d="M5.5 4h3.2l1.6 4.2-2.1 1.3a10.5 10.5 0 0 0 6.3 6.3l1.3-2.1 4.2 1.6v3.2a1.8 1.8 0 0 1-1.9 1.8A15.5 15.5 0 0 1 3.7 5.9 1.8 1.8 0 0 1 5.5 4Z" />
 		{:else if name === 'instagram'}<rect x="3.5" y="3.5" width="17" height="17" rx="5" /><circle cx="12" cy="12" r="4" /><path d="M17.2 6.8h.01" />
 		{:else if name === 'arrow-up'}<path d="M12 19V5M6 11l6-6 6 6" />
@@ -351,141 +379,163 @@
 				</div>
 			</div>
 
+			<!-- The hero card holds the market prices only (Safar's own prices are on the board below), or, with the market data
+			     switched off, a short pointer to the board. -->
 			<aside id="harga" class="price-card" aria-labelledby="harga-title">
 				<h2 id="harga-title">{cardTitle}</h2>
-				{#if groups}
-					{#if tabbed}
-						<div class="price-tabs" role="tablist" aria-label="Kelompok harga">
-							{#each shownGroups as group (group.id)}
-								<button type="button" role="tab" id="harga-tab-{group.id}" aria-controls="harga-panel-{group.id}" aria-selected={priceTab === group.id} tabindex={priceTab === group.id ? 0 : -1} onclick={() => (chosenTab = group.id)} onkeydown={(event) => tabKey(event, 'harga')}>{group.tab}</button>
-							{/each}
-						</div>
-					{/if}
-					<div class="price-panels">
-						{#each shownGroups as group (group.id)}
-							<div class="price-panel" id="harga-panel-{group.id}" role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? `harga-tab-${group.id}` : undefined} aria-label={tabbed ? undefined : group.title} hidden={priceTab !== group.id}>
-								<h3 class="panel-title">{group.title}</h3>
-								{@render groupTable(group, rowsOf(groups, group.id))}
-							</div>
-						{/each}
-					</div>
-					{#if prices}<p class="stamp">Diterbitkan {published(prices.published_at)}</p>{/if}
-					<a class="more" href="#daftar-harga">Lihat papan harga dan kalkulator</a>
-				{:else if entries.length}
-					<ul class="price-list">
-						{#each entries.slice(0, CARD_LIMIT) as entry, index (index)}
-							<li><span class="price-name">{entry.name}</span><span class="price-value"><strong class="num">{rupiah(entry.amount)}</strong><span class="price-unit">per {entry.unit}</span></span></li>
-						{/each}
+				{#if hasMarket}
+					<ul class="price-list market-list">
+						{#if market.gold}
+							<li><span class="price-name">Emas dunia</span><span class="price-value"><strong class="num">{rupiah(market.gold.idr_per_gram)}</strong><span class="price-unit">per gram</span>{@render trend(market.gold.change_idr_per_gram, ' dari kemarin')}</span></li>
+						{/if}
+						{#if market.antam}
+							{#if market.antam.idr_per_gram}
+								<li><span class="price-name">Emas Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.idr_per_gram)}</strong><span class="price-unit">per gram</span>{@render trend(market.antam.change_idr_per_gram, '')}</span></li>
+							{/if}
+							{#if market.antam.buyback_idr_per_gram}
+								<li><span class="price-name">Buyback Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.buyback_idr_per_gram)}</strong><span class="price-unit">per gram</span>{@render trend(market.antam.buyback_change_idr_per_gram, '')}</span></li>
+							{/if}
+						{/if}
 					</ul>
-					{#if prices}<p class="stamp">Diterbitkan {published(prices.published_at)}</p>{/if}
-					{#if entries.length > CARD_LIMIT}<a class="more" href="#daftar-harga">Lihat semua {entries.length} harga</a>{/if}
-				{:else if !hasMarket}
+					<p class="stamp">{#if marketTime}Diperbarui {shortTime(marketTime)}. {/if}Acuan harga pasar, bukan harga Safar Gold.</p>
+				{:else if showBoard}
+					<p class="card-lead">Harga jual dan buyback logam mulia serta buyback perhiasan Safar Gold{#if prices}, diterbitkan {published(prices.published_at)}{/if}.</p>
+				{:else}
 					<p class="price-empty">{data.pricesAvailable || livePrices !== undefined ? 'Harga hari ini belum diterbitkan. Silakan tanyakan langsung kepada petugas kami.' : 'Harga tidak dapat dimuat saat ini. Silakan muat ulang halaman beberapa saat lagi.'}</p>
 				{/if}
-				{#if hasMarket}
-					<section class="market" class:after-prices={entries.length > 0} class:after-groups={Boolean(groups)} aria-label="Harga pasar">
-						{#if entries.length}<h3>Harga pasar</h3>{/if}
-						<ul class="price-list">
-							{#if market.gold}
-								<li><span class="price-name">Emas dunia</span><span class="price-value"><strong class="num">{rupiah(market.gold.idr_per_gram)}</strong><span class="price-unit">per gram</span>{@render trend(market.gold.change_idr_per_gram, ' dari kemarin')}</span></li>
-							{/if}
-							{#if market.antam}
-								{#if market.antam.idr_per_gram}
-									<li><span class="price-name">Emas Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.idr_per_gram)}</strong><span class="price-unit">per gram</span>{@render trend(market.antam.change_idr_per_gram, '')}</span></li>
-								{/if}
-								{#if market.antam.buyback_idr_per_gram}
-									<li><span class="price-name">Buyback Antam</span><span class="price-value"><strong class="num">{rupiah(market.antam.buyback_idr_per_gram)}</strong><span class="price-unit">per gram</span>{@render trend(market.antam.buyback_change_idr_per_gram, '')}</span></li>
-								{/if}
-							{/if}
-						</ul>
-						{#if marketTime}<p class="stamp">Diperbarui {shortTime(marketTime)}</p>{/if}
-					</section>
-				{/if}
+				{#if showBoard}<a class="button primary card-cta" href="#daftar-harga">Lihat harga Safar hari ini{@render icon('arrow-right')}</a>{/if}
 			</aside>
 		</div>
 	</section>
 
 		{#if showBoard}
-			<!-- The daily pricelist as the store posts it: one list at a time on a dark board of gold cards, beside a calculator
-			     that works from every price of the publication. -->
+			<!-- The daily pricelist as the store posts it: one list at a time on a dark board of gold cards. -->
 			<section id="daftar-harga" class="board" aria-labelledby="daftar-harga-title">
 				<div class="container reveal">
-					<div class="section-head">
+					<div class="section-head stacked">
 						<h2 id="daftar-harga-title">{boardTitle}</h2>
 						<span class="rule" aria-hidden="true"></span>
 						{#if prices}<p class="section-lead">Harga acuan Safar Gold, diterbitkan {published(prices.published_at)}.</p>{/if}
 					</div>
-					<div class="board-layout" class:with-calc={calcModes.length > 0}>
-						{#if groups}
-							<div class="pricelist">
-								{#if shownGroups.length > 1}
-									<div class="board-tabs" role="tablist" aria-label="Daftar harga">
-										{#each shownGroups as group (group.id)}
-											<button type="button" role="tab" id="papan-tab-{group.id}" aria-controls="papan-{group.id}" aria-selected={boardTab === group.id} tabindex={boardTab === group.id ? 0 : -1} onclick={() => (chosenBoard = group.id)} onkeydown={(event) => tabKey(event, 'papan')}>{group.board}</button>
-										{/each}
+					{#if groups}
+						<div class="pricelist">
+							{#if shownGroups.length > 1}
+								<div class="board-tabs" role="tablist" aria-label="Daftar harga">
+									{#each shownGroups as group (group.id)}
+										<button type="button" role="tab" id="papan-tab-{group.id}" aria-controls="papan-{group.id}" aria-selected={boardTab === group.id} tabindex={boardTab === group.id ? 0 : -1} onclick={() => (chosenBoard = group.id)} onkeydown={tabKey}>{group.board}</button>
+									{/each}
+								</div>
+							{/if}
+							{#each shownGroups as group (group.id)}
+								{@const rows = rowsOf(groups, group.id)}
+								<div class="poster {group.id}" id="papan-{group.id}" role={shownGroups.length > 1 ? 'tabpanel' : undefined} aria-labelledby={shownGroups.length > 1 ? `papan-tab-${group.id}` : undefined} aria-label={shownGroups.length > 1 ? undefined : group.title} hidden={boardTab !== group.id}>
+									<div class="poster-head">
+										<span class="poster-brand"><img src={logo} alt="" width="28" height="30" />Safar Gold</span>
+										<h3>{group.title}</h3>
+										{#if prices}<p class="update"><span>Update</span><time datetime={prices.published_at}>{dayLabel(prices.published_at)}</time></p>{/if}
 									</div>
-								{/if}
-								{#each shownGroups as group (group.id)}
-									<div class="poster {group.id}" id="papan-{group.id}" role={shownGroups.length > 1 ? 'tabpanel' : undefined} aria-labelledby={shownGroups.length > 1 ? `papan-tab-${group.id}` : undefined} aria-label={shownGroups.length > 1 ? undefined : group.title} hidden={boardTab !== group.id}>
-										<div class="poster-head">
-											<span class="poster-brand"><img src={logo} alt="" width="28" height="30" />Safar Gold</span>
-											<h3>{group.title}</h3>
-											{#if prices}<p class="update"><span>Update</span><time datetime={prices.published_at}>{dayLabel(prices.published_at)}</time></p>{/if}
-										</div>
-										<ul class="gold-cards">
-											{#each rowsOf(groups, group.id) as row, index (index)}
-												<li class="gold-card"><span class="gold-tab">{row.label}</span><span class="gold-value"><strong class="num">{rupiah(row.amount)}</strong><span>per {row.unit ?? group.unit}</span></span></li>
+									<ul class="gold-cards" style:--cols-wide={wideColumns(rows.length)} style:--cols-mid={slideColumns(rows.length)}>
+										{#each rows as row, index (index)}
+											{@const move = row.change && row.change !== '0' ? priceChange(row.change) : null}
+											<li class="gold-card"><span class="gold-tab">{row.label}</span><span class="gold-value"><strong class="num">{rupiah(row.amount)}</strong><span>per {row.unit ?? group.unit}</span>{#if move}<span class="gold-change {move.trend}">{@render icon(`trend-${move.trend}`)}<span class="num">{move.text}</span></span>{/if}</span></li>
+										{/each}
+									</ul>
+									<p class="poster-note">*Harga tidak mengikat (berubah sewaktu-waktu){#if rows.some((row) => row.change && row.change !== '0')}. Naik dan turun dibandingkan terbitan sebelumnya{/if}.</p>
+								</div>
+							{/each}
+						</div>
+					{:else}
+						<ul class="board-list">
+							{#each entries as entry, index (index)}
+								<li><span class="price-name">{entry.name}</span><span class="price-value"><strong class="num">{rupiah(entry.amount)}</strong> per {entry.unit}</span></li>
+							{/each}
+						</ul>
+					{/if}
+				</div>
+			</section>
+		{/if}
+
+		{#if calcModes.length}
+			<!-- The calculator band: steps on the left, the list and its totals on navy on the right (stacked on phones). It needs
+			     the script, so it is hidden without it. -->
+			<section id="kalkulator" class="calculator" aria-labelledby="kalkulator-title">
+				<div class="container reveal">
+					<div class="section-head">
+						<h2 id="kalkulator-title">Kalkulator perkiraan</h2>
+						<span class="rule" aria-hidden="true"></span>
+						<p class="section-lead">Hitung perkiraan beli atau jual dari semua harga acuan Safar Gold, lalu tanyakan langsung lewat WhatsApp.</p>
+					</div>
+					<div class="calc-grid">
+						<div class="calc-form">
+							<fieldset class="calc-step">
+								<legend><span class="step-no" aria-hidden="true">1</span>Saya ingin</legend>
+								<div class="mode-tiles" style:--tiles={calcModes.length % 3 === 0 ? 3 : 2}>
+									{#each calcModes as mode (mode.id)}
+										<label class="mode-tile" class:chosen={calcMode === mode.id}><input type="radio" name="calc-mode" value={mode.id} checked={calcMode === mode.id} onchange={() => (chosenMode = mode.id)} /><span class="mode-title">{mode.title}</span><span class="mode-hint">{mode.hint}</span></label>
+									{/each}
+								</div>
+							</fieldset>
+							{#if calcOption}
+								{@const options = calcOptions[calcMode]}
+								<fieldset class="calc-step">
+									<legend><span class="step-no" aria-hidden="true">2</span>{modeInfo.pick}</legend>
+									{#if calcMode === 'perhiasan' || options.length > 12}
+										<select class="calc-select" aria-label={modeInfo.pick} value={calcOption.key} onchange={(event) => (picked[calcMode] = event.currentTarget.value)}>
+											{#each options as option (option.key)}<option value={option.key}>{option.label} · {rupiah(option.amount)} per {option.unit}</option>{/each}
+										</select>
+									{:else}
+										<div class="item-chips">
+											{#each options as option (option.key)}
+												<label class="item-chip" class:chosen={calcOption.key === option.key}><input type="radio" name="calc-item-{calcMode}" value={option.key} checked={calcOption.key === option.key} onchange={() => (picked[calcMode] = option.key)} /><span class="chip-name">{option.label}</span><span class="chip-price num">{rupiah(option.amount)}<small>per {option.unit}</small></span></label>
 											{/each}
-										</ul>
-										<p class="poster-note">*Harga tidak mengikat (berubah sewaktu-waktu)</p>
+										</div>
+									{/if}
+								</fieldset>
+								<div class="calc-step">
+									<label class="step-label" for="calc-qty"><span class="step-no" aria-hidden="true">3</span>{wholeUnit ? `Jumlah ${calcOption.unit}` : 'Berat'}</label>
+									<div class="qty-row">
+										{#if wholeUnit}
+											<div class="stepper">
+												<button type="button" aria-label="Kurangi satu" onclick={() => stepQuantity(-1)}>{@render icon('minus')}</button>
+												<input id="calc-qty" inputmode="numeric" autocomplete="off" maxlength="5" value={amounts[calcMode]} aria-invalid={Boolean(calcQuantity.problem)} aria-describedby="calc-qty-note" oninput={(event) => (amounts[calcMode] = event.currentTarget.value)} />
+												<button type="button" aria-label="Tambah satu" onclick={() => stepQuantity(1)}>{@render icon('plus')}</button>
+											</div>
+											<span class="qty-unit">{calcOption.unit}</span>
+										{:else}
+											<span class="gram-field"><input id="calc-qty" inputmode="decimal" autocomplete="off" maxlength="9" placeholder="Contoh: 2,5" value={amounts[calcMode]} aria-invalid={Boolean(calcQuantity.problem)} aria-describedby="calc-qty-note" oninput={(event) => (amounts[calcMode] = event.currentTarget.value)} /><span aria-hidden="true">gram</span></span>
+										{/if}
 									</div>
-								{/each}
-							</div>
-						{:else}
-							<ul class="board-list">
-								{#each entries as entry, index (index)}
-									<li><span class="price-name">{entry.name}</span><span class="price-value"><strong class="num">{rupiah(entry.amount)}</strong> per {entry.unit}</span></li>
-								{/each}
-							</ul>
-						{/if}
-						{#if calcModes.length}
-							<aside class="calc" aria-labelledby="kalkulator-title">
-								<h3 id="kalkulator-title">Kalkulator perkiraan</h3>
-								<p class="calc-lead">Dihitung dari semua harga acuan terbitan ini.</p>
-								{#if calcModes.length > 1}
-									<fieldset class="calc-modes">
-										<legend class="visually-hidden">Jenis perhitungan</legend>
-										{#each calcModes as mode (mode.id)}
-											<label class:chosen={calcMode === mode.id}><input type="radio" name="calc-mode" value={mode.id} checked={calcMode === mode.id} onchange={() => (chosenMode = mode.id)} />{mode.tab}</label>
-										{/each}
-									</fieldset>
-								{/if}
-								{#if calcOption}
-									{@const info = calcInfo.find((mode) => mode.id === calcMode)!}
-									<div class="calc-fields">
-										<label class="calc-field">
-											<span>{info.pick}</span>
-											<select value={calcOption.key} onchange={(event) => (picked[calcMode] = event.currentTarget.value)}>
-												{#each calcOptions[calcMode] as option (option.key)}<option value={option.key}>{option.label}</option>{/each}
-											</select>
-										</label>
-										<label class="calc-field">
-											<span>{wholeUnit ? `Jumlah (${calcOption.unit})` : 'Berat (gram)'}</span>
-											<input inputmode={wholeUnit ? 'numeric' : 'decimal'} autocomplete="off" maxlength="9" placeholder={wholeUnit ? '1' : 'Contoh: 2,5'} value={amounts[calcMode]} aria-invalid={Boolean(calcQuantity.problem)} aria-describedby="kalkulator-hasil" oninput={(event) => (amounts[calcMode] = event.currentTarget.value)} />
-										</label>
-									</div>
-									<div class="calc-result" id="kalkulator-hasil" aria-live="polite">
-										{#if calcQuantity.problem}<p class="calc-problem">{calcQuantity.problem}</p>
-										{:else if calcTotal !== null && calcQuantity.value !== null}
-											<p class="calc-label">{info.result}</p>
-											<p class="calc-total num">{rupiah(calcTotal)}</p>
-											<p class="calc-basis num">{quantityText(calcQuantity.value)} {calcOption.unit} × {rupiah(calcOption.amount)}</p>
-										{:else}<p class="calc-label">{wholeUnit ? `Isi jumlah ${calcOption.unit}.` : 'Isi berat dalam gram.'}</p>{/if}
-									</div>
-								{/if}
-								<p class="calc-note">Hanya perkiraan. Nilai transaksi ditentukan di toko setelah barang diperiksa, mengikuti harga saat transaksi.</p>
-							</aside>
-						{/if}
+									<p class="qty-note" class:problem={Boolean(calcQuantity.problem)} id="calc-qty-note">{calcQuantity.problem || (wholeUnit ? `Jumlah ${calcOption.unit}, angka bulat.` : 'Berat dalam gram, boleh desimal dengan koma.')}</p>
+								</div>
+								<div class="calc-add">
+									<p class="calc-sub" aria-live="polite">{#if calcSubtotal !== null && calcQuantity.value !== null}<span>Subtotal</span><strong class="num">{rupiah(calcSubtotal)}</strong><span class="num">{quantityText(calcQuantity.value)} {calcOption.unit} × {rupiah(calcOption.amount)}</span>{:else}<span>{wholeUnit ? 'Isi jumlah untuk melihat subtotal.' : 'Isi berat untuk melihat subtotal.'}</span>{/if}</p>
+									<button type="button" class="button primary" disabled={calcQuantity.value === null || (lines.length >= maxLines && !lines.some((line) => line.mode === calcMode && line.key === calcOption!.key))} onclick={addLine}>{@render icon('plus')}Tambah ke rincian</button>
+								</div>
+							{/if}
+						</div>
+						<aside class="calc-summary" aria-labelledby="rincian-title">
+							<div class="summary-head"><h3 id="rincian-title">Rincian perkiraan</h3>{#if rincian.length}<button type="button" class="link-button" onclick={() => (lines = [])}>Kosongkan</button>{/if}</div>
+							{#if rincian.length}
+								<ul class="summary-lines">
+									{#each rincian as line (line.index)}
+										<li>
+											<span class="line-name">{line.option.name}<span class="line-basis num">{quantityText(line.quantity)} {line.option.unit} × {rupiah(line.option.amount)}</span></span>
+											<span class="line-total num"><span class="line-dir">{line.option.pays ? 'Bayar' : 'Terima'}</span>{money(line.total)}</span>
+											<button type="button" class="line-remove" aria-label={`Hapus ${line.option.name} dari rincian`} onclick={() => lines.splice(line.index, 1)}>{@render icon('close')}</button>
+										</li>
+									{/each}
+								</ul>
+								<dl class="summary-totals">
+									{#if paysAny}<div><dt>Perkiraan yang Anda bayar</dt><dd class="num">{money(pay)}</dd></div>{/if}
+									{#if receivesAny}<div><dt>Perkiraan yang Anda terima</dt><dd class="num">{money(receive)}</dd></div>{/if}
+									{#if paysAny && receivesAny}<div class="net"><dt>{pay >= receive ? 'Selisih yang Anda bayar' : 'Selisih yang Anda terima'}</dt><dd class="num">{money(pay >= receive ? pay - receive : receive - pay)}</dd></div>{/if}
+								</dl>
+							{:else}
+								<p class="summary-empty">Belum ada barang. Pilih di sebelah kiri, lalu tekan "Tambah ke rincian". Beli dan jual bisa digabung, misalnya tukar tambah.</p>
+							{/if}
+							{#if whatsappUrl}<a class="button whatsapp" href={`${whatsappUrl}?text=${encodeURIComponent(whatsappText)}`} target="_blank" rel="noopener">{@render icon('whatsapp')}{rincian.length ? 'Tanyakan rincian via WhatsApp' : 'Tanya harga via WhatsApp'}</a>{/if}
+							<p class="summary-note">Hanya perkiraan dari harga acuan{prices ? ` ${dayLabel(prices.published_at)}` : ''}. Nilai transaksi ditentukan di toko setelah barang diperiksa, mengikuti harga saat transaksi.</p>
+						</aside>
 					</div>
 				</div>
 			</section>

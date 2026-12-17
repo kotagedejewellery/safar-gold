@@ -11,7 +11,8 @@ export const priceGroups = [
 	{ key: 'list', title: 'Harga acuan', unit: '' }
 ] as const;
 export type GroupKey = (typeof priceGroups)[number]['key'];
-export type SlideRow = { label: string; amount: string; unit: string };
+/** `change`: the amount's change from the previous publication (Safar's lists only), as the API gives it. */
+export type SlideRow = { label: string; amount: string; unit: string; change?: string };
 export type PriceSlide = { key: GroupKey; title: string; rows: SlideRow[]; page: number; pages: number };
 export const cardsPerSlide = 12;
 /** The TV's lists: Safar's, and the market rows when "Tampilan harga" puts any on the TV. */
@@ -25,7 +26,7 @@ const chunk = <T>(items: T[], size: number) => Array.from({ length: Math.ceil(it
  */
 export function priceSlides(groups: TvGroups | null, entries: { name: string; unit: string; amount: string }[], market: PublicRow[] = []): PriceSlide[] {
 	const lists: { key: GroupKey; rows: SlideRow[] }[] = groups
-		? priceGroups.filter((group) => group.key !== 'list').map((group) => ({ key: group.key, rows: (group.key === 'market' ? market : groups[group.key as keyof TvGroups] ?? []).map((row) => ({ label: row.label, amount: row.amount, unit: row.unit ?? group.unit })) }))
+		? priceGroups.filter((group) => group.key !== 'list').map((group) => ({ key: group.key, rows: (group.key === 'market' ? market : groups[group.key as keyof TvGroups] ?? []).map((row) => ({ label: row.label, amount: row.amount, unit: row.unit ?? group.unit, ...(row.change ? { change: row.change } : {}) })) }))
 		: [{ key: 'list', rows: entries.map((entry) => ({ label: entry.name, amount: entry.amount, unit: entry.unit })) }, { key: 'market', rows: market.map((row) => ({ label: row.label, amount: row.amount, unit: 'gram' })) }];
 	return lists.filter((list) => list.rows.length).flatMap((list) => {
 		const pages = chunk(list.rows, cardsPerSlide);

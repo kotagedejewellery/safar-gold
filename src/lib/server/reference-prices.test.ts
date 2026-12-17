@@ -123,9 +123,9 @@ describe.skipIf(!local)('reference prices', () => {
 			expect(payload.entries).toEqual(published.publication.entries);
 			// Every price of the publication, for the landing page's calculator, whatever is chosen for display.
 			expect([payload.table.sell.length, payload.table.buyback.length, payload.table.jewelry.length, payload.table.other.length]).toEqual([9, 7, 20, 0]);
-			expect(payload.groups.sell[1]).toEqual({ label: '1 gr', amount: '2550000' });
-			expect(payload.groups.buyback[0]).toEqual({ label: 'RM 1-2 gr', amount: '2200000' });
-			expect(payload.groups.jewelry).toContainEqual({ label: 'K18', amount: '1182000' });
+			expect(payload.groups.sell[1]).toMatchObject({ label: '1 gr', amount: '2550000' });
+			expect(payload.groups.buyback[0]).toMatchObject({ label: 'RM 1-2 gr', amount: '2200000' });
+			expect(payload.groups.jewelry).toContainEqual(expect.objectContaining({ label: 'K18', amount: '1182000' }));
 			expect([payload.groups.sell.length, payload.groups.buyback.length, payload.groups.jewelry.length]).toEqual([6, 7, 7]);
 			// The TV has its own choice: every weight and buyback row by default, the website's karats.
 			expect([payload.tv_groups.sell.length, payload.tv_groups.buyback.length, payload.tv_groups.jewelry.length]).toEqual([9, 7, 7]);
@@ -135,8 +135,8 @@ describe.skipIf(!local)('reference prices', () => {
 			const shown = await (await publicPrices({} as Parameters<typeof publicPrices>[0])).json();
 			expect(shown.published_at).toBe(payload.published_at);
 			expect(shown.entries).toEqual(published.publication.entries.slice(1));
-			expect(shown.groups.sell[0]).toEqual({ label: '1 gr', amount: '2550000' });
-			expect(shown.tv_groups).toEqual({ sell: [{ label: '100 gr', amount: '241000000' }], buyback: [{ label: 'Retro', amount: '1950000' }], jewelry: [], other: [] });
+			expect(shown.groups.sell[0]).toMatchObject({ label: '1 gr', amount: '2550000' });
+			expect(shown.tv_groups).toMatchObject({ sell: [{ label: '100 gr', amount: '241000000' }], buyback: [{ label: 'Retro', amount: '1950000' }], jewelry: [], other: [] });
 			// The publication itself still records the list it was published with.
 			expect((await graphql('query { adminReferencePrices { entries { name } } }', {}, admin)).data.adminReferencePrices.entries).toHaveLength(20);
 		} finally {
@@ -187,9 +187,9 @@ describe.skipIf(!local)('reference prices', () => {
 			expect(published).toEqual({ status: 'published', publication: { entries: [{ name: 'Jual LM 1 gr' }, { name: 'Buyback LM Retro' }, { name: 'Buyback perhiasan K18' }, { name: 'Jasa lab XRF logam' }] } });
 			const payload = await (await publicPrices({} as Parameters<typeof publicPrices>[0])).json();
 			expect(payload.entries.map((entry: { name: string }) => entry.name)).toEqual(['Jual LM 1 gr', 'Buyback LM Retro', 'Buyback perhiasan K18', 'Jasa lab XRF logam']);
-			expect(payload.groups.other).toEqual([{ label: 'Jasa lab XRF logam', amount: '50000', unit: 'tes' }]);
+			expect(payload.groups.other).toMatchObject([{ label: 'Jasa lab XRF logam', amount: '50000', unit: 'tes' }]);
 			expect(payload.table.other).toEqual([{ id: 'xrf', label: 'Jasa lab XRF logam', unit: 'tes', amount: '50000' }]);
-			expect(payload.tv_groups).toEqual({ sell: [{ label: '1 gr', amount: '2550000' }], buyback: [], jewelry: [], other: [] });
+			expect(payload.tv_groups).toMatchObject({ sell: [{ label: '1 gr', amount: '2550000' }], buyback: [], jewelry: [], other: [] });
 			expect(payload.tv_market).toEqual([]);
 			expect(payload.tv_timing).toEqual({ queueSeconds: 20, priceSeconds: 8 });
 		} finally {

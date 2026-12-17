@@ -41,13 +41,14 @@ export async function currentReferencePrices(pool: Pool) {
  * when it has a table, otherwise null) and `tv_groups` and `table` are null. The choice may be passed when the caller has it.
  */
 export async function publicReferencePrices(pool: Pool, display?: PriceDisplay) {
-	const row = (await pool.query('SELECT published_at::text AS published_at, entries, parameters, price_table FROM reference_price_publications ORDER BY published_at DESC, id DESC LIMIT 1')).rows[0];
+	// The publication before the live one gives the website's and the TV's rows their change (naik/turun on the cards).
+	const [row, before] = (await pool.query('SELECT published_at::text AS published_at, entries, parameters, price_table FROM reference_price_publications ORDER BY published_at DESC, id DESC LIMIT 2')).rows;
 	if (!row) return null;
 	if (Array.isArray(row.price_table?.sell)) {
 		const chosen = display ?? (await currentPriceDisplay(pool)).settings;
 		const table = row.price_table as PriceTable;
 		// `table` is every price of the publication, for the landing page's calculator.
-		return { published_at: row.published_at as string, entries: chosenEntries(table, chosen.website.prices), groups: publicGroups(table, chosen.website.prices), tv_groups: publicGroups(table, chosen.tv.prices), table: { sell: table.sell, buyback: table.buyback, jewelry: table.jewelry, other: table.other ?? [] } };
+		return { published_at: row.published_at as string, entries: chosenEntries(table, chosen.website.prices), groups: publicGroups(table, chosen.website.prices, before?.price_table ?? null), tv_groups: publicGroups(table, chosen.tv.prices, before?.price_table ?? null), table: { sell: table.sell, buyback: table.buyback, jewelry: table.jewelry, other: table.other ?? [] } };
 	}
 	const chosen = Array.isArray(row.parameters?.public) ? (row.parameters.public as string[]) : null;
 	return { published_at: row.published_at as string, entries: row.entries as Entry[], groups: row.price_table && chosen ? publicGroups(row.price_table, chosen) : null, tv_groups: null, table: null };

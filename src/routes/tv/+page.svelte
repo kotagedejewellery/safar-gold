@@ -2,7 +2,7 @@
 	import { onMount } from 'svelte';
 	import QueueAudio from './QueueAudio.svelte';
 	import QueueIcon from '#lib/QueueIcon.svelte';
-	import { formatAmount } from './price-format';
+	import { formatAmount, formatChange } from './price-format';
 	import { priceSlides, slideColumns, type TvGroups } from './price-pages';
 	import { holding, nextStep, queueStep, slideAt, type CalledNow, type Hold } from './slides';
 	import { priceStamp, wibDay } from './price-stamp';
@@ -129,7 +129,8 @@
 					</div>
 					<ul class="cards" style:--cols={slideColumns(cards.length)} style:--rows={Math.ceil(cards.length / slideColumns(cards.length))}>
 						{#each cards as card, index (index)}
-							<li class="card"><span class="card-tab">{card.label}</span><span class="card-value"><span class="card-currency">Rp</span> {formatAmount(card.amount)}</span><span class="card-unit">per {card.unit}</span></li>
+							{@const move = formatChange(card.change)}
+							<li class="card"><span class="card-tab">{card.label}</span><span class="card-value"><span class="card-currency">Rp</span> {formatAmount(card.amount)}</span><span class="card-unit">per {card.unit}{#if move}<span class="card-change {move.trend}"><svg viewBox="0 0 24 24" aria-hidden="true">{#if move.trend === 'up'}<path d="M4 16l5-5 4 4 7-7" /><path d="M14 8h6v6" />{:else}<path d="M4 8l5 5 4-4 7 7" /><path d="M14 16h6v-6" />{/if}</svg>{move.text}</span>{/if}</span></li>
 						{/each}
 					</ul>
 					<div class="slide-foot">
@@ -142,7 +143,7 @@
 								{/each}
 							{/if}
 						</p>
-						<p class="disclaimer">*Harga tidak mengikat (berubah sewaktu-waktu)</p>
+						<p class="disclaimer">*Harga tidak mengikat (berubah sewaktu-waktu){#if cards.some((card) => formatChange(card.change))}. Naik dan turun dibandingkan terbitan sebelumnya.{/if}</p>
 					</div>
 				</section>
 			{/key}
@@ -234,11 +235,17 @@
 	.update.stale .update-text { color: #8a4b00; font-weight: 750; }
 	.slide-note { flex-basis: 100%; margin: 0; color: #cfc6b2; font-size: clamp(.95rem, 2vh, 1.4rem); }
 	.cards { min-height: 0; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); gap: clamp(12px, 2.6vh, 30px) clamp(14px, 1.8vw, 32px); margin: 0; padding: clamp(10px, 1.6vh, 18px) 0 0; list-style: none; }
-	.card { position: relative; align-self: center; min-width: 0; min-height: 0; max-height: 26vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; align-items: center; gap: clamp(4px, 1vh, 10px); padding: clamp(28px, 4.8vh, 52px) clamp(12px, 1.4vw, 24px) clamp(10px, 1.6vh, 18px); border-radius: 16px; background: linear-gradient(150deg, #f6e4ad 0%, #d7b46a 45%, #a9792c 100%); color: #1a1a1a; }
+	.card { position: relative; container-type: inline-size; align-self: center; min-width: 0; min-height: 0; max-height: 26vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; align-items: center; gap: clamp(4px, 1vh, 10px); padding: clamp(28px, 4.8vh, 52px) clamp(12px, 1.4vw, 24px) clamp(10px, 1.6vh, 18px); border-radius: 16px; background: linear-gradient(150deg, #f6e4ad 0%, #d7b46a 45%, #a9792c 100%); color: #1a1a1a; }
 	.card-tab { position: absolute; top: clamp(-10px, -1.4vh, -6px); left: 50%; max-width: 86%; overflow: hidden; padding: .3em 1em; border-radius: 10px; background: #7a5418; color: #fff6df; font-size: clamp(1rem, 2.6vh, 1.75rem); font-weight: 750; white-space: nowrap; text-overflow: ellipsis; transform: translateX(-50%); }
-	.card-value { min-width: 0; overflow: hidden; padding: .3em .5em; border-radius: 12px; background: #fff; color: #141414; font-size: clamp(1.3rem, min(5vh, 2.6vw), 3.2rem); font-weight: 800; line-height: 1.1; text-align: center; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+	.card-value { min-width: 0; overflow: hidden; padding: .3em .5em; border-radius: 12px; background: #fff; color: #141414; font-size: min(clamp(1.3rem, min(5vh, 2.6vw), 3.2rem), 10.5cqi); font-weight: 800; line-height: 1.1; text-align: center; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+	/* The amount also follows the card's width, so "Rp 241.000.000" fits a four-column slide. */
 	.card-currency { color: #6b5a33; font-size: .55em; font-weight: 700; }
-	.card-unit { color: #3d2c0b; font-size: clamp(.85rem, 1.9vh, 1.25rem); font-weight: 650; text-align: center; }
+	.card-unit { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .2em .5em; color: #3d2c0b; font-size: clamp(.85rem, 1.9vh, 1.25rem); font-weight: 650; text-align: center; }
+	/* The change sits on the unit line as a light pill, so the gold gradient never lowers its contrast. */
+	.card-change { display: inline-flex; align-items: center; gap: .25em; padding: .1em .5em; border-radius: 999px; background: #fff6df; font-weight: 750; white-space: nowrap; font-variant-numeric: tabular-nums; }
+	.card-change svg { width: 1.1em; height: 1.1em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+	.card-change.up { color: #1d6b40; }
+	.card-change.down { color: #b3261e; }
 	.slide-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 24px; padding-top: clamp(8px, 1.4vh, 14px); border-top: 1px solid #5a4a28; }
 	.queue-strip { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0; color: #e9dfc6; font-size: clamp(1rem, 2.6vh, 1.75rem); }
 	.queue-strip strong { color: #f0d48f; font-weight: 800; font-variant-numeric: tabular-nums; }

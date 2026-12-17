@@ -12,6 +12,11 @@ describe('TV price slides', () => {
 		expect(slides.map((slide) => slide.rows[0].unit)).toEqual(['keping', 'gram', 'gram', 'tes', 'gram']);
 		expect(slides[3].title).toBe('Buyback & jasa lainnya');
 	});
+	it('carries each Safar price\'s change to its card', () => {
+		const slides = priceSlides({ sell: [{ label: '1 gr', amount: '2550000', change: '-15000' }, { label: '2 gr', amount: '5080000' }], buyback: [], jewelry: [] }, [], rows(1, 'M'));
+		expect(slides[0].rows).toEqual([{ label: '1 gr', amount: '2550000', unit: 'keping', change: '-15000' }, { label: '2 gr', amount: '5080000', unit: 'keping' }]);
+		expect(slides[1].rows[0]).not.toHaveProperty('change');
+	});
 	it('splits a list of more than twelve into slides and leaves out empty lists', () => {
 		expect(sizes(priceSlides({ sell: rows(14, 'S'), buyback: [], jewelry: [] }, []))).toEqual(['sell:12 1/2', 'sell:2 2/2']);
 		expect(priceSlides({ sell: [], buyback: [], jewelry: [] }, [])).toEqual([]);

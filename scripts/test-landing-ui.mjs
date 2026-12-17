@@ -111,18 +111,19 @@ try {
 	const publish = () => pool.query('INSERT INTO reference_price_publications (id, published_by, entries) VALUES ($1, $2, $3::jsonb)', [publicationId, admin.rows[0].id, JSON.stringify([{ name: 'Uji landing 1 gram', unit: 'gram', amount: '1985000' }, { name: 'Uji landing pecahan', unit: 'gram', amount: '1720000.5' }, ...[3, 4, 5, 6].map((n) => ({ name: `Uji landing ${n}`, unit: 'gram', amount: `${n}000000` }))])]);
 	await publish();
 	open('/');
-	let prices = value(`({ title: document.querySelector('#harga-title')?.textContent, rows: [...document.querySelectorAll('.price-list li')].map((li) => li.innerText.replace(/\\s+/g, ' ').trim()), stamp: document.querySelector('.stamp')?.textContent ?? '', more: document.querySelector('.price-card .more')?.textContent, board: document.querySelectorAll('#daftar-harga .board-list li').length })`);
-	assert(prices.title === 'Harga acuan hari ini', `Fresh price title wrong: ${prices.title}`);
-	assert(prices.rows.includes('Uji landing 1 gram Rp 1.985.000 per gram') && prices.rows.includes('Uji landing pecahan Rp 1.720.000,5 per gram'), `Price rows wrong: ${JSON.stringify(prices.rows)}`);
-	assert(prices.stamp.includes('WIB'), 'Publication time missing');
-	assert(prices.rows.length === 4 && prices.more === 'Lihat semua 6 harga' && prices.board === 6, `Card limit or full board wrong: ${JSON.stringify(prices)}`);
+	// Safar's prices appear once, on the board; the hero card only points there (it lists market prices, if any).
+	let prices = value(`({ title: document.querySelector('#daftar-harga-title')?.textContent, rows: [...document.querySelectorAll('#daftar-harga .board-list li')].map((li) => li.innerText.replace(/\\s+/g, ' ').trim()), lead: document.querySelector('#daftar-harga .section-lead')?.textContent ?? '', cta: document.querySelector('.price-card .card-cta')?.textContent.trim(), heroRows: document.querySelectorAll('.price-card li').length, nav: document.querySelector('.header-nav a')?.getAttribute('href') })`);
+	assert(prices.title === 'Harga hari ini', `Fresh price title wrong: ${prices.title}`);
+	assert(prices.rows.includes('Uji landing 1 gram Rp 1.985.000 per gram') && prices.rows.includes('Uji landing pecahan Rp 1.720.000,5 per gram') && prices.rows.length === 6, `Price rows wrong: ${JSON.stringify(prices.rows)}`);
+	assert(prices.lead.includes('WIB'), 'Publication time missing');
+	assert(prices.cta === 'Lihat harga Safar hari ini' && prices.nav === '#daftar-harga' && !/Uji landing/.test(value(`document.querySelector('.price-card').innerText`)), `Hero card repeats Safar prices or misses its link: ${JSON.stringify(prices)}`);
 	// An older latest publication is "terbaru"; only checked when no other publication is newer.
 	await pool.query(`UPDATE reference_price_publications SET published_at = now() - interval '2 days' WHERE id = $1`, [publicationId]);
 	const latest = await pool.query('SELECT id FROM reference_price_publications ORDER BY published_at DESC, id DESC LIMIT 1');
 	if (latest.rows[0]?.id === publicationId) {
 		open('/');
-		prices = value(`({ title: document.querySelector('#harga-title')?.textContent })`);
-		assert(prices.title === 'Harga acuan terbaru', `Older price title wrong: ${prices.title}`);
+		prices = value(`({ title: document.querySelector('#daftar-harga-title')?.textContent })`);
+		assert(prices.title === 'Harga terbaru', `Older price title wrong: ${prices.title}`);
 	}
 	console.log('Price list: ok');
 
@@ -138,18 +139,17 @@ try {
 	const card = () => value(`({
 		title: document.querySelector('#harga-title')?.textContent,
 		text: document.querySelector('.price-card')?.innerText.replace(/\\s+/g, ' ') ?? '',
-		rows: [...document.querySelectorAll('.price-card .market li')].map((li) => li.innerText.replace(/\\s+/g, ' ').trim()),
-		label: document.querySelector('.price-card .market h3')?.textContent ?? null,
+		rows: [...document.querySelectorAll('.price-card .market-list li')].map((li) => li.innerText.replace(/\\s+/g, ' ').trim()),
 		empty: document.querySelectorAll('.price-card .price-empty').length,
-		trends: [...document.querySelectorAll('.price-card .market li')].map((li) => li.querySelector('.price-change')?.className.replace('price-change', '').trim() ?? null),
+		trends: [...document.querySelectorAll('.price-card .market-list li')].map((li) => li.querySelector('.price-change')?.className.replace('price-change', '').trim() ?? null),
 		arrows: document.querySelectorAll('.price-card .price-change svg').length
 	})`);
 	const marketRows = ['Emas dunia Rp 2.121.951 per gram naik Rp 21.951 dari kemarin', 'Emas Antam Rp 2.510.000 per gram turun Rp 15.000', 'Buyback Antam Rp 2.235.000 per gram'];
-	// Customers see no sources, rate notes or disclaimers in the card.
-	const quiet = (text) => !/MetalpriceAPI|logammulia|ECB|USD|bukan harga|Nilai transaksi|belum diterbitkan/i.test(text);
+	// Customers see no sources or rate notes in the card, only the line that these are market prices, not Safar's.
+	const quiet = (text) => !/MetalpriceAPI|logammulia|ECB|USD|Nilai transaksi|belum diterbitkan/i.test(text) && text.includes('Acuan harga pasar, bukan harga Safar Gold.');
 	open('/');
 	let shown = card();
-	assert(JSON.stringify(shown.rows) === JSON.stringify(marketRows) && shown.label === 'Harga pasar' && /Diperbarui .+ WIB/.test(shown.text) && quiet(shown.text), `Market prices under Safar prices wrong: ${JSON.stringify(shown)}`);
+	assert(JSON.stringify(shown.rows) === JSON.stringify(marketRows) && shown.title === 'Harga emas hari ini' && /Diperbarui .+ WIB/.test(shown.text) && /Lihat harga Safar hari ini/.test(shown.text) && quiet(shown.text), `Market prices under Safar prices wrong: ${JSON.stringify(shown)}`);
 	// Each change has its arrow and colour class; a row without change data has none.
 	assert(JSON.stringify(shown.trends) === '["up","down",null]' && shown.arrows === 2, `Price change marks wrong: ${JSON.stringify(shown)}`);
 	// Without a Safar publication the market rows stand alone under "Harga emas hari ini", with no "not published" note.
@@ -157,7 +157,7 @@ try {
 	if ((await pool.query('SELECT 1 FROM reference_price_publications LIMIT 1')).rowCount === 0) {
 		open('/');
 		shown = card();
-		assert(shown.title === 'Harga emas hari ini' && JSON.stringify(shown.rows) === JSON.stringify(marketRows) && shown.label === null && shown.empty === 0 && quiet(shown.text), `Market prices alone wrong: ${JSON.stringify(shown)}`);
+		assert(shown.title === 'Harga emas hari ini' && JSON.stringify(shown.rows) === JSON.stringify(marketRows) && !/Lihat harga Safar/.test(shown.text) && shown.empty === 0 && quiet(shown.text), `Market prices alone wrong: ${JSON.stringify(shown)}`);
 		// Antam two days old beside today's world gold: not "hari ini", and the update line carries Antam's older time.
 		await pool.query(`UPDATE market_price_snapshots SET fetched_at = now() - interval '2 days' WHERE id = $1`, [marketIds[1]]);
 		const older = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long' });

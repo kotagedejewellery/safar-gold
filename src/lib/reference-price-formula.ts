@@ -224,8 +224,11 @@ export function chosenEntries(table: PriceTable, keys: string[]): PriceEntry[] {
 /** The website list of a table (what a publication stores as its entries). */
 export const publicEntries = (table: PriceTable, p: FormulaParameters): PriceEntry[] => chosenEntries(table, p.public);
 
-/** unit is set only where rows of one list differ (Lainnya: per gram, per tes). */
-export type PublicRow = { label: string; amount: string; unit?: string };
+/**
+ * unit is set only where rows of one list differ (Lainnya: per gram, per tes). change is the difference from the previous
+ * publication's price of the same key ("20000", "-15000", "0"), set only when the website's list is given one to compare.
+ */
+export type PublicRow = { label: string; amount: string; unit?: string; change?: string };
 export type PublicGroups = { sell: PublicRow[]; buyback: PublicRow[]; jewelry: PublicRow[]; other?: PublicRow[] };
 
 /**
@@ -233,15 +236,29 @@ export type PublicGroups = { sell: PublicRow[]; buyback: PublicRow[]; jewelry: P
  * per gram per row, jewelry buyback per gram per karat. Null for a table stored before this layout (16 December 2026),
  * which then shows as its plain list.
  */
-export function publicGroups(table: PriceTable, chosenKeys: string[]): PublicGroups | null {
+export function publicGroups(table: PriceTable, chosenKeys: string[], previous?: PriceTable | null): PublicGroups | null {
 	if (!Array.isArray(table?.sell) || !Array.isArray(table?.buyback) || !Array.isArray(table?.jewelry)) return null;
 	const chosen = new Set(chosenKeys);
-	return {
-		sell: table.sell.filter((row) => chosen.has(sellKey(row.weight))).map((row) => ({ label: weightLabel(row.weight), amount: row.amount })),
-		buyback: table.buyback.filter((row) => chosen.has(buybackKey(row.id))).map((row) => ({ label: row.label.trim(), amount: row.perGram })),
-		jewelry: table.jewelry.filter((row) => chosen.has(row.key)).map((row) => ({ label: row.label.trim(), amount: row.amount })),
-		other: (table.other ?? []).filter((row) => chosen.has(otherKey(row.id))).map((row) => ({ label: row.label.trim(), amount: row.amount, unit: row.unit.trim() }))
+	// With an earlier table to compare, each row carries its change from it (rows the earlier table lacks carry none).
+	const compared = Array.isArray(previous?.sell) ? previous : null;
+	const withChange = <R extends PublicRow>(key: string, row: R): R => {
+		const before = compared ? tableAmount(compared, key) : null;
+		return before === null ? row : { ...row, change: amountDifference(row.amount, before) };
 	};
+	return {
+		sell: table.sell.filter((row) => chosen.has(sellKey(row.weight))).map((row) => withChange(sellKey(row.weight), { label: weightLabel(row.weight), amount: row.amount })),
+		buyback: table.buyback.filter((row) => chosen.has(buybackKey(row.id))).map((row) => withChange(buybackKey(row.id), { label: row.label.trim(), amount: row.perGram })),
+		jewelry: table.jewelry.filter((row) => chosen.has(row.key)).map((row) => withChange(row.key, { label: row.label.trim(), amount: row.amount })),
+		other: (table.other ?? []).filter((row) => chosen.has(otherKey(row.id))).map((row) => withChange(otherKey(row.id), { label: row.label.trim(), amount: row.amount, unit: row.unit.trim() }))
+	};
+}
+
+/** now − before for two rupiah amounts with up to three decimals, as a plain decimal string ("20000", "-0.5"). */
+export function amountDifference(now: string, before: string): string {
+	const thousandths = (value: string) => { const [whole, fraction = ''] = value.split('.'); return BigInt(whole) * 1000n + BigInt((fraction + '000').slice(0, 3)); };
+	const diff = thousandths(now) - thousandths(before), size = diff < 0n ? -diff : diff;
+	const fraction = (size % 1000n).toString().padStart(3, '0').replace(/0+$/, '');
+	return `${diff < 0n ? '-' : ''}${size / 1000n}${fraction ? `.${fraction}` : ''}`;
 }
 
 /** The TV list for parameters saved before the TV had its own (17 December 2026): every weight and row, the website's karats. */
