@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chosenEntries, computePriceTable, defaultInputs, defaultParameters, inputsProblem, parametersProblem, publicEntries, publicGroups, upgradeParameters, type FormulaParameters } from './reference-price-formula';
+import { allKeys, chosenEntries, computePriceTable, defaultInputs, defaultParameters, inputsProblem, parametersProblem, publicEntries, publicGroups, upgradeParameters, type FormulaParameters } from './reference-price-formula';
 
 // The daily sheet ("Harga beli Safar Gold", Rabu, 26 Agustus 2026): buyback base 2.100.000, K24* 1.800.000, the sell
 // prices per gram per weight and the buyback per gram per row ("after" columns).
@@ -57,16 +57,35 @@ describe('reference price formula', () => {
 			(p) => { p.jewelryPercent = '0'; }, (p) => { p.jewelryPercent = '101'; }, (p) => { p.jewelryRoundTo = '0'; }, (p) => { p.pureLabel = ' '; },
 			(p) => { p.weights[1] = '0.5'; }, (p) => { p.weights[2] = '0.75'; }, (p) => { p.weights[0] = '0'; }, (p) => { p.weights = []; },
 			(p) => { p.buybackRows[1].label = p.buybackRows[0].label; }, (p) => { p.buybackRows[0].id = 'X'; }, (p) => { p.buybackRows = []; },
-			(p) => { p.public = []; }, (p) => { p.public.push('sell:7'); }, (p) => { p.public = [...p.public, ...p.public]; }, (p) => { p.public.push('jewelry:K6'); },
-			(p) => { p.tv = []; }, (p) => { p.tv.push('sell:7'); }, (p) => { p.tv = [...p.tv, ...p.tv]; }, (p) => { delete (p as Partial<FormulaParameters>).tv; }
+			(p) => { p.public = []; }, (p) => { p.public.push('sell:7'); }, (p) => { p.public = [...p.public, ...p.public]; }, 
+			(p) => { p.tv = []; }, (p) => { p.tv.push('sell:7'); }, (p) => { p.tv = [...p.tv, ...p.tv]; }, (p) => { delete (p as Partial<FormulaParameters>).tv; },
+			(p) => { p.otherRows[1].label = p.otherRows[0].label; }, (p) => { p.otherRows[0].id = 'X'; }, (p) => { p.otherRows[0].unit = ' '; },
+			(p) => { p.otherRows = Array.from({ length: 13 }, (_, i) => ({ id: `l${i}`, label: `Harga ${i}`, unit: 'gram' })); }
 		];
 		for (const change of cases) { const p = clone(); change(p); expect(parametersProblem(p)).not.toBeNull(); }
+		// Any number of known prices may be public, all of them included; other prices may be left empty.
+		expect(parametersProblem({ ...clone(), public: allKeys(defaultParameters) })).toBeNull();
+		expect(inputsProblem({ ...inputs, otherPrices: ['', '15000', ''] }, defaultParameters)).toBeNull();
+		expect(inputsProblem({ ...inputs, otherPrices: undefined }, defaultParameters)).toBeNull();
+		for (const value of ['0', '-1', '2.5', 'abc']) expect(inputsProblem({ ...inputs, otherPrices: [value, '', ''] }, defaultParameters)).not.toBeNull();
+		expect(inputsProblem({ ...inputs, otherPrices: [''] }, defaultParameters)).not.toBeNull();
+	});
+	it('prices the other rows typed that day, leaving out the empty ones', () => {
+		const priced = computePriceTable({ ...inputs, otherPrices: ['900000', '', '50000'] }, defaultParameters);
+		expect(priced.other).toEqual([{ id: 'palladium', label: 'Buyback palladium', unit: 'gram', amount: '900000' }, { id: 'xrf', label: 'Jasa lab XRF logam', unit: 'tes', amount: '50000' }]);
+		expect(table.other).toEqual([]);
+		expect(chosenEntries(priced, ['other:xrf', 'other:perak', 'sell:1'])).toEqual([{ name: 'Jual LM 1 gr', unit: 'keping', amount: '2550000' }, { name: 'Jasa lab XRF logam', unit: 'tes', amount: '50000' }]);
+		expect(publicGroups(priced, defaultParameters.public)!.other).toEqual([{ label: 'Buyback palladium', amount: '900000', unit: 'gram' }, { label: 'Jasa lab XRF logam', amount: '50000', unit: 'tes' }]);
+		expect(publicEntries(priced, defaultParameters)).toHaveLength(22);
 	});
 	it('carries the jewelry settings of an earlier layout over to the daily sheet\'s rows', () => {
 		const earlier = { version: 2, jewelryPercent: '75', jewelryRoundTo: '500', pureLabel: 'Emas murni', weights: ['0.5', '1'], buybackCut: ['0', '0'], lmTypes: [], public: ['jewelry:pure'] };
 		expect(upgradeParameters(earlier)).toEqual({ ...defaultParameters, jewelryPercent: '75', jewelryRoundTo: '500', pureLabel: 'Emas murni' });
 		expect(upgradeParameters({ version: 1, jewelryPercent: 'x' })).toEqual(defaultParameters);
 		expect(upgradeParameters(defaultParameters)).toBe(defaultParameters);
+		// Daily-sheet settings saved before the other prices existed get the three default rows.
+		const { otherRows: _other, ...withoutOther } = defaultParameters;
+		expect(upgradeParameters(withoutOther).otherRows).toEqual(defaultParameters.otherRows);
 		// Daily-sheet settings saved before the TV had its own choice get every weight and row and the website's karats.
 		const { tv: _tv, ...withoutTv } = defaultParameters;
 		expect(upgradeParameters({ ...withoutTv, weights: ['1', '5'], public: ['sell:1', 'jewelry:K18'] }).tv).toEqual(['sell:1', 'sell:5', ...defaultParameters.buybackRows.map((row) => `buyback:${row.id}`), 'jewelry:K18']);

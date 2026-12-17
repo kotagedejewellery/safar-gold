@@ -130,26 +130,31 @@ export const yoga = createYoga({
 			type TransactionVersionResult { status: String!, version: Int! }
 			type ReferencePriceEntry { name: String!, unit: String!, amount: String! }
 			input ReferencePriceInput { name: String!, unit: String!, amount: String! }
-			type ReferencePriceInputs { jewelryBuyback: String!, jewelryPure: String!, sellPerGram: [String!], buybackPerGram: [String!], lmBuyback: String, lmSell: String }
-			input ReferencePriceInputsInput { jewelryBuyback: String!, jewelryPure: String!, sellPerGram: [String!]!, buybackPerGram: [String!]! }
+			type ReferencePriceInputs { jewelryBuyback: String!, jewelryPure: String!, sellPerGram: [String!], buybackPerGram: [String!], otherPrices: [String!], lmBuyback: String, lmSell: String }
+			input ReferencePriceInputsInput { jewelryBuyback: String!, jewelryPure: String!, sellPerGram: [String!]!, buybackPerGram: [String!]!, otherPrices: [String!] }
 			type ReferenceJewelryPrice { key: String!, label: String!, purity: String!, percent: String, amount: String! }
 			type ReferenceSellPrice { weight: String!, perGram: String!, amount: String! }
 			type ReferenceBuybackPrice { id: String!, label: String!, perGram: String! }
-			type ReferencePriceTable { jewelry: [ReferenceJewelryPrice!]!, sell: [ReferenceSellPrice!], buyback: [ReferenceBuybackPrice!] }
+			type ReferenceOtherPrice { id: String!, label: String!, unit: String!, amount: String! }
+			type ReferencePriceTable { jewelry: [ReferenceJewelryPrice!]!, sell: [ReferenceSellPrice!], buyback: [ReferenceBuybackPrice!], other: [ReferenceOtherPrice!] }
 			type ReferenceBuybackRow { id: String!, label: String! }
 			input ReferenceBuybackRowInput { id: String!, label: String! }
-			type ReferenceFormulaParameters { jewelryPercent: String!, jewelryRoundTo: String!, pureLabel: String!, weights: [String!]!, buybackRows: [ReferenceBuybackRow!]!, public: [String!]!, tv: [String!]! }
-			input ReferenceFormulaInput { jewelryPercent: String!, jewelryRoundTo: String!, pureLabel: String!, weights: [String!]!, buybackRows: [ReferenceBuybackRowInput!]!, public: [String!]!, tv: [String!]! }
+			type ReferenceOtherRow { id: String!, label: String!, unit: String! }
+			input ReferenceOtherRowInput { id: String!, label: String!, unit: String! }
+			type ReferenceFormulaParameters { jewelryPercent: String!, jewelryRoundTo: String!, pureLabel: String!, weights: [String!]!, buybackRows: [ReferenceBuybackRow!]!, otherRows: [ReferenceOtherRow!]!, public: [String!]!, tv: [String!]! }
+			input ReferenceFormulaInput { jewelryPercent: String!, jewelryRoundTo: String!, pureLabel: String!, weights: [String!]!, buybackRows: [ReferenceBuybackRowInput!]!, otherRows: [ReferenceOtherRowInput!]!, public: [String!]!, tv: [String!]! }
 			type ReferenceFormula { id: ID, saved_at: String, saved_by_name: String, parameters: ReferenceFormulaParameters! }
 			type SaveReferenceFormulaResult { status: String!, formula: ReferenceFormula! }
 			type PriceDisplayMarket { gold: Boolean!, antamBuy: Boolean!, antamBuyback: Boolean! }
 			type PriceDisplayChannel { prices: [String!]!, market: PriceDisplayMarket! }
-			type PriceDisplaySettings { website: PriceDisplayChannel!, tv: PriceDisplayChannel! }
+			type PriceDisplayTv { prices: [String!]!, market: PriceDisplayMarket!, queueSeconds: Int!, priceSeconds: Int! }
+			type PriceDisplaySettings { website: PriceDisplayChannel!, tv: PriceDisplayTv! }
 			type PriceDisplay { id: ID, saved_at: String, saved_by_name: String, settings: PriceDisplaySettings! }
 			type SavePriceDisplayResult { status: String!, display: PriceDisplay! }
 			input PriceDisplayMarketInput { gold: Boolean!, antamBuy: Boolean!, antamBuyback: Boolean! }
 			input PriceDisplayChannelInput { prices: [String!]!, market: PriceDisplayMarketInput! }
-			input PriceDisplayInput { website: PriceDisplayChannelInput!, tv: PriceDisplayChannelInput! }
+			input PriceDisplayTvInput { prices: [String!]!, market: PriceDisplayMarketInput!, queueSeconds: Int!, priceSeconds: Int! }
+			input PriceDisplayInput { website: PriceDisplayChannelInput!, tv: PriceDisplayTvInput! }
 			type ReferencePrices { id: ID!, published_at: String!, entries: [ReferencePriceEntry!]!, inputs: ReferencePriceInputs, price_table: ReferencePriceTable }
 			type ReferencePricePublication { id: ID!, published_at: String!, publisher_name: String!, entries: [ReferencePriceEntry!]!, inputs: ReferencePriceInputs }
 			type ReferencePriceHistoryPage { publications: [ReferencePricePublication!]!, nextCursor: ID }

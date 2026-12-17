@@ -1,6 +1,6 @@
 import type { Pool } from 'pg';
 import type { PriceDisplay } from '../price-display';
-import { chosenEntries, computePriceTable, defaultParameters, inputsProblem, maxPublic, parametersProblem, publicEntries, publicGroups, upgradeParameters, type FormulaInputs, type FormulaParameters } from '../reference-price-formula';
+import { chosenEntries, computePriceTable, defaultParameters, inputsProblem, parametersProblem, publicEntries, publicGroups, upgradeParameters, type FormulaInputs, type FormulaParameters, type PriceTable } from '../reference-price-formula';
 import { currentPriceDisplay } from './price-display';
 
 type Entry = { name: string; unit: string; amount: string };
@@ -38,17 +38,19 @@ export async function currentReferencePrices(pool: Pool) {
  * The live list for the website, TV and /api/reference-prices. A daily-sheet publication shows the prices chosen in
  * "Tampilan harga" (in force as soon as it is saved, without publishing again): `entries` and `groups` for the website
  * and the CS list, `tv_groups` for the TV. An older publication keeps its stored list (`groups` from its own choice
- * when it has a table, otherwise null) and `tv_groups` is null. The choice may be passed when the caller has it.
+ * when it has a table, otherwise null) and `tv_groups` and `table` are null. The choice may be passed when the caller has it.
  */
 export async function publicReferencePrices(pool: Pool, display?: PriceDisplay) {
 	const row = (await pool.query('SELECT published_at::text AS published_at, entries, parameters, price_table FROM reference_price_publications ORDER BY published_at DESC, id DESC LIMIT 1')).rows[0];
 	if (!row) return null;
 	if (Array.isArray(row.price_table?.sell)) {
 		const chosen = display ?? (await currentPriceDisplay(pool)).settings;
-		return { published_at: row.published_at as string, entries: chosenEntries(row.price_table, chosen.website.prices), groups: publicGroups(row.price_table, chosen.website.prices), tv_groups: publicGroups(row.price_table, chosen.tv.prices) };
+		const table = row.price_table as PriceTable;
+		// `table` is every price of the publication, for the landing page's calculator.
+		return { published_at: row.published_at as string, entries: chosenEntries(table, chosen.website.prices), groups: publicGroups(table, chosen.website.prices), tv_groups: publicGroups(table, chosen.tv.prices), table: { sell: table.sell, buyback: table.buyback, jewelry: table.jewelry, other: table.other ?? [] } };
 	}
 	const chosen = Array.isArray(row.parameters?.public) ? (row.parameters.public as string[]) : null;
-	return { published_at: row.published_at as string, entries: row.entries as Entry[], groups: row.price_table && chosen ? publicGroups(row.price_table, chosen) : null, tv_groups: null };
+	return { published_at: row.published_at as string, entries: row.entries as Entry[], groups: row.price_table && chosen ? publicGroups(row.price_table, chosen) : null, tv_groups: null, table: null };
 }
 
 export async function referencePriceHistory(pool: Pool, after: string | null) {
@@ -69,6 +71,7 @@ function cleanParameters(p: FormulaParameters): FormulaParameters {
 	return {
 		version: 3, jewelryPercent: p.jewelryPercent.replace(',', '.'), jewelryRoundTo: p.jewelryRoundTo, pureLabel: p.pureLabel.trim(), weights: [...p.weights],
 		buybackRows: p.buybackRows.map((row) => ({ id: row.id, label: row.label.trim() })),
+		otherRows: p.otherRows.map((row) => ({ id: row.id, label: row.label.trim(), unit: row.unit.trim() })),
 		public: [...p.public],
 		tv: [...p.tv]
 	};
@@ -110,8 +113,8 @@ export async function saveReferenceFormula(pool: Pool, actorId: string, id: stri
  */
 export async function publishFormulaPrices(pool: Pool, actorId: string, id: string, expectedId: string | null, formulaId: string | null, inputs: FormulaInputs) {
 	if (!uuid.test(id) || (expectedId !== null && !uuid.test(expectedId)) || (formulaId !== null && !uuid.test(formulaId))) throw new Error('Invalid price list');
-	if (!inputs || !Array.isArray(inputs.sellPerGram) || !Array.isArray(inputs.buybackPerGram)) throw new Error('Invalid price list');
-	const cleanInputs: FormulaInputs = { jewelryBuyback: inputs.jewelryBuyback, jewelryPure: inputs.jewelryPure, sellPerGram: [...inputs.sellPerGram], buybackPerGram: [...inputs.buybackPerGram] };
+	if (!inputs || !Array.isArray(inputs.sellPerGram) || !Array.isArray(inputs.buybackPerGram) || (inputs.otherPrices != null && !Array.isArray(inputs.otherPrices))) throw new Error('Invalid price list');
+	const cleanInputs: FormulaInputs = { jewelryBuyback: inputs.jewelryBuyback, jewelryPure: inputs.jewelryPure, sellPerGram: [...inputs.sellPerGram], buybackPerGram: [...inputs.buybackPerGram], ...(inputs.otherPrices != null ? { otherPrices: [...inputs.otherPrices] } : {}) };
 	const select = 'SELECT id, published_at::text AS published_at, entries, inputs, price_table FROM reference_price_publications';
 	const client = await pool.connect();
 	try {
@@ -129,7 +132,7 @@ export async function publishFormulaPrices(pool: Pool, actorId: string, id: stri
 		const table = computePriceTable(cleanInputs, parameters);
 		// The stored list is the website's choice in "Tampilan harga" (the formula's own list when none of it is left).
 		const website = chosenEntries(table, (await currentPriceDisplay(client, parameters)).settings.website.prices);
-		const entries = website.length >= 1 && website.length <= maxPublic ? website : publicEntries(table, parameters);
+		const entries = website.length ? website : publicEntries(table, parameters);
 		const result = await client.query(`INSERT INTO reference_price_publications (id, published_by, entries, inputs, parameters, price_table) VALUES ($1, $2, $3::jsonb, $4::jsonb, $5::jsonb, $6::jsonb) RETURNING id, published_at::text AS published_at, entries, inputs, price_table`,
 			[id, actorId, JSON.stringify(entries), JSON.stringify(cleanInputs), JSON.stringify(parameters), JSON.stringify(table)]);
 		await client.query('COMMIT');

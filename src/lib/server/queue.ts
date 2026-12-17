@@ -124,7 +124,8 @@ export async function publicQueueDisplay(pool: Pool) {
 		 ) SELECT lane, number, status,
 		 CASE WHEN status = 'called' THEN ${announcedDesk('ranked.id')} END AS desk,
 		 CASE WHEN status = 'called' THEN (SELECT count(*) FROM queue_recall_events WHERE ticket_id = ranked.id)::int ELSE 0 END AS recalls,
-		 CASE WHEN status = 'waiting' THEN total::int END AS waiting_total
+		 CASE WHEN status = 'waiting' THEN total::int END AS waiting_total,
+		 status = 'called' AND EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = ranked.id) AS in_service
 		 FROM ranked
 		 WHERE (status = 'called' AND position = 1) OR (status = 'waiting' AND position <= 5)
 		 ORDER BY lane, status, position`
@@ -132,7 +133,8 @@ export async function publicQueueDisplay(pool: Pool) {
 	// Only the active desk of the last called number is public; other rows keep the lane/number/status shape.
 	// A recalled number carries how often it was recalled, so the TV can mark each recall as a fresh call.
 	// Waiting rows carry the lane's full waiting count, since only the first five waiting numbers are listed.
-	return result.rows.map(({ desk, recalls, waiting_total, ...row }) => ({ ...row, ...(desk ? { desk } : {}), ...(recalls > 0 ? { recalls } : {}), ...(waiting_total ? { waiting_total } : {}) }));
+	// A called number whose CS session has started carries in_service, so the TV can leave the queue slide.
+	return result.rows.map(({ desk, recalls, waiting_total, in_service, ...row }) => ({ ...row, ...(desk ? { desk } : {}), ...(recalls > 0 ? { recalls } : {}), ...(waiting_total ? { waiting_total } : {}), ...(in_service ? { in_service: true } : {}) }));
 }
 
 export async function publicQueueAudio(pool: Pool, after: string | null) {

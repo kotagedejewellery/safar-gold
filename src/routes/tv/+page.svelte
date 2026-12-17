@@ -2,45 +2,36 @@
 	import { onMount } from 'svelte';
 	import QueueAudio from './QueueAudio.svelte';
 	import QueueIcon from '#lib/QueueIcon.svelte';
-	import { nextPriceIndex } from './price-rotation';
 	import { formatAmount } from './price-format';
-	import { groupPages, priceGroups, type TvGroups } from './price-pages';
+	import { priceSlides, slideColumns, type TvGroups } from './price-pages';
+	import { holding, nextStep, queueStep, slideAt, type CalledNow, type Hold } from './slides';
 	import { priceStamp, wibDay } from './price-stamp';
 	import type { PublicGroups, PublicRow } from '../../lib/reference-price-formula';
 	import { detectNewCalls, serviceDay, type SeenCalls } from './call-highlight';
 	import logo from '#lib/assets/safar-logo.webp';
-	type Ticket = { lane: 'lm' | 'perhiasan'; number: number; status: 'waiting' | 'called'; desk?: string; recalls?: number; waiting_total?: number };
+	type Ticket = { lane: 'lm' | 'perhiasan'; number: number; status: 'waiting' | 'called'; desk?: string; recalls?: number; waiting_total?: number; in_service?: boolean };
 	// Each recall is its own call on screen: the number with its recall count.
 	const callKey = (ticket: Ticket) => ticket.recalls ? `${ticket.number}#${ticket.recalls}` : ticket.number;
 	const HIGHLIGHT_MS = 8000;
 	let tickets = $state<Ticket[]>([]);
 	let fresh = $state<Record<string, boolean>>({});
 	let connectionState = $state<'loading' | 'ready' | 'offline'>('loading');
-	let prices = $state<{ published_at: string; entries: { name: string; unit: string; amount: string }[]; groups?: PublicGroups | null; tv_groups?: PublicGroups | null; tv_market?: PublicRow[] } | null>(null);
+	let prices = $state<{ published_at: string; entries: { name: string; unit: string; amount: string }[]; groups?: PublicGroups | null; tv_groups?: PublicGroups | null; tv_market?: PublicRow[]; tv_timing?: { queueSeconds: number; priceSeconds: number } } | null>(null);
 	let priceState = $state<'loading' | 'ready' | 'offline'>('loading');
-	// The TV has its own choice of prices (tv_groups, set in "Atur tampilan"); older publications use the website's groups.
-	// A list published from the formula shows as the daily sheet's three lists side by side: logam mulia sell per piece
-	// by weight, logam mulia buyback per gram, jewelry buyback per gram; short 720p/768p screens show one list at a time.
-	// A list typed by hand keeps the cards: up to six at once (four on short screens). Anything longer turns over page by
-	// page every ten seconds.
-	let short = $state(false);
-	let pageSize = $derived(short ? 4 : 6);
-	let priceIndex = $state(0);
-	// The market rows chosen for the TV in "Tampilan harga" (none by default) follow as a fourth list, or as cards after
-	// a hand-typed list.
-	const shownGroups = (): TvGroups | null => { const list = prices?.tv_groups ?? prices?.groups; return list && (list.sell?.length || list.buyback?.length || list.jewelry?.length) ? { ...list, market: prices?.tv_market ?? [] } : null; };
-	const shownEntries = () => (prices ? [...prices.entries, ...(prices.tv_market ?? []).map((row) => ({ name: row.label, unit: 'gram', amount: row.amount }))] : []);
-	// Read when the rotation starts and on every turn, so it always counts the pages of the list on screen now.
-	const countPages = () => { const current = shownGroups(); return current ? groupPages(current, short).length : prices ? Math.ceil(shownEntries().length / (short ? 4 : 6)) : 0; };
-	let groups = $derived(shownGroups());
-	let groupedPages = $derived(groups ? groupPages(groups, short) : null);
-	let pageCount = $derived(countPages());
-	let currentPage = $derived(priceIndex % Math.max(pageCount, 1));
-	let pricePage = $derived(prices && !groupedPages ? shownEntries().slice(currentPage * pageSize, currentPage * pageSize + pageSize) : []);
-	let groupPage = $derived(groupedPages?.[currentPage] ?? null);
-	let hasPrices = $derived(Boolean(groupPage || pricePage.length));
-	// Every amount on a page shares one size, scaled so the longest amount on that page fits on one line.
-	let amountLength = $derived(Math.max(0, ...pricePage.map((entry) => formatAmount(entry.amount).length)));
+	// The screen turns between the queue slide and the price slides (queue, price 1, queue, price 2, …), each shown for
+	// the time set in "Tampilan harga" (15 and 10 seconds by default). A price slide is one list of the TV's choice
+	// (tv_groups; older publications use the website's groups, a hand-typed list its entries), up to twelve gold cards,
+	// with the market rows chosen for the TV as a list of their own. A call brings the queue slide back at once and holds
+	// it until the CS opens the session (see slides.ts). Without prices the queue slide stays.
+	let step = $state(0);
+	let hold: Hold | null = null;
+	const shownGroups = (): TvGroups | null => { const list = prices?.tv_groups ?? prices?.groups; return list && (list.sell?.length || list.buyback?.length || list.jewelry?.length || list.other?.length) ? list : null; };
+	// Plain functions, read on every turn, so the rotation always counts the slides on screen now.
+	const currentSlides = () => (prices && priceState === 'ready' ? priceSlides(shownGroups(), prices.entries, prices.tv_market ?? []) : []);
+	const timing = () => prices?.tv_timing ?? { queueSeconds: 15, priceSeconds: 10 };
+	let slides = $derived(currentSlides());
+	let slide = $derived(slideAt(step, slides.length));
+	let priceSlide = $derived(slide.kind === 'price' ? slides[slide.index] ?? null : null);
 	const clockDate = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
 	const clockTime = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
 	let today = $state(''), time = $state(''), todayWib = $state('');
@@ -52,19 +43,22 @@
 		let stopped = false;
 		let timer: ReturnType<typeof setTimeout>;
 		let priceTimer: ReturnType<typeof setTimeout>;
-		let rotation: ReturnType<typeof setInterval>;
 		// A clock tells waiting customers the time and shows staff at a glance that the screen has not frozen.
 		const tick = () => { const now = new Date(); today = clockDate.format(now); time = clockTime.format(now); todayWib = wibDay(now); };
 		tick();
 		const clock = setInterval(tick, 1000);
-		function restartRotation() {
-			clearInterval(rotation); priceIndex = 0;
-			if (countPages() > 1) rotation = setInterval(() => { priceIndex = nextPriceIndex(priceIndex, countPages()); }, 10000);
-		}
-		const shortQuery = globalThis.matchMedia?.('(max-height: 800px)');
-		const fitPage = () => { const next = Boolean(shortQuery?.matches); if (next !== short) { short = next; restartRotation(); } };
-		fitPage();
-		shortQuery?.addEventListener('change', fitPage);
+		// One turn a second: the slide moves on once its time is up, unless a call holds the queue slide.
+		let elapsed = 0;
+		const calledNow = (): CalledNow => Object.fromEntries(lanes.map((lane) => { const ticket = tickets.find((entry) => entry.lane === lane.id && entry.status === 'called'); return [lane.id, ticket ? { key: String(callKey(ticket)), inService: Boolean(ticket.in_service) } : undefined]; }));
+		const turn = setInterval(() => {
+			const count = currentSlides().length;
+			if (holding(hold, calledNow(), Date.now())) { step = queueStep(step, count); elapsed = 0; return; }
+			hold = null;
+			elapsed += 1000;
+			const current = slideAt(step, count), { queueSeconds, priceSeconds } = timing();
+			if (elapsed >= (current.kind === 'queue' ? queueSeconds : priceSeconds) * 1000) { step = nextStep(step, count); elapsed = 0; }
+		}, 1000);
+		function restartRotation() { step = 0; elapsed = 0; }
 		// The first successful load is the baseline, so opening the screen never flashes an old call.
 		let seenCalls: SeenCalls | null = null;
 		const highlightTimers: Record<string, ReturnType<typeof setTimeout>> = {};
@@ -72,6 +66,12 @@
 			const called = Object.fromEntries(lanes.map((lane) => { const ticket = next.find((entry) => entry.lane === lane.id && entry.status === 'called'); return [lane.id, ticket ? callKey(ticket) : undefined]; }));
 			const result = detectNewCalls(seenCalls, called, serviceDay());
 			seenCalls = result.seen;
+			// A call shows the queue slide at once and holds it (with any lane already held) until its session starts.
+			if (result.lanes.length) {
+				const kept = hold && holding(hold, calledNow(), Date.now()) ? hold.lanes : {};
+				hold = { since: Date.now(), lanes: { ...kept, ...Object.fromEntries(result.lanes.map((lane) => [lane, String(called[lane])])) } };
+				step = queueStep(step, currentSlides().length); elapsed = 0;
+			}
 			for (const lane of result.lanes) {
 				clearTimeout(highlightTimers[lane]);
 				fresh = { ...fresh, [lane]: true };
@@ -84,13 +84,13 @@
 				if (!response.ok) throw new Error('Unavailable');
 				const next = await response.json();
 				if (!stopped) {
-					// A new publication or a new choice of prices starts again at the first page.
+					// A new publication or a new choice of prices starts again from the queue slide.
 					const choice = (value: typeof prices) => JSON.stringify(value ? [value.published_at, value.tv_groups ?? value.groups ?? value.entries, value.tv_market ?? []] : null);
 					const changed = choice(prices) !== choice(next) || priceState !== 'ready';
 					prices = next; priceState = 'ready';
 					if (changed) restartRotation();
 				}
-			} catch { if (!stopped) { clearInterval(rotation); prices = null; priceState = 'offline'; } }
+			} catch { if (!stopped) { prices = null; priceState = 'offline'; restartRotation(); } }
 			if (!stopped) priceTimer = setTimeout(refreshPrices, 5000);
 		}
 		async function refresh() {
@@ -104,7 +104,7 @@
 		}
 		void refresh();
 		void refreshPrices();
-		return () => { stopped = true; clearTimeout(timer); clearTimeout(priceTimer); clearInterval(rotation); clearInterval(clock); shortQuery?.removeEventListener('change', fitPage); Object.values(highlightTimers).forEach(clearTimeout); };
+		return () => { stopped = true; clearTimeout(timer); clearTimeout(priceTimer); clearInterval(turn); clearInterval(clock); Object.values(highlightTimers).forEach(clearTimeout); };
 	});
 </script>
 
@@ -117,8 +117,36 @@
 			<QueueAudio />
 		</div>
 	</header>
-	<div class="content">
-		{#if connectionState === 'loading'}
+	<div class="content" class:price-content={!!priceSlide}>
+		{#if priceSlide}
+			{@const cards = priceSlide.rows}
+			{#key step}
+				<section class="price-slide" aria-label={priceSlide.title}>
+					<div class="slide-head">
+						<div class="slide-title"><p>Pricelist Safar Gold</p><h2>{priceSlide.title}{#if priceSlide.pages > 1}<span class="slide-part"> {priceSlide.page + 1}/{priceSlide.pages}</span>{/if}</h2></div>
+						{#if stamp}<p class="update" class:stale={stamp.stale}><span class="update-tag">Update</span><span class="update-text">{stamp.text}</span></p>{/if}
+						{#if priceSlide.key === 'market'}<p class="slide-note">Data pasar terakhir yang berhasil diambil, bukan harga Safar Gold.</p>{/if}
+					</div>
+					<ul class="cards" style:--cols={slideColumns(cards.length)} style:--rows={Math.ceil(cards.length / slideColumns(cards.length))}>
+						{#each cards as card, index (index)}
+							<li class="card"><span class="card-tab">{card.label}</span><span class="card-value"><span class="card-currency">Rp</span> {formatAmount(card.amount)}</span><span class="card-unit">per {card.unit}</span></li>
+						{/each}
+					</ul>
+					<div class="slide-foot">
+						<p class="queue-strip">
+							{#if connectionState !== 'ready'}Antrean sedang diperbarui
+							{:else}
+								{#each lanes as lane, index (lane.id)}
+									{@const called = tickets.find((ticket) => ticket.lane === lane.id && ticket.status === 'called')}
+									{#if index}<span class="strip-dot" aria-hidden="true">·</span>{/if}<span><span class="strip-lane">{lane.name}</span> {#if called}<strong>{format(lane.prefix, called.number)}</strong>{#if called.desk} ke {called.desk}{/if}{:else}belum ada panggilan{/if}</span>
+								{/each}
+							{/if}
+						</p>
+						<p class="disclaimer">*Harga tidak mengikat (berubah sewaktu-waktu)</p>
+					</div>
+				</section>
+			{/key}
+		{:else if connectionState === 'loading'}
 			<p class="notice" role="status">Memuat antrean...</p>
 		{:else if connectionState === 'offline'}
 			<div class="notice" role="alert"><QueueIcon name="wifi-off" /><p><strong>Antrean belum dapat diperbarui.</strong> Periksa koneksi; layar akan mencoba kembali.</p>{#if lastQueueUpdate}<p class="notice-time">Terakhir diperbarui pukul {lastQueueUpdate} WIB</p>{/if}</div>
@@ -136,32 +164,6 @@
 				{/each}
 			</div>
 		{/if}
-		<section class="prices" class:compact={priceState !== 'ready' || !hasPrices} aria-label="Harga acuan">
-			<div class="price-heading"><h2>Harga acuan</h2>
-				{#if prices && priceState === 'ready' && hasPrices && stamp}<p><span class:stale={stamp.stale}>{stamp.text}</span>{#if pageCount > 1}<span class="price-count">Halaman {priceIndex % pageCount + 1} dari {pageCount}</span>{/if}</p>{/if}
-			</div>
-			{#if priceState === 'loading'}<p class="price-message">Memuat harga...</p>
-			{:else if priceState === 'offline'}<p class="price-message" role="alert"><QueueIcon name="wifi-off" /> Harga belum dapat diperbarui. Periksa koneksi.</p>
-			{:else if !prices || !hasPrices}<p class="price-message">Harga acuan belum dipublikasikan.</p>
-			{:else if groupPage}
-				{@const columns = groupPage.length === 1 ? 4 : 1}
-				<div class="price-groups" style:--groups={groupPage.length}>
-					{#each groupPage as group (group.key)}
-						{@const info = priceGroups.find((item) => item.key === group.key)!}
-						<section class="price-group group-{group.key}" aria-label={`${info.title} ${info.unit}`}>
-							<h3>{info.title} <span>{info.unit}</span></h3>
-							<ul class="group-list" style:--rows={Math.ceil(group.rows.length / columns)} style:--list-columns={columns}>
-								{#each group.rows as row, index (`${priceIndex}-${index}`)}<li><span class="row-label">{row.label}</span><span class="group-amount"><span class="price-currency">Rp</span> {formatAmount(row.amount)}</span></li>{/each}
-							</ul>
-						</section>
-					{/each}
-				</div>
-			{:else}
-				<ul class="price-board" style:--columns={pricePage.length} style:--amount-len={amountLength}>
-					{#each pricePage as entry, index (`${priceIndex}-${index}`)}<li class="price-entry"><span class="price-name">{entry.name}</span><strong class="price-amount"><span class="price-currency">Rp</span> {formatAmount(entry.amount)}</strong><span class="price-unit">per {entry.unit}</span></li>{/each}
-				</ul>
-			{/if}
-		</section>
 	</div>
 </main>
 
@@ -181,7 +183,7 @@
 	.header-side { min-width: 0; display: flex; align-items: center; gap: clamp(16px, 2vw, 32px); }
 	.clock { display: flex; align-items: baseline; gap: 12px; margin: 0; color: #e5d7bf; font-size: clamp(1rem, 1.25vw, 1.45rem); font-variant-numeric: tabular-nums; white-space: nowrap; }
 	.clock strong { color: #fff9ef; font-size: 1.25em; font-weight: 700; }
-	.content { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: clamp(10px, 1.5vh, 18px); padding: clamp(12px, 2vh, 24px) clamp(20px, 3vw, 48px); }
+	.content { min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr); gap: clamp(10px, 1.5vh, 18px); padding: clamp(12px, 2vh, 24px) clamp(20px, 3vw, 48px); }
 	.lanes { min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(10px, 1.5vw, 20px); }
 	.lane { --pad: clamp(16px, 2.4vw, 32px); min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--lane-line); border-radius: 14px; background: var(--lane-bg); color: #182332; }
 	/* Light lanes on the warm ivory page: each lane keeps its color (gold or sapphire) in the band, body and chips; text stays navy. */
@@ -216,40 +218,33 @@
 	.notice p { margin: 0; line-height: 1.35; } .notice strong { color: #8e1e1e; }
 	.notice :global(svg) { width: clamp(48px, 5vw, 84px); height: clamp(48px, 5vw, 84px); color: #8e1e1e; }
 	.notice .notice-time { color: #5c6470; font-size: .75em; font-variant-numeric: tabular-nums; }
-	/* The price board: a navy band under the lanes with one card per price, read from across the room. */
-	.prices { container-type: inline-size; min-width: 0; display: grid; gap: clamp(8px, 1.2vh, 14px); padding: clamp(10px, 1.6vh, 20px) clamp(14px, 2vw, 28px); border: 1px solid #a78a4d; border-radius: 14px; background: #152534; color: #fff9ef; }
-	.prices.compact { grid-template-columns: minmax(150px, 24%) minmax(0, 1fr); align-items: center; gap: 20px; padding-block: clamp(8px, .8vw, 12px); border-color: #ded6c8; background: #fffcf6; color: #202b3a; }
-	.price-heading { min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; }
-	.price-heading h2 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.15rem, 1.8vw, 1.9rem); }
-	.price-heading p { display: flex; flex-wrap: wrap; gap: 4px 18px; margin: 0; color: #c9d1db; font-size: clamp(.9rem, 1.05vw, 1.25rem); }
-	/* Prices of an earlier day stay readable but are marked in the notice amber. */
-	.price-heading .stale { color: #f2c48a; font-weight: 700; }
-	.price-count { color: #f0d79c; font-variant-numeric: tabular-nums; white-space: nowrap; }
-	.price-message { margin: 0; color: #5c6470; font-size: clamp(1rem, 1.4vw, 1.4rem); }
-	.price-board { min-width: 0; display: grid; grid-template-columns: repeat(var(--columns), minmax(0, 1fr)); grid-auto-rows: auto; gap: clamp(8px, 1vw, 14px); margin: 0; padding: 0; list-style: none; }
-	/* Cards share the board's rows (subgrid): a two-line name lowers every amount on the page together, so they line up. */
-	.price-entry { min-width: 0; display: grid; grid-row: span 3; grid-template-rows: subgrid; align-content: start; gap: 4px; padding: clamp(8px, 1.4vh, 16px) clamp(10px, 1.2vw, 18px); border: 1px solid #3d5266; border-radius: 10px; background: #1f3346; }
-	.price-name { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; color: #e5d7bf; font-size: clamp(.85rem, 1.2vw, 1.35rem); font-weight: 600; line-height: 1.25; overflow-wrap: anywhere; }
-	/* The amount is the largest text on the card; every card on a page shares the size the longest amount allows
-	   (a card's text width is about 86% of the board width divided by the number of cards). */
-	.price-amount { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; color: #f0d79c; font-size: clamp(1rem, min(calc(100cqi / var(--columns, 6) * .86 / (var(--amount-len, 12) * .62 + 1.5)), 4.6vh), 2.6rem); font-weight: 750; line-height: 1.15; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-	.price-currency { color: #e5d7bf; font-size: .6em; font-weight: 650; }
-	.price-unit { overflow: hidden; color: #c3cbd5; font-size: clamp(.85rem, 1.05vw, 1.2rem); white-space: nowrap; text-overflow: ellipsis; }
-	/* Formula prices: the daily sheet's lists side by side, each topped by a strip in its colour (gold for logam mulia,
-	   sapphire for jewelry), label left and amount right on ruled rows. */
-	.price-groups { min-width: 0; display: grid; grid-template-columns: repeat(var(--groups), minmax(0, 1fr)); gap: clamp(10px, 1.5vw, 20px); }
-	.price-group { min-width: 0; display: grid; align-content: start; gap: clamp(4px, .6vh, 8px); padding: clamp(8px, 1.1vh, 14px) clamp(12px, 1.4vw, 20px); border: 1px solid #3d5266; border-radius: 10px; background-color: #1f3346; background-image: linear-gradient(var(--group-band), var(--group-band)); background-size: 100% 4px; background-repeat: no-repeat; }
-	.group-sell, .group-buyback { --group-band: #c89116; --group-accent: #f0d79c; }
-	.group-jewelry { --group-band: #3a5ea6; --group-accent: #a9c0f0; }
-	.group-market { --group-band: #8a99ab; --group-accent: #d5dde6; }
-	.price-group h3 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; margin: 0; color: #fff9ef; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.05rem, 1.4vw, 1.6rem); }
-	.price-group h3 span { color: var(--group-accent); font-family: 'Safar Manrope', system-ui, sans-serif; font-size: .7em; font-weight: 600; }
-	.group-list { display: grid; grid-template-columns: repeat(var(--list-columns), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), auto); grid-auto-flow: column; column-gap: clamp(16px, 2.4vw, 40px); margin: 0; padding: 0; list-style: none; font-variant-numeric: tabular-nums; }
-	.group-list li { min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: clamp(2px, .5vh, 6px) 0; border-bottom: 1px solid #304559; }
-	.row-label { min-width: 0; overflow: hidden; color: #e5d7bf; font-size: clamp(.95rem, 1.2vw, 1.4rem); font-weight: 600; white-space: nowrap; text-overflow: ellipsis; }
-	.group-amount { flex: none; color: #f0d79c; font-size: clamp(1.05rem, min(1.6vw, 3.3vh), 1.9rem); font-weight: 750; line-height: 1.15; white-space: nowrap; }
-	/* Short 720p/768p screens keep the queue numbers large: one list at a time, in tighter rows. */
-	@media (max-height: 800px) { .prices { gap: 6px; padding-block: 8px; } .price-group { gap: 2px; padding-block: 6px 4px; background-size: 100% 3px; } .group-list li { padding-block: 1px; } .group-amount { font-size: clamp(1rem, 3.3vh, 1.6rem); } .row-label { font-size: clamp(.9rem, 2.6vh, 1.25rem); } }
+	/* Price slides, in the daily pricelist's look: near-black with a soft light from above, a gold title, a red "Update"
+	   tag with the publication date, and gold cards with a brown tab over a white price box. */
+	.content.price-content { grid-template-rows: minmax(0, 1fr); padding: 0; }
+	.price-slide { min-height: 0; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: clamp(10px, 2vh, 24px); padding: clamp(14px, 3vh, 36px) clamp(24px, 4vw, 72px) clamp(10px, 2vh, 20px); background: radial-gradient(ellipse 80% 70% at 50% 0%, #4a4740 0%, #22211e 45%, #0d0d0c 100%); color: #f6ecd2; animation: slide-in .5s cubic-bezier(.16, 1, .3, 1); }
+	@keyframes slide-in { from { opacity: 0; } to { opacity: 1; } }
+	@media (prefers-reduced-motion: reduce) { .price-slide { animation: none; } }
+	.slide-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 32px; }
+	.slide-title p { margin: 0; color: #d8b45f; font-size: clamp(.95rem, 2vh, 1.4rem); font-weight: 700; letter-spacing: .14em; text-transform: uppercase; }
+	.slide-title h2 { margin: 0; color: #f0d48f; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.8rem, 6.4vh, 4.4rem); line-height: 1.05; }
+	.slide-part { color: #b89a5a; font-size: .5em; font-family: 'Safar Manrope', system-ui, sans-serif; font-weight: 600; }
+	.update { display: flex; overflow: hidden; margin: 0; border-radius: 12px; background: #fff; font-size: clamp(.95rem, 2.2vh, 1.5rem); }
+	.update-tag { padding: .45em .9em; background: #d7262f; color: #fff; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+	.update-text { padding: .45em .9em; color: #1a1a1a; font-weight: 650; font-variant-numeric: tabular-nums; }
+	.update.stale .update-text { color: #8a4b00; font-weight: 750; }
+	.slide-note { flex-basis: 100%; margin: 0; color: #cfc6b2; font-size: clamp(.95rem, 2vh, 1.4rem); }
+	.cards { min-height: 0; display: grid; grid-template-columns: repeat(var(--cols), minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), minmax(0, 1fr)); gap: clamp(12px, 2.6vh, 30px) clamp(14px, 1.8vw, 32px); margin: 0; padding: clamp(10px, 1.6vh, 18px) 0 0; list-style: none; }
+	.card { position: relative; align-self: center; min-width: 0; min-height: 0; max-height: 26vh; display: grid; grid-template-rows: auto minmax(0, 1fr) auto; align-items: center; gap: clamp(4px, 1vh, 10px); padding: clamp(28px, 4.8vh, 52px) clamp(12px, 1.4vw, 24px) clamp(10px, 1.6vh, 18px); border-radius: 16px; background: linear-gradient(150deg, #f6e4ad 0%, #d7b46a 45%, #a9792c 100%); color: #1a1a1a; }
+	.card-tab { position: absolute; top: clamp(-10px, -1.4vh, -6px); left: 50%; max-width: 86%; overflow: hidden; padding: .3em 1em; border-radius: 10px; background: #7a5418; color: #fff6df; font-size: clamp(1rem, 2.6vh, 1.75rem); font-weight: 750; white-space: nowrap; text-overflow: ellipsis; transform: translateX(-50%); }
+	.card-value { min-width: 0; overflow: hidden; padding: .3em .5em; border-radius: 12px; background: #fff; color: #141414; font-size: clamp(1.3rem, min(5vh, 2.6vw), 3.2rem); font-weight: 800; line-height: 1.1; text-align: center; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+	.card-currency { color: #6b5a33; font-size: .55em; font-weight: 700; }
+	.card-unit { color: #3d2c0b; font-size: clamp(.85rem, 1.9vh, 1.25rem); font-weight: 650; text-align: center; }
+	.slide-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 24px; padding-top: clamp(8px, 1.4vh, 14px); border-top: 1px solid #5a4a28; }
+	.queue-strip { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 14px; margin: 0; color: #e9dfc6; font-size: clamp(1rem, 2.6vh, 1.75rem); }
+	.queue-strip strong { color: #f0d48f; font-weight: 800; font-variant-numeric: tabular-nums; }
+	.strip-lane { color: #b8ab8d; }
+	.strip-dot { color: #7c6a44; }
+	.disclaimer { margin: 0; color: #a89f8a; font-size: clamp(.8rem, 1.7vh, 1.1rem); }
 	@media (max-width: 1100px) { .clock-date { display: none; } }
-	@media (max-width: 700px) { header { gap: 8px; padding-inline: 12px; } .clock { display: none; } .brand span:not(.divider), .divider { display: none; } .content { padding-inline: 12px; } .lane { --pad: 12px; } .prefix { display: none; } .number { font-size: 9vw; white-space: nowrap; overflow-wrap: normal; } .waiting { grid-template-columns: repeat(auto-fill, minmax(4.6em, 1fr)); font-size: .85rem; } .waiting span { white-space: nowrap; overflow-wrap: normal; } .prices.compact { grid-template-columns: minmax(0, 1fr); gap: 6px; } .price-board { grid-template-columns: repeat(2, minmax(0, 1fr)); } .price-groups { grid-template-columns: minmax(0, 1fr); } .group-list { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-flow: row; } }
+	@media (max-width: 700px) { header { gap: 8px; padding-inline: 12px; } .clock { display: none; } .brand span:not(.divider), .divider { display: none; } .content { padding-inline: 12px; } .lane { --pad: 12px; } .prefix { display: none; } .number { font-size: 9vw; white-space: nowrap; overflow-wrap: normal; } .waiting { grid-template-columns: repeat(auto-fill, minmax(4.6em, 1fr)); font-size: .85rem; } .waiting span { white-space: nowrap; overflow-wrap: normal; } .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; } .card { max-height: none; } }
 </style>

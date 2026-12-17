@@ -19,6 +19,7 @@ describe.skipIf(!local)('public queue display', () => {
 			await client.query('CREATE TEMP TABLE queue_recall_events (id uuid PRIMARY KEY, ticket_id uuid, actor_id text, called_at timestamptz DEFAULT clock_timestamp())');
 			await client.query('CREATE TEMP TABLE queue_audio_events (id bigint GENERATED ALWAYS AS IDENTITY, ticket_id uuid, service_date date, lane text, number int, desk_label text, recall boolean NOT NULL DEFAULT false)');
 			await client.query('CREATE TEMP TABLE service_desk_assignments (ticket_id uuid, desk_label text, released_at timestamptz)');
+			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid PRIMARY KEY, owner_id text, started_at timestamptz DEFAULT now(), cancelled_at timestamptz, completed_at timestamptz)');
 			const connection = { query: client.query.bind(client), release: () => {} };
 			const pool = { query: client.query.bind(client), connect: async () => connection } as unknown as Pool;
 			const actor = 'display-test', [first, second, waiting] = [randomUUID(), randomUUID(), randomUUID()];
@@ -49,6 +50,9 @@ describe.skipIf(!local)('public queue display', () => {
 			expect((await client.query('SELECT desk_label FROM queue_audio_events ORDER BY id DESC LIMIT 1')).rows[0].desk_label).toBe('Meja 1');
 			await client.query('UPDATE service_desk_assignments SET released_at = now() WHERE ticket_id = $1', [first]);
 			expect((await publicQueueDisplay(pool)).filter((row) => row.status === 'called')).toEqual([{ lane: 'perhiasan', number: 1, status: 'called', recalls: 1 }]);
+			// Once the CS opens the session of the called number, the TV may leave its queue slide.
+			await client.query('INSERT INTO service_sessions (ticket_id, owner_id) VALUES ($1, $2)', [first, actor]);
+			expect((await publicQueueDisplay(pool)).filter((row) => row.status === 'called')).toEqual([{ lane: 'perhiasan', number: 1, status: 'called', recalls: 1, in_service: true }]);
 		} finally { await client.end(); }
 	}, 30000);
 });

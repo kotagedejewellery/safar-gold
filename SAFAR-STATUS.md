@@ -151,3 +151,23 @@ Menu Tampilan harga dan perbaikan Harga acuan (17 Desember 2026): pengaturan yan
 - TV 1920×1080 dan 1280×720 dengan data pasar tiruan di browser: kolom "Harga pasar", tanpa luapan.
 
 Migrasi 069 diterapkan ke database lokal (tabel baru saja); pilihan tampilan lokal dikembalikan ke bawaan setelah pengecekan. Data pasar asli tidak dapat dilihat di halaman karena database lokal belum memiliki data pasar. `scripts/test-market-prices-ui.mjs` disesuaikan dengan titik ribuan, tetapi belum dijalankan karena `agent-browser` tidak terpasang.
+
+TV antrean bergulir sebagai slide, harga lainnya, dan papan harga + kalkulator di landing page (17 Desember 2026): atas keputusan pemilik ("layar TV satu dan kalkulator semua harga"):
+- TV `/tv` kini bergantian antara slide antrean dan satu slide harga (antrean, harga 1, antrean, harga 2, …). Lama slide antrean (5–120 detik, bawaan 15) dan setiap slide harga (5–60 detik, bawaan 10) diatur di Tampilan harga, panel "Putaran TV antrean". Saat ada panggilan, slide antrean langsung tampil dan bertahan sampai CS membuka sesi nomor itu, ada panggilan baru di jalur itu, atau paling lama 2 menit; lalu putaran berlanjut. Slide harga bergaya pricelist harian: kartu emas dengan tab nama coklat, tag merah "Update", paling banyak 12 kartu per slide (lebih dari itu menjadi "1/2"), garis antrean di bawahnya, dan "*Harga tidak mengikat (berubah sewaktu-waktu)". Tanpa harga (belum terbit atau gagal dimuat) layar tetap di slide antrean. `/api/queue-display` menambah `in_service: true` pada nomor terpanggil yang sesinya sudah dibuka; `/api/reference-prices` menambah `tv_timing` dan `table` (semua harga terbitan, untuk kalkulator). Widget harga di `/tv/video` menyusul.
+- Harga lainnya: di Harga acuan ada bagian baru "Buyback & jasa lainnya" (buyback palladium per gram, buyback perak per gram, jasa lab XRF logam per tes), diketik setiap hari dan boleh kosong (baris kosong tidak tampil). Nama dan satuannya dapat diubah di mode ubah susunan (paling banyak 12). Harga ini ikut ke website, TV, panel CS ("Tabel lengkap") dan kalkulator. Rumus yang tersimpan tanpa baris ini otomatis mendapat tiga baris bawaan.
+- Tampilan harga tidak lagi membatasi website 20 harga: semua harga boleh dipilih untuk website dan TV. Migrasi baru `070_reference_price_entries_limit.sql` hanya melonggarkan batas jumlah entri terbitan dari 1–20 menjadi 1–100 (tanpa mengubah data).
+- Landing page: bagian "Semua harga acuan" diganti "Harga hari ini" (atau "Harga terbaru"): papan pricelist bergaya poster harian, satu daftar per tab (Jual LM, Buyback LM, Buyback perhiasan, Lainnya). Di sampingnya ada "Kalkulator perkiraan" (Beli LM per keping, Jual LM dan Jual perhiasan per gram, Lainnya per satuan) yang memakai semua harga terbitan, bukan hanya yang dipilih untuk website, dengan keterangan bahwa hasilnya hanya perkiraan. Kartu harga di hero mendapat tab "Lainnya". Logo Antam dan foto produk belum ada di repo, jadi gaya poster dibuat dengan CSS; foto dapat ditambahkan kemudian.
+
+Hal yang perlu diperhatikan:
+- Bila pilihan Tampilan harga sudah pernah disimpan di produksi, centang harga lainnya (palladium, perak, XRF) di Tampilan harga agar tampil.
+- Migrasi 069 dan 070 berjalan otomatis saat deploy. 070 sudah diterapkan ke database lokal (batas entri 20 → 100).
+
+Hasil pemeriksaan:
+- `npm run test:db`: 56 berkas / 199 tes lulus. Tes baru dan yang diperbarui: putaran slide dan hold panggilan (`slides.test.ts`, `price-timing.test.ts` dengan timer palsu), slide harga (`price-pages.test.ts`), harga lainnya dan tanpa batas 20 (`reference-price-formula.test.ts`), waktu slide di pilihan tampilan, `table`/`tv_timing`/harga lainnya di API, dan `in_service` di tampilan antrean.
+- `svelte-check`: 0 error, 0 peringatan. Build berhasil. Impeccable detect bersih.
+- Pemeriksaan Chrome DevTools dengan data tiruan di browser:
+  - TV 1920×1080 dan 1280×720: urutan slide benar, panggilan menahan slide antrean dan putaran berlanjut setelah sesi dibuka, tanpa luapan atau teks terpotong.
+  - Landing 1440/1024/390: papan, tab dan kalkulator berfungsi. Contoh hitungan: 2,5 gram × Rp 2.200.000 = Rp 5.500.000; isian salah menampilkan pesannya.
+  - Admin: Tampilan harga (39 harga terpilih, panel waktu) dan bagian harga lainnya di Harga acuan. Tidak ada yang disimpan.
+- `scripts/test-tv-ui.mjs` ditulis ulang untuk slide, tetapi belum dijalankan karena `agent-browser` tidak terpasang. `price-rotation.ts` dan tesnya dihapus karena tidak dipakai lagi.
+

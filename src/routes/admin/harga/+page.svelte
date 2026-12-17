@@ -3,18 +3,18 @@
 	import { onMount } from 'svelte';
 	import { formatAmount } from '../../tv/price-format';
 	import {
-		buybackKey, chosenEntries, computePriceTable, defaultInputs, defaultParameters, jewelryInputKeys, karatKey, karats, maxPublic, parametersProblem, pureKey, publicEntries, sellKey, tableAmount, weightLabel,
+		buybackKey, chosenEntries, computePriceTable, defaultInputs, defaultParameters, jewelryInputKeys, karatKey, karats, otherKey, parametersProblem, pureKey, publicEntries, sellKey, tableAmount, weightLabel,
 		type FormulaInputs, type FormulaParameters, type PriceTable
 	} from '../../../lib/reference-price-formula';
 	type Entry = { name: string; unit: string; amount: string };
 	// Inputs of an earlier layout carry lmBuyback/lmSell instead of the per gram lists.
-	type StoredInputs = { jewelryBuyback: string; jewelryPure: string; sellPerGram?: string[] | null; buybackPerGram?: string[] | null; lmBuyback?: string | null; lmSell?: string | null };
+	type StoredInputs = { jewelryBuyback: string; jewelryPure: string; sellPerGram?: string[] | null; buybackPerGram?: string[] | null; otherPrices?: string[] | null; lmBuyback?: string | null; lmSell?: string | null };
 	type Prices = { id: string; published_at: string; entries: Entry[]; inputs: StoredInputs | null; price_table: PriceTable | null };
 	type Publication = { id: string; published_at: string; publisher_name: string; entries: Entry[]; inputs: StoredInputs | null };
 	type Formula = { id: string | null; saved_at: string | null; saved_by_name: string | null; parameters: FormulaParameters };
 	// The prices the website and the TV show, chosen in "Tampilan harga".
 	type Display = { website: { prices: string[] }; tv: { prices: string[] } };
-	type Pending = { id: string; expectedId: string | null; formulaId: string | null; inputs: FormulaInputs; weights: string[]; rowIds: string[] };
+	type Pending = { id: string; expectedId: string | null; formulaId: string | null; inputs: FormulaInputs; weights: string[]; rowIds: string[]; otherIds?: string[] };
 	type InputKey = (typeof jewelryInputKeys)[number];
 	// The daily fields typed as Naik/Turun from a starting price: both jewelry inputs and the top logam mulia buyback row.
 	type BaseKey = InputKey | 'buybackTop';
@@ -234,6 +234,11 @@
 	const lastSell = $derived(new Map((current?.price_table?.sell ?? []).map((row) => [row.weight, row.perGram])));
 	const lastBuyback = $derived(new Map((current?.price_table?.buyback ?? []).map((row) => [row.id, row.perGram])));
 	const hasLastLists = $derived(Boolean(current?.price_table?.sell));
+	// Buyback & jasa lainnya (palladium, perak, XRF): typed each day, by row id; empty means no price that day. They start
+	// from the last publication's prices.
+	let otherValues = $state<Record<string, string>>({});
+	const lastOther = $derived(new Map((current?.price_table?.other ?? []).map((row) => [row.id, row.amount])));
+	const otherProblem = (value: string) => (value === '' || (wholePattern.test(value) && /[1-9]/.test(value)) ? '' : 'Harga harus rupiah bulat lebih dari 0, atau kosong.');
 	const listKeys = (_kind: ListKind, p: FormulaParameters | null) => p?.weights ?? [];
 	const listValues = (_kind: ListKind) => sellValues;
 	function applyShift(kind: ListKind) {
@@ -283,6 +288,7 @@
 		shifts = { sell: { direction: 'up', change: '' } };
 		fillBuyback(p.buybackRows.map((row) => row.id), p.buybackRows.map((row) => buyback[row.id]));
 		startBuyback = buyback;
+		otherValues = Object.fromEntries((p.otherRows ?? []).map((row) => [row.id, group(lastOther.get(row.id) ?? '')]));
 	}
 	// The buyback fields from a list of per gram prices: the top price and each row's step from the row above.
 	function fillBuyback(ids: string[], perGram: string[]) {
@@ -296,13 +302,14 @@
 	const draftInputs = $derived<FormulaInputs | null>(rules ? {
 		jewelryBuyback: digits(bases.jewelryBuyback.value), jewelryPure: digits(bases.jewelryPure.value),
 		sellPerGram: rules.weights.map((weight) => digits(sellValues[weight] ?? '')),
-		buybackPerGram: buybackChain
+		buybackPerGram: buybackChain,
+		otherPrices: (rules.otherRows ?? []).map((row) => digits(otherValues[row.id] ?? ''))
 	} : null);
 	const changedInputs = $derived.by(() => {
 		if (!draftInputs || !rules) return false;
 		if (jewelryInputKeys.some((key) => last && draftInputs[key] !== last[key])) return true;
 		if (!hasLastLists) return false;
-		return rules.weights.some((w, i) => draftInputs.sellPerGram[i] !== lastSell.get(w)) || rules.buybackRows.some((row, i) => draftInputs.buybackPerGram[i] !== lastBuyback.get(row.id));
+		return rules.weights.some((w, i) => draftInputs.sellPerGram[i] !== lastSell.get(w)) || rules.buybackRows.some((row, i) => draftInputs.buybackPerGram[i] !== lastBuyback.get(row.id)) || (rules.otherRows ?? []).some((row, i) => (draftInputs.otherPrices?.[i] ?? '') !== (lastOther.get(row.id) ?? ''));
 	});
 
 	function startMode(next: Mode) {
@@ -331,6 +338,12 @@
 		mapChoices((key) => (key === sellKey(weight) ? null : key));
 	}
 	function addRow() { if (settings.buybackRows.length < 12) settings.buybackRows.push({ id: `j${Date.now().toString(36)}`, label: '' }); }
+	function addOther() { if (settings.otherRows.length < 12) settings.otherRows.push({ id: `l${Date.now().toString(36)}`, label: '', unit: 'gram' }); }
+	function removeOther(index: number) {
+		const id = settings.otherRows[index].id;
+		settings.otherRows.splice(index, 1);
+		mapChoices((key) => (key === otherKey(id) ? null : key));
+	}
 	function removeRow(index: number) {
 		const id = settings.buybackRows[index].id;
 		settings.buybackRows.splice(index, 1);
@@ -365,7 +378,8 @@
 			jewelryBuyback: usable(draftInputs.jewelryBuyback) && !baseProblems.jewelryBuyback ? draftInputs.jewelryBuyback : (karats.forEach((k) => hidden.add(karatKey(k.karat))), '1'),
 			jewelryPure: usable(draftInputs.jewelryPure) && !baseProblems.jewelryPure ? draftInputs.jewelryPure : (hidden.add(pureKey), '1'),
 			sellPerGram: draftInputs.sellPerGram.map((value, i) => (usable(value) ? value : (hidden.add(sellKey(rules.weights[i])), '1'))),
-			buybackPerGram: draftInputs.buybackPerGram.map((value, i) => (usable(value) ? value : (hidden.add(buybackKey(rules.buybackRows[i].id)), '1')))
+			buybackPerGram: draftInputs.buybackPerGram.map((value, i) => (usable(value) ? value : (hidden.add(buybackKey(rules.buybackRows[i].id)), '1'))),
+			otherPrices: (draftInputs.otherPrices ?? []).map((value, i) => (!otherProblem(value) ? value : (hidden.add(otherKey(rules.otherRows[i].id)), '')))
 		};
 		try { return { table: computePriceTable(inputs, rules), problem: '', hidden }; }
 		catch (problem) { return { table: null, problem: problem instanceof Error ? problem.message : 'Harga tidak dapat dihitung.', hidden }; }
@@ -379,13 +393,13 @@
 		return delta === 0n ? null : { up: delta > 0n, text };
 	}
 	const amountOf = (key: string) => (preview.table && !preview.hidden.has(key) ? tableAmount(preview.table, key) : null);
-	const tableKeys = (table: PriceTable) => [...table.jewelry.map((row) => row.key), ...table.sell.map((row) => sellKey(row.weight)), ...table.buyback.map((row) => buybackKey(row.id))];
+	const tableKeys = (table: PriceTable) => [...table.jewelry.map((row) => row.key), ...table.sell.map((row) => sellKey(row.weight)), ...table.buyback.map((row) => buybackKey(row.id)), ...(table.other ?? []).map((row) => otherKey(row.id))];
 	const cellCount = $derived(preview.table ? tableKeys(preview.table).length : 0);
 	// A price without an earlier value (a new weight or row, or the first daily-sheet publication) counts as changed.
 	const changedCount = $derived(preview.table && current?.price_table ? tableKeys(preview.table).filter((key) => !lastAmount(key) || movement(key, tableAmount(preview.table!, key)!)).length : null);
 	const webKeys = $derived(display?.website.prices ?? formula?.parameters.public ?? []), tvKeys = $derived(display?.tv.prices ?? formula?.parameters.tv ?? []);
 	// The website list a publication stores, as the server makes it: the Tampilan harga choice, else the formula's list.
-	const websiteList = (table: PriceTable, p: FormulaParameters) => { const list = chosenEntries(table, webKeys); return list.length >= 1 && list.length <= maxPublic ? list : publicEntries(table, p); };
+	const websiteList = (table: PriceTable, p: FormulaParameters) => { const list = chosenEntries(table, webKeys); return list.length ? list : publicEntries(table, p); };
 	const publicNow = $derived(preview.table && rules ? websiteList(preview.table, rules) : []);
 	const tvNow = $derived(preview.table ? chosenEntries(preview.table, tvKeys).length : 0);
 	// What the website shows now: a daily-sheet publication with the current choice, an older one with its stored list.
@@ -410,9 +424,9 @@
 		if (!response.ok || body.errors) throw new Error('Unavailable');
 		return body.data;
 	}
-	const tableFields = 'price_table { jewelry { key label purity percent amount } sell { weight perGram amount } buyback { id label perGram } }';
-	const inputFields = 'inputs { jewelryBuyback jewelryPure sellPerGram buybackPerGram lmBuyback lmSell }';
-	const parameterFields = 'parameters { jewelryPercent jewelryRoundTo pureLabel weights buybackRows { id label } public tv }';
+	const tableFields = 'price_table { jewelry { key label purity percent amount } sell { weight perGram amount } buyback { id label perGram } other { id label unit amount } }';
+	const inputFields = 'inputs { jewelryBuyback jewelryPure sellPerGram buybackPerGram otherPrices lmBuyback lmSell }';
+	const parameterFields = 'parameters { jewelryPercent jewelryRoundTo pureLabel weights buybackRows { id label } otherRows { id label unit } public tv }';
 	async function loadCurrent() {
 		loading = true;
 		try {
@@ -446,7 +460,7 @@
 		error = ''; message = ''; settingsMessage = '';
 		if (mode) { error = 'Simpan atau batalkan perubahan susunan dulu.'; return; }
 		if (!preview.table) { error = preview.problem || 'Lengkapi isian harian dengan rupiah bulat lebih dari 0.'; return; }
-		if (preview.hidden.size) { error = `${preview.hidden.size} harga belum dapat dihitung (tampil "—"). Isi per gram atau harga barunya dengan rupiah bulat lebih dari 0.`; return; }
+		if (preview.hidden.size) { error = `${preview.hidden.size} harga belum dapat dihitung (tampil "—"). Isi per gram atau harga barunya dengan rupiah bulat lebih dari 0; harga lainnya boleh dikosongkan.`; return; }
 		review = true;
 	}
 	async function publish() {
@@ -455,7 +469,7 @@
 		try {
 			if (!pending) {
 				if (!review || !preview.table || !draftInputs || !rules) return;
-				const next: Pending = { id: crypto.randomUUID(), expectedId: current?.id ?? null, formulaId: formula.id, inputs: $state.snapshot(draftInputs), weights: [...rules.weights], rowIds: rules.buybackRows.map((row) => row.id) };
+				const next: Pending = { id: crypto.randomUUID(), expectedId: current?.id ?? null, formulaId: formula.id, inputs: $state.snapshot(draftInputs), weights: [...rules.weights], rowIds: rules.buybackRows.map((row) => row.id), otherIds: (rules.otherRows ?? []).map((row) => row.id) };
 				sessionStorage.setItem(pendingKey, JSON.stringify(next)); pending = next;
 			}
 		} catch { error = 'Penyimpanan browser tidak tersedia. Harga belum dikirim.'; return; }
@@ -488,6 +502,7 @@
 				for (const key of jewelryInputKeys) bases[key].value = value.inputs[key];
 				sellValues = Object.fromEntries(value.weights.map((weight: string, i: number) => [weight, value.inputs.sellPerGram[i]]));
 				fillBuyback(value.rowIds, value.inputs.buybackPerGram);
+				if (strings(value.otherIds) && strings(value.inputs.otherPrices) && value.otherIds.length === value.inputs.otherPrices.length) otherValues = Object.fromEntries(value.otherIds.map((id: string, i: number) => [id, value.inputs.otherPrices[i]]));
 			}
 		} catch { storageError = true; error = 'Permintaan sebelumnya tidak dapat dibaca. Hubungi administrator.'; }
 		// The starting values need both the last publication and the rows of the formula.
@@ -647,6 +662,30 @@
 							</table>
 						</div>
 						{#if editing}<div class="actions"><button type="button" class="secondary small" disabled={settings.buybackRows.length >= 12} onclick={addRow}>Tambah jenis</button></div>{/if}
+
+						<h3 id="sheet-other" class="sheet-title">Buyback &amp; jasa lainnya</h3>
+						<p class="rule-line">Diketik setiap hari, misalnya buyback palladium, perak dan jasa lab XRF. Kosongkan bila hari ini tidak ada harganya; baris itu tidak tampil.</p>
+						{#if p.otherRows.length}
+							<div class="table-wrap">
+								<table class="sheet-table list-table other-table" aria-labelledby="sheet-other">
+									<thead><tr><th scope="col">Nama</th><th scope="col" class="num">Sebelum</th><th scope="col" class="num">Hari ini</th>{#if editing}<th scope="col"><span class="sr-only">Hapus</span></th>{/if}</tr></thead>
+									<tbody>
+										{#each p.otherRows as row, i (row.id)}
+											{@const before = lastAmount(otherKey(row.id))}
+											{@const value = otherValues[row.id] ?? ''}
+											{@const amount = amountOf(otherKey(row.id))}
+											<tr>
+												<th scope="row">{#if editing}<input class="edit-text" aria-label={`Nama harga lainnya ${i + 1}`} maxlength="60" value={row.label} oninput={(e) => row.label = e.currentTarget.value} /><span class="unit-line">per <input class="edit-text unit-field" aria-label={`Satuan ${row.label || `harga lainnya ${i + 1}`}`} maxlength="20" value={row.unit} oninput={(e) => row.unit = e.currentTarget.value} /></span>{:else}{row.label}<span class="purity">per {row.unit}</span>{/if}</th>
+												<td class="num before">{before ? shown(before) : '—'}</td>
+												<td class="num"><span class="money row-money"><span aria-hidden="true">Rp</span><input inputmode="numeric" maxlength="18" aria-label={`Harga hari ini ${row.label || `harga lainnya ${i + 1}`}, boleh kosong`} disabled={review} value={value} aria-invalid={!!otherProblem(digits(value))} oninput={(e) => otherValues[row.id] = e.currentTarget.value} onblur={() => otherValues[row.id] = group(otherValues[row.id] ?? '')} /></span>{#if amount}{@render delta(movement(otherKey(row.id), amount))}{/if}</td>
+												{#if editing}<td class="remove-cell"><button type="button" class="secondary small" aria-label={`Hapus ${row.label || `harga lainnya ${i + 1}`}`} onclick={() => removeOther(i)}>Hapus</button></td>{/if}
+											</tr>
+										{/each}
+									</tbody>
+								</table>
+							</div>
+						{:else}<p class="empty">Belum ada harga lainnya.</p>{/if}
+						{#if editing}<div class="actions"><button type="button" class="secondary small" disabled={settings.otherRows.length >= 12} onclick={addOther}>Tambah harga lain</button></div>{/if}
 					</section>
 
 {#if mode}
@@ -695,7 +734,7 @@
 		<p>Nama penerbit mengikuti nama akun saat ini. Harga dalam riwayat adalah daftar yang diterbitkan pada waktu tersebut.</p></div><button class="secondary" disabled={historyLoading} onclick={() => loadHistory([null])}>Muat ulang riwayat</button></div>
 		{#if historyError}<p class="error" role="alert">{historyError}</p>{:else if historyLoading}<p>Memuat riwayat…</p>{:else if publications.length === 0}<p class="empty">Belum ada publikasi harga.</p>{:else}
 			<ul class="history">{#each publications as publication (publication.id)}<li><p class="history-head"><strong>{wib(publication.published_at)}, {publication.publisher_name}</strong>{#if publication.id === current?.id}<span class="live">Berlaku</span>{/if}</p>
-				{#if publication.inputs?.sellPerGram}<p class="history-inputs">Isian harian: buyback perhiasan {shown(publication.inputs.jewelryBuyback)}, 99,99% {shown(publication.inputs.jewelryPure)}, harga per gram {publication.inputs.sellPerGram.length} berat jual dan {publication.inputs.buybackPerGram?.length ?? 0} jenis buyback logam mulia.</p>
+				{#if publication.inputs?.sellPerGram}<p class="history-inputs">Isian harian: buyback perhiasan {shown(publication.inputs.jewelryBuyback)}, 99,99% {shown(publication.inputs.jewelryPure)}, harga per gram {publication.inputs.sellPerGram.length} berat jual dan {publication.inputs.buybackPerGram?.length ?? 0} jenis buyback logam mulia{#if publication.inputs.otherPrices?.some(Boolean)}, {publication.inputs.otherPrices.filter(Boolean).length} harga lainnya{/if}.</p>
 				{:else if publication.inputs}<p class="history-inputs">Susunan sebelumnya. Harga dasar: jual LM {publication.inputs.lmSell ? shown(publication.inputs.lmSell) : '—'}, buyback LM {publication.inputs.lmBuyback ? shown(publication.inputs.lmBuyback) : '—'}, perhiasan {shown(publication.inputs.jewelryBuyback)}, 99,99% {shown(publication.inputs.jewelryPure)}</p>{:else}<p class="history-inputs">Diisi manual, tanpa rumus.</p>{/if}
 				{@render priceRows(publication.entries)}</li>{/each}</ul>
 		{/if}
@@ -865,6 +904,9 @@
 	.inline-field { display: inline-block; width: 6rem; vertical-align: middle; }
 	.inline-field input { min-height: 36px; padding: 4px 26px 4px 8px; font-size: .8rem; }
 	.weight-field { width: 5.5rem; }
+	.other-table .purity { display: block; margin-top: 2px; font-weight: 500; }
+	.unit-line { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-weight: 500; }
+	.unit-field { width: 6rem; }
 	/* The way to Tampilan harga, and the note on the sheet's example numbers before the first daily-sheet publication. */
 	.text-link { display: inline-flex; align-items: center; min-height: 48px; color: #71520b; font-weight: 650; text-underline-offset: 4px; }
 	.text-link:focus-visible, .market-panel a:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; border-radius: 4px; }

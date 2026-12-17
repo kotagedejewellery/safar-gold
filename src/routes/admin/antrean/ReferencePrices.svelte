@@ -5,13 +5,13 @@
 	let prices = $state<Prices | null>(null);
 	let priceState = $state<'loading' | 'ready' | 'offline'>('loading');
 	// The full table of a formula publication, loaded when the CS opens it and again after a new publication.
-	type Table = { jewelry: { key: string; label: string; purity: string; amount: string }[]; sell: { weight: string; perGram: string; amount: string }[] | null; buyback: { id: string; label: string; perGram: string }[] | null };
+	type Table = { jewelry: { key: string; label: string; purity: string; amount: string }[]; sell: { weight: string; perGram: string; amount: string }[] | null; buyback: { id: string; label: string; perGram: string }[] | null; other?: { id: string; label: string; unit: string; amount: string }[] | null };
 	let tableOpen = $state(false), table = $state<Table | null>(null), tableFor = $state(''), tableState = $state<'idle' | 'loading' | 'ready' | 'none' | 'error'>('idle');
 			const weightLabel = (weight: string) => `${weight.replace('.', ',')} gr`;
 	async function loadTable(publishedAt: string) {
 		tableState = 'loading'; tableFor = publishedAt;
 		try {
-			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'query { staffReferencePrices { published_at price_table { jewelry { key label purity amount } sell { weight perGram amount } buyback { id label perGram } } } }' }) });
+			const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'query { staffReferencePrices { published_at price_table { jewelry { key label purity amount } sell { weight perGram amount } buyback { id label perGram } other { id label unit amount } } } }' }) });
 			const body = await response.json();
 			if (!response.ok || body.errors) throw new Error('Unavailable');
 			const result = body.data.staffReferencePrices;
@@ -67,6 +67,12 @@
 					<thead><tr><th scope="col">Karat</th><th scope="col">Harga</th></tr></thead>
 					<tbody>{#each table.jewelry as row (row.key)}<tr><th scope="row">{row.label}</th><td>{formatAmount(row.amount)}</td></tr>{/each}</tbody>
 				</table>
+				{#if table.other?.length}
+					<table><caption>Buyback &amp; jasa lainnya</caption>
+						<thead><tr><th scope="col">Nama</th><th scope="col">Harga</th></tr></thead>
+						<tbody>{#each table.other as row (row.id)}<tr><th scope="row">{row.label}</th><td>{formatAmount(row.amount)} / {row.unit}</td></tr>{/each}</tbody>
+					</table>
+				{/if}
 			{/if}
 		</details>
 	{/if}

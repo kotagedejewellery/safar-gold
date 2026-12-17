@@ -1,17 +1,17 @@
 # Graph Report - safar-gold  (2026-12-17)
 
 ## Corpus Check
-- 409 files · ~531,531 words
+- 410 files · ~536,807 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 13 file(s) not represented in the graph (top: (none) 6, .css 3, .woff2 2)
 
 ## Summary
-- 2402 nodes · 5013 edges · 184 communities (140 shown, 44 thin omitted)
-- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 163 edges (avg confidence: 0.86)
+- 2458 nodes · 5114 edges · 181 communities (138 shown, 43 thin omitted)
+- Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 164 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `adf7fc48`
+- Built from commit: `87f7bb0a`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -54,7 +54,7 @@
 - inspection_consent_publications
 - supabase-migration.sql
 - reference_price_publications
-- test-desk-tablet-ui.mjs
+- waitForLoginHydration
 - Q: Scraping tool apa untuk fallback XAU XAG dan XPD?
 - Spec: Dashboard Performa CS
 - Migrasi v17 — Proteksi Data Operasional dan Pelanggan
@@ -62,7 +62,7 @@
 - Q: Task todo.md mana yang penting dikerjakan lebih dahulu tanpa overengineering?
 - Stock Correction
 - test-full-journey-ui.mjs
-- #lib/admin-workspace.css
+- meja/+page.svelte
 - Q: Dashboard statistik stock dan sumber pelanggan sebaiknya ditempatkan di mana dan berisi apa
 - customer-profile.ts
 - test-camera-pilot-ui.mjs
@@ -76,7 +76,7 @@
 - Kebijakan data pelanggan (CRM)
 - graphql
 - brief-analisis-proyek.md
-- camera-pilot.ts
+- harga/+page.svelte
 - graphql.ts
 - argvinput
 - deploy-production.sh
@@ -114,7 +114,7 @@
 - ref_node_crypto
 - test-session-transfer-ui.mjs
 - inspection-devices.test.ts
-- price-stamp.ts
+- reference-prices.ts
 - authPool
 - ref_node_fs
 - test-queue-recall-ui.mjs
@@ -131,14 +131,14 @@
 - test-stock-ui.mjs
 - test-customer-tablet-layout-ui.mjs
 - market_price_snapshots
-- waitForLoginHydration
-- test-cs-cancel-ui.mjs
+- test-customer-confirmation-ui.mjs
+- ui-login-hydration.mjs
 - customer-inspection.ts
 - customer-session-refresh.ts
 - Uji coba kamera alat uji
-- users.test.ts
+- price-format.ts
 - pembayaran/+page.svelte
-- sale-agreements.ts
+- test-cs-stage-ui.mjs
 - SessionTransfer.svelte
 - daily-summary.test.ts
 - Backup dan pemulihan PostgreSQL Safar Gold
@@ -146,41 +146,37 @@
 - Daftar periksa grand opening Safar Gold
 - portrait-video.test.ts
 - test-market-prices-ui.mjs
-- confirmation/+server.ts
+- customer-confirmations.ts
 - payment-gp.ts
 - customer-pairing.ts
 - ServiceStage.svelte
 - test-consent-texts-ui.mjs
 - daily-summary.ts
-- devDependencies
+- test-kiosk-ticket-guidance.mjs
 - DeskAssignment.svelte
-- ref_node_child_process
+- test-kiosk-password-visibility.mjs
 - price-pages.ts
 - test-desks-page-ui.mjs
-- DeviceStatus.svelte
-- auth.test.ts
+- AdminActiveServices.svelte
+- auth
 - at
 - test-kiosk-idle-return.mjs
-- basisOf
-- item-photos/+server.ts
+- +layout.server.ts
+- users.test.ts
 - better-auth
 - tv-links.ts
-- manual-stock.test.ts
+- waitingBarWidth.ts
 - health.test.ts
-- scripts
-- CustomerPayout.svelte
-- portrait-video/[id]/+server.ts
-- dependencies
+- mediaPath
 - test-kiosk-logout.mjs
-- queue-call.ts
 - portrait_videos
 - seed-local-test-accounts.mjs
-- test-tv-video-ui.mjs
+- ref_node_child_process
 - whatsapp_consent_events
 - reference_price_formulas
 - portrait-video.ts
 - price_display_settings
-- index
+- admin/pelanggan/+page.svelte
 
 ## God Nodes (most connected - your core abstractions)
 1. `yoga` - 116 edges
@@ -195,22 +191,22 @@
 10. `service_sessions` - 20 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Safar Gold — sistem baru` --references--> `upgradeParameters()`  [INFERRED]
-  SAFAR-STATUS.md → src/lib/reference-price-formula.ts
+- `Safar Gold — sistem baru` --references--> `publicMarketPrices()`  [INFERRED]
+  SAFAR-STATUS.md → src/lib/server/market-prices.ts
 - `Safar Gold — sistem baru` --references--> `myQueueDesk()`  [INFERRED]
   SAFAR-STATUS.md → src/lib/server/queue.ts
-- `Safar Gold — sistem baru` --references--> `publishReferencePrices()`  [INFERRED]
+- `Safar Gold — sistem baru` --references--> `publicReferencePrices()`  [INFERRED]
   SAFAR-STATUS.md → src/lib/server/reference-prices.ts
 - `Safar Gold — akses yang tersedia saat ini` --references--> `saleStockItems()`  [INFERRED]
   docs/access-matrix.md → src/lib/server/service-items.ts
-- `Safar Gold — sistem baru` --references--> `openServiceSession()`  [INFERRED]
-  SAFAR-STATUS.md → src/lib/server/service-session.ts
+- `Dampak yang harus ditangani` --references--> `openServiceSession()`  [INFERRED]
+  specs/session-transfer.md → src/lib/server/service-session.ts
 
 ## Import Cycles
 - 3-file cycle: `src/lib/server/customer-confirmations.ts -> src/lib/server/service-stage.ts -> src/lib/server/sale-agreements.ts -> src/lib/server/customer-confirmations.ts`
 - 3-file cycle: `src/lib/server/sale-agreements.ts -> src/lib/server/transaction-versions.ts -> src/lib/server/service-stage.ts -> src/lib/server/sale-agreements.ts`
 
-## Communities (184 total, 44 thin omitted)
+## Communities (181 total, 43 thin omitted)
 
 ### Community 0 - "Pekerjaan Selesai"
 Cohesion: 0.06
@@ -237,8 +233,8 @@ Cohesion: 0.33
 Nodes (5): Adding features, Building, Creating a project, Developing, sv
 
 ### Community 15 - "CustomerIdentity.svelte"
-Cohesion: 0.08
-Nodes (28): intentLabels, ticketNumber(), nikProblem(), whatsappConsentWording, attempted, busy, changed(), confirmationText() (+20 more)
+Cohesion: 0.07
+Nodes (33): banks, joinBank(), otherBank, splitBank(), intentLabels, ticketNumber(), nikProblem(), attempted (+25 more)
 
 ### Community 16 - "usulan-ikon-kios-tv.md"
 Cohesion: 0.50
@@ -253,16 +249,16 @@ Cohesion: 0.40
 Nodes (4): Data and operations, Decisions before committing, Recommendation, Safar Gold: stack research
 
 ### Community 22 - "market-prices.ts"
-Cohesion: 0.09
-Nodes (42): init(), antamChange(), AntamData, antamView(), Env, ErrorType, Fetch, fetchAntam() (+34 more)
+Cohesion: 0.08
+Nodes (43): init(), antamChange(), AntamData, antamView(), Env, ErrorType, Fetch, fetchAntam() (+35 more)
 
 ### Community 23 - "test-cs-customer-ui.mjs"
 Cohesion: 0.36
 Nodes (7): browser(), graphql(), newSession(), openSession(), origin, run(), value()
 
 ### Community 26 - "svelte"
-Cohesion: 0.14
-Nodes (5): completedKey, key, provideSessionCompleted(), provideSessionReadonly(), waitingBarWidth()
+Cohesion: 0.13
+Nodes (7): svelte, completedKey, key, provideSessionCompleted(), provideSessionReadonly(), day(), ./$types
 
 ### Community 27 - "test-sale-agreement-ui.mjs"
 Cohesion: 0.15
@@ -270,7 +266,7 @@ Nodes (21): accounts, admin, as(), browser(), confirmIdentity(), cs, csAgreement
 
 ### Community 30 - "lib/price-display.ts"
 Cohesion: 0.16
-Nodes (24): Safar Gold — sistem baru, Channel, ChannelDisplay, displayFromFormula(), displayProblem(), MarketChoice, marketItems, MarketPrice (+16 more)
+Nodes (17): Channel, ChannelDisplay, defaultTiming, MarketChoice, marketItems, MarketPrice, marketRows(), priceSecondsRange (+9 more)
 
 ### Community 32 - "Stock Modal Design"
 Cohesion: 0.29
@@ -305,8 +301,8 @@ Cohesion: 0.18
 Nodes (10): service_desk_active_label, service_desk_active_ticket, service_desk_assignments, customer_pairings, inspection_consent_requests, inspection_consent_requests_session, inspection_consent_decisions, customer_confirmation_answers (+2 more)
 
 ### Community 42 - "package.json"
-Cohesion: 0.12
-Nodes (16): imports, #lib, name, private, type, version, dataloader, graphql (+8 more)
+Cohesion: 0.04
+Nodes (44): dependencies, better-auth, dataloader, graphql, graphql-yoga, pdf-lib, pg, devDependencies (+36 more)
 
 ### Community 43 - "inspection_consent_publications"
 Cohesion: 0.29
@@ -316,9 +312,9 @@ Nodes (7): inspection_consent_drafts, inspection_consent_drafts_recent, inspecti
 Cohesion: 0.13
 Nodes (25): idx_price_date, idx_price_type_date, idx_stock_brand, idx_stock_movements_brand, idx_stock_movements_correction_of, idx_stock_movements_created_by, public.adjust_stock_atomic(), public.app_settings (+17 more)
 
-### Community 46 - "test-desk-tablet-ui.mjs"
-Cohesion: 0.19
-Nodes (13): browser(), graphql(), login(), origin, parse(), ref(), runAdmin, runCs (+5 more)
+### Community 46 - "waitForLoginHydration"
+Cohesion: 0.18
+Nodes (14): browser(), graphql(), login(), origin, parse(), ref(), runAdmin, runCs (+6 more)
 
 ### Community 47 - "Q: Scraping tool apa untuk fallback XAU XAG dan XPD?"
 Cohesion: 0.40
@@ -353,8 +349,8 @@ Cohesion: 0.40
 Nodes (4): Answer, Outcome, Q: Dashboard statistik stock dan sumber pelanggan sebaiknya ditempatkan di mana dan berisi apa, Source Nodes
 
 ### Community 58 - "customer-profile.ts"
-Cohesion: 0.14
-Nodes (27): Customer, customerDetail(), CustomerSearch, eraseCustomerIdentity(), groupVisits(), listCustomers(), maskAccount(), phoneKey() (+19 more)
+Cohesion: 0.16
+Nodes (25): Customer, customerDetail(), CustomerSearch, eraseCustomerIdentity(), groupVisits(), listCustomers(), maskAccount(), phoneKey() (+17 more)
 
 ### Community 59 - "test-camera-pilot-ui.mjs"
 Cohesion: 0.12
@@ -362,15 +358,15 @@ Nodes (14): accounts, as(), browser(), cs, finance, login(), origin, read() (+6 
 
 ### Community 60 - "documents.ts"
 Cohesion: 0.08
-Nodes (36): paymentMethodText(), digest(), Kind, names, openSharedDocument(), pdf, shareLinkHours, wib() (+28 more)
+Nodes (38): paymentMethodText(), createDocumentLink(), digest(), Kind, names, openSharedDocument(), pdf, shareLinkHours (+30 more)
 
 ### Community 61 - "temporary-signed-notes/+server.ts"
 Cohesion: 0.32
 Nodes (10): getNote(), listNotes(), noteLimit, resolveNote(), saveNote(), local, actor(), GET() (+2 more)
 
 ### Community 62 - "tv/video/+page.svelte"
-Cohesion: 0.07
-Nodes (11): src_lib_video_tokens, active, ./$types, adminArea, message, showDashboard, staffArea, staffPrefixes (+3 more)
+Cohesion: 0.11
+Nodes (6): active, empty, failed, next(), play(), show()
 
 ### Community 63 - "Gold Type Modal Design"
 Cohesion: 0.40
@@ -381,12 +377,12 @@ Cohesion: 0.05
 Nodes (23): ref_devalue, base, body, check(), has(), read(), run(), summary (+15 more)
 
 ### Community 65 - "service-reviews.test.ts"
-Cohesion: 0.25
-Nodes (9): digest(), reviewMinutes, serviceReviewPrompt(), serviceReviewRecap(), submitServiceReview(), local, thanksMinutes, actions (+1 more)
+Cohesion: 0.21
+Nodes (11): tabletState(), digest(), reviewMinutes, serviceReviewPrompt(), serviceReviewRecap(), submitServiceReview(), local, thanksMinutes (+3 more)
 
 ### Community 66 - "reference-price-formula.ts"
 Cohesion: 0.12
-Nodes (36): allKeys(), buybackKey(), BuybackPrice, BuybackRow, chosenEntries(), computePriceTable(), defaultTv(), FormulaInputs (+28 more)
+Nodes (32): allKeys(), buybackKey(), BuybackPrice, BuybackRow, chosenEntries(), computePriceTable(), defaultOtherRows, defaultTv() (+24 more)
 
 ### Community 67 - "Kebijakan data pelanggan (CRM)"
 Cohesion: 0.33
@@ -400,13 +396,13 @@ Nodes (11): release(), withoutCamera(), graphql(), completeService(), completing
 Cohesion: 0.13
 Nodes (13): Alur yang dituju, Cakupan analisis, Keputusan yang diperlukan, Kondisi berdasarkan dokumentasi, Prioritas yang diusulkan, Teknologi dan batasan, Tujuan dan pengguna, Alur layanan yang perlu dibangun (+5 more)
 
-### Community 70 - "camera-pilot.ts"
-Cohesion: 0.30
-Nodes (9): cameraAddress, frameUrl(), gathered(), localHosts, openStream(), query(), stallWatch(), takeFrame() (+1 more)
+### Community 70 - "harga/+page.svelte"
+Cohesion: 0.09
+Nodes (15): applyShift(), fillBuyback(), followShift(), graphql(), loadCurrent(), loadDisplay(), loadFormula(), loadHistory() (+7 more)
 
 ### Community 71 - "graphql.ts"
-Cohesion: 0.08
-Nodes (47): createDocumentLink(), documentSharing(), whatsappTarget(), adminAccess(), buyingCodes, financeAccess(), kioskAccess(), paidError() (+39 more)
+Cohesion: 0.10
+Nodes (38): adminAccess(), buyingCodes, financeAccess(), kioskAccess(), paidError(), queueAccess(), sessionError(), yoga (+30 more)
 
 ### Community 73 - "deploy-production.sh"
 Cohesion: 0.60
@@ -457,16 +453,16 @@ Cohesion: 0.40
 Nodes (4): Batas implementasi, Hasil pengujian lokal, Kriteria pengujian, Pengalihan sesi pelayanan
 
 ### Community 87 - "auth.ts"
-Cohesion: 0.16
-Nodes (12): requireAdmin(), event, getSession, load(), load(), load(), load(), load() (+4 more)
+Cohesion: 0.17
+Nodes (13): requireAdmin(), load(), load(), load(), load(), actions, load(), actions (+5 more)
 
 ### Community 88 - "test-landing-ui.mjs"
 Cohesion: 0.22
 Nodes (8): goldYesterdayId, marketIds, open(), origin, pool, publicationId, run(), value()
 
 ### Community 89 - "key"
-Cohesion: 0.21
-Nodes (9): erased(), key(), load(), reset(), submit(), toggleNik(), checkSession(), finish() (+1 more)
+Cohesion: 0.36
+Nodes (4): key(), checkSession(), finish(), issue()
 
 ### Community 90 - "usulan-tiga-referensi-antrean.md"
 Cohesion: 0.33
@@ -490,43 +486,43 @@ Nodes (5): origin, run(), state(), submit(), value()
 
 ### Community 97 - "[]"
 Cohesion: 0.10
-Nodes (18): [], byCs, counts, csFilter, csNames, now, ratingNames, shown (+10 more)
+Nodes (10): [], byCs, counts, csFilter, csNames, now, ratingNames, summary (+2 more)
 
 ### Community 98 - "CSDesk.svelte"
 Cohesion: 0.12
 Nodes (21): customerNow, NowContext, stageLines, PaymentMethod, paymentMethodForCustomer(), paymentMethods, displayStage, displayStages (+13 more)
 
 ### Community 99 - "InspectionNotes.svelte"
-Cohesion: 0.16
-Nodes (15): svelte, InspectionNote, latestInspectionNotes(), photoLimit, PreparedPhoto, preparePhoto(), signatureMatches(), steps (+7 more)
+Cohesion: 0.08
+Nodes (31): cameraAddress, frameUrl(), gathered(), localHosts, openStream(), query(), stallWatch(), takeFrame() (+23 more)
 
 ### Community 100 - "test-admin-running-ui.mjs"
 Cohesion: 0.29
 Nodes (9): browser(), graphql(), newService(), origin, ref(), run(), sessions, signIn() (+1 more)
 
 ### Community 101 - "payments.test.ts"
-Cohesion: 0.14
-Nodes (22): addEvent(), cancelPaymentConfirmation(), cashDay(), clean(), closeCashDay(), confirmPayment(), dayClosed(), financeDashboard() (+14 more)
+Cohesion: 0.10
+Nodes (32): documentSharing(), ConsentKind, consentKinds, currentInspectionConsentPublication(), kindOf(), listInspectionConsentDrafts(), lockPublications(), publicationLock() (+24 more)
 
 ### Community 102 - "test-tv-ui.mjs"
-Cohesion: 0.43
-Nodes (6): base, checkAudioLayout(), evaluate(), prices, run(), tickets
+Cohesion: 0.31
+Nodes (9): base, checkAudioLayout(), evaluate(), prices, run(), sleep(), tickets, timing (+1 more)
 
 ### Community 103 - "Deployment Safar Gold"
 Cohesion: 0.29
 Nodes (7): Deployment Safar Gold, GitHub, Kebutuhan VPS, Membuat admin pertama, Migrasi dan deploy, Rollback, Setelah deploy pertama
 
 ### Community 104 - "antrean/+page.svelte"
-Cohesion: 0.13
-Nodes (24): ref_app, discoverySources, goldOwnerships, joinChoice(), maxDetailLength, other, splitChoice(), validChoice() (+16 more)
+Cohesion: 0.10
+Nodes (28): ref_app, discoverySources, goldOwnerships, joinChoice(), maxDetailLength, other, splitChoice(), validChoice() (+20 more)
 
 ### Community 105 - "test-users-ui.mjs"
 Cohesion: 0.36
 Nodes (7): click(), clickText(), errorsIn(), origin, run(), unsaved(), value()
 
 ### Community 107 - "ref_node_crypto"
-Cohesion: 0.10
-Nodes (30): ref_node_crypto, pg, vitest, issuedTickets, issueTicket(), local, testDesks, session() (+22 more)
+Cohesion: 0.12
+Nodes (25): ref_node_crypto, pg, vitest, issuedTickets, issueTicket(), local, testDesks, session() (+17 more)
 
 ### Community 108 - "test-session-transfer-ui.mjs"
 Cohesion: 0.18
@@ -534,27 +530,27 @@ Nodes (14): answer(), base, check(), data, dayLabel, found, press(), read() (+6 
 
 ### Community 109 - "inspection-devices.test.ts"
 Cohesion: 0.13
-Nodes (28): adminReleaseInspectionDevice(), cameraAllowed(), cameraToken(), closeLapsed(), Device, deviceKinds, inForceSql(), listInspectionDevices() (+20 more)
+Nodes (27): adminReleaseInspectionDevice(), cameraAllowed(), cameraToken(), closeLapsed(), Device, deviceKinds, inForceSql(), listInspectionDevices() (+19 more)
 
-### Community 111 - "price-stamp.ts"
-Cohesion: 0.27
-Nodes (7): typescript, nextPriceIndex(), day, long, priceStamp(), weekday, wibDay()
+### Community 111 - "reference-prices.ts"
+Cohesion: 0.13
+Nodes (25): Safar Gold — sistem baru, displayFromFormula(), displayProblem(), inRange(), PriceDisplay, readDisplay(), market, off (+17 more)
 
 ### Community 113 - "authPool"
-Cohesion: 0.07
-Nodes (14): @sveltejs/kit, ref_types, auth, authPool, local, issuedTickets, issueTicket(), local (+6 more)
+Cohesion: 0.09
+Nodes (7): @sveltejs/kit, ref_types, authPool, actor(), GET(), headers, GET()
 
 ### Community 114 - "ref_node_fs"
-Cohesion: 0.09
-Nodes (16): ref_node_fs, ref_node_os, ref_node_path, ref_node_timers, docker(), videoMatches(), files, pool (+8 more)
+Cohesion: 0.08
+Nodes (19): ref_node_fs, ref_node_os, ref_node_path, ref_node_timers, docker(), videoMatches(), files, pool (+11 more)
 
 ### Community 115 - "test-queue-recall-ui.mjs"
 Cohesion: 0.23
 Nodes (11): absentTicket, base, check(), confirm(), countMutations(), desk(), read(), ref() (+3 more)
 
 ### Community 116 - "stok/+page.svelte"
-Cohesion: 0.20
-Nodes (5): item(), day(), next(), play(), show()
+Cohesion: 0.33
+Nodes (3): item(), #each(), statusOf()
 
 ### Community 117 - "test-service-review-ui.mjs"
 Cohesion: 0.13
@@ -562,7 +558,7 @@ Nodes (13): accounts, admin, as(), assignmentId, browser(), login(), origin, poo
 
 ### Community 118 - "routes/pelanggan/+page.svelte"
 Cohesion: 0.03
-Nodes (48): agreedDeal, agreementFor, allChecks, answeredConfirmation, buying, centered, choiceFor, clockTime (+40 more)
+Nodes (50): agreedDeal, agreementFor, allChecks, answeredConfirmation, basisOf(), Boolean(), buying, centered (+42 more)
 
 ### Community 119 - "session-cancellation.test.ts"
 Cohesion: 0.10
@@ -573,16 +569,16 @@ Cohesion: 0.17
 Nodes (7): Belum ditetapkan atau belum diimplementasikan, Safar Gold — akses yang tersedia saat ini, Batas analisis, Mekanisme dan akses saat ini, Usulan tahap berikutnya, Uji perangkat toko Safar Gold, Safar Gold
 
 ### Community 121 - "tampilan-harga/+page.svelte"
-Cohesion: 0.13
-Nodes (17): cleanDisplay(), allOn(), channel(), chosenCount(), #each(), graphql(), load(), marketCount() (+9 more)
+Cohesion: 0.11
+Nodes (19): draft(), cleanDisplay(), src_lib_video_tokens, allOn(), channel(), chosenCount(), cycleSeconds, dirty (+11 more)
 
 ### Community 122 - "payment_requests"
 Cohesion: 0.20
 Nodes (10): order_drafts, transaction_version_items, transaction_versions, invoice_counters, payment_events, payment_events_created_idx, payment_requests, payment_requests_submitted_idx (+2 more)
 
 ### Community 123 - "tv/+page.svelte"
-Cohesion: 0.29
-Nodes (8): CalledByLane, detectNewCalls(), SeenCalls, serviceDay(), markNewCalls(), refresh(), refreshPrices(), restartRotation()
+Cohesion: 0.15
+Nodes (21): CalledByLane, detectNewCalls(), SeenCalls, serviceDay(), markNewCalls(), refresh(), refreshPrices(), restartRotation() (+13 more)
 
 ### Community 124 - "test-video-page-ui.mjs"
 Cohesion: 0.06
@@ -600,13 +596,13 @@ Nodes (8): click(), fill(), items, mock, movements, origin, run(), value()
 Cohesion: 0.22
 Nodes (10): agreement, akad, base, check(), items, read(), run(), service (+2 more)
 
-### Community 129 - "waitForLoginHydration"
-Cohesion: 0.08
-Nodes (19): base, browser(), run(), base, browser(), run(), gql(), login() (+11 more)
+### Community 129 - "test-customer-confirmation-ui.mjs"
+Cohesion: 0.27
+Nodes (7): gql(), login(), origin, parse(), ref(), runCs, runTb
 
-### Community 131 - "test-cs-cancel-ui.mjs"
-Cohesion: 0.43
-Nodes (5): browser(), graphql(), origin, run(), value()
+### Community 131 - "ui-login-hydration.mjs"
+Cohesion: 0.16
+Nodes (9): browser(), graphql(), origin, run(), value(), base, base, check() (+1 more)
 
 ### Community 132 - "customer-inspection.ts"
 Cohesion: 0.27
@@ -620,20 +616,20 @@ Nodes (6): CustomerSessionState, reconnectGrace, refreshInterval, watchCustomerS
 Cohesion: 0.20
 Nodes (9): Jaringan, Kriteria lulus, Langkah uji, Latar belakang, Memakai kamera saat pelayanan, Penempatan kamera, Perangkat untuk uji coba, Uji coba kamera alat uji (+1 more)
 
-### Community 136 - "users.test.ts"
-Cohesion: 0.16
-Nodes (14): local, actions, actions, adminAuth(), load(), roles, deskEvent(), event() (+6 more)
+### Community 136 - "price-format.ts"
+Cohesion: 0.25
+Nodes (6): baseReadback(), gapReadback(), movementText(), shown, rupiah(), formatAmount()
 
 ### Community 137 - "pembayaran/+page.svelte"
 Cohesion: 0.05
 Nodes (45): act(), cancelConfirmation(), confirm(), date, detailError, detailLoading, filter(), finance (+37 more)
 
-### Community 138 - "sale-agreements.ts"
-Cohesion: 0.17
-Nodes (21): identityConfirmedSql(), ConsentKind, consentKinds, currentInspectionConsentPublication(), kindOf(), listInspectionConsentDrafts(), lockPublications(), publicationLock() (+13 more)
+### Community 138 - "test-cs-stage-ui.mjs"
+Cohesion: 0.50
+Nodes (3): base, browser(), run()
 
 ### Community 139 - "SessionTransfer.svelte"
-Cohesion: 0.09
+Cohesion: 0.10
 Nodes (23): serviceDate(), label(), busy, choices, clearResult(), date, error, loadRecipients() (+15 more)
 
 ### Community 140 - "daily-summary.test.ts"
@@ -653,60 +649,64 @@ Cohesion: 0.40
 Nodes (5): Akun dan layanan, Bahan resmi dan aturan, Daftar periksa grand opening Safar Gold, Keputusan pemilik sistem, Perangkat toko
 
 ### Community 144 - "portrait-video.test.ts"
-Cohesion: 0.17
-Nodes (11): imageLimit, legacyVideo(), publicPlaylist(), jpeg, local, mp4, png, webp (+3 more)
+Cohesion: 0.16
+Nodes (13): ref_node_stream, isOnAir(), legacyVideo(), MediaKind, publicPlaylist(), jpeg, local, mp4 (+5 more)
 
 ### Community 145 - "test-market-prices-ui.mjs"
-Cohesion: 0.16
-Nodes (8): ids, origin, pool, run(), value(), defaultInputs, defaultParameters, local
+Cohesion: 0.17
+Nodes (7): ids, origin, pool, run(), value(), defaultInputs, local
 
-### Community 147 - "confirmation/+server.ts"
-Cohesion: 0.43
-Nodes (7): customerConfirmationStatus(), requestCustomerConfirmation(), actor(), GET(), headers, POST(), reasons
+### Community 147 - "customer-confirmations.ts"
+Cohesion: 0.12
+Nodes (23): maskNik(), answerCustomerConfirmation(), ConfirmationState, ConfirmationStatus, customerConfirmationStatus(), digest(), fixFields, RawConfirmation (+15 more)
 
 ### Community 148 - "payment-gp.ts"
 Cohesion: 0.38
 Nodes (5): gpRupiah(), parseGp(), saveGp(), requestSql, checkBeforeSave()
 
 ### Community 149 - "customer-pairing.ts"
-Cohesion: 0.13
-Nodes (32): maskNik(), answerCustomerConfirmation(), ConfirmationState, ConfirmationStatus, confirmationViewSql(), digest(), fixFields, RawConfirmation (+24 more)
+Cohesion: 0.11
+Nodes (41): confirmationViewSql(), identityConfirmedSql(), connectDeskTablet(), connectTablet(), customerView(), decideInspectionConsent(), digest(), disconnectTablet() (+33 more)
 
 ### Community 150 - "ServiceStage.svelte"
 Cohesion: 0.50
 Nodes (3): choice(), refresh(), save()
 
 ### Community 151 - "test-consent-texts-ui.mjs"
-Cohesion: 0.25
-Nodes (6): draft(), long, mock, origin, run(), value()
+Cohesion: 0.29
+Nodes (5): long, mock, origin, run(), value()
 
 ### Community 152 - "daily-summary.ts"
 Cohesion: 0.43
 Nodes (6): dailySummary(), gpTotals(), itemGramsSql(), paidOnSql(), Side, Transaction
 
-### Community 153 - "devDependencies"
-Cohesion: 0.18
-Nodes (11): devDependencies, svelte, svelte-check, @sveltejs/adapter-auto, @sveltejs/adapter-node, @sveltejs/kit, @sveltejs/vite-plugin-svelte, @types/pg (+3 more)
+### Community 153 - "test-kiosk-ticket-guidance.mjs"
+Cohesion: 0.50
+Nodes (3): base, check(), run()
 
 ### Community 154 - "DeskAssignment.svelte"
 Cohesion: 0.67
 Nodes (5): place(), refresh(), release(), request(), warn
 
-### Community 155 - "ref_node_child_process"
-Cohesion: 0.13
-Nodes (12): ref_node_child_process, docker(), run(), started, result, script, base, check() (+4 more)
+### Community 155 - "test-kiosk-password-visibility.mjs"
+Cohesion: 0.50
+Nodes (3): base, check(), run()
 
 ### Community 156 - "price-pages.ts"
-Cohesion: 0.22
-Nodes (7): PublicRow, chunk(), GroupKey, groupPages(), priceGroups, PricePage, TvGroups
+Cohesion: 0.18
+Nodes (10): PublicRow, cardsPerSlide, chunk(), GroupKey, priceGroups, PriceSlide, priceSlides(), slideColumns() (+2 more)
 
 ### Community 157 - "test-desks-page-ui.mjs"
 Cohesion: 0.43
 Nodes (5): errorsIn(), origin, run(), unsaved(), value()
 
-### Community 158 - "DeviceStatus.svelte"
-Cohesion: 0.70
-Nodes (3): graphql(), load(), release()
+### Community 158 - "AdminActiveServices.svelte"
+Cohesion: 0.14
+Nodes (8): graphql(), load(), release(), adminArea, message, showDashboard, staffArea, staffPrefixes
+
+### Community 159 - "auth"
+Cohesion: 0.11
+Nodes (10): auth, cookie(), isLocal, local, issuedTickets, issueTicket(), local, local (+2 more)
 
 ### Community 160 - "at"
 Cohesion: 0.50
@@ -716,9 +716,13 @@ Nodes (4): at(), fullShortDate(), longDate(), shortDate()
 Cohesion: 0.47
 Nodes (4): advance(), base, check(), run()
 
-### Community 163 - "item-photos/+server.ts"
-Cohesion: 0.38
-Nodes (9): getItemPhoto(), listItemPhotos(), photoLimit, resolvePhotoRequest(), saveItemPhoto(), actor(), GET(), headers (+1 more)
+### Community 162 - "+layout.server.ts"
+Cohesion: 0.50
+Nodes (3): event, getSession, load()
+
+### Community 163 - "users.test.ts"
+Cohesion: 0.20
+Nodes (14): getItemPhoto(), listItemPhotos(), photoLimit, resolvePhotoRequest(), saveItemPhoto(), actions, deskEvent(), event() (+6 more)
 
 ### Community 164 - "better-auth"
 Cohesion: 0.20
@@ -728,29 +732,13 @@ Nodes (7): better-auth, ref_node_process, [name, email], pool, target, url, pool
 Cohesion: 0.31
 Nodes (8): addLink(), LinkKind, linkLabels, linkSource(), linkThumbnail(), ParsedLink, parseLink(), youtubeHosts
 
-### Community 170 - "scripts"
-Cohesion: 0.22
-Nodes (9): scripts, build, check, check:watch, dev, prepare, preview, seed:local-accounts (+1 more)
-
-### Community 171 - "CustomerPayout.svelte"
-Cohesion: 0.36
-Nodes (6): banks, joinBank(), otherBank, splitBank(), load(), showBank()
-
-### Community 172 - "portrait-video/[id]/+server.ts"
-Cohesion: 0.32
-Nodes (7): ref_node_stream, filesPresent(), isOnAir(), MediaKind, mediaPath(), videoPath(), GET()
-
-### Community 173 - "dependencies"
-Cohesion: 0.29
-Nodes (7): dependencies, better-auth, dataloader, graphql, graphql-yoga, pdf-lib, pg
+### Community 172 - "mediaPath"
+Cohesion: 0.40
+Nodes (6): directory(), filesPresent(), matches(), mediaPath(), uploadVideo(), videoPath()
 
 ### Community 174 - "test-kiosk-logout.mjs"
 Cohesion: 0.33
 Nodes (4): base, cookie, headers, newCookie
-
-### Community 175 - "queue-call.ts"
-Cohesion: 0.47
-Nodes (4): ABSENT_AFTER_RECALLS, callSummary(), REMIND_SECONDS, waitedSeconds()
 
 ### Community 176 - "portrait_videos"
 Cohesion: 0.18
@@ -760,22 +748,22 @@ Nodes (11): portrait_video_publication, portrait_videos, tv_playlist_items, tv_p
 Cohesion: 0.50
 Nodes (4): accounts, file, password(), pool
 
-### Community 178 - "test-tv-video-ui.mjs"
-Cohesion: 0.60
-Nodes (4): base, evaluate(), run(), unroute()
+### Community 178 - "ref_node_child_process"
+Cohesion: 0.13
+Nodes (11): ref_node_child_process, base, browser(), run(), origin, result, script, base (+3 more)
 
 ### Community 181 - "portrait-video.ts"
 Cohesion: 0.12
-Nodes (22): directory(), Invalid, Item, ItemInput, LayoutInput, matches(), mediaTypes, problem() (+14 more)
+Nodes (21): imageLimit, Invalid, Item, ItemInput, LayoutInput, mediaTypes, problem(), Queryable (+13 more)
 
-### Community 183 - "index"
-Cohesion: 0.67
-Nodes (3): index(), #each(), statusOf()
+### Community 183 - "admin/pelanggan/+page.svelte"
+Cohesion: 0.39
+Nodes (6): erased(), load(), reset(), submit(), toggleNik(), index()
 
 ## Knowledge Gaps
-- **732 isolated node(s):** `public.app_settings`, `public.customers`, `public.eod_reports`, `public.user_profiles`, `queue_counters` (+727 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1037 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **44 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **746 isolated node(s):** `public.app_settings`, `public.customers`, `public.eod_reports`, `public.user_profiles`, `queue_counters` (+741 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1066 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **43 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Work-memory lessons
 
@@ -785,14 +773,14 @@ Nodes (3): index(), #each(), statusOf()
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `pg` connect `ref_node_crypto` to `test-inspection-devices-ui.mjs`, `sale-agreements.ts`, `test-market-prices-ui.mjs`, `payment-gp.ts`, `customer-pairing.ts`, `market-prices.ts`, `daily-summary.ts`, `test-sale-agreement-ui.mjs`, `lib/price-display.ts`, `item-photos/+server.ts`, `better-auth`, `package.json`, `seed-local-test-accounts.mjs`, `test-full-journey-ui.mjs`, `portrait-video.ts`, `customer-profile.ts`, `documents.ts`, `temporary-signed-notes/+server.ts`, `service-reviews.test.ts`, `reference-price-formula.ts`, `graphql.ts`, `test-inspection-transparency-ui.mjs`, `auth.ts`, `test-landing-ui.mjs`, `test-finance-payment-ui.mjs`, `payments.test.ts`, `inspection-devices.test.ts`, `ref_node_fs`, `test-service-review-ui.mjs`, `session-cancellation.test.ts`?**
-  _High betweenness centrality (0.075) - this node is a cross-community bridge._
-- **Why does `vitest` connect `ref_node_crypto` to `customer-inspection.ts`, `customer-session-refresh.ts`, `users.test.ts`, `daily-summary.test.ts`, `CustomerIdentity.svelte`, `portrait-video.test.ts`, `test-market-prices-ui.mjs`, `customer-pairing.ts`, `market-prices.ts`, `svelte`, `price-pages.ts`, `lib/price-display.ts`, `auth.test.ts`, `tv-links.ts`, `manual-stock.test.ts`, `health.test.ts`, `package.json`, `CustomerPayout.svelte`, `queue-call.ts`, `customer-profile.ts`, `documents.ts`, `temporary-signed-notes/+server.ts`, `service-reviews.test.ts`, `reference-price-formula.ts`, `camera-pilot.ts`, `graphql.ts`, `auth.ts`, `[]`, `CSDesk.svelte`, `InspectionNotes.svelte`, `payments.test.ts`, `antrean/+page.svelte`, `inspection-devices.test.ts`, `price-stamp.ts`, `authPool`, `session-cancellation.test.ts`, `tampilan-harga/+page.svelte`, `tv/+page.svelte`?**
-  _High betweenness centrality (0.052) - this node is a cross-community bridge._
-- **Why does `Safar Gold — sistem baru` connect `lib/price-display.ts` to `reference-price-formula.ts`, `CSDesk.svelte`, `graphql.ts`, `ref_node_crypto`, `session-cancellation.test.ts`, `deployment.md`, `documents.ts`?**
-  _High betweenness centrality (0.043) - this node is a cross-community bridge._
+- **Why does `pg` connect `ref_node_crypto` to `test-inspection-devices-ui.mjs`, `test-market-prices-ui.mjs`, `customer-confirmations.ts`, `payment-gp.ts`, `customer-pairing.ts`, `market-prices.ts`, `daily-summary.ts`, `test-sale-agreement-ui.mjs`, `users.test.ts`, `better-auth`, `package.json`, `seed-local-test-accounts.mjs`, `test-full-journey-ui.mjs`, `portrait-video.ts`, `customer-profile.ts`, `documents.ts`, `temporary-signed-notes/+server.ts`, `service-reviews.test.ts`, `graphql.ts`, `test-inspection-transparency-ui.mjs`, `auth.ts`, `test-landing-ui.mjs`, `test-finance-payment-ui.mjs`, `payments.test.ts`, `inspection-devices.test.ts`, `reference-prices.ts`, `ref_node_fs`, `test-service-review-ui.mjs`, `session-cancellation.test.ts`?**
+  _High betweenness centrality (0.065) - this node is a cross-community bridge._
+- **Why does `vitest` connect `ref_node_crypto` to `customer-inspection.ts`, `customer-session-refresh.ts`, `price-format.ts`, `daily-summary.test.ts`, `CustomerIdentity.svelte`, `portrait-video.test.ts`, `test-market-prices-ui.mjs`, `customer-confirmations.ts`, `customer-pairing.ts`, `market-prices.ts`, `price-pages.ts`, `auth`, `+layout.server.ts`, `users.test.ts`, `tv-links.ts`, `waitingBarWidth.ts`, `health.test.ts`, `package.json`, `customer-profile.ts`, `documents.ts`, `temporary-signed-notes/+server.ts`, `service-reviews.test.ts`, `graphql.ts`, `CSDesk.svelte`, `InspectionNotes.svelte`, `payments.test.ts`, `antrean/+page.svelte`, `inspection-devices.test.ts`, `reference-prices.ts`, `session-cancellation.test.ts`, `tv/+page.svelte`?**
+  _High betweenness centrality (0.064) - this node is a cross-community bridge._
+- **Why does `Safar Gold — sistem baru` connect `reference-prices.ts` to `CSDesk.svelte`, `ref_node_crypto`, `deployment.md`, `documents.ts`, `lib/price-display.ts`?**
+  _High betweenness centrality (0.061) - this node is a cross-community bridge._
 - **What connects `public.app_settings`, `public.customers`, `public.eod_reports` to the rest of the system?**
-  _732 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _746 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Pekerjaan Selesai` be split into smaller, more focused modules?**
   _Cohesion score 0.0625 - nodes in this community are weakly interconnected._
 - **Should `test-inspection-devices-ui.mjs` be split into smaller, more focused modules?**

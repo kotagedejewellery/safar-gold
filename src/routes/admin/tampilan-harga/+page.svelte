@@ -2,12 +2,12 @@
 	import '#lib/admin-workspace.css';
 	import { onMount } from 'svelte';
 	import { formatAmount } from '../../tv/price-format';
-	import { groupPages } from '../../tv/price-pages';
-	import { cleanDisplay, displayProblem, marketItems, type Channel, type MarketChoice, type PriceDisplay } from '../../../lib/price-display';
-	import { allKeys, buybackKey, karatKey, karats, maxPublic, pureKey, sellKey, tableAmount, weightLabel, type FormulaParameters, type PriceTable } from '../../../lib/reference-price-formula';
+	import { priceSlides } from '../../tv/price-pages';
+	import { cleanDisplay, displayProblem, marketItems, priceSecondsRange, queueSecondsRange, type Channel, type MarketChoice, type PriceDisplay } from '../../../lib/price-display';
+	import { allKeys, buybackKey, karatKey, karats, otherKey, pureKey, sellKey, tableAmount, weightLabel, type FormulaParameters, type PriceTable } from '../../../lib/reference-price-formula';
 	type Saved = { id: string | null; saved_at: string | null; saved_by_name: string | null; settings: PriceDisplay };
 	type Row = { key: string; label: string };
-	type Group = { id: 'sell' | 'buyback' | 'jewelry'; title: string; unit: string; rows: Row[] };
+	type Group = { id: 'sell' | 'buyback' | 'jewelry' | 'other'; title: string; unit: string; rows: Row[] };
 	type Market = { gold: { idr_per_gram: string } | null; antam: { idr_per_gram: string; buyback_idr_per_gram: string | null } | null };
 
 	// Which prices the website and the queue TV show. The numbers stay those published in Harga acuan; a saved choice is
@@ -22,8 +22,9 @@
 	const groups = $derived<Group[]>(formula ? [
 		{ id: 'sell', title: 'Jual logam mulia', unit: 'per keping', rows: formula.weights.map((weight) => ({ key: sellKey(weight), label: weightLabel(weight) })) },
 		{ id: 'buyback', title: 'Buyback logam mulia', unit: 'per gram', rows: formula.buybackRows.map((row) => ({ key: buybackKey(row.id), label: row.label })) },
-		{ id: 'jewelry', title: 'Buyback perhiasan', unit: 'per gram', rows: [{ key: pureKey, label: formula.pureLabel }, ...karats.map((k) => ({ key: karatKey(k.karat), label: `K${k.karat}` }))] }
-	] : []);
+		{ id: 'jewelry', title: 'Buyback perhiasan', unit: 'per gram', rows: [{ key: pureKey, label: formula.pureLabel }, ...karats.map((k) => ({ key: karatKey(k.karat), label: `K${k.karat}` }))] },
+		{ id: 'other', title: 'Buyback & jasa lainnya', unit: '', rows: formula.otherRows.map((row) => ({ key: otherKey(row.id), label: `${row.label} (per ${row.unit})` })) }
+	].filter((group) => group.rows.length) as Group[] : []);
 	const known = $derived(new Set(formula ? allKeys(formula) : []));
 	const dirty = $derived(!!draft && !!saved && !!formula && JSON.stringify(cleanDisplay(draft, formula)) !== JSON.stringify(cleanDisplay(saved.settings, formula)));
 	const problem = $derived(draft && formula ? displayProblem(draft, formula) : null);
@@ -31,13 +32,14 @@
 	const wib = (value: string) => `${new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })} WIB`;
 	const marketAmount = (key: keyof MarketChoice) => (key === 'gold' ? market?.gold?.idr_per_gram : key === 'antamBuy' ? market?.antam?.idr_per_gram : market?.antam?.buyback_idr_per_gram) ?? null;
 	const marketCount = (channel: Channel) => (draft ? marketItems.filter((item) => draft![channel].market[item.key]).length : 0);
-	// The TV's pages on a Full HD screen, from the chosen rows (and the market list when any of it is on).
-	const tvPages = $derived.by(() => {
+	// The TV's price slides from the chosen rows (and the market list when any of it is on), and one full turn.
+	const tvSlides = $derived.by(() => {
 		if (!draft) return 0;
-		const chosen = new Set(draft.tv.prices), pick = (group: Group) => group.rows.filter((row) => chosen.has(row.key)).map((row) => ({ label: row.label, amount: '0' }));
-		const [sell, buyback, jewelry] = groups.map(pick);
-		return groupPages({ sell: sell ?? [], buyback: buyback ?? [], jewelry: jewelry ?? [], market: Array.from({ length: marketCount('tv') }, () => ({ label: '', amount: '0' })) }, false).length;
+		const chosen = new Set(draft.tv.prices), pick = (id: Group['id']) => groups.find((group) => group.id === id)?.rows.filter((row) => chosen.has(row.key)).map((row) => ({ label: row.label, amount: '0' })) ?? [];
+		return priceSlides({ sell: pick('sell'), buyback: pick('buyback'), jewelry: pick('jewelry'), other: pick('other') }, [], Array.from({ length: marketCount('tv') }, () => ({ label: '', amount: '0' }))).length;
 	});
+	const cycleSeconds = $derived(draft ? tvSlides * (draft.tv.queueSeconds + draft.tv.priceSeconds) : 0);
+	const duration = (seconds: number) => (seconds >= 60 ? `${Math.floor(seconds / 60)} menit${seconds % 60 ? ` ${seconds % 60} detik` : ''}` : `${seconds} detik`);
 
 	function setRow(channel: Channel, key: string, on: boolean) {
 		if (!draft) return;
@@ -45,18 +47,13 @@
 		draft[channel].prices = on ? [...list, key] : list;
 	}
 	const allOn = (channel: Channel, group: Group) => !!draft && group.rows.every((row) => draft![channel].prices.includes(row.key));
-	const roomLeft = (channel: Channel) => (channel === 'website' && draft ? maxPublic - draft.website.prices.length : Infinity);
-	// "Pilih semua" stops at the website's limit of 20, in the sheet's order.
 	function toggleGroup(channel: Channel, group: Group) {
 		if (!draft) return;
-		if (allOn(channel, group)) { draft[channel].prices = draft[channel].prices.filter((key) => !group.rows.some((row) => row.key === key)); return; }
-		let room = roomLeft(channel);
-		for (const row of group.rows) {
-			if (draft[channel].prices.includes(row.key)) continue;
-			if (room <= 0) break;
-			draft[channel].prices = [...draft[channel].prices, row.key]; room--;
-		}
+		const others = draft[channel].prices.filter((key) => !group.rows.some((row) => row.key === key));
+		draft[channel].prices = allOn(channel, group) ? others : [...others, ...group.rows.map((row) => row.key)];
 	}
+	// Seconds typed in a field; anything else keeps the field as it is until it reads as a number.
+	function setSeconds(field: 'queueSeconds' | 'priceSeconds', value: string) { if (draft && /^\d{1,3}$/.test(value.trim())) draft.tv[field] = Number(value.trim()); }
 	const chosenCount = (channel: Channel) => (draft ? draft[channel].prices.filter((key) => known.has(key)).length : 0);
 	function reset() { if (saved && formula) draft = cleanDisplay(saved.settings, formula); message = ''; error = ''; attempt = null; }
 
@@ -66,7 +63,7 @@
 		if (!response.ok || body.errors) throw new Error(body.errors?.[0]?.message ?? 'Unavailable');
 		return body.data;
 	}
-	const displayFields = 'id saved_at saved_by_name settings { website { prices market { gold antamBuy antamBuyback } } tv { prices market { gold antamBuy antamBuyback } } }';
+	const displayFields = 'id saved_at saved_by_name settings { website { prices market { gold antamBuy antamBuyback } } tv { prices market { gold antamBuy antamBuyback } queueSeconds priceSeconds } }';
 	function useSaved(next: Saved) {
 		saved = next;
 		// Keys of rows no longer in the table (a weight removed or changed in Ubah susunan) are left out of the draft.
@@ -75,7 +72,7 @@
 	async function load() {
 		loading = true; loadError = '';
 		try {
-			const data = await graphql(`query { adminReferenceFormula { parameters { jewelryPercent jewelryRoundTo pureLabel weights buybackRows { id label } public tv } } adminPriceDisplay { ${displayFields} } adminReferencePrices { price_table { jewelry { key label purity percent amount } sell { weight perGram amount } buyback { id label perGram } } } }`);
+			const data = await graphql(`query { adminReferenceFormula { parameters { jewelryPercent jewelryRoundTo pureLabel weights buybackRows { id label } otherRows { id label unit } public tv } } adminPriceDisplay { ${displayFields} } adminReferencePrices { price_table { jewelry { key label purity percent amount } sell { weight perGram amount } buyback { id label perGram } other { id label unit amount } } } }`);
 			formula = { version: 3, ...data.adminReferenceFormula.parameters };
 			useSaved(data.adminPriceDisplay);
 			table = data.adminReferencePrices?.price_table?.sell ? data.adminReferencePrices.price_table : null;
@@ -109,7 +106,7 @@
 <main data-unsaved={dirty}>
 	<section class="admin-workspace">
 		<h1>Tampilan harga</h1>
-		<p>Pilih harga yang tampil di website dan di TV antrean. Angkanya tetap dari <a href="/admin/harga">Harga acuan</a> dan data pasar terakhir; pilihan berlaku setelah disimpan, tanpa menerbitkan ulang.</p>
+		<p>Pilih harga yang tampil di website dan di TV antrean, dan berapa lama TV menampilkan setiap slide. Angkanya tetap dari <a href="/admin/harga">Harga acuan</a> dan data pasar terakhir; pilihan berlaku setelah disimpan, tanpa menerbitkan ulang.</p>
 
 		{#if loadError}<p class="error" role="alert">{loadError} <button class="secondary inline" onclick={load}>Muat ulang</button></p>
 		{:else if loading || !draft || !formula}<p aria-busy="true">Memuat pengaturan tampilan…</p>
@@ -122,8 +119,8 @@
 					{@const count = chosenCount(channel.id)}
 					<article class="summary-card">
 						<h2>{channel.title}</h2>
-						<p class="summary-count"><strong class:over={channel.id === 'website' && count > maxPublic}>{count}</strong> harga acuan{#if channel.id === 'website'}{' '}<span class="limit">dari paling banyak {maxPublic}</span>{/if} · <strong>{marketCount(channel.id)}</strong> data pasar</p>
-						<p class="summary-sub">{channel.id === 'website' ? 'Beranda, bagian harga. Panel CS memakai daftar yang sama.' : `${tvPages} halaman di layar Full HD, berganti tiap 10 detik.`}</p>
+						<p class="summary-count"><strong>{count}</strong> harga acuan · <strong>{marketCount(channel.id)}</strong> data pasar</p>
+						<p class="summary-sub">{channel.id === 'website' ? 'Beranda, bagian harga. Panel CS memakai daftar yang sama. Kalkulator di beranda selalu memakai semua harga.' : `${tvSlides} slide harga, masing-masing diselingi slide antrean; satu putaran ${duration(cycleSeconds)}.`}</p>
 						<a class="open-link" href={channel.id === 'website' ? '/' : '/tv'} target="_blank" rel="noopener">Buka {channel.id === 'website' ? 'website' : 'TV'}<span class="sr-only"> di tab baru</span> <span aria-hidden="true">↗</span></a>
 					</article>
 				{/each}
@@ -141,7 +138,7 @@
 									<th scope="colgroup">{group.title} <span>{group.unit}</span></th><td class="num"></td>
 									{#each channels as channel (channel.id)}
 										{@const on = allOn(channel.id, group)}
-										<td class="check-col"><button type="button" class="secondary small" disabled={!on && roomLeft(channel.id) <= 0} aria-label={`${on ? 'Kosongkan' : 'Pilih semua'} ${group.title} untuk ${channel.short}`} onclick={() => toggleGroup(channel.id, group)}>{on ? 'Kosongkan' : 'Pilih semua'}</button></td>
+										<td class="check-col"><button type="button" class="secondary small" aria-label={`${on ? 'Kosongkan' : 'Pilih semua'} ${group.title} untuk ${channel.short}`} onclick={() => toggleGroup(channel.id, group)}>{on ? 'Kosongkan' : 'Pilih semua'}</button></td>
 									{/each}
 								</tr>
 								{#each group.rows as row (row.key)}
@@ -151,7 +148,7 @@
 										<td class="num amount">{amount ? rupiah(amount) : '—'}</td>
 										{#each channels as channel (channel.id)}
 											{@const on = draft[channel.id].prices.includes(row.key)}
-											<td class="check-col"><label class="check"><input type="checkbox" checked={on} disabled={!on && roomLeft(channel.id) <= 0} onchange={(e) => setRow(channel.id, row.key, e.currentTarget.checked)} /><span class="sr-only">Tampil di {channel.short}: {group.title} {row.label}</span></label></td>
+											<td class="check-col"><label class="check"><input type="checkbox" checked={on} onchange={(e) => setRow(channel.id, row.key, e.currentTarget.checked)} /><span class="sr-only">Tampil di {channel.short}: {group.title} {row.label}</span></label></td>
 										{/each}
 									</tr>
 								{/each}
@@ -159,7 +156,7 @@
 						{/each}
 					</table>
 				</div>
-				{#if roomLeft('website') <= 0}<p class="hint">Website sudah memuat {maxPublic} harga acuan. Hapus centang salah satu untuk memilih yang lain.</p>{/if}
+				<p class="hint">Buyback &amp; jasa lainnya hanya tampil pada hari harganya diisi di Harga acuan.</p>
 			</div>
 
 			<div class="page-panel">
@@ -181,6 +178,15 @@
 							{/each}
 						</tbody>
 					</table>
+				</div>
+			</div>
+
+			<div class="page-panel">
+				<div class="panel-heading"><div><h2>Putaran TV antrean</h2>
+				<p>TV bergantian menampilkan slide antrean dan satu slide harga. Saat ada panggilan, slide antrean tampil dan bertahan sampai CS membuka sesi (paling lama 2 menit), lalu putaran berlanjut.</p></div></div>
+				<div class="timing">
+					<label class="seconds">Lama slide antrean<span class="suffix"><input inputmode="numeric" maxlength="3" value={draft.tv.queueSeconds} aria-invalid={draft.tv.queueSeconds < queueSecondsRange[0] || draft.tv.queueSeconds > queueSecondsRange[1]} oninput={(e) => setSeconds('queueSeconds', e.currentTarget.value)} /><span aria-hidden="true">detik</span></span><small>{queueSecondsRange[0]}–{queueSecondsRange[1]} detik</small></label>
+					<label class="seconds">Lama setiap slide harga<span class="suffix"><input inputmode="numeric" maxlength="3" value={draft.tv.priceSeconds} aria-invalid={draft.tv.priceSeconds < priceSecondsRange[0] || draft.tv.priceSeconds > priceSecondsRange[1]} oninput={(e) => setSeconds('priceSeconds', e.currentTarget.value)} /><span aria-hidden="true">detik</span></span><small>{priceSecondsRange[0]}–{priceSecondsRange[1]} detik</small></label>
 				</div>
 			</div>
 
@@ -227,8 +233,6 @@
 	.summary-card { display: grid; gap: 4px; align-content: start; padding: 18px 20px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; }
 	.summary-count { margin: 6px 0 0; color: #202b3a; font-size: 1.05rem; font-variant-numeric: tabular-nums; }
 	.summary-count strong { color: #182332; font-size: 1.35rem; }
-	.summary-count strong.over { color: #b42318; }
-	.limit { color: #526070; font-size: .875rem; }
 	.summary-sub { margin: 0; font-size: .875rem; }
 	.open-link { justify-self: start; display: inline-flex; align-items: center; gap: 4px; min-height: 44px; }
 	.page-panel + .page-panel { margin-top: 24px; }
@@ -250,6 +254,12 @@
 	.check input:disabled { cursor: not-allowed; }
 	.check input:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.hint { margin: 12px 0 0; font-size: .875rem; }
+	.timing { display: flex; flex-wrap: wrap; gap: 16px 32px; }
+	.seconds { display: grid; gap: 6px; width: 15rem; color: #202b3a; font-weight: 600; }
+	.seconds small { color: #526070; font-weight: 500; }
+	.suffix { position: relative; display: block; }
+	.suffix input { width: 100%; min-height: 48px; padding: 10px 64px 10px 12px; border-radius: 8px; font: inherit; font-variant-numeric: tabular-nums; }
+	.suffix > span { position: absolute; top: 50%; right: 12px; color: #526070; transform: translateY(-50%); pointer-events: none; }
 	.saved-line { margin: 16px 0 0; font-size: .875rem; }
 
 	.save-bar { position: sticky; bottom: 12px; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-top: 20px; padding: 14px 18px; border: 1px solid #c89116; border-radius: 12px; background: #182332; box-shadow: 0 8px 24px rgba(24, 35, 50, .18); }

@@ -227,8 +227,8 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		const display = await publicQueueDisplay(authPool);
 		// Which call is latest depends on tests running in parallel; queue-display.test.ts checks that in isolation.
 		expect(display.some((row) => row.lane === 'lm' && row.status === 'called')).toBe(true);
-		// A called row may add its desk and its recall count; nothing else is public.
-		for (const row of display) expect(Object.keys(row).sort()).toEqual([...(row.status === 'called' && 'desk' in row ? ['desk'] : []), 'lane', 'number', ...(row.status === 'called' && 'recalls' in row ? ['recalls'] : []), 'status']);
+		// A called row may add its desk, its recall count and whether its session has started; nothing else is public.
+		for (const row of display) expect(Object.keys(row).sort()).toEqual([...(row.status === 'called' && 'desk' in row ? ['desk'] : []), ...(row.status === 'called' && 'in_service' in row ? ['in_service'] : []), 'lane', 'number', ...(row.status === 'called' && 'recalls' in row ? ['recalls'] : []), 'status']);
 		for (const lane of ['lm', 'perhiasan']) {
 			expect(display.filter((row) => row.lane === lane && row.status === 'called').length).toBeLessThanOrEqual(1);
 			expect(display.filter((row) => row.lane === lane && row.status === 'waiting').length).toBeLessThanOrEqual(5);

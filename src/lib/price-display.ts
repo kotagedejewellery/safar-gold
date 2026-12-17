@@ -1,11 +1,16 @@
 // Which prices the website and the queue TV show (admin "Tampilan harga"), kept apart from the formula: the reference
-// prices chosen per channel by key, and the market data (world gold, Antam's price and Antam's buyback) on or off.
+// prices chosen per channel by key, the market data (world gold, Antam's price and Antam's buyback) on or off, and how
+// long the TV shows its queue slide and each price slide.
 // Shared by the admin page and the server, which checks a choice again before storing it.
-import { allKeys, maxPublic, type FormulaParameters, type PublicRow } from './reference-price-formula';
+import { allKeys, type FormulaParameters, type PublicRow } from './reference-price-formula';
 
 export type MarketChoice = { gold: boolean; antamBuy: boolean; antamBuyback: boolean };
 export type ChannelDisplay = { prices: string[]; market: MarketChoice };
-export type PriceDisplay = { website: ChannelDisplay; tv: ChannelDisplay };
+export type TvDisplay = ChannelDisplay & { queueSeconds: number; priceSeconds: number };
+export type PriceDisplay = { website: ChannelDisplay; tv: TvDisplay };
+export const queueSecondsRange = [5, 120] as const, priceSecondsRange = [5, 60] as const;
+export const defaultTiming = { queueSeconds: 15, priceSeconds: 10 };
+const inRange = (value: unknown, [low, high]: readonly [number, number]) => Number.isInteger(value) && (value as number) >= low && (value as number) <= high;
 export type Channel = keyof PriceDisplay;
 
 export const marketItems: { key: keyof MarketChoice; label: string; hint: string }[] = [
@@ -18,11 +23,11 @@ export const marketItems: { key: keyof MarketChoice; label: string; hint: string
 export function displayFromFormula(p: FormulaParameters): PriceDisplay {
 	return {
 		website: { prices: [...p.public], market: { gold: true, antamBuy: true, antamBuyback: true } },
-		tv: { prices: [...p.tv], market: { gold: false, antamBuy: false, antamBuyback: false } }
+		tv: { prices: [...p.tv], market: { gold: false, antamBuy: false, antamBuyback: false }, ...defaultTiming }
 	};
 }
 
-/** Why a choice cannot be stored with this formula, or null. The website takes 1 to 20 prices, the TV 1 or more. */
+/** Why a choice cannot be stored with this formula, or null. Each channel takes at least 1 price. */
 export function displayProblem(d: PriceDisplay, p: FormulaParameters): string | null {
 	const known = new Set(allKeys(p));
 	for (const [channel, place] of [['website', 'website'], ['tv', 'TV']] as const) {
@@ -31,8 +36,10 @@ export function displayProblem(d: PriceDisplay, p: FormulaParameters): string | 
 		if (!part.market || !marketItems.every((item) => typeof part.market[item.key] === 'boolean')) return `Pilihan data pasar di ${place} tidak terbaca.`;
 		if (new Set(part.prices).size !== part.prices.length || !part.prices.every((key) => known.has(key))) return `Pilihan tampil di ${place} memuat harga yang sudah tidak ada. Muat ulang halaman.`;
 	}
-	if (d.website.prices.length < 1 || d.website.prices.length > maxPublic) return `Pilih 1 sampai ${maxPublic} harga acuan untuk website.`;
+	if (d.website.prices.length < 1) return 'Pilih paling sedikit 1 harga acuan untuk website.';
 	if (d.tv.prices.length < 1) return 'Pilih paling sedikit 1 harga acuan untuk TV.';
+	if (!inRange(d.tv.queueSeconds, queueSecondsRange)) return `Lama slide antrean harus ${queueSecondsRange[0]}–${queueSecondsRange[1]} detik.`;
+	if (!inRange(d.tv.priceSeconds, priceSecondsRange)) return `Lama setiap slide harga harus ${priceSecondsRange[0]}–${priceSecondsRange[1]} detik.`;
 	return null;
 }
 
@@ -43,7 +50,7 @@ export function cleanDisplay(d: PriceDisplay, p: FormulaParameters): PriceDispla
 		prices: order.filter((key) => c.prices.includes(key)),
 		market: { gold: c.market.gold, antamBuy: c.market.antamBuy, antamBuyback: c.market.antamBuyback }
 	});
-	return { website: part(d.website), tv: part(d.tv) };
+	return { website: part(d.website), tv: { ...part(d.tv), queueSeconds: d.tv.queueSeconds, priceSeconds: d.tv.priceSeconds } };
 }
 
 /** A stored choice as read back; anything unreadable in it falls back to the formula's choice for that part. */
@@ -54,7 +61,15 @@ export function readDisplay(stored: unknown, p: FormulaParameters): PriceDisplay
 		prices: Array.isArray(value?.prices) && value.prices.every((key) => typeof key === 'string') ? [...value.prices] : base.prices,
 		market: value?.market && marketItems.every((item) => typeof value.market?.[item.key] === 'boolean') ? { ...value.market } : base.market
 	});
-	return { website: part(s?.website, fallback.website), tv: part(s?.tv, fallback.tv) };
+	const tv = s?.tv as Partial<TvDisplay> | undefined;
+	return {
+		website: part(s?.website, fallback.website),
+		tv: {
+			...part(tv, fallback.tv),
+			queueSeconds: inRange(tv?.queueSeconds, queueSecondsRange) ? tv!.queueSeconds! : defaultTiming.queueSeconds,
+			priceSeconds: inRange(tv?.priceSeconds, priceSecondsRange) ? tv!.priceSeconds! : defaultTiming.priceSeconds
+		}
+	};
 }
 
 type MarketPrice = { idr_per_gram: string; buyback_idr_per_gram?: string | null } | null;

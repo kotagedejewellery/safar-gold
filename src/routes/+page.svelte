@@ -59,30 +59,77 @@
 	});
 	let priceTitle = $derived(prices && wibDay(prices.published_at) === wibDay(new Date()) ? 'Harga acuan hari ini' : 'Harga acuan terbaru');
 	let entries = $derived(prices?.entries ?? []);
-	// A list published from the formula shows as the daily sheet's three lists: logam mulia sell per piece by weight,
-	// logam mulia buyback per gram, jewelry buyback per gram; one at a time in the hero card behind tabs and side by side
-	// in "Semua harga acuan". A list typed by hand keeps the plain list.
+	// A list published from the formula shows as the daily sheet's lists: logam mulia sell per piece by weight, logam
+	// mulia buyback per gram, jewelry buyback per gram and the other prices (palladium, perak, XRF) each in its own unit;
+	// one at a time behind tabs in the hero card and on the pricelist board of "Harga hari ini". A list typed by hand
+	// keeps the plain list.
 	const groupInfo = [
-		{ id: 'sell', tab: 'Jual LM', title: 'Jual logam mulia', head: 'Berat', column: 'Harga', caption: 'Rupiah per keping' },
-		{ id: 'buyback', tab: 'Buyback LM', title: 'Buyback logam mulia', head: 'Jenis', column: 'Buyback', caption: 'Rupiah per gram' },
-		{ id: 'jewelry', tab: 'Perhiasan', title: 'Buyback perhiasan', head: 'Kadar', column: 'Buyback', caption: 'Rupiah per gram' }
+		{ id: 'sell', tab: 'Jual LM', board: 'Jual LM', title: 'Jual logam mulia', head: 'Berat', column: 'Harga', caption: 'Rupiah per keping', unit: 'keping' },
+		{ id: 'buyback', tab: 'Buyback LM', board: 'Buyback LM', title: 'Buyback logam mulia', head: 'Jenis', column: 'Buyback', caption: 'Rupiah per gram', unit: 'gram' },
+		{ id: 'jewelry', tab: 'Perhiasan', board: 'Buyback perhiasan', title: 'Buyback perhiasan', head: 'Kadar', column: 'Buyback', caption: 'Rupiah per gram', unit: 'gram' },
+		{ id: 'other', tab: 'Lainnya', board: 'Lainnya', title: 'Buyback & jasa lainnya', head: 'Nama', column: 'Harga', caption: 'Rupiah, per satuan tiap baris', unit: 'gram' }
 	] as const;
 	type GroupId = (typeof groupInfo)[number]['id'];
-	let groups = $derived<PublicGroups | null>(prices?.groups && (prices.groups.sell?.length || prices.groups.buyback?.length || prices.groups.jewelry?.length) ? prices.groups : null);
-	let shownGroups = $derived(groups ? groupInfo.filter((group) => groups![group.id].length) : []);
+	const rowsOf = (list: PublicGroups, id: GroupId) => list[id] ?? [];
+	let groups = $derived<PublicGroups | null>(prices?.groups && groupInfo.some((group) => rowsOf(prices!.groups!, group.id).length) ? prices.groups : null);
+	let shownGroups = $derived(groups ? groupInfo.filter((group) => rowsOf(groups!, group.id).length) : []);
 	let tabbed = $derived(shownGroups.length > 1);
 	let chosenTab = $state<GroupId>('sell');
 	let priceTab = $derived(shownGroups.some((group) => group.id === chosenTab) ? chosenTab : (shownGroups[0]?.id ?? 'sell'));
-	let showBoard = $derived(Boolean(groups) || entries.length > CARD_LIMIT);
-	// Arrow keys, Home and End move between the tabs, as in any tab list.
-	function tabKey(event: KeyboardEvent) {
-		const ids = shownGroups.map((group) => group.id), at = ids.indexOf(priceTab);
+	let chosenBoard = $state<GroupId>('sell');
+	let boardTab = $derived(shownGroups.some((group) => group.id === chosenBoard) ? chosenBoard : (shownGroups[0]?.id ?? 'sell'));
+	let table = $derived(prices?.table ?? null);
+	let showBoard = $derived(Boolean(groups) || Boolean(table) || entries.length > CARD_LIMIT);
+	let boardTitle = $derived(prices && wibDay(prices.published_at) === wibDay(new Date()) ? 'Harga hari ini' : 'Harga terbaru');
+	// Arrow keys, Home and End move between the tabs, as in any tab list; the card and the board each have their own.
+	function tabKey(event: KeyboardEvent, place: 'harga' | 'papan') {
+		const ids = shownGroups.map((group) => group.id), at = ids.indexOf(place === 'harga' ? priceTab : boardTab);
 		const next = event.key === 'ArrowRight' ? ids[(at + 1) % ids.length] : event.key === 'ArrowLeft' ? ids[(at - 1 + ids.length) % ids.length] : event.key === 'Home' ? ids[0] : event.key === 'End' ? ids[ids.length - 1] : null;
 		if (!next) return;
 		event.preventDefault();
-		chosenTab = next;
-		document.getElementById(`harga-tab-${next}`)?.focus();
+		if (place === 'harga') chosenTab = next; else chosenBoard = next;
+		document.getElementById(`${place}-tab-${next}`)?.focus();
 	}
+	const dayLabel = (value: string) => new Date(value).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric' });
+
+	// The calculator works from every price of the publication (`table`), whatever the website lists: buying logam mulia
+	// by the piece, selling logam mulia or jewelry by the gram, and the other prices in their own unit. Amounts are
+	// counted in thousandths so a half-rupiah price and a weight such as 2,375 gram stay exact; the total is an estimate
+	// rounded to the rupiah.
+	type CalcMode = 'beli' | 'jual' | 'perhiasan' | 'lainnya';
+	type CalcOption = { key: string; label: string; amount: string; unit: string };
+	const calcInfo: { id: CalcMode; tab: string; pick: string; result: string }[] = [
+		{ id: 'beli', tab: 'Beli LM', pick: 'Berat logam mulia', result: 'Perkiraan yang Anda bayar' },
+		{ id: 'jual', tab: 'Jual LM', pick: 'Jenis logam mulia', result: 'Perkiraan yang Anda terima' },
+		{ id: 'perhiasan', tab: 'Jual perhiasan', pick: 'Kadar perhiasan', result: 'Perkiraan yang Anda terima' },
+		{ id: 'lainnya', tab: 'Lainnya', pick: 'Barang atau jasa', result: 'Perkiraan nilai' }
+	];
+	const weightName = (weight: string) => `${weight.replace('.', ',')} gr`;
+	let calcOptions = $derived<Record<CalcMode, CalcOption[]>>({
+		beli: (table?.sell ?? []).map((row) => ({ key: row.weight, label: `Logam mulia ${weightName(row.weight)}`, amount: row.amount, unit: 'keping' })),
+		jual: (table?.buyback ?? []).map((row) => ({ key: row.id, label: row.label, amount: row.perGram, unit: 'gram' })),
+		perhiasan: (table?.jewelry ?? []).map((row) => ({ key: row.key, label: row.label.includes(row.purity) ? row.label : `${row.label} (${row.purity})`, amount: row.amount, unit: 'gram' })),
+		lainnya: (table?.other ?? []).map((row) => ({ key: row.id, label: row.label, amount: row.amount, unit: row.unit }))
+	});
+	let calcModes = $derived(calcInfo.filter((mode) => calcOptions[mode.id].length));
+	let chosenMode = $state<CalcMode>('beli');
+	let calcMode = $derived(calcModes.some((mode) => mode.id === chosenMode) ? chosenMode : (calcModes[0]?.id ?? 'beli'));
+	let picked = $state<Record<CalcMode, string>>({ beli: '', jual: '', perhiasan: '', lainnya: '' });
+	let amounts = $state<Record<CalcMode, string>>({ beli: '1', jual: '', perhiasan: '', lainnya: '1' });
+	let calcOption = $derived(calcOptions[calcMode].find((option) => option.key === picked[calcMode]) ?? calcOptions[calcMode][0] ?? null);
+	// Pieces and tests are whole numbers; grams take up to three decimals, typed with a comma or a dot.
+	let wholeUnit = $derived(calcOption ? calcOption.unit !== 'gram' : false);
+	const thousandths = (value: string) => { const [whole, fraction = ''] = value.split('.'); return BigInt(whole) * 1000n + BigInt((fraction + '000').slice(0, 3)); };
+	let calcQuantity = $derived.by(() => {
+		const typed = amounts[calcMode].trim().replace(',', '.');
+		if (!typed) return { value: null, problem: '' };
+		if (!(wholeUnit ? /^\d{1,5}$/ : /^\d{1,5}(\.\d{1,3})?$/).test(typed) || thousandths(typed) === 0n) {
+			return { value: null, problem: wholeUnit ? `Isi jumlah ${calcOption?.unit ?? ''} dengan angka bulat, misalnya 2.` : 'Isi berat dalam gram, misalnya 2,5.' };
+		}
+		return { value: thousandths(typed), problem: '' };
+	});
+	let calcTotal = $derived(calcOption && calcQuantity.value !== null ? ((thousandths(calcOption.amount) * calcQuantity.value + 500_000n) / 1_000_000n).toString() : null);
+	const quantityText = (value: bigint) => { const whole = value / 1000n, fraction = (value % 1000n).toString().padStart(3, '0').replace(/0+$/, ''); return `${whole.toLocaleString('id-ID')}${fraction ? `,${fraction}` : ''}`; };
 	let market = $derived(data.market);
 	let hasMarket = $derived(Boolean(market.gold || market.antam));
 	// The oldest fetch among the market rows shown: the card's one update line is never newer than any of its prices,
@@ -232,7 +279,7 @@
 		<caption>{group.caption}</caption>
 		<thead><tr><th scope="col">{group.head}</th><th scope="col">{group.column}</th></tr></thead>
 		<tbody>
-			{#each rows as row, index (index)}<tr><th scope="row">{row.label}</th><td class="num">{digits(row.amount)}</td></tr>{/each}
+			{#each rows as row, index (index)}<tr><th scope="row">{row.label}{#if group.id === 'other' && row.unit}<span class="row-unit">per {row.unit}</span>{/if}</th><td class="num">{digits(row.amount)}</td></tr>{/each}
 		</tbody>
 	</table>
 {/snippet}
@@ -310,7 +357,7 @@
 					{#if tabbed}
 						<div class="price-tabs" role="tablist" aria-label="Kelompok harga">
 							{#each shownGroups as group (group.id)}
-								<button type="button" role="tab" id="harga-tab-{group.id}" aria-controls="harga-panel-{group.id}" aria-selected={priceTab === group.id} tabindex={priceTab === group.id ? 0 : -1} onclick={() => (chosenTab = group.id)} onkeydown={tabKey}>{group.tab}</button>
+								<button type="button" role="tab" id="harga-tab-{group.id}" aria-controls="harga-panel-{group.id}" aria-selected={priceTab === group.id} tabindex={priceTab === group.id ? 0 : -1} onclick={() => (chosenTab = group.id)} onkeydown={(event) => tabKey(event, 'harga')}>{group.tab}</button>
 							{/each}
 						</div>
 					{/if}
@@ -318,12 +365,12 @@
 						{#each shownGroups as group (group.id)}
 							<div class="price-panel" id="harga-panel-{group.id}" role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? `harga-tab-${group.id}` : undefined} aria-label={tabbed ? undefined : group.title} hidden={priceTab !== group.id}>
 								<h3 class="panel-title">{group.title}</h3>
-								{@render groupTable(group, groups[group.id])}
+								{@render groupTable(group, rowsOf(groups, group.id))}
 							</div>
 						{/each}
 					</div>
 					{#if prices}<p class="stamp">Diterbitkan {published(prices.published_at)}</p>{/if}
-					<a class="more" href="#daftar-harga">Lihat semua harga acuan</a>
+					<a class="more" href="#daftar-harga">Lihat papan harga dan kalkulator</a>
 				{:else if entries.length}
 					<ul class="price-list">
 						{#each entries.slice(0, CARD_LIMIT) as entry, index (index)}
@@ -359,21 +406,87 @@
 	</section>
 
 		{#if showBoard}
+			<!-- The daily pricelist as the store posts it: one list at a time on a dark board of gold cards, beside a calculator
+			     that works from every price of the publication. -->
 			<section id="daftar-harga" class="board" aria-labelledby="daftar-harga-title">
 				<div class="container reveal">
-					<div class="section-head"><h2 id="daftar-harga-title">Semua harga acuan</h2><span class="rule" aria-hidden="true"></span></div>
-					{#if groups}
-						<div class="board-groups">
-							{#each shownGroups as group (group.id)}<section class="board-group {group.id}" aria-labelledby="papan-{group.id}"><h3 id="papan-{group.id}">{group.title}</h3>{@render groupTable(group, groups[group.id])}</section>{/each}
-						</div>
-						{#if prices}<p class="stamp">Diterbitkan {published(prices.published_at)}</p>{/if}
-					{:else}
-					<ul class="board-list">
-						{#each entries as entry, index (index)}
-							<li><span class="price-name">{entry.name}</span><span class="price-value"><strong class="num">{rupiah(entry.amount)}</strong> per {entry.unit}</span></li>
-						{/each}
-					</ul>
-					{/if}
+					<div class="section-head">
+						<h2 id="daftar-harga-title">{boardTitle}</h2>
+						<span class="rule" aria-hidden="true"></span>
+						{#if prices}<p class="section-lead">Harga acuan Safar Gold, diterbitkan {published(prices.published_at)}.</p>{/if}
+					</div>
+					<div class="board-layout" class:with-calc={calcModes.length > 0}>
+						{#if groups}
+							<div class="pricelist">
+								{#if shownGroups.length > 1}
+									<div class="board-tabs" role="tablist" aria-label="Daftar harga">
+										{#each shownGroups as group (group.id)}
+											<button type="button" role="tab" id="papan-tab-{group.id}" aria-controls="papan-{group.id}" aria-selected={boardTab === group.id} tabindex={boardTab === group.id ? 0 : -1} onclick={() => (chosenBoard = group.id)} onkeydown={(event) => tabKey(event, 'papan')}>{group.board}</button>
+										{/each}
+									</div>
+								{/if}
+								{#each shownGroups as group (group.id)}
+									<div class="poster {group.id}" id="papan-{group.id}" role={shownGroups.length > 1 ? 'tabpanel' : undefined} aria-labelledby={shownGroups.length > 1 ? `papan-tab-${group.id}` : undefined} aria-label={shownGroups.length > 1 ? undefined : group.title} hidden={boardTab !== group.id}>
+										<div class="poster-head">
+											<span class="poster-brand"><img src={logo} alt="" width="28" height="30" />Safar Gold</span>
+											<h3>{group.title}</h3>
+											{#if prices}<p class="update"><span>Update</span><time datetime={prices.published_at}>{dayLabel(prices.published_at)}</time></p>{/if}
+										</div>
+										<ul class="gold-cards">
+											{#each rowsOf(groups, group.id) as row, index (index)}
+												<li class="gold-card"><span class="gold-tab">{row.label}</span><span class="gold-value"><strong class="num">{rupiah(row.amount)}</strong><span>per {row.unit ?? group.unit}</span></span></li>
+											{/each}
+										</ul>
+										<p class="poster-note">*Harga tidak mengikat (berubah sewaktu-waktu)</p>
+									</div>
+								{/each}
+							</div>
+						{:else}
+							<ul class="board-list">
+								{#each entries as entry, index (index)}
+									<li><span class="price-name">{entry.name}</span><span class="price-value"><strong class="num">{rupiah(entry.amount)}</strong> per {entry.unit}</span></li>
+								{/each}
+							</ul>
+						{/if}
+						{#if calcModes.length}
+							<aside class="calc" aria-labelledby="kalkulator-title">
+								<h3 id="kalkulator-title">Kalkulator perkiraan</h3>
+								<p class="calc-lead">Dihitung dari semua harga acuan terbitan ini.</p>
+								{#if calcModes.length > 1}
+									<fieldset class="calc-modes">
+										<legend class="visually-hidden">Jenis perhitungan</legend>
+										{#each calcModes as mode (mode.id)}
+											<label class:chosen={calcMode === mode.id}><input type="radio" name="calc-mode" value={mode.id} checked={calcMode === mode.id} onchange={() => (chosenMode = mode.id)} />{mode.tab}</label>
+										{/each}
+									</fieldset>
+								{/if}
+								{#if calcOption}
+									{@const info = calcInfo.find((mode) => mode.id === calcMode)!}
+									<div class="calc-fields">
+										<label class="calc-field">
+											<span>{info.pick}</span>
+											<select value={calcOption.key} onchange={(event) => (picked[calcMode] = event.currentTarget.value)}>
+												{#each calcOptions[calcMode] as option (option.key)}<option value={option.key}>{option.label}</option>{/each}
+											</select>
+										</label>
+										<label class="calc-field">
+											<span>{wholeUnit ? `Jumlah (${calcOption.unit})` : 'Berat (gram)'}</span>
+											<input inputmode={wholeUnit ? 'numeric' : 'decimal'} autocomplete="off" maxlength="9" placeholder={wholeUnit ? '1' : 'Contoh: 2,5'} value={amounts[calcMode]} aria-invalid={Boolean(calcQuantity.problem)} aria-describedby="kalkulator-hasil" oninput={(event) => (amounts[calcMode] = event.currentTarget.value)} />
+										</label>
+									</div>
+									<div class="calc-result" id="kalkulator-hasil" aria-live="polite">
+										{#if calcQuantity.problem}<p class="calc-problem">{calcQuantity.problem}</p>
+										{:else if calcTotal !== null && calcQuantity.value !== null}
+											<p class="calc-label">{info.result}</p>
+											<p class="calc-total num">{rupiah(calcTotal)}</p>
+											<p class="calc-basis num">{quantityText(calcQuantity.value)} {calcOption.unit} × {rupiah(calcOption.amount)}</p>
+										{:else}<p class="calc-label">{wholeUnit ? `Isi jumlah ${calcOption.unit}.` : 'Isi berat dalam gram.'}</p>{/if}
+									</div>
+								{/if}
+								<p class="calc-note">Hanya perkiraan. Nilai transaksi ditentukan di toko setelah barang diperiksa, mengikuti harga saat transaksi.</p>
+							</aside>
+						{/if}
+					</div>
 				</div>
 			</section>
 		{/if}
