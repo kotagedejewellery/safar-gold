@@ -58,15 +58,19 @@ describe.skipIf(!local)('reference prices', () => {
 		const actor = (await auth.api.getSession({ headers: new Headers({ cookie: admin }) }))!.user.id;
 		const anchor = 'ffffffff-ffff-4fff-bfff-ffffffffffff';
 		const ids = Array.from({ length: 21 }, () => randomUUID()).sort().reverse();
-		const query = 'query($after: ID) { adminReferencePriceHistory(after: $after) { publications { id published_at publisher_name entries { name unit amount } } nextCursor } }';
+		const query = 'query($after: ID) { adminReferencePriceHistory(after: $after) { publications { id published_at publisher_name entries { name unit amount } previous_entries { name unit amount } } nextCursor } }';
 		try {
 			for (const id of [anchor, ...ids]) await authPool.query('INSERT INTO reference_price_publications (id, published_by, published_at, entries) VALUES ($1, $2, $3, $4::jsonb)', [id, actor, '2000-01-01T00:00:00Z', JSON.stringify([{ name: 'Uji riwayat', unit: 'gram', amount: '123.450' }])]);
+			await authPool.query('UPDATE reference_price_publications SET entries = $2::jsonb WHERE id = $1', [ids[20], JSON.stringify([{ name: 'Uji riwayat', unit: 'gram', amount: '100' }])]);
 			for (const cookie of ['', cs, finance]) expect((await graphql(query, { after: anchor }, cookie)).errors).toBeDefined();
 			expect((await graphql(query, { after: 'invalid' }, admin)).errors).toBeDefined();
 			const first = (await graphql(query, { after: anchor }, admin)).data.adminReferencePriceHistory;
 			expect(first.publications.map((item: { id: string }) => item.id)).toEqual(ids.slice(0, 20));
 			expect(first.publications[0]).toMatchObject({ publisher_name: 'Reference Price Test', entries: [{ name: 'Uji riwayat', unit: 'gram', amount: '123.450' }] });
 			expect(first.nextCursor).toBe(ids[19]);
+			// Each publication carries the list before it, the last of the page too (from the row past the page).
+			expect(first.publications[0].previous_entries).toEqual([{ name: 'Uji riwayat', unit: 'gram', amount: '123.450' }]);
+			expect(first.publications[19].previous_entries).toEqual([{ name: 'Uji riwayat', unit: 'gram', amount: '100' }]);
 			const second = (await graphql(query, { after: first.nextCursor }, admin)).data.adminReferencePriceHistory;
 			expect(second.publications[0].id).toBe(ids[20]);
 		} finally {

@@ -335,3 +335,26 @@ Hasil pemeriksaan:
   - Layar awal kios di 1366x800 dapat digulir 6px; tinggi layar ini tidak berubah oleh perubahan ini.
 - Skrip uji UI kios (`scripts/test-kiosk-*.mjs`, `test-full-journey-ui.mjs`) disesuaikan dengan langkah nama dan nama layanan baru, tetapi belum dijalankan karena `agent-browser` tidak terpasang di mesin ini.
 - Papan ketik bawaan tablet kios belum diuji di perangkat; skenarionya ditambahkan di `docs/device-acceptance.md`.
+
+Harga acuan: Harga berlaku, Riwayat publikasi dan Tinjau harga (18 Desember 2026), atas usulan yang disetujui pemilik ("Pakai rekomendasi anda semua, kerjakan sekaligus"). Tidak ada perubahan aturan harga, hak akses atau migrasi.
+- "Harga yang dipublikasikan" menjadi panel "Harga berlaku" selebar halaman. Harganya dikelompokkan seperti lembar harian: Jual logam mulia, Buyback logam mulia, Buyback perhiasan dan Lainnya. Kelompok tampil berdampingan: empat kolom di layar lebar, dua kolom di layar sedang, dan tab kelompok di ponsel. Harga yang juga tampil di TV bertanda "TV". Kelompok dibaca dari nama harga, sehingga terbitan lama yang diisi manual ikut terkelompok; nama yang tidak cocok masuk Lainnya.
+- "Riwayat publikasi" menjadi tabel ringkas satu baris per terbitan, tetap 20 per halaman. Kolomnya: Waktu, Penerbit, Buyback perhiasan, 99,99%, Jual LM 1 gr, Buyback LM teratas, Perubahan dibanding terbitan sebelumnya ("11 naik · 7 turun · 1 baru"), tanda "Berlaku" dan tombol "Lihat". Di layar sempit tiap baris menjadi kartu. "Lihat" membuka panel samping (lembar bawah di ponsel) berisi harga terbitan itu dengan Sebelum/Sesudah/selisih, pilihan "Hanya yang berubah" / "Semua", dan harga yang tidak tampil lagi.
+- Untuk perbandingan itu, `adminReferencePriceHistory` kini juga mengirim `previous_entries`, yaitu daftar terbitan sebelumnya. Data ini diambil dari baris ke-21 yang memang sudah dibaca untuk halaman berikutnya, jadi tanpa kueri tambahan. Akses tetap hanya admin.
+- "Tinjau harga" menjadi dialog di atas lembar harga (layar penuh di ponsel). Isinya: ringkasan perubahan; isian harian dari terbitan terakhir ke yang baru; harga website berkelompok dengan Sebelum/Sesudah (default hanya yang berubah, dengan pilihan "Semua N harga"); harga yang tidak tampil lagi; serta tombol "Ubah isian harian" dan "Publikasikan harga" yang selalu terlihat.
+  - Esc, klik di luar dialog dan ✕ menutup dialog kembali ke lembar.
+  - Dialog tidak dapat ditutup saat menerbitkan atau saat hasil belum pasti; "Coba lagi" tetap tersedia.
+  - Setelah terbit, dialog tertutup dan Harga berlaku digulir ke layar dengan tanda "Baru dipublikasikan".
+- Ditemukan saat pemeriksaan dan diperbaiki: Chrome dapat menutup dialog modal pada Esc kedua tanpa aktivasi pengguna di antaranya, walaupun penutupan dicegah. Kini dialog Tinjau harga terbuka lagi bila tertutup saat hasil penerbitan belum pasti.
+- Keputusan 4 dari usulan (peringatan bila perubahan harga sangat besar) tidak dikerjakan, karena ambang batasnya belum ditentukan pemilik.
+
+Hasil pemeriksaan:
+- `npm run test:db`: 60 berkas / 213 tes lulus. Tes baru dan perubahan:
+  - `src/routes/admin/harga/price-groups.test.ts` (baru): pengelompokan menurut nama, urutan dan satuan kelompok, nama tak dikenal ke Lainnya, perbandingan naik/turun/tetap/baru yang tepat (termasuk desimal), ringkasan "naik · turun · baru · tidak tampil lagi".
+  - `reference-prices.test.ts`: `previous_entries` berisi terbitan sebelumnya, termasuk untuk baris terakhir halaman (dari baris ke-21).
+- `svelte-check`: 0 error, 0 peringatan. Build berhasil. Impeccable detect bersih.
+- Pemeriksaan Chrome DevTools sebagai admin di 1440, 1024 dan 390. Semua permintaan GraphQL dijawab data tiruan di browser, sehingga tidak ada yang tersimpan; penerbitan pertama sengaja dibuat gagal.
+  - Kolom kelompok: 4, 2 dan tab. Tanda TV benar.
+  - Tabel riwayat dan kartu tanpa luapan horizontal.
+  - Panel samping: fokus ke judul; filter; terbitan pertama; harga yang tidak tampil lagi; Esc dan klik latar menutup.
+  - Dialog Tinjau: isian harian, filter, Esc menutup, layar penuh di 390, footer selalu terlihat.
+  - Saat hasil belum pasti, Esc tidak menutup dan "Coba lagi" tampil. Penerbitan kedua berhasil, lalu panel Harga berlaku ditandai dan digulir ke atas.

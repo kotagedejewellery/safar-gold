@@ -61,7 +61,9 @@ export async function referencePriceHistory(pool: Pool, after: string | null) {
 		FROM reference_price_publications p JOIN "user" u ON u.id = p.published_by
 		WHERE $1::uuid IS NULL OR (p.published_at, p.id) < (SELECT published_at, id FROM reference_price_publications WHERE id = $1::uuid)
 		ORDER BY p.published_at DESC, p.id DESC LIMIT 21`, [after]);
-	const publications = result.rows.slice(0, 20);
+	// Each publication carries the list of the one before it (the 21st row serves the last of the page), so the history
+	// can show what changed; the oldest publication has none.
+	const publications = result.rows.slice(0, 20).map((row, i) => ({ ...row, previous_entries: result.rows[i + 1]?.entries ?? null }));
 	return { publications, nextCursor: result.rows.length > 20 ? publications[publications.length - 1].id : null };
 }
 

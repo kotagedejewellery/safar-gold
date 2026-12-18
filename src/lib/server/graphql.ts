@@ -165,7 +165,7 @@ export const yoga = createYoga({
 			input PriceDisplayTvInput { prices: [String!]!, market: PriceDisplayMarketInput!, queueSeconds: Int!, priceSeconds: Int! }
 			input PriceDisplayInput { website: PriceDisplayChannelInput!, tv: PriceDisplayTvInput! }
 			type ReferencePrices { id: ID!, published_at: String!, entries: [ReferencePriceEntry!]!, inputs: ReferencePriceInputs, price_table: ReferencePriceTable }
-			type ReferencePricePublication { id: ID!, published_at: String!, publisher_name: String!, entries: [ReferencePriceEntry!]!, inputs: ReferencePriceInputs }
+			type ReferencePricePublication { id: ID!, published_at: String!, publisher_name: String!, entries: [ReferencePriceEntry!]!, previous_entries: [ReferencePriceEntry!], inputs: ReferencePriceInputs }
 			type ReferencePriceHistoryPage { publications: [ReferencePricePublication!]!, nextCursor: ID }
 			type PublishReferencePricesResult { status: String!, publication: ReferencePrices }
 			enum MarketSource { metalpriceapi antam }
