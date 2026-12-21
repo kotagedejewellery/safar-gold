@@ -2,7 +2,7 @@
 // every save is stopped by the page's own checks or left unsent, so no account is created or changed. Covers the
 // list (own account, admin note, tablet desk), search results and clearing, Indonesian field errors with focus,
 // password count and match, the tablet form without a free desk, closing a filled form, the edit row and 390px.
-// Assumes the local data from seed:local-accounts, where "Meja 1" already has its tablet.
+// Assumes the local data from seed:local-accounts, where "Meja 1" already has its tablet; other desks may or may not have one.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { waitForLoginHydration } from './ui-login-hydration.mjs';
@@ -75,10 +75,12 @@ try {
 	assert(value(`document.querySelector('${create} .match')?.textContent.trim()`) === '✓ Cocok', 'Match mark missing');
 	assert(value(`document.querySelector('#create-password-hint').textContent.trim()`) === '20 / minimal 12 karakter', 'Password count wrong');
 
-	// Tablet role with every desk taken: no desk field, a notice, and the save button disabled.
+	// Tablet role: with a desk still free, a desk field that lists only free desks (never Meja 1); with every desk
+	// taken, no desk field, a notice, and the save button disabled. The local data decides which case is shown.
 	run('select', `${create} select[name=role]`, 'customer_tablet');
-	const tabletForm = value(`({ desk: !!document.querySelector('${create} select[name=deskId]'), notice: document.querySelector('${create} .notice')?.textContent.trim(), disabled: document.querySelector('${create} button[type=submit]').disabled, faded: getComputedStyle(document.querySelector('${create} button[type=submit]')).opacity })`);
-	assert(!tabletForm.desk && tabletForm.notice?.startsWith('Semua meja sudah memiliki tablet') && tabletForm.disabled && Number(tabletForm.faded) < 1, `Tablet without desk wrong: ${JSON.stringify(tabletForm)}`);
+	const tabletForm = value(`({ desks: [...document.querySelectorAll('${create} select[name=deskId] option')].map((o) => o.textContent.trim()), notice: document.querySelector('${create} .notice')?.textContent.trim(), disabled: document.querySelector('${create} button[type=submit]').disabled, faded: getComputedStyle(document.querySelector('${create} button[type=submit]')).opacity })`);
+	if (tabletForm.desks.length) assert(tabletForm.desks[0] === 'Pilih meja' && tabletForm.desks.length > 1 && !tabletForm.desks.includes('Meja 1') && !tabletForm.notice?.startsWith('Semua meja') && !tabletForm.disabled, `Tablet with a free desk wrong: ${JSON.stringify(tabletForm)}`);
+	else assert(tabletForm.notice?.startsWith('Semua meja sudah memiliki tablet') && tabletForm.disabled && Number(tabletForm.faded) < 1, `Tablet without desk wrong: ${JSON.stringify(tabletForm)}`);
 
 	// Closing a filled form asks first; after closing, leaving the page no longer warns.
 	clickText('.toolbar button', 'Tutup formulir');
@@ -111,7 +113,7 @@ try {
 	run('wait', 'dialog[open]');
 	clickText('dialog[open] button', 'Lanjutkan');
 	run('wait', '--fn', `!document.querySelector('.edit-row')`);
-	console.log('Users UI passed: search line and clearing, own account, admin note, tablet desk, Indonesian field errors with focus and red border, password count and match, tablet without desk, close confirmation, edit row hierarchy and checks, 390px.');
+	console.log('Users UI passed: search line and clearing, own account, admin note, tablet desk, Indonesian field errors with focus and red border, password count and match, tablet desk field or no-desk notice, close confirmation, edit row hierarchy and checks, 390px.');
 } finally {
 	spawnSync(process.env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', session, 'close'], { windowsHide: true });
 }

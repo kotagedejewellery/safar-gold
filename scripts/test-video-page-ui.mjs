@@ -62,7 +62,7 @@ try {
 	run('click', field('button "Masuk"'));
 	run('wait', '--url', '**/admin');
 	run('network', 'route', '**/api/portrait-videos', '--body', JSON.stringify(mock));
-	for (const query of ['link', 'save', 'publish', 'removeLayout', 'pause', 'delete']) run('network', 'route', `**/api/portrait-videos?${query}=1`, '--abort');
+	for (const query of ['link', 'save', 'publish', 'removeLayout', 'pause', 'delete', 'resolve']) run('network', 'route', `**/api/portrait-videos?${query}=1`, '--abort');
 	run('set', 'viewport', '1440', '900');
 	run('open', new URL('/admin/video', origin).href);
 	run('wait', '.zones');
@@ -158,9 +158,16 @@ try {
 
 	// Adding a link: read as it is typed, refused until it is recognised, and the result reported under the form.
 	const typeLink = (url) => run('eval', `(() => { const input = document.querySelector('.link-form input[type=url]'); input.value = ${JSON.stringify(url)}; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
-	typeLink('https://www.instagram.com/p/abc/');
-	const unknown = value(`({ read: document.querySelector('.link-read').textContent.trim(), disabled: document.querySelector('.link-form button').disabled, invalid: document.querySelector('.link-form input[type=url]').getAttribute('aria-invalid') })`);
-	assert(unknown.read === 'Link belum dikenali.' && unknown.disabled && unknown.invalid === 'true', `Unknown link wrong: ${JSON.stringify(unknown)}`);
+	// Social media links cannot play on the TV: the platform is named and the original file is asked for instead.
+	const readLink = () => value(`({ read: document.querySelector('.link-read').textContent.trim(), disabled: document.querySelector('.link-form button').disabled, invalid: document.querySelector('.link-form input[type=url]').getAttribute('aria-invalid') })`);
+	typeLink('https://www.instagram.com/reel/DhKNfH6SzXo/?hvrq=abc');
+	const instagram = readLink();
+	assert(instagram.read === 'Link Instagram tidak dapat diputar otomatis di TV. Unggah file video aslinya (MP4) lewat "Pilih file" di atas.' && instagram.disabled && instagram.invalid === 'true', `Instagram link wrong: ${JSON.stringify(instagram)}`);
+	typeLink('https://vt.tiktok.com/ZSabc/');
+	assert(readLink().read.startsWith('Link TikTok tidak dapat diputar otomatis di TV.'), 'TikTok link not named');
+	typeLink('https://example.com/promo');
+	const unknown = readLink();
+	assert(unknown.read === 'Link belum dikenali. Gunakan link YouTube, Vimeo, atau link langsung https yang berakhiran .jpg, .png, .webp atau .mp4.' && unknown.disabled && unknown.invalid === 'true', `Unknown link wrong: ${JSON.stringify(unknown)}`);
 	typeLink('https://youtu.be/dQw4w9WgXcQ');
 	const known = value(`({ read: document.querySelector('.link-read').textContent.trim(), disabled: document.querySelector('.link-form button').disabled, placeholder: document.querySelectorAll('.link-form input')[1].placeholder })`);
 	assert(known.read === 'Terbaca: YouTube, tampil sesuai durasi yang diatur' && !known.disabled && known.placeholder === 'YouTube dQw4w9WgXcQ', `Known link wrong: ${JSON.stringify(known)}`);
@@ -201,7 +208,46 @@ try {
 		assert(layout.width <= width && (perRow === null || layout.perRow === perRow) && layout.perRow >= 2 && layout.outside === 0, `${width}px layout wrong: ${JSON.stringify(layout)}`);
 		if (process.env.SAFAR_UI_SCREENSHOT_DIR) run('screenshot', '--full', `${process.env.SAFAR_UI_SCREENSHOT_DIR}/admin-video-${width}.png`);
 	}
-	console.log('Video page UI passed: screen status, layout list and editor, adding links and link cards, YouTube rows and their video-zone count, templates and preview zones, target zone, add by button and drag, zone moves and row drag, two-video-zone limit, template confirmation, save failure and undo, confirmations, new layout, file checks, widths 1440/1024/768/390.');
+	run('set', 'viewport', '1440', '900');
+
+	// An upload whose answer never arrived is checked with the server as soon as the page opens. Unreachable: it says so
+	// and offers "Periksa lagi", with the form still tied to that file. Not saved: the form is free again with a clear
+	// "upload again". Saved: the file is reported as already in the library.
+	const waiting = JSON.stringify({ id: '99999999-9999-4999-8999-999999999999', name: 'vo-safargold.mp4', size: 30303846, type: 'video/mp4' });
+	const reopen = () => { run('eval', `sessionStorage.setItem('safar-video-upload-pending', ${JSON.stringify(waiting)})`); run('open', new URL('/admin/video', origin).href); run('wait', '.zones'); run('wait', '--fn', `!document.querySelector('.upload-panel .notice')?.textContent.startsWith('Memeriksa')`); };
+	const uploadState = () => value(`({ notice: document.querySelector('.upload-panel .notice')?.textContent.trim() ?? null, error: document.querySelector('.upload-panel .error')?.textContent.trim() ?? null, success: document.querySelector('.upload-panel .success')?.textContent.trim() ?? null, buttons: [...document.querySelectorAll('.upload-panel > .actions button')].map((b) => b.textContent.trim()), stored: sessionStorage.getItem('safar-video-upload-pending') })`);
+	reopen();
+	const offline = uploadState();
+	assert(offline.notice === 'Unggahan vo-safargold.mp4 belum dapat dipastikan tersimpan. Tekan "Periksa lagi" untuk menanyakannya ke server.' && offline.error?.startsWith('Belum dapat memeriksa apakah vo-safargold.mp4 sudah tersimpan') && JSON.stringify(offline.buttons) === JSON.stringify(['Coba unggah lagi', 'Periksa lagi']) && offline.stored, `Unreachable check wrong: ${JSON.stringify(offline)}`);
+	run('upload', '#video-file', image);
+	assert(value(`document.querySelector('.upload-panel .error')?.textContent`).startsWith('Periksa dulu unggahan vo-safargold.mp4 dengan "Periksa lagi"'), 'Other file not refused while the check is open');
+	run('network', 'unroute', '**/api/portrait-videos?resolve=1');
+	run('network', 'route', '**/api/portrait-videos?resolve=1', '--body', JSON.stringify({ status: 'cancelled', id: null }));
+	clickText('.upload-panel .actions button', 'Periksa lagi');
+	run('wait', '--fn', `!!document.querySelector('.upload-panel .error')?.textContent.startsWith('Unggahan vo-safargold.mp4 gagal')`);
+	const stopped = uploadState();
+	assert(stopped.error === 'Unggahan vo-safargold.mp4 gagal dan tidak tersimpan; tidak ada yang tertinggal di server. Pilih file, lalu unggah lagi.' && !stopped.notice && JSON.stringify(stopped.buttons) === JSON.stringify(['Unggah ke pustaka']) && !stopped.stored, `Not-saved check wrong: ${JSON.stringify(stopped)}`);
+	run('upload', '#video-file', image);
+	assert(value(`document.querySelector('#video-file-info').textContent.trim()`) === 'promo-uji.png, 2 KB' && !value(`!!document.querySelector('.upload-panel .error')`), 'Form not free after the check');
+	run('network', 'unroute', '**/api/portrait-videos?resolve=1');
+	run('network', 'route', '**/api/portrait-videos?resolve=1', '--body', JSON.stringify({ status: 'saved', id: C }));
+	reopen();
+	const found = uploadState();
+	assert(found.success === 'Unggahan vo-safargold.mp4 ternyata sudah tersimpan di pustaka, jadi tidak perlu diunggah lagi.' && !found.error && !found.notice && !found.stored, `Saved check wrong: ${JSON.stringify(found)}`);
+
+	// A publication whose content was all deleted shows only the logo: it says so, names what to do, and offers neither
+	// pausing nor resuming. Paused or not makes no difference; a deleted layout is named as deleted.
+	for (const [paused, layoutId, detail] of [[true, L1, 'Tata letak Promo akhir tahun tidak berisi konten aktif.'], [false, 'cccccccc-cccc-4ccc-8ccc-cccccccccccc', 'Tata letak Promo lama sudah dihapus.']]) {
+		const empty = { ...mock, publication: { ...mock.publication, paused, layout_id: layoutId, layout_name: layoutId === L1 ? 'Promo akhir tahun' : 'Promo lama', zones: [[], []] } };
+		run('network', 'unroute', '**/api/portrait-videos');
+		run('network', 'route', '**/api/portrait-videos', '--body', JSON.stringify(empty));
+		run('open', new URL('/admin/video', origin).href);
+		run('wait', '.zones');
+		const air = value(`({ text: document.querySelector('.on-air').innerText.replace(/\\s+/g, ' ').trim(), buttons: document.querySelectorAll('.on-air button').length, idle: document.querySelector('.on-air').classList.contains('idle'), pill: [...document.querySelectorAll('.layout-card .pill')].map((p) => p.textContent) })`);
+		assert(air.text.toLowerCase() === `Tidak ada konten tayang TV menampilkan logo Safar Gold ${detail} Tambahkan konten ke tata letak, simpan, lalu terbitkan.`.toLowerCase() && air.buttons === 0 && air.idle, `Empty publication wrong: ${JSON.stringify(air)}`);
+		assert(JSON.stringify(air.pill) === JSON.stringify(layoutId === L1 ? ['Kosong di TV'] : []), `Layout pill wrong: ${JSON.stringify(air.pill)}`);
+	}
+	console.log('Video page UI passed: screen status, layout list and editor, adding links and link cards, social media links named, YouTube rows and their video-zone count, templates and preview zones, target zone, add by button and drag, zone moves and row drag, two-video-zone limit, template confirmation, save failure and undo, confirmations, new layout, file checks, widths 1440/1024/768/390, upload check on opening (unreachable, not saved, saved), empty publication.');
 } finally {
 	spawnSync(process.env.AGENT_BROWSER_BIN ?? 'agent-browser', ['--session', session, 'close'], { windowsHide: true });
 	rmSync(folder, { recursive: true, force: true });

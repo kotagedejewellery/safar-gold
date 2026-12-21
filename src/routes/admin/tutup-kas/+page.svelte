@@ -150,10 +150,14 @@
 				{#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
 				{#if finance && !day.closed && day.closable}
 					<form class="close-form" aria-labelledby="close-title" onsubmit={(event) => { event.preventDefault(); void closeDay(); }}>
+						<div class="close-intro">
 						<h3 id="close-title">Tutup kas {longDate(day.date)}</h3>
 						<p class="close-reminder">Pastikan uang tunai di laci sesuai Selisih tunai: <strong>{signed(net(day))}</strong>.</p>
+						</div>
+						<div class="close-fields">
 						<label>Catatan (opsional)<textarea maxlength="500" rows="2" placeholder="Contoh: uang tunai di laci cocok" bind:value={note} disabled={busy}></textarea></label>
 						<button type="submit" disabled={busy}>{busy ? 'Menyimpan…' : 'Tutup kas tanggal ini'}</button>
+						</div>
 					</form>
 				{/if}
 			{/if}
@@ -201,7 +205,11 @@
 	.direction { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: .8rem; font-weight: 700; white-space: nowrap; }
 	.direction.receive { background: #dfe7f4; color: #24406f; }
 	.direction.pay { background: #f3e3d3; color: #6a3b12; }
-	.close-form { display: grid; gap: 12px; max-width: 560px; margin-top: 20px; padding-top: 18px; border-top: 1px solid #e9e1d2; }
+	/* Closing the day: the title and the cash reminder on the left, the note and the button on the right when the
+	   workspace is wide, stacked otherwise. */
+	.close-form { display: grid; gap: 12px 32px; margin-top: 20px; padding-top: 18px; border-top: 1px solid #e9e1d2; }
+	.close-intro, .close-fields { display: grid; align-content: start; gap: 12px; }
+	@container admin-content (min-width: 900px) { .close-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); } }
 	.close-form h3 { margin: 0; color: #182332; font-size: 1rem; font-variant-numeric: lining-nums; }
 	.close-reminder { margin: 0; } .close-reminder strong { color: #182332; font-variant-numeric: tabular-nums; }
 	.close-form label { display: grid; gap: 6px; color: #202b3a; font-weight: 650; }

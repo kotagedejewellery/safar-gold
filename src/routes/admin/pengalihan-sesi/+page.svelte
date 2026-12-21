@@ -18,12 +18,18 @@
 	<section class="admin-workspace">
 		<h1>Pengalihan sesi</h1>
 		<p>Pindahkan sesi pelayanan ke CS lain, misalnya saat CS berhalangan.</p>
-		<AdminActiveServices devices={false} {refresh} onTransfer={(next) => picked = { key: (picked?.key ?? 1) + 1, ...next }} />
-		<div class="tool"><SessionTransfer {request} onTransferred={() => refresh += 1} /></div>
+		<div class="split">
+			<div class="column"><AdminActiveServices devices={false} {refresh} onTransfer={(next) => picked = { key: (picked?.key ?? 1) + 1, ...next }} /></div>
+			<div class="column"><SessionTransfer {request} onTransferred={() => refresh += 1} /></div>
+		</div>
 	</section>
 </main>
 
 <style>
 	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
-	.tool { margin-top: 28px; }
+	/* Running services on the left and the transfer tool on the right when there is room, stacked otherwise. Each column
+	   is its own admin-content container, so the components inside lay out for the column's width, not the page's. */
+	.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }
+	.column { container: admin-content / inline-size; min-width: 0; }
+	@container admin-content (min-width: 1100px) { .split { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; gap: 24px; } }
 </style>

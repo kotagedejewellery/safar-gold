@@ -181,7 +181,6 @@
 				{/each}
 			</nav>
 			</div>
-			<div class="sidebar-foot"><button class="rail-control rail-logout" aria-label="Keluar dari akun" onclick={() => { signOutError = ''; logoutDialog.showModal(); }}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5v16h5m4-4 4-4-4-4m4 4H9"/></svg><span class="nav-label">Keluar</span></button></div>
 		</div>
 	</aside>
 	<div class="workspace" inert={menuOpen}>
@@ -189,7 +188,7 @@
 			<div class="heading"><button class="menu" bind:this={menuButton} aria-label="Buka menu" aria-controls="admin-menu" aria-expanded={menuOpen} onclick={openMenu}><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg></button><div class="page-heading"><span class="crumb">Safar Gold <span>/</span> {#if activeGroup && activeGroup.items.length > 1}{activeGroup.label}<span>/</span>{/if}<strong aria-current="page">{current}</strong></span></div></div>
 			<details class="account" bind:this={accountDetails} bind:open={accountOpen}>
 				<summary class="account-trigger" bind:this={accountTrigger} aria-label={`Menu akun ${data.user.name}`}><span class="avatar" aria-hidden="true">{data.user.name.slice(0, 1).toUpperCase()}</span><span class="account-name">{data.user.name}<small>{data.user.role === 'cs' ? 'CS' : data.user.role === 'finance' ? 'Finance' : 'Admin'}</small></span><svg class="account-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
-				<div class="account-menu"><a href="/admin/akun" onclick={() => { accountOpen = false; }}>Akun saya</a><button onclick={() => { accountOpen = false; signOutError = ''; logoutDialog.showModal(); }}>Keluar</button></div>
+				<div class="account-menu"><a href="/admin/akun" onclick={() => { accountOpen = false; }}>Akun saya</a><hr /><button onclick={() => { accountOpen = false; signOutError = ''; logoutDialog.showModal(); }}>Keluar</button></div>
 			</details>
 		</header>
 		<div class="content">{@render children()}</div>
@@ -215,12 +214,13 @@
 	:global(body) { margin: 0; background: #f8f6f0; color: #242321; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	:global(*) { box-sizing: border-box; }
 	.shell { --navy: #182332; --gold: #e7c77f; display: flex; gap: 12px; min-height: 100dvh; padding: 12px; }
-	/* The navy column runs the full page height with Keluar at its foot; the logo and menu stay in view while the page
-	   scrolls. Keluar is also in the account menu of the sticky top bar. */
-	aside { position: relative; z-index: 20; flex: 0 0 80px; width: 80px; align-self: stretch; color: #ede9e1; }
+	/* The sidebar is as tall as the screen (inside the shell's 12px inset) and stays in place while the page scrolls, so
+	   the navy rail and the submenu panel always end together. It holds navigation only; Keluar lives in the account
+	   menu of the sticky top bar. */
+	aside { position: sticky; top: 12px; z-index: 20; flex: 0 0 80px; width: 80px; height: calc(100dvh - 24px); align-self: flex-start; color: #ede9e1; }
 	aside.with-panel { flex-basis: 320px; width: 320px; }
-	.rail { width: 80px; height: 100%; min-height: calc(100dvh - 24px); display: flex; flex-direction: column; align-items: center; padding: 0 10px; background: var(--navy); border-radius: 18px; }
-	.rail-top { position: sticky; top: 12px; z-index: 1; display: flex; flex-direction: column; width: 100%; }
+	.rail { width: 80px; height: 100%; display: flex; flex-direction: column; align-items: center; padding: 0 10px; background: var(--navy); border-radius: 18px; }
+	.rail-top { position: relative; z-index: 1; display: flex; flex-direction: column; width: 100%; }
 	.brand { display: flex; justify-content: center; align-items: center; color: #ede9e1; text-decoration: none; flex: 0 0 76px; padding: 0; }
 	.brand-logo { width: 36px; height: 36px; object-fit: contain; }
 	.brand-label { display: none; }
@@ -243,7 +243,6 @@
 		.with-panel .rail-control[aria-expanded="true"] .nav-label { display: none; }
 		.nav-label::before { content: ''; position: absolute; left: -6px; top: calc(50% - 6px); width: 12px; height: 12px; background: #182332; transform: rotate(45deg); }
 	}
-	.sidebar-foot { display: grid; place-items: center; width: 100%; flex: 0 0 72px; margin-top: auto; border-top: 1px solid #354255; }
 	.avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--gold); color: #242321; font-weight: 700; flex-shrink: 0; }
 	.subpanel { position: absolute; top: 0; left: 70px; height: calc(100dvh - 24px); width: 240px; overflow-y: auto; padding: 0 16px 16px; background: #202e3e; border-left: 1px solid #354255; border-radius: 0 18px 18px 0; scrollbar-width: thin; scrollbar-color: #aab3bf #202e3e; }
 	.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 76px; margin-bottom: 12px; border-bottom: 1px solid #354255; }
@@ -276,6 +275,7 @@
 	.account-menu { position: absolute; z-index: 30; right: 0; top: calc(100% + 10px); min-width: 210px; padding: 6px; border: 1px solid #e9e1d2; border-radius: 10px; background: #fffcf5; box-shadow: 0 12px 28px #18233226; }
 	.account-menu a, .account-menu button { display: block; width: 100%; padding: 12px; border: 0; border-radius: 7px; background: transparent; color: #202b3a; text-align: left; text-decoration: none; font: inherit; font-size: .875rem; }
 	.account-menu a:hover, .account-menu button:hover { background: #f3eee3; }
+	.account-menu hr { margin: 6px; border: 0; border-top: 1px solid #e9e1d2; }
 	.account-name { font-size: .875rem; font-weight: 650; max-width: 200px; overflow-wrap: anywhere; }
 	.brand small { display: block; margin-top: 4px; color: #d4cabb; font-size: .75rem; font-weight: 400; }
 	.account-name small { display: block; margin-top: 4px; color: #625c53; font-size: .75rem; font-weight: 400; }
@@ -307,8 +307,6 @@
 		.nav-label { position: static; transform: none; padding: 0; background: none; color: inherit; visibility: visible; opacity: 1; white-space: normal; }
 		.subpanel { position: static; height: auto; width: auto; margin: 8px 0 0 24px; padding: 8px; border-radius: 12px; overflow: visible; }
 		.panel-heading { display: none; }
-		.sidebar-foot { display: flex; align-items: center; flex: 0 0 auto; padding: 16px 0 0; }
-		.rail-logout { width: auto; flex: 1; }
 		.scrim { display: block; position: fixed; z-index: 19; inset: 0; border: 0; background: #17120c99; }
 		.topbar { top: 8px; padding: 12px 16px; }
 		.menu { display: grid; place-items: center; min-width: 44px; min-height: 44px; padding: 8px; border: 1px solid #c9beaa; border-radius: 8px; background: transparent; color: #242321; }

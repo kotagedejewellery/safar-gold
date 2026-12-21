@@ -48,7 +48,8 @@
 		<p>Rekening tujuan transfer saat pelanggan membeli. Rekening ini tampil untuk CS, di tablet pelanggan, dan tercetak pada persetujuan dan invoice. Persetujuan yang sudah dikirim tetap memakai rekening saat dikirim.</p>
 		{#if loadError}<p class="error" role="alert">{loadError}</p>
 		{:else if loaded}
-			<div class="card">
+			<div class="layout">
+			<div class="card current">
 				<h2>Rekening yang berlaku</h2>
 				{#if current}<dl><div><dt>Bank</dt><dd>{current.bank}</dd></div><div><dt>Nomor rekening</dt><dd class="num">{current.account_number}</dd></div><div><dt>Atas nama</dt><dd>{current.account_name}</dd></div></dl>
 					<p class="meta">Disimpan {when(current.saved_at)} oleh {current.saved_by_name}</p>
@@ -56,20 +57,29 @@
 			</div>
 			<form class="card" onsubmit={save}>
 				<h2>{current ? 'Ganti rekening' : 'Isi rekening'}</h2>
+				<div class="fields">
 				<label>Bank<input bind:value={bank} maxlength="60" autocomplete="off" placeholder="Contoh: BCA" required disabled={busy} /></label>
-				<label>Nomor rekening<input bind:value={number} inputmode="numeric" maxlength="30" autocomplete="off" required disabled={busy} aria-invalid={numberProblem ? 'true' : undefined} aria-describedby="number-help" /></label>
-				<p id="number-help" class="help" class:invalid={Boolean(numberProblem)}>{numberProblem || 'Angka saja; disimpan tanpa spasi.'}</p>
+				<div class="field"><label>Nomor rekening<input bind:value={number} inputmode="numeric" maxlength="30" autocomplete="off" required disabled={busy} aria-invalid={numberProblem ? 'true' : undefined} aria-describedby="number-help" /></label>
+				<p id="number-help" class="help" class:invalid={Boolean(numberProblem)}>{numberProblem || 'Angka saja; disimpan tanpa spasi.'}</p></div>
 				<label>Atas nama<input bind:value={name} maxlength="100" autocomplete="off" required disabled={busy} /></label>
+				</div>
 				<div class="actions"><button disabled={!ready || busy}>{busy ? 'Menyimpan…' : 'Simpan rekening'}</button>{#if message}<span role="status" class="ok">{message}</span>{/if}</div>
 				{#if error}<p class="error" role="alert">{error}</p>{/if}
 			</form>
+			</div>
 		{:else}<p>Memuat rekening…</p>{/if}
 	</section>
 </main>
 
 <style>
 	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
-	.card { display: grid; gap: 12px; max-width: 640px; margin-top: 24px; padding: 20px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; }
+	/* The form and the account in use share the workspace: the form on the left, the account on the right when there is
+	   room, stacked (account first) otherwise. The three fields sit in one row once the form is wide enough. */
+	.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 24px; }
+	@container admin-content (min-width: 900px) { .layout { grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); align-items: start; } .layout > form { grid-column: 1; grid-row: 1; } .layout > .current { grid-column: 2; grid-row: 1; } }
+	.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); align-items: start; gap: 12px 16px; }
+	.field { display: grid; gap: 12px; }
+	.card { display: grid; align-content: start; gap: 12px; padding: 20px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; }
 	h2 { margin: 0; color: #182332; font-size: 1.15rem; }
 	p { margin: 0; color: #526070; line-height: 1.5; }
 	dl { display: grid; gap: 8px; margin: 0; } dl div { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: 12px; }

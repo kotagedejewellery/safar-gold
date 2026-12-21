@@ -112,8 +112,13 @@
 	.figures dt { color: #526070; font-size: .85rem; font-weight: 600; }
 	.figures dd { margin: 4px 0 0; color: #182332; font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 	.figures dd.sub, .sub { color: #526070; font-size: .8rem; font-weight: 500; }
-	.pure-form { display: grid; gap: 12px; max-width: 32rem; margin-top: 18px; }
-	.pure-form h3 { margin: 0; color: #182332; font-size: 1.1rem; }
+	/* The weight and the purpose or note sit side by side when the workspace is wide; the weight stays short. */
+	.pure-form { display: grid; gap: 12px; margin-top: 18px; }
+	@container admin-content (min-width: 720px) {
+		.pure-form { grid-template-columns: minmax(0, 20rem) minmax(0, 1fr); grid-auto-flow: dense; column-gap: 16px; }
+		.pure-form > :not(label) { grid-column: 1 / -1; }
+	}
+	.pure-form h3 { justify-self: start; margin: 0; color: #182332; font-size: 1.1rem; }
 	.pure-form h3:focus-visible, .review-box h3:focus-visible { outline: 3px solid #9b7110; outline-offset: 4px; border-radius: 4px; }
 	.hint { margin: 0; color: #526070; }
 	.pure-form label { display: grid; gap: 6px; font-weight: 600; }
@@ -127,8 +132,8 @@
 	.delta { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 99px; background: #dcefe0; color: #22543a; font-size: .78rem; font-weight: 700; }
 	.delta.down { background: #f3e3d3; color: #6a3b12; } .delta.same { background: #efe9da; color: #3f4b5a; }
 	.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-	.review-box { display: grid; gap: 12px; max-width: 40rem; margin-top: 16px; padding: 18px; border: 1px solid #e2c873; border-radius: 12px; background: #fdf7e7; }
-	.review-box h3 { margin: 0; color: #182332; font-size: 1.05rem; }
+	.review-box { display: grid; gap: 12px; margin-top: 16px; padding: 18px; border: 1px solid #e2c873; border-radius: 12px; background: #fdf7e7; }
+	.review-box h3 { justify-self: start; margin: 0; color: #182332; font-size: 1.05rem; }
 	.review-box p { margin: 0; color: #4d3808; }
 	.figures-line { font-size: 1.1rem; }
 	.message { padding: 12px 14px; border: 1px solid #dca8a8; border-radius: 8px; background: #fff7f7; color: #8e1e1e; }

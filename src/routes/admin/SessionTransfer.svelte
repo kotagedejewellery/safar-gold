@@ -113,7 +113,7 @@
 <section class="transfer dashboard-tool" aria-labelledby="transfer-title">
 	<div class="tool-body">
 		<h2 id="transfer-title">Alihkan sesi</h2>
-		<p class="intro">Pilih "Alihkan" pada pelayanan berjalan di atas, atau cari sesi dengan tanggal dan nomor antrean.</p>
+		<p class="intro">Pilih "Alihkan" pada daftar Pelayanan berjalan, atau cari sesi dengan tanggal dan nomor antrean.</p>
 		{#if storageError}<p class="box error" role="alert">{error}</p>{/if}
 		{#if success}<div class="box done" role="status"><p>{success}</p><a href="/admin">Kembali ke Dashboard</a></div>{/if}
 		{#if notice}<p class="box" role="status">{notice}</p>{/if}

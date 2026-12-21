@@ -4,7 +4,7 @@
 	import '../../../lib/video-tokens.css';
 	import logo from '#lib/assets/safar-logo.webp';
 	import { areasOf, defaultDuration, durationRange, maxItemsPerZone, maxLayouts, maxVideoZones, maxZones, minZone, orientations, playsVideo, roundZone, template, templates, zonePixels, zonesProblem, type ItemKind, type LayoutKind, type Orientation, type TemplateId, type Zone } from '../../../lib/tv-layouts';
-	import { linkLabels, linkThumbnail, parseLink, type LinkKind } from '../../../lib/tv-links';
+	import { linkLabels, linkThumbnail, parseLink, socialPlatform, type LinkKind } from '../../../lib/tv-links';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	type Kind = 'video' | 'image';
 	type Media = { id: string; source: 'file' | 'link'; kind: ItemKind; content_type: string | null; filename: string; size_bytes: number | null; url: string | null; uploaded_at?: string; on_air: boolean; layouts: string[] };
@@ -22,11 +22,12 @@
 	// Messages sit beside what caused them: uploading, the screen status, the layout editor and the library.
 	let uploadMessage = $state(''), uploadProblem = $state(''), statusMessage = $state(''), statusProblem = $state(''), editorMessage = $state(''), editorProblem = $state(''), libraryMessage = $state(''), libraryProblem = $state('');
 	let pending = $state<Pending | null>(null), storageError = $state(false);
-	let uploading = $state(false), progress = $state(0);
+	let uploading = $state(false), progress = $state(0), checking = $state(false);
 	let fileInput = $state<HTMLInputElement>();
 	// Adding a link: read as it is typed; the id makes a repeated request return the same link.
 	let linkUrl = $state(''), linkTitle = $state(''), linkMessage = $state(''), linkProblem = $state(''), linkRequest = $state(crypto.randomUUID());
 	const link = $derived(linkUrl.trim() ? parseLink(linkUrl) : null);
+	const social = $derived(linkUrl.trim() && !link ? socialPlatform(linkUrl) : null);
 	// Dragging: a row from a zone, or a card from the library; `over` marks where it would land.
 	let dragging = $state<{ zone: number; index: number } | { media: string } | null>(null), over = $state<{ zone: number; index: number } | null>(null);
 	const pendingKey = 'safar-video-upload-pending';
@@ -48,6 +49,10 @@
 		...(videoZones > maxVideoZones ? [`Video tampil di ${videoZones} zona. Maksimal ${maxVideoZones} zona berisi video agar TV tetap lancar; sembunyikan atau pindahkan video lainnya.`] : [])] : []);
 	const emptyZones = $derived(draft ? draft.zones.map((items, zone) => items.length ? 0 : zone + 1).filter(Boolean) : []);
 	const onAir = $derived(publication?.version && !publication.paused ? publication.layout_id : null);
+	// A publication with nothing enabled left (its content deleted or hidden) shows only the logo: pausing or resuming it
+	// changes nothing on the screen, so the status says so instead of offering it.
+	const airEmpty = $derived(Boolean(publication?.version && !publication.zones.some((items) => items.some((item) => item.enabled))));
+	const airGone = $derived(Boolean(publication?.layout_id && ready && !layouts.some((layout) => layout.id === publication?.layout_id)));
 	const newer = $derived(Boolean(draft && publication?.layout_id === draft.id && saved && publication.layout_version !== saved.version));
 
 	// Sizes in MB as people read them (limits stay 50 and 10 × 1024 × 1024 bytes); dates in WIB.
@@ -75,7 +80,7 @@
 		const kind = types[file.type];
 		const reason = !kind ? `${file.name} bukan video MP4 atau gambar JPG, PNG atau WebP.` : !file.size ? `${file.name} kosong.`
 			: file.size > limits[kind] ? `Ukuran ${mb(file.size)} MB melebihi batas ${kind === 'video' ? '50' : '10'} MB untuk ${kind === 'video' ? 'video' : 'gambar'}.`
-			: pending && (file.name !== pending.name || file.size !== pending.size || file.type !== pending.type) ? `Pilih file yang sama dengan unggahan sebelumnya (${pending.name}), atau periksa dan hentikan permintaan tersebut.` : '';
+			: pending && (file.name !== pending.name || file.size !== pending.size || file.type !== pending.type) ? `Periksa dulu unggahan ${pending.name} dengan "Periksa lagi", atau pilih file yang sama untuk mengunggahnya lagi.` : '';
 		if (reason) { clearFile(); uploadProblem = reason; return; }
 		selected = file;
 	}
@@ -113,17 +118,22 @@
 		} catch { pending = null; storageError = true; uploadProblem = 'Penyimpanan browser tidak tersedia. File belum dikirim.'; return; }
 		busy = true; uploading = true; progress = 0;
 		const name = selected.name;
+		let failed = false;
 		try {
 			const status = await send(`/api/portrait-videos?name=${encodeURIComponent(pending.name)}&id=${pending.id}`, selected);
 			if (status < 200 || status >= 300) throw new Error();
 			sessionStorage.removeItem(pendingKey); pending = null; clearFile(); await load();
 			uploadMessage = `${name} tersimpan di pustaka. Tambahkan ke zona tata letak, simpan, lalu terbitkan.`;
-		} catch { uploadProblem = 'Hasil unggahan belum dapat dipastikan. Coba lagi dengan file yang sama, atau periksa dan hentikan permintaan.'; }
+		} catch { failed = true; }
 		finally { busy = false; uploading = false; }
+		if (failed) await settle();
 	}
-	async function resolve() {
+	// Asks the server what became of an upload whose answer never arrived (the connection dropped, or the page was left):
+	// saved, or stopped so that a late copy can no longer be stored. Either way the form is free again. Runs by itself
+	// after a failed upload and when the page opens with one waiting; "Periksa lagi" repeats it when it could not ask.
+	async function settle() {
 		if (!pending || busy || storageError) return;
-		busy = true; uploadProblem = ''; uploadMessage = '';
+		busy = true; checking = true; uploadProblem = ''; uploadMessage = '';
 		try {
 			const response = await fetch('/api/portrait-videos?resolve=1', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: pending.id }) });
 			if (!response.ok) throw new Error();
@@ -131,9 +141,11 @@
 			if (!['saved', 'cancelled'].includes(result.status)) throw new Error();
 			const name = pending.name;
 			sessionStorage.removeItem(pendingKey); pending = null; clearFile();
-			await load(); uploadMessage = result.status === 'saved' ? `${name} sudah tersimpan di pustaka.` : 'Permintaan unggah yang belum tersimpan telah dihentikan.';
-		} catch { uploadProblem = 'Status unggahan belum dapat dipastikan. Periksa koneksi dan coba lagi pada tab ini.'; }
-		finally { busy = false; }
+			await load();
+			if (result.status === 'saved') uploadMessage = `Unggahan ${name} ternyata sudah tersimpan di pustaka, jadi tidak perlu diunggah lagi.`;
+			else uploadProblem = `Unggahan ${name} gagal dan tidak tersimpan; tidak ada yang tertinggal di server. Pilih file, lalu unggah lagi.`;
+		} catch { uploadProblem = `Belum dapat memeriksa apakah ${pending?.name ?? 'unggahan sebelumnya'} sudah tersimpan. Periksa koneksi, lalu tekan "Periksa lagi".`; }
+		finally { busy = false; checking = false; }
 	}
 	async function addLink() {
 		if (!link || busy) return;
@@ -358,7 +370,7 @@
 				pending = value;
 			}
 		} catch { storageError = true; uploadProblem = 'Permintaan tersimpan tidak dapat dibaca. Hubungi administrator.'; }
-		void load();
+		void load().then(() => settle());
 	});
 </script>
 {#snippet diagram(layout: { template: LayoutKind; areas?: Zone[] | null; orientation?: Orientation })}
@@ -377,7 +389,7 @@
 <main data-unsaved={Boolean(selected || pending || changed)}><section class="admin-workspace">
 	<h1>Konten TV</h1><p>Unggah video MP4 (maksimal 50 MB) atau gambar JPG, PNG, WebP (maksimal 10 MB), atau tambahkan link YouTube, Vimeo dan link langsung ke pustaka, susun tata letak untuk TV mendatar atau tegak dengan templat atau zona buatan sendiri, lalu terbitkan. Setiap zona memutar kontennya bergantian: video sampai selesai, gambar dan YouTube/Vimeo sesuai durasinya.</p>
 	<div class="page-grid">
-		<div class="page-panel upload-panel"><h2>Unggah konten</h2>{#if pending}<p class="notice">Unggahan {pending.name} belum dipastikan. Pilih file yang sama untuk mencoba ulang, atau periksa dan hentikan permintaan.</p>{/if}
+		<div class="page-panel upload-panel"><h2>Unggah konten</h2>{#if checking}<p class="notice" role="status">Memeriksa unggahan {pending?.name} di server…</p>{:else if pending}<p class="notice">Unggahan {pending.name} belum dapat dipastikan tersimpan. Tekan "Periksa lagi" untuk menanyakannya ke server.</p>{/if}
 			<div class="picker">
 				<input bind:this={fileInput} id="video-file" class="visually-hidden" type="file" accept="video/mp4,image/jpeg,image/png,image/webp" disabled={busy || storageError} aria-describedby="video-file-info" onchange={(e) => choose(e.currentTarget.files?.[0] ?? null)} />
 				<label for="video-file" class="pick" class:disabled={busy || storageError}>{selected ? 'Ganti file' : 'Pilih file'}</label>
@@ -385,13 +397,13 @@
 			</div>
 			{#if uploading}<div class="progress"><progress max="100" value={progress} aria-label="Kemajuan unggah"></progress><span aria-live="polite">Mengunggah… {progress}%</span></div>{/if}
 			<div class="actions"><button onclick={upload} disabled={!selected || busy || storageError}>{uploading ? 'Mengunggah…' : pending ? 'Coba unggah lagi' : 'Unggah ke pustaka'}</button>
-			{#if pending}<button class="secondary" onclick={resolve} disabled={busy || storageError}>Periksa dan hentikan jika belum tersimpan</button>{/if}</div>
+			{#if pending && !checking}<button class="secondary" onclick={settle} disabled={busy || storageError}>Periksa lagi</button>{/if}</div>
 			{#if uploadProblem}<p role="alert" class="error">{uploadProblem}</p>{/if}{#if uploadMessage}<p role="status" class="success">{uploadMessage}</p>{/if}
 			<form class="link-form" onsubmit={(event) => { event.preventDefault(); void addLink(); }}>
 				<h3>Tambah dari link</h3>
 				<p class="link-help" id="link-help">YouTube, Vimeo, atau link langsung https ke gambar (.jpg, .png, .webp) atau video (.mp4). File tidak diunduh; TV memuatnya dari internet.</p>
 				<label>Link<input type="url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="2000" bind:value={linkUrl} placeholder="https://www.youtube.com/watch?v=…" aria-describedby="link-help link-read" aria-invalid={Boolean(linkUrl.trim() && !link)} oninput={() => { linkProblem = ''; linkMessage = ''; }} /></label>
-				<p class="link-read" id="link-read" aria-live="polite">{#if link}Terbaca: <strong>{linkLabels[link.kind]}</strong>{link.kind === 'youtube' || link.kind === 'vimeo' ? ', tampil sesuai durasi yang diatur' : ''}{:else if linkUrl.trim()}Link belum dikenali.{/if}</p>
+				<p class="link-read" id="link-read" aria-live="polite">{#if link}Terbaca: <strong>{linkLabels[link.kind]}</strong>{link.kind === 'youtube' || link.kind === 'vimeo' ? ', tampil sesuai durasi yang diatur' : ''}{:else if social}Link {social} tidak dapat diputar otomatis di TV. Unggah file video aslinya (MP4) lewat "Pilih file" di atas.{:else if linkUrl.trim()}Link belum dikenali. Gunakan link YouTube, Vimeo, atau link langsung https yang berakhiran .jpg, .png, .webp atau .mp4.{/if}</p>
 				<label>Judul <span class="optional">(opsional)</span><input maxlength="200" bind:value={linkTitle} placeholder={link?.title ?? 'Contoh: Promo cincin Desember'} /></label>
 				<div class="actions"><button disabled={!link || busy}>Tambah link ke pustaka</button></div>
 				{#if linkProblem}<p role="alert" class="error">{linkProblem}</p>{/if}{#if linkMessage}<p role="status" class="success">{linkMessage}</p>{/if}
@@ -400,13 +412,16 @@
 		<div class="page-panel status-panel">
 			<div class="panel-heading"><div><h2>Tayangan TV</h2><p>TV memeriksa perubahan setiap 10 detik.</p></div><button class="secondary" onclick={() => load()} disabled={loading || busy}>Muat ulang</button></div>
 			{#if publication}
-				<div class="on-air" class:paused={publication.paused} class:idle={!publication.version}>
-					<div><span class="live">{publication.paused ? 'Tayangan dijeda' : publication.version ? 'Sedang tayang di TV' : 'Belum pernah diterbitkan'}</span>
-					{#if publication.version}
+				<div class="on-air" class:paused={publication.paused && !airEmpty} class:idle={!publication.version || airEmpty}>
+					<div><span class="live">{airEmpty ? 'Tidak ada konten tayang' : publication.paused ? 'Tayangan dijeda' : publication.version ? 'Sedang tayang di TV' : 'Belum pernah diterbitkan'}</span>
+					{#if airEmpty}
+						<span class="current">{@render diagram(publication)}<strong>TV menampilkan logo Safar Gold</strong></span>
+						<span>Tata letak {publication.layout_name ?? 'terbit'} {airGone ? 'sudah dihapus' : 'tidak berisi konten aktif'}. Tambahkan konten ke tata letak, simpan, lalu terbitkan.</span>
+					{:else if publication.version}
 						<span class="current">{@render diagram(publication)}<strong>{publication.paused ? 'TV menampilkan logo Safar Gold' : publication.layout_name ?? 'Tata letak terbit'}</strong></span>
 						<span>{layoutLabel(publication)}{#if publication.published_at}, diubah {moment(publication.published_at)}{/if}</span>
 					{:else}<span>Simpan tata letak, lalu terbitkan ke TV.</span>{/if}</div>
-					{#if publication.version}<button class="secondary" onclick={togglePause} disabled={busy || !ready}>{publication.paused ? 'Lanjutkan tayangan' : 'Jeda tayangan'}</button>{/if}
+					{#if publication.version && !airEmpty}<button class="secondary" onclick={togglePause} disabled={busy || !ready}>{publication.paused ? 'Lanjutkan tayangan' : 'Jeda tayangan'}</button>{/if}
 				</div>
 			{/if}
 			{#if statusProblem}<p role="alert" class="error">{statusProblem}</p>{/if}{#if statusMessage}<p role="status" class="success">{statusMessage}</p>{/if}
@@ -422,7 +437,7 @@
 			<ul class="layout-list">
 				{#each layouts as layout (layout.id)}<li><button class="secondary layout-card" aria-pressed={draft?.id === layout.id} onclick={() => open(layout)}>
 					{@render diagram(layout)}<span class="layout-text"><strong>{layout.name}</strong><span>{layoutLabel(layout)}</span></span>
-					{#if publication?.layout_id === layout.id}<span class="pill" class:muted={publication.paused}>{publication.paused ? 'Dijeda' : 'Tayang'}</span>{/if}</button></li>{/each}
+					{#if publication?.layout_id === layout.id}<span class="pill" class:muted={publication.paused || airEmpty}>{airEmpty ? 'Kosong di TV' : publication.paused ? 'Dijeda' : 'Tayang'}</span>{/if}</button></li>{/each}
 				{#if draft && !saved}<li><button class="secondary layout-card" aria-pressed="true">{@render diagram(draft)}<span class="layout-text"><strong>{draft.name || 'Tanpa nama'}</strong><span>Baru, belum disimpan</span></span></button></li>{/if}
 			</ul>
 			{/if}

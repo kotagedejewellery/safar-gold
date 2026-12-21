@@ -219,7 +219,8 @@
 	/* The row just created or changed fades from champagne; without motion the message alone names it. */
 	@media (prefers-reduced-motion: no-preference) { tr.changed td { animation: changed 4s ease-out; } }
 	@keyframes changed { from { background: #fbecc0; } to { background: transparent; } }
-	.create-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); max-width: 900px; align-items: start; }
+	/* "Buat akun" fills its panel: the fields wrap into as many columns as fit, with no cap on the row width. */
+	.create-form { grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); max-width: none; align-items: start; }
 	.create-form .wide, .create-form button { grid-column: 1 / -1; }
 	.table-wrap { overflow-x: auto; }
 	table { width: 100%; border-collapse: collapse; text-align: left; }

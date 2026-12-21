@@ -43,4 +43,10 @@ export function linkThumbnail(kind: LinkKind, url: string) {
 	const link = parseLink(url);
 	return link?.kind === 'youtube' ? `https://i.ytimg.com/vi/${link.key}/hqdefault.jpg` : link?.kind === 'image' ? link.url : null;
 }
+// Social media links that cannot play on the TV: their players need a tap, a login or show their own frame. The admin
+// page names the platform and points to uploading the original file instead.
+const socialHosts: Record<string, string> = { 'instagram.com': 'Instagram', 'instagr.am': 'Instagram', 'tiktok.com': 'TikTok', 'vm.tiktok.com': 'TikTok', 'vt.tiktok.com': 'TikTok', 'facebook.com': 'Facebook', 'fb.watch': 'Facebook', 'fb.com': 'Facebook' };
+export function socialPlatform(input: string) {
+	try { return socialHosts[new URL(input.trim()).hostname.toLowerCase().replace(/^(www|m|web)\./, '')] ?? null; } catch { return null; }
+}
 export const linkLabels: Record<LinkKind, string> = { youtube: 'YouTube', vimeo: 'Vimeo', image: 'Gambar dari link', video: 'Video dari link' };

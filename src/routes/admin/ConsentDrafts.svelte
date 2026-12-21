@@ -118,7 +118,8 @@
 {/snippet}
 
 <div class="dashboard-tool" data-unsaved={Boolean(body || pending || pendingPublication)}>
-	<div class="tool-body">
+	<div class="tool-body split">
+	<div class="editor">
 	<p>{copy.intro}</p>
 	<div class="block-head"><h3>Naskah yang ditetapkan</h3><button type="button" class="secondary small" onclick={loadCurrent} disabled={busy}>Muat ulang naskah</button></div>
 	{#if !currentReady}<p>Naskah aktif belum dapat dipastikan.</p>{:else if !current}<p class="empty">Belum ada naskah yang ditetapkan.</p>{:else}
@@ -158,6 +159,8 @@
 		<button type="submit" disabled={busy || storageError}>{pending ? 'Coba simpan lagi' : 'Simpan draf'}</button>
 		{@render note('draft')}
 	</form>
+	</div>
+	<section class="history" aria-label="Draf terbaru">
 	<div class="block-head"><h3>Draf terbaru</h3><button type="button" class="secondary small" onclick={load} disabled={loading || busy}>Muat ulang draf</button></div>
 	{@render note('list')}
 	{#if loading}<p>Memuat draf…</p>{:else if drafts.length === 0}<p class="empty">Belum ada draf yang dapat ditampilkan.</p>{:else}
@@ -174,6 +177,7 @@
 		{/each}
 		{#if drafts.length > preview}<button type="button" class="secondary" aria-expanded={showAll} onclick={() => showAll = !showAll}>{showAll ? 'Tampilkan lebih sedikit' : `Tampilkan semua (${drafts.length})`}</button>{/if}
 	{/if}
+	</section>
 	</div>
 </div>
 <style>
@@ -192,7 +196,15 @@
 	button:focus-visible, textarea:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; }
 	.block-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin: 24px 0 8px; }
 	.block-head h3 { margin: 0; }
-	.tool-body > p:first-child + .block-head { margin-top: 16px; }
+	.editor > p:first-child { margin-top: 0; }
+	.editor > p:first-child + .block-head { margin-top: 16px; }
+	/* The editor on the left and the latest drafts on the right when the workspace is wide, stacked otherwise. */
+	.tool-body.split { max-width: none; }
+	@container admin-content (min-width: 1100px) {
+		.tool-body.split { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(320px, .85fr); align-items: start; gap: 40px; }
+		.history { padding-left: 40px; border-left: 1px solid #e9e1d2; }
+		.history > .block-head:first-child { margin-top: 0; }
+	}
 	.byline { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin: 0 0 8px; font-size: .875rem; }
 	.same { padding: 2px 10px; border-radius: 99px; background: #dcefe0; color: #22543a; font-size: .75rem; font-weight: 700; }
 	/* The text itself reads as a document, apart from the grey guidance around it. */

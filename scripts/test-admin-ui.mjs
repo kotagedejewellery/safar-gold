@@ -51,7 +51,7 @@ try {
 	const panelState = JSON.parse(run('eval', 'JSON.stringify({activeSubmenu:document.querySelectorAll(".sub-link[aria-current=page]").length,tooltip:getComputedStyle(document.querySelector("a[aria-label=Dashboard] .nav-label")).visibility,tooltipLeft:document.querySelector(".rail-control[aria-label=\'Layar TV\'] .nav-label").getBoundingClientRect().left,panelRight:document.querySelector(".subpanel").getBoundingClientRect().right,closeSize:document.querySelector(".panel-heading button").offsetWidth})'));
 	const panel = typeof panelState === 'string' ? JSON.parse(panelState) : panelState;
 	if (panel.activeSubmenu !== 0 || panel.tooltip !== 'visible' || panel.tooltipLeft < panel.panelRight || panel.closeSize < 44) throw new Error('Open submenu obscures labels or implies an inactive page is active');
-	// The rail's background runs the length of the page; the submenu is as tall as the screen beside it.
+	// The rail and the submenu beside it are both as tall as the screen and end together.
 	const seamResult = JSON.parse(run('eval', 'JSON.stringify((() => { const rail = document.querySelector(".rail"), panel = document.querySelector(".subpanel"), r = rail.getBoundingClientRect(), p = panel.getBoundingClientRect(), rs = getComputedStyle(rail), ps = getComputedStyle(panel); return {gap: p.left - r.right, top: p.top - r.top, bottom: p.bottom - Math.min(r.bottom, innerHeight - 12), railTop: rs.borderTopRightRadius, railBottom: rs.borderBottomRightRadius, panelTop: ps.borderTopLeftRadius, panelBottom: ps.borderBottomLeftRadius}; })())'));
 	const seam = typeof seamResult === 'string' ? JSON.parse(seamResult) : seamResult;
 	if (Math.abs(seam.gap) > 1 || Math.abs(seam.top) > 1 || Math.abs(seam.bottom) > 1 || [seam.railTop, seam.railBottom, seam.panelTop, seam.panelBottom].some(radius => radius !== '0px')) throw new Error('Sidebar and submenu do not form a continuous shell');
@@ -78,8 +78,8 @@ try {
 	run('open', new URL('/admin', base).href);
 	run('snapshot', '-i');
 	run('scroll', 'down', '600');
-	// After scrolling: the header stays 12px from the top, the rail's background runs the length of the page so it
-	// covers the screen (up to the shell's 12px margin), and its first menu button is still on screen.
+	// After scrolling: the header stays 12px from the top, the sticky rail still covers the screen (up to the shell's
+	// 12px margin), and its first menu button is still on screen.
 	const sticky = JSON.parse(run('eval', 'JSON.stringify({scroll: scrollY, top: document.querySelector(".topbar").getBoundingClientRect().top, railTop: document.querySelector(".rail").getBoundingClientRect().top, railBottom: document.querySelector(".rail").getBoundingClientRect().bottom, button: document.querySelector(".rail-control").getBoundingClientRect().top, inner: innerHeight, overflow: document.documentElement.scrollWidth > innerWidth})'));
 	const geometry = typeof sticky === 'string' ? JSON.parse(sticky) : sticky;
 	if (geometry.scroll < 100 || Math.abs(geometry.top - 12) > 1 || geometry.railTop > 12 || geometry.railBottom < geometry.inner - 13 || geometry.button < 0 || geometry.button > geometry.inner || geometry.overflow) throw new Error(`Sticky header or full-height sidebar geometry failed: ${JSON.stringify(geometry)}`);

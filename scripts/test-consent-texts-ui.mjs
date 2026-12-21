@@ -43,12 +43,12 @@ try {
 	run('set', 'viewport', '1440', '900');
 	run('open', new URL('/admin/naskah-persetujuan', origin).href);
 	run('wait', '#consent-draft-declaration');
-	run('wait', '--fn', `document.querySelectorAll('.sections .pill.ok').length === 3`);
+	run('wait', '--fn', `document.querySelectorAll('.sections .pill.ok').length === 4`);
 
-	// Status links on top; the three section headings stay the page's only h2 headings.
+	// Status links on top; the four section headings stay the page's only h2 headings.
 	const top = value(`({ links: [...document.querySelectorAll('.sections a')].map((a) => a.innerText.replace(/\\s+/g, ' ').trim()), headings: [...document.querySelectorAll('main h2')].map((h) => h.textContent.trim()) })`);
-	assert(top.links.length === 3 && top.links.every((text) => text.endsWith('Ditetapkan 10 Des 2026')), `Status links wrong: ${JSON.stringify(top.links)}`);
-	assert(JSON.stringify(top.headings) === JSON.stringify(['Persetujuan pemeriksaan barang', 'Akad jual beli', 'Pernyataan asal barang']), `Section headings changed: ${JSON.stringify(top.headings)}`);
+	assert(top.links.length === 4 && top.links.every((text) => text.endsWith('Ditetapkan 10 Des 2026')), `Status links wrong: ${JSON.stringify(top.links)}`);
+	assert(JSON.stringify(top.headings) === JSON.stringify(['Persetujuan pemeriksaan barang', 'Akad pelanggan menjual', 'Akad pelanggan membeli', 'Pernyataan asal barang']), `Section headings changed: ${JSON.stringify(top.headings)}`);
 
 	// Gold only for saving and publishing; reloads and opening a review are secondary.
 	const tool = `document.querySelector('#consent-draft-inspection').closest('.dashboard-tool')`;

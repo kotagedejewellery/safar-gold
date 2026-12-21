@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { linkSource, linkThumbnail, parseLink } from './tv-links';
+import { linkSource, linkThumbnail, parseLink, socialPlatform } from './tv-links';
 
 describe('TV links', () => {
 	it('reads YouTube links in their usual forms into one address', () => {
@@ -30,5 +30,13 @@ describe('TV links', () => {
 			'https://vimeo.com/channels/staffpicks', `https://cdn.example.com/${'a'.repeat(2000)}.jpg`, 'https://www.instagram.com/p/abc/'])
 			expect(parseLink(url)).toBeNull();
 		expect(linkSource('youtube', 'https://cdn.example.com/a.jpg')).toBeNull();
+	});
+	it('names the social media platform of a link the TV cannot play, and nothing else', () => {
+		expect(socialPlatform('https://www.instagram.com/reel/DhKNfH6SzXo/?hvrq=abc')).toBe('Instagram');
+		expect(socialPlatform(' https://m.facebook.com/watch/?v=1 ')).toBe('Facebook');
+		expect(socialPlatform('https://fb.watch/abc/')).toBe('Facebook');
+		expect(socialPlatform('https://vt.tiktok.com/ZSabc/')).toBe('TikTok');
+		for (const url of ['https://youtu.be/dQw4w9WgXcQ', 'https://notinstagram.com/reel/a', 'https://cdn.example.com/a.mp4', 'bukan link'])
+			expect(socialPlatform(url)).toBeNull();
 	});
 });

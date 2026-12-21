@@ -70,17 +70,19 @@
 				<form novalidate onsubmit={changePassword}>
 					<!-- Tells password managers which account the new password belongs to. -->
 					<input type="email" autocomplete="username" value={data.user.email} readonly hidden />
-					<div class="field">
-						<PasswordInput id={fieldId.current} label="Kata sandi saat ini" autocomplete="current-password" required disabled={passwordPending} invalid={Boolean(errors.current)} describedby={errors.current ? 'account-current-error' : undefined} bind:value={currentPassword} />
-						{#if errors.current}<p class="field-error" id="account-current-error">{errors.current}</p>{/if}
-					</div>
-					<div class="field">
-						<PasswordInput id={fieldId.next} label="Kata sandi baru" autocomplete="new-password" minlength={minimum} required disabled={passwordPending} invalid={Boolean(errors.next)} describedby="account-new-hint" bind:value={newPassword} />
-						<p class="hint" class:field-error={errors.next} id="account-new-hint">{errors.next || `${newPassword.length} / minimal ${minimum} karakter`}</p>
-					</div>
-					<div class="field">
-						<PasswordInput id={fieldId.confirm} label="Konfirmasi kata sandi baru" autocomplete="new-password" minlength={minimum} required disabled={passwordPending} invalid={Boolean(errors.confirm)} describedby={errors.confirm ? 'account-confirm-error' : matches ? 'account-confirm-match' : undefined} bind:value={confirmPassword} />
-						{#if errors.confirm}<p class="field-error" id="account-confirm-error">{errors.confirm}</p>{:else if matches}<p class="match" id="account-confirm-match"><span aria-hidden="true">✓</span> Cocok</p>{/if}
+					<div class="fields">
+						<div class="field">
+							<PasswordInput id={fieldId.current} label="Kata sandi saat ini" autocomplete="current-password" required disabled={passwordPending} invalid={Boolean(errors.current)} describedby={errors.current ? 'account-current-error' : undefined} bind:value={currentPassword} />
+							{#if errors.current}<p class="field-error" id="account-current-error">{errors.current}</p>{/if}
+						</div>
+						<div class="field">
+							<PasswordInput id={fieldId.next} label="Kata sandi baru" autocomplete="new-password" minlength={minimum} required disabled={passwordPending} invalid={Boolean(errors.next)} describedby="account-new-hint" bind:value={newPassword} />
+							<p class="hint" class:field-error={errors.next} id="account-new-hint">{errors.next || `${newPassword.length} / minimal ${minimum} karakter`}</p>
+						</div>
+						<div class="field">
+							<PasswordInput id={fieldId.confirm} label="Konfirmasi kata sandi baru" autocomplete="new-password" minlength={minimum} required disabled={passwordPending} invalid={Boolean(errors.confirm)} describedby={errors.confirm ? 'account-confirm-error' : matches ? 'account-confirm-match' : undefined} bind:value={confirmPassword} />
+							{#if errors.confirm}<p class="field-error" id="account-confirm-error">{errors.confirm}</p>{:else if matches}<p class="match" id="account-confirm-match"><span aria-hidden="true">✓</span> Cocok</p>{/if}
+						</div>
 					</div>
 					<p class="note">Setelah disimpan, perangkat lain yang masuk dengan akun ini akan keluar.</p>
 					{#if sessionEnded}<p class="error" role="alert">Sesi Anda berakhir. <a href="/login">Masuk lagi</a> untuk mengubah kata sandi.</p>{/if}
@@ -104,9 +106,11 @@
 
 <style>
 	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
-	/* The profile sits beside the form when there is room and drops below it otherwise. */
-	.account-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; max-width: 560px; margin-top: 24px; }
-	@container admin-content (min-width: 900px) { .account-grid { grid-template-columns: minmax(0, 560px) minmax(260px, 340px); max-width: none; align-items: start; } }
+	/* The form and the profile share the workspace width: side by side when there is room, stacked otherwise. The three
+	   password fields sit in one row once the form is wide enough, so no field stretches across the screen. */
+	.account-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 24px; }
+	@container admin-content (min-width: 900px) { .account-grid { grid-template-columns: minmax(0, 1.6fr) minmax(280px, 1fr); align-items: stretch; } }
+	.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); align-items: start; gap: 16px; }
 	h2 { margin: 0 0 16px; }
 	form { display: grid; gap: 16px; }
 	.field { display: grid; gap: 6px; }

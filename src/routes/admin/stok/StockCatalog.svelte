@@ -210,7 +210,15 @@
 	.after { color: #182332; font-weight: 650; }
 	.delta { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 99px; background: #dcefe0; color: #22543a; font-size: .78rem; font-weight: 700; }
 	.delta.down { background: #f3e3d3; color: #6a3b12; }
-	.batch-form { display: grid; gap: 12px; max-width: 40rem; margin-top: 16px; }
+	/* Under the full-width table the note field runs across the panel with its buttons beside it; the reviewed lines
+	   wrap into columns. Both stack on narrow panels. */
+	.batch-form { display: grid; gap: 12px; margin-top: 16px; }
+	@container catalog (min-width: 720px) {
+		.batch-form { grid-template-columns: minmax(0, 1fr) auto; align-items: end; column-gap: 16px; }
+		.batch-form .actions { grid-column: 2; grid-row: 1; }
+		.batch-form .message { grid-column: 1 / -1; grid-row: 2; }
+		.review-lines { grid-template-columns: repeat(auto-fill, minmax(22rem, 1fr)); }
+	}
 	.batch-form label { display: grid; gap: 6px; font-weight: 600; }
 	.review-box { display: grid; gap: 12px; margin-top: 16px; padding: 18px; border: 1px solid #e2c873; border-radius: 12px; background: #fdf7e7; }
 	.review-box h3 { margin: 0; color: #182332; font-size: 1.05rem; }

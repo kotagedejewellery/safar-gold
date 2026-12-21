@@ -140,6 +140,8 @@
 			<div class="panel-heading"><div><h2>Alat uji</h2><p>Satu alat dipakai bergantian oleh semua meja. CS memesan alat sebelum memakainya; pemesanan tanpa aktivitas 2 menit dilepas otomatis. Alat dengan kamera menampilkan gambar langsungnya kepada CS dan di tablet pelanggan; tanpa kamera, alat tetap dapat dipakai.</p></div></div>
 			{#if form?.deviceError}<p class="error" role="alert">{form.deviceError}</p>{/if}
 			{#if form?.deviceMessage}<p class="success" role="status">{form.deviceMessage}</p>{/if}
+			<div class="device-layout">
+			<div class="device-list">
 			{#if data.devices.length === 0}<p class="empty">Belum ada alat. Selama belum ada alat, CS mencatat pemeriksaan seperti biasa.</p>{:else}
 				<div class="table-wrap"><table class="device-table"><thead><tr><th>Alat</th><th>Jenis</th><th>Kamera</th><th class="actions-head">Tindakan</th></tr></thead><tbody>{#each data.devices as device (device.id)}
 					{#if editingDevice === device.id}
@@ -160,10 +162,15 @@
 					{/if}
 				{/each}</tbody></table></div>
 			{/if}
-			<form method="POST" class="device-form new" novalidate oninput={(event) => { deviceNewDirty = differs(event.currentTarget, emptyDevice); recheck(event, 'device-new'); }} onchange={(event) => { deviceNewDirty = differs(event.currentTarget, emptyDevice); recheck(event, 'device-new'); }} onsubmit={(event) => { if (validate(event, 'device-new')) deviceNewDirty = false; }}><input type="hidden" name="operation" value="save-device" />
+			</div>
+			<div class="device-add">
+			<h3 id="device-add-title">Tambah alat</h3>
+			<form method="POST" class="device-form new" aria-labelledby="device-add-title" novalidate oninput={(event) => { deviceNewDirty = differs(event.currentTarget, emptyDevice); recheck(event, 'device-new'); }} onchange={(event) => { deviceNewDirty = differs(event.currentTarget, emptyDevice); recheck(event, 'device-new'); }} onsubmit={(event) => { if (validate(event, 'device-new')) deviceNewDirty = false; }}><input type="hidden" name="operation" value="save-device" />
 				{@render deviceFields('device-new', form?.deviceError && !form?.deviceId ? { label: form?.label ?? '', kind: form?.kind ?? '', cameraUrl: form?.cameraUrl ?? '', cameraStream: form?.cameraStream ?? '', screenArea: form?.screenArea ?? '' } : emptyDevice, 'Nama alat baru')}
 				<button type="submit">Tambah alat</button>
 			</form>
+			</div>
+			</div>
 		</div>
 	</section>
 </main>
@@ -205,8 +212,16 @@
 	.desk-form .field { flex: 0 1 20rem; }
 	/* The button lines up with the field, under its label. */
 	.desk-form button { margin-top: 27px; }
-	.device-form { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px 16px; max-width: 760px; }
-	.device-form.new { margin-top: 20px; }
+	.device-form { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 12px 16px; }
+	/* Alat uji: the device list on the left and "Tambah alat" on the right when the workspace is wide, stacked otherwise.
+	   Each column is its own admin-content container, so the table and the form fields lay out for the column's width. */
+	.device-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+	.device-list, .device-add { container: admin-content / inline-size; min-width: 0; }
+	.device-add h3 { margin: 0 0 12px; color: #182332; font-size: 1.05rem; }
+	@container admin-content (min-width: 1100px) {
+		.device-layout { grid-template-columns: minmax(0, 1.3fr) minmax(340px, .7fr); align-items: start; gap: 32px; }
+		.device-add { padding-left: 32px; border-left: 1px solid #e9e1d2; }
+	}
 	.device-form > button { justify-self: start; grid-column: 1 / -1; }
 	.camera { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px 16px; min-width: 0; margin: 0; padding: 12px 16px 16px; border: 1px solid #e9e1d2; border-radius: 10px; }
 	.camera legend { padding: 0 6px; font-weight: 700; }
