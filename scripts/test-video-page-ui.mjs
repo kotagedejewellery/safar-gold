@@ -1,9 +1,9 @@
-// Browser check for Video TV (/admin/video) with the synthetic admin account. The library, saved layouts and the screen
+// Browser check for Konten TV (/admin/video) with the synthetic admin account. The library, saved layouts and the screen
 // status are answered by the browser; files are only chosen (never uploaded), and saving, publishing, pausing and
 // deleting are either cancelled at their confirmation or stopped in the browser, so nothing is stored or published.
 // Covers the screen status, the layout list and editor (templates, preview zones, the library target zone, adding by
 // button and by dragging, moving between zones, the two-video-zone limit, the template confirmation, unsaved state and
-// undo), confirmations and message placement, delete protection, file checks, and layouts at four widths.
+// undo), confirmations and message placement, deleting media in use,  file checks, and layouts at four widths.
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -70,19 +70,19 @@ try {
 	// Screen status and the layout list: the layout on air is opened first and marked.
 	const top = value(`({ intro: document.querySelector('h1 + p').textContent, air: document.querySelector('.on-air').innerText.replace(/\\s+/g, ' ').trim(), cards: [...document.querySelectorAll('.layout-card')].map((card) => [card.innerText.replace(/\\s+/g, ' ').trim(), card.getAttribute('aria-pressed')]) })`);
 	assert(top.intro.includes('50 MB') && top.intro.includes('10 MB') && top.intro.includes('mendatar'), `Wording wrong: ${top.intro}`);
-	assert(top.air.toLowerCase() === 'sedang tayang di tv promo akhir tahun utama + samping, diubah 14 desember 2026 pukul 15.00 wib jeda tayangan', `On-air card wrong: ${top.air}`);
-	assert(JSON.stringify(top.cards) === JSON.stringify([['Promo akhir tahun Utama + samping Tayang', 'true'], ['Harian Penuh', 'false']]), `Layout list wrong: ${JSON.stringify(top.cards)}`);
+	assert(top.air.toLowerCase() === 'sedang tayang di tv promo akhir tahun utama + samping · mendatar, diubah 14 desember 2026 pukul 15.00 wib jeda tayangan', `On-air card wrong: ${top.air}`);
+	assert(JSON.stringify(top.cards) === JSON.stringify([['Promo akhir tahun Utama + samping · mendatar Tayang', 'true'], ['Harian Penuh · mendatar', 'false']]), `Layout list wrong: ${JSON.stringify(top.cards)}`);
 
 	// Editor: name, the chosen template, the preview zones, zone sizes on a 1920 × 1080 screen, and the newer-version hint.
 	const editor = value(`({ name: document.querySelector('.name input').value, template: document.querySelector('.templates input:checked').value, options: document.querySelectorAll('.template-option').length, preview: [...document.querySelectorAll('.preview-zone')].map((zone) => zone.getAttribute('aria-label')), sizes: [...document.querySelectorAll('.zone-head > span:not(.pill)')].map((s) => s.textContent), hint: [...document.querySelectorAll('.layouts-panel .hint')].map((h) => h.textContent).join(' '), publish: [...document.querySelectorAll('.publish button')].map((b) => [b.textContent.trim(), b.disabled]) })`);
-	assert(editor.name === 'Promo akhir tahun' && editor.template === 'main-side' && editor.options === 6, `Editor wrong: ${JSON.stringify(editor)}`);
+	assert(editor.name === 'Promo akhir tahun' && editor.template === 'main-side' && editor.options === 8, `Editor wrong: ${JSON.stringify(editor)}`);
 	assert(JSON.stringify(editor.preview) === JSON.stringify(['Zona 1, 2 konten, zona tujuan', 'Zona 2, 0 konten']) && JSON.stringify(editor.sizes) === JSON.stringify(['1344 × 1080 px, 2/30 konten', '576 × 1080 px, 0/30 konten']), `Zones wrong: ${JSON.stringify(editor)}`);
 	assert(editor.hint.includes('Zona 2 kosong') && editor.hint.includes('Versi tersimpan ini belum tayang'), `Hints wrong: ${editor.hint}`);
 	assert(JSON.stringify(editor.publish) === JSON.stringify([['Simpan tata letak', true], ['Terbitkan ke TV', false], ['Hapus tata letak', false]]), `Actions wrong: ${JSON.stringify(editor.publish)}`);
 
 	// Library: used items are marked and cannot be deleted; the add button follows the target zone chosen in the preview.
 	const library = value(`[...document.querySelectorAll('.media li')].map((li) => [li.querySelector('.used')?.textContent ?? '', !!li.querySelector('.danger'), li.querySelector('.card-actions button').textContent])`);
-	assert(library[0][0] === 'Dipakai di Harian, Promo akhir tahun' && !library[0][1] && library[2][1] && library[2][2] === 'Tambah ke zona 1', `Library wrong: ${JSON.stringify(library)}`);
+	assert(library[0][0] === 'Dipakai di Harian, Promo akhir tahun' && library[0][1] && library[2][1] && library[2][2] === 'Tambah ke zona 1', `Library wrong: ${JSON.stringify(library)}`);
 	run('eval', `document.querySelectorAll('.preview-zone')[1].click()`);
 	assert(value(`document.querySelector('.media .card-actions button').textContent`) === 'Tambah ke zona 2', 'Target zone not followed');
 	clickLabel('Tambahkan profil-toko.mp4 ke zona 2');
@@ -131,7 +131,7 @@ try {
 
 	// Publishing, pausing, deleting a layout and deleting a library item ask first.
 	clickText('.publish button', 'Terbitkan ke TV');
-	assert(dialog().includes('Terbitkan Promo akhir tahun (Utama + samping, 2 konten tampil) ke TV?'), 'Publish confirmation wrong');
+	assert(dialog().includes('Terbitkan Promo akhir tahun (Utama + samping · mendatar, 2 konten tampil) ke TV?'), 'Publish confirmation wrong');
 	clickText('dialog[open] button', 'Batal');
 	clickText('.publish button', 'Hapus tata letak');
 	assert(dialog().includes('Hapus tata letak Promo akhir tahun? TV tetap menayangkan versi yang sudah terbit'), 'Layout delete confirmation wrong');
@@ -192,8 +192,9 @@ try {
 	assert(value(`document.querySelector('#video-file-info').textContent.trim()`) === 'promo-uji.png, 2 KB' && !value(`!!document.querySelector('.upload-panel .error')`), 'Chosen image wrong');
 	run('eval', `const input = document.querySelector('#video-file'); input.value = ''; input.dispatchEvent(new Event('change', { bubbles: true }))`);
 
-	// Widths: no horizontal overflow and nothing outside the zone lists; two library cards per row at 390px.
-	for (const [width, perRow] of [[1440, 4], [1024, 3], [768, null], [390, 2]]) {
+	// Widths: no horizontal overflow and nothing outside the zone lists; two library cards per row at 1024px (the Layar TV
+	// submenu is open beside the page) and at 390px.
+	for (const [width, perRow] of [[1440, 4], [1024, 2], [768, null], [390, 2]]) {
 		run('set', 'viewport', String(width), '900');
 		run('wait', '300');
 		const layout = value(`(() => { const tops = [...document.querySelectorAll('.media li')].map((li) => Math.round(li.getBoundingClientRect().top)); const outside = [...document.querySelectorAll('.zones .zone')].flatMap((zone) => [...zone.querySelectorAll('*')].filter((el) => el.getBoundingClientRect().right > zone.getBoundingClientRect().right + 1)).length; return { width: document.documentElement.scrollWidth, perRow: tops.filter((t) => t === tops[0]).length, outside }; })()`);

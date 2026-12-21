@@ -12,8 +12,6 @@
 	// Inputs of an earlier layout carry lmBuyback/lmSell instead of the per gram lists.
 	type StoredInputs = { jewelryBuyback: string; jewelryPure: string; sellPerGram?: string[] | null; buybackPerGram?: string[] | null; otherPrices?: string[] | null; lmBuyback?: string | null; lmSell?: string | null };
 	type Prices = { id: string; published_at: string; entries: Entry[]; inputs: StoredInputs | null; price_table: PriceTable | null };
-	// previous_entries: the list of the publication before it, to show what changed (none for the oldest).
-	type Publication = { id: string; published_at: string; publisher_name: string; entries: Entry[]; previous_entries: Entry[] | null; inputs: StoredInputs | null };
 	type Formula = { id: string | null; saved_at: string | null; saved_by_name: string | null; parameters: FormulaParameters };
 	// The prices the website and the TV show, chosen in "Tampilan harga".
 	type Display = { website: { prices: string[] }; tv: { prices: string[] } };
@@ -29,9 +27,8 @@
 	let pending = $state<Pending | null>(null);
 	let review = $state(false), busy = $state(false), storageError = $state(false);
 	let message = $state(''), error = $state('');
-	let publications = $state<Publication[]>([]), historyCursors = $state<(string | null)[]>([null]);
-	let historyNext = $state<string | null>(null), historyLoading = $state(true), historyError = $state('');
-	let historyRequest = 0;
+	// The newest publications, for the name of who published the price in force; the full list is in Riwayat harga acuan.
+	let publications = $state<{ id: string; publisher_name: string }[]>([]);
 
 	// ---- Data pasar (unchanged) ----
 	type SourceStatus = { configured: boolean; last_attempt_at: string | null; last_status: string | null; last_error: string | null; next_run_at: string | null; behind: boolean };
@@ -58,8 +55,6 @@
 	const refreshNotices: Record<string, string> = { ok: 'Data diperbarui.', cooldown: 'Data baru saja diambil. Coba lagi beberapa menit lagi.', busy: 'Pengambilan sedang berjalan. Muat ulang sebentar lagi.' };
 	const wib = (value: string) => `${new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' })} WIB`;
 	// The history table's time on two short lines: the day, then the time.
-	const wibDay = (value: string) => new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', weekday: 'long', day: 'numeric', month: 'long' });
-	const wibTime = (value: string) => `pukul ${new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' })} WIB`;
 	const rupiah = (value: string) => `Rp ${BigInt(value).toLocaleString('id-ID')}`;
 	const decimal = (value: string) => Number(value).toLocaleString('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 	// Antam's change is against its previous published price (named by its time); world gold against the previous fetch.
@@ -434,19 +429,6 @@
 		return rows;
 	});
 
-	// ---- Riwayat: one row per publication; "Lihat" opens it in a side drawer compared with the one before ----
-	let historyDrawer = $state<HTMLDialogElement>();
-	let viewing = $state<Publication | null>(null), viewingAll = $state(false);
-	let viewingHeading = $state<HTMLHeadingElement>();
-	async function viewPublication(publication: Publication) {
-		viewing = publication; viewingAll = !publication.previous_entries;
-		if (!historyDrawer?.open) historyDrawer?.showModal();
-		await tick(); viewingHeading?.focus();
-	}
-	const historyEntry = (publication: Publication, name: string) => publication.entries.find((entry) => entry.name.trim().toLowerCase() === name.toLowerCase()) ?? null;
-	const topBuyback = (publication: Publication) => publication.entries.find((entry) => /^buyback lm /i.test(entry.name.trim())) ?? null;
-	const removedFrom = (publication: Publication) => (publication.previous_entries ?? []).filter((old) => !publication.entries.some((entry) => rowKey(entry) === rowKey(old)));
-
 	// After publishing, Harga berlaku is brought into view and marked for a moment.
 	let currentPanel = $state<HTMLDivElement>();
 	let justPublished = $state(false), freshTimer: ReturnType<typeof setTimeout> | undefined;
@@ -480,15 +462,9 @@
 		try { display = (await graphql('query { adminPriceDisplay { settings { website { prices } tv { prices } } } }')).adminPriceDisplay.settings; }
 		catch { display = null; }
 	}
-	async function loadHistory(next: (string | null)[]) {
-		const request = ++historyRequest;
-		historyLoading = true; historyError = '';
-		try {
-			const result = await graphql(`query($after: ID) { adminReferencePriceHistory(after: $after) { publications { id published_at publisher_name entries { name unit amount } previous_entries { name unit amount } ${inputFields} } nextCursor } }`, { after: next[next.length - 1] });
-			if (request !== historyRequest) return;
-			publications = result.adminReferencePriceHistory.publications; historyNext = result.adminReferencePriceHistory.nextCursor; historyCursors = next;
-		} catch { if (request === historyRequest) { publications = []; historyNext = null; historyError = 'Riwayat tidak dapat dimuat. Periksa koneksi dan coba lagi.'; } }
-		finally { if (request === historyRequest) historyLoading = false; }
+	async function loadHistory() {
+		try { publications = (await graphql('{ adminReferencePriceHistory { publications { id publisher_name } } }')).adminReferencePriceHistory.publications; }
+		catch { publications = []; }
 	}
 
 	const pendingKey = 'safar-formula-prices-pending';
@@ -514,7 +490,7 @@
 			const result = (await graphql('mutation($id: ID!, $expectedId: ID, $formulaId: ID, $inputs: ReferencePriceInputsInput!) { publishFormulaPrices(id: $id, expectedId: $expectedId, formulaId: $formulaId, inputs: $inputs) { status } }', { id: pending.id, expectedId: pending.expectedId, formulaId: pending.formulaId, inputs: pending.inputs })).publishFormulaPrices;
 			if (!['published', 'conflict', 'formula_changed'].includes(result.status)) throw new Error('Invalid response');
 			sessionStorage.removeItem(pendingKey); pending = null; review = false;
-			void loadHistory([null]);
+			void loadHistory();
 			if (result.status === 'formula_changed') await loadFormula();
 			await loadCurrent();
 			if (result.status === 'published') {
@@ -547,7 +523,7 @@
 		} catch { storageError = true; error = 'Permintaan sebelumnya tidak dapat dibaca. Hubungi administrator.'; }
 		// The starting values need both the last publication and the rows of the formula.
 		void Promise.all([loadCurrent(), loadFormula()]).then(() => { if (!pending) resetBases(); }, () => {});
-		void loadHistory([null]);
+		void loadHistory();
 		void loadMarket();
 		void loadDisplay();
 	});
@@ -764,29 +740,7 @@
 			{/if}
 		</div>
 
-		<div class="page-panel history-panel"><div class="panel-heading"><div><h2>Riwayat publikasi</h2>
-		<p>Satu baris per terbitan; Perubahan dibanding terbitan sebelumnya. Lihat membuka daftar lengkapnya. Nama penerbit mengikuti nama akun saat ini.</p></div><button class="secondary" disabled={historyLoading} onclick={() => loadHistory([null])}>Muat ulang riwayat</button></div>
-		{#if historyError}<p class="error" role="alert">{historyError}</p>{:else if historyLoading}<p>Memuat riwayat…</p>{:else if publications.length === 0}<p class="empty">Belum ada publikasi harga.</p>{:else}
-			<div class="table-wrap"><table class="history-table">
-				<thead><tr><th scope="col">Waktu</th><th scope="col">Penerbit</th><th scope="col" class="num">Buyback perhiasan</th><th scope="col" class="num">99,99%</th><th scope="col" class="num">Jual LM 1 gr</th><th scope="col" class="num">Buyback LM teratas</th><th scope="col">Perubahan</th><th scope="col"><span class="sr-only">Lihat</span></th></tr></thead>
-				<tbody>{#each publications as publication (publication.id)}
-					{@const sell1 = historyEntry(publication, 'Jual LM 1 gr')}
-					{@const top = topBuyback(publication)}
-					<tr class:live-row={publication.id === current?.id}>
-						<td data-label="Waktu"><strong class="day">{wibDay(publication.published_at)}</strong><small>{wibTime(publication.published_at)}</small>{#if publication.id === current?.id}{" "}<span class="live">Berlaku</span>{/if}</td>
-						<td data-label="Penerbit">{publication.publisher_name}</td>
-						<td data-label="Buyback perhiasan" class="num">{publication.inputs?.jewelryBuyback ? shown(publication.inputs.jewelryBuyback) : '—'}</td>
-						<td data-label="99,99%" class="num">{publication.inputs?.jewelryPure ? shown(publication.inputs.jewelryPure) : '—'}</td>
-						<td data-label="Jual LM 1 gr" class="num">{sell1 ? shown(sell1.amount) : '—'}</td>
-						<td data-label="Buyback LM teratas" class="num">{#if top}{shown(top.amount)}<small>{top.name.trim().replace(/^buyback lm /i, '')}</small>{:else}—{/if}</td>
-						<td data-label="Perubahan">{publication.previous_entries ? summaryText(changeSummary(publication.entries, publication.previous_entries)) : 'Terbitan pertama'}</td>
-						<td class="view-cell"><button class="secondary small" aria-label={`Lihat terbitan ${wib(publication.published_at)}`} onclick={() => viewPublication(publication)}>Lihat</button></td>
-					</tr>
-				{/each}</tbody>
-			</table></div>
-		{/if}
-		{#if historyCursors.length > 1 || historyNext}<nav class="actions pager" aria-label="Halaman riwayat harga"><button class="secondary" disabled={historyLoading || historyCursors.length === 1} onclick={() => loadHistory(historyCursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {historyCursors.length}</span><button class="secondary" disabled={historyLoading || !historyNext} onclick={() => historyNext && loadHistory([...historyCursors, historyNext])}>Berikutnya</button></nav>{/if}
-		</div>
+		<p class="history-link">Terbitan sebelumnya tercantum di <a href="/admin/riwayat/harga">Riwayat harga acuan</a>.</p>
 
 		<!-- Tinjau harga: over the sheet, closing back to it; not while publishing or while a result is uncertain. -->
 		<dialog class="review-dialog" bind:this={reviewDialog} aria-labelledby="review-title" oncancel={(event) => { event.preventDefault(); closeReview(); }} onclose={() => { if (review && preview.table) reviewDialog?.showModal(); }} onclick={(event) => { if (event.target === reviewDialog) closeReview(); }}>
@@ -819,22 +773,6 @@
 			{/if}
 		</dialog>
 
-		<!-- One publication of the history, compared with the one before it. -->
-		<dialog class="drawer" bind:this={historyDrawer} aria-labelledby="publication-title" onclose={() => viewing = null} onclick={(event) => { if (event.target === historyDrawer) historyDrawer?.close(); }}>
-			{#if viewing}{@const removed = removedFrom(viewing)}
-				<div class="drawer-body">
-					<div class="drawer-head"><div><span class="eyebrow">Riwayat publikasi</span><h2 id="publication-title" bind:this={viewingHeading} tabindex="-1">{wib(viewing.published_at)}</h2>
-						<p>Oleh {viewing.publisher_name}{#if viewing.id === current?.id}{" "}<span class="live">Berlaku</span>{/if}</p></div>
-						<button type="button" class="secondary close" aria-label="Tutup riwayat" onclick={() => historyDrawer?.close()}>✕</button></div>
-					{#if viewing.inputs?.sellPerGram}<p class="history-inputs">Isian harian: buyback perhiasan {shown(viewing.inputs.jewelryBuyback)}, 99,99% {shown(viewing.inputs.jewelryPure)}, harga per gram {viewing.inputs.sellPerGram.length} berat jual dan {viewing.inputs.buybackPerGram?.length ?? 0} jenis buyback logam mulia{#if viewing.inputs.otherPrices?.some(Boolean)}, {viewing.inputs.otherPrices.filter(Boolean).length} harga lainnya{/if}.</p>
-					{:else if viewing.inputs}<p class="history-inputs">Susunan sebelumnya. Harga dasar: jual LM {viewing.inputs.lmSell ? shown(viewing.inputs.lmSell) : '—'}, buyback LM {viewing.inputs.lmBuyback ? shown(viewing.inputs.lmBuyback) : '—'}, perhiasan {shown(viewing.inputs.jewelryBuyback)}, 99,99% {shown(viewing.inputs.jewelryPure)}.</p>{:else}<p class="history-inputs">Diisi manual, tanpa rumus.</p>{/if}
-					<div class="review-prices-head"><p class="summary"><strong>{viewing.previous_entries ? summaryText(changeSummary(viewing.entries, viewing.previous_entries)) : 'Terbitan pertama; tidak ada pembanding.'}</strong>{#if viewing.previous_entries}{" "}dibanding terbitan sebelumnya.{/if}</p>
-					{#if viewing.previous_entries}<div class="filters" role="group" aria-label="Harga yang ditampilkan"><button type="button" class="secondary chip" aria-pressed={!viewingAll} onclick={() => viewingAll = false}>Hanya yang berubah</button><button type="button" class="secondary chip" aria-pressed={viewingAll} onclick={() => viewingAll = true}>Semua {viewing.entries.length} harga</button></div>{/if}</div>
-					<PriceGroups entries={viewing.entries} before={viewing.previous_entries} onlyChanged={!!viewing.previous_entries && !viewingAll} label="harga terbitan ini" />
-					{#if removed.length}<h3 class="removed-title">Tidak tampil lagi dibanding terbitan sebelumnya</h3><PriceGroups entries={removed} label="harga yang tidak tampil lagi" />{/if}
-				</div>
-			{/if}
-		</dialog>
 	</section>
 </main>
 
@@ -1014,41 +952,14 @@
 	@container admin-content (max-width: 520px) { .sheet-table :is(th, td) { padding: 8px 6px !important; } .sheet-table :is(th, td):first-child { padding-left: 12px !important; } .sheet-table :is(th, td):last-child { padding-right: 12px !important; } .purity { white-space: normal; font-size: .72rem; } .sheet-table tbody th { white-space: normal; } }
 
 	/* Harga berlaku: the published list grouped as the sheet, the full width of the page. */
-	.current-panel, .history-panel { margin-top: 24px; }
+	.current-panel, .history-link { margin-top: 24px; }
 	.current-panel h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 	.current-panel.fresh { border-color: #6aa57b; box-shadow: 0 0 0 1px #6aa57b inset; transition: box-shadow .3s ease-out, border-color .3s ease-out; }
 	.tv-key { display: inline-block; padding: 0 6px; border-radius: 4px; background: #182332; color: #f0d79c; font-size: .62rem; font-weight: 750; letter-spacing: .04em; vertical-align: 1px; }
 	.live { padding: 2px 10px; border-radius: 99px; background: #dcefe0; color: #22543a; font: 700 .75rem 'Safar Manrope', system-ui, sans-serif; white-space: nowrap; }
 
-	/* Riwayat publikasi: one row per publication; cards on a narrow page. */
-	.history-table { min-width: 0; }
-	.history-table th.num, .history-table td.num { text-align: right; white-space: nowrap; }
-	.admin-workspace .history-table th.num { white-space: normal; }
-	.history-table td { vertical-align: top; color: #1a1a1a; font-size: .875rem; }
-	.history-table td strong { font-weight: 650; }
-	.history-table td small { display: block; color: #526070; font-size: .72rem; }
-	.history-table td strong.day { white-space: nowrap; }
-	/* Eight columns: tighter than the admin table default so a publication stays one row at desktop width. */
-	.admin-workspace .history-table :is(th, td) { padding: 12px 10px; }
-	.admin-workspace .history-table :is(th, td):first-child { padding-left: 16px; }
-	.admin-workspace .history-table :is(th, td):last-child { padding-right: 16px; }
-	.history-table td[data-label="Perubahan"] { min-width: 9.5rem; }
-	.history-table tr.live-row td { background: #fbfaf4; }
-	.view-cell { width: 1%; text-align: right; }
-	.pager { justify-content: flex-end; margin-top: 12px; }
-	.pager span { color: #526070; font-size: .875rem; }
-	@container admin-content (max-width: 900px) {
-		.admin-workspace .history-table thead { display: none; }
-		.admin-workspace .history-table, .admin-workspace .history-table tbody, .admin-workspace .history-table tr { display: block; }
-		.admin-workspace .history-table tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 16px; padding: 14px 16px; border-bottom: 1px solid #eeeae2; }
-		.admin-workspace .history-table tr.live-row { background: #fbfaf4; }
-		/* Left as a card reads; the page sets numbers right with !important. */
-		.admin-workspace .history-table tr :is(td, td.num) { display: block; min-width: 0; padding: 0; border: 0; background: none; text-align: left !important; }
-		.admin-workspace .history-table td[data-label]::before { content: attr(data-label); display: block; color: #526070; font-size: .72rem; font-weight: 650; }
-		.admin-workspace .history-table td:first-child { grid-column: 1 / -1; }
-		.admin-workspace .history-table .view-cell { grid-column: 1 / -1; width: auto; text-align: left; }
-	}
-	.history-inputs { margin: 0 0 12px; font-size: .8rem; }
+	.history-link { margin-bottom: 0; font-size: .9rem; }
+	.history-link a { color: #182332; font-weight: 650; }
 
 	/* Tinjau harga: a dialog with its summary and actions always in view; a full screen on phones. */
 	.review-dialog { width: min(980px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 48px); padding: 0; border: 1px solid #e2c873; border-radius: 16px; background: #fffcf6; color: #1a1a1a; box-shadow: 0 24px 64px rgb(15 23 35 / .28); }
@@ -1058,7 +969,7 @@
 	.review-head h2 { margin: 0; font-size: 1.45rem; }
 	.review-head p { margin: 6px 0 0; font-size: .875rem; }
 	.review-body { display: grid; gap: 22px; padding: 20px 26px; overflow: auto; overscroll-behavior: contain; }
-	.review-body h3, .removed-title { margin: 0 0 10px; color: #182332; font: 700 1.05rem 'Safar Playfair', Georgia, serif; }
+	.review-body h3 { margin: 0 0 10px; color: #182332; font: 700 1.05rem 'Safar Playfair', Georgia, serif; }
 	.review-inputs { display: grid; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); gap: 8px; margin: 0; }
 	.review-inputs div { display: grid; gap: 2px; padding: 10px 14px; border: 1px solid #ecdfb9; border-radius: 10px; background: #fdf7e7; }
 	.review-inputs dt { color: #4d3808; font-size: .8rem; font-weight: 650; }
@@ -1083,19 +994,6 @@
 		.review-foot .actions > * { flex: 1 1 12rem; }
 	}
 
-	/* One publication of the history: a side drawer (a sheet from the bottom on phones), as Riwayat stok. */
-	.drawer { position: fixed; inset: 0 0 0 auto; width: min(820px, 100vw); max-width: none; height: 100dvh; max-height: none; margin: 0; padding: 0; border: 0; border-left: 1px solid #e0d5c1; background: #fbf8f1; color: #1a1a1a; box-shadow: -12px 0 32px rgb(15 23 35 / .18); }
-	.drawer::backdrop { background: rgb(15 23 35 / .45); }
-	.drawer-body { padding: 24px clamp(18px, 3vw, 32px) 40px; }
-	.drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
-	.drawer-head h2 { margin: 2px 0 0; font-size: 1.4rem; }
-	.drawer-head h2:focus { outline: none; }
-	.drawer-head p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 4px 0 0; }
-	.eyebrow { color: #765713; font-size: .75rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
-	.summary { margin: 0; font-size: .875rem; }
-	.summary strong { color: #182332; }
-	.removed-title { margin-top: 20px; }
-	@media (max-width: 640px) { .drawer { inset: auto 0 0 0; width: 100vw; height: 92dvh; border-left: 0; border-top: 1px solid #e0d5c1; border-radius: 16px 16px 0 0; } }
 	@media (prefers-reduced-motion: reduce) { .current-panel.fresh { transition: none; } }
 
 	.market-panel { margin-top: 24px; }

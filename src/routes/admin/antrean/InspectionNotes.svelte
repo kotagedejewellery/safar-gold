@@ -9,21 +9,24 @@
 	import { preparePhoto, type PreparedPhoto } from '../../../lib/photo-shrink';
 	import { takeFrame } from '../../../lib/camera-pilot';
 	import InspectionDevices, { type Held } from './InspectionDevices.svelte';
-	type Item = { id: string; description: string };
+	import ItemChecklist from './ItemChecklist.svelte';
+	type Item = { id: string; description: string; buyback_label?: string | null };
 	type Pending = { id: string; itemId: string; phase: string; kind: string; status: string; note: string; weight_grams?: string | null; customer_result?: string | null; purity_percent?: string | null };
-	let { ticketId, items, graphql, onInspectionChanged }: { ticketId: string; items: Item[]; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>; onInspectionChanged: () => void } = $props();
+	let { ticketId, items, graphql, onInspectionChanged, stage = 'initial' }: { ticketId: string; items: Item[]; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>; onInspectionChanged: () => void; stage?: 'initial' | 'validation' } = $props();
 	let notes = $state<InspectionNote[]>([]);
 	let latest = $derived(latestInspectionNotes(notes));
 	let itemId = $state('');
 	let phase = $state('initial');
+	// The open tab sets the phase of a new note. A note being retried or a device already held keeps its own phase.
+	$effect(() => { const next = stage; if (!pending && !held) phase = next; });
 	let kind = $state('magnet');
 	let status = $state('recorded');
 	let note = $state('');
 	let weight = $state('');
 	let purity = $state('');
 	let customerResult = $state('');
-	// A recorded check needs the internal note only when no result of its own was filled in.
-	let noteRequired = $derived(status === 'recorded' && !(kind === 'weight' && weight.trim()) && !(kind === 'xrf' && purity.trim()) && !customerResult.trim());
+	// A ticked check is a result of its own (checklist), so the internal note is always optional.
+	const noteRequired = false;
 	let pending = $state<Pending | null>(null);
 	let storageError = $state(false);
 	let loading = $state(true);
@@ -31,6 +34,8 @@
 	let error = $state('');
 	let listError = $state('');
 	let notice = $state('');
+	// Cek emas and Validasi share this panel: a message from one tab does not carry over to the other.
+	$effect(() => { void stage; notice = ''; });
 	let key = $derived(`safar-inspection-pending-${ticketId}`);
 	let itemSelect: HTMLSelectElement;
 	const kinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
@@ -76,6 +81,16 @@
 		finally { evidenceBusy = ''; }
 	}
 
+	// A tick from the checklist card: the same save as the form (retry, device release and camera photo), with no note.
+	async function tick(target: string, tickKind: string, grams?: string) {
+		if (busy || storageError || readonly()) return;
+		if (pending) { error = 'Kirim dulu catatan yang tertunda dengan Coba lagi.'; return; }
+		if ((note || weight || purity || customerResult) && !(await confirmAction('Isian formulir catatan belum disimpan. Kosongkan isian dan simpan centang ini?'))) return;
+		itemId = target; phase = stage; kind = tickKind; status = 'recorded';
+		note = ''; purity = ''; customerResult = ''; weight = grams ?? '';
+		await save();
+	}
+
 	async function continueInspection(entry: InspectionNote) {
 		if (busy || storageError || pending) return;
 		if ((note || weight || purity || customerResult) && !(await confirmAction('Isian pemeriksaan belum disimpan. Kosongkan isian dan lanjutkan pemeriksaan tertunda?'))) return;
@@ -88,7 +103,7 @@
 		loading = true;
 		listError = '';
 		void loadEvidence();
-		try { notes = (await graphql('query($ticketId: ID!) { inspectionNotes(ticketId: $ticketId) { id item_id phase kind status note weight_grams customer_result purity_percent created_at } }', { ticketId })).inspectionNotes; }
+		try { notes = (await graphql('query($ticketId: ID!) { inspectionNotes(ticketId: $ticketId) { id item_id phase kind status note weight_grams customer_result purity_percent created_at item_description } }', { ticketId })).inspectionNotes; }
 		catch { listError = 'Riwayat pemeriksaan tidak dapat dimuat. Periksa koneksi dan muat ulang.'; }
 		finally { loading = false; }
 	}
@@ -101,8 +116,9 @@
 			if (!pending) {
 				if (!itemId) { error = 'Pilih barang yang diperiksa.'; return; }
 				if (noteRequired && !note.trim()) { error = 'Isi hasil pemeriksaan atau catatan internal untuk hasil yang dicatat.'; return; }
-				const grams = kind === 'weight' && status === 'recorded' ? weight.trim() : '';
-				if (grams && (!/^\d+(?:[.,]\d+)?$/.test(grams) || !/[1-9]/.test(grams))) { error = 'Berat harus berupa angka positif dalam gram, misalnya 2,345.'; return; }
+				// The water scale also gives the weight (P13); it is saved with the water-scale result.
+				const grams = (kind === 'water' || kind === 'weight') && status === 'recorded' ? weight.trim() : '';
+				if (grams && (!/^\d+[.,]\d{2}$/.test(grams) || !/[1-9]/.test(grams))) { error = 'Isi berat dengan dua angka di belakang koma, misalnya 3,55.'; return; }
 				const percentage = kind === 'xrf' && status === 'recorded' ? purity.trim() : '';
 				if (percentage && !validPurity(percentage)) { error = 'Kadar harus antara 0 dan 100 persen, misalnya 75,5.'; return; }
 				const next = { id: crypto.randomUUID(), itemId, phase, kind, status, note: note.trim(), weight_grams: grams || null, purity_percent: percentage || null, customer_result: status === 'recorded' ? customerResult.trim() || null : null };
@@ -150,24 +166,27 @@
 		} catch { storageError = true; error = 'Data permintaan pemeriksaan tidak dapat dibaca. Hubungi administrator.'; }
 		void refresh();
 	});
+	// Numbers read with a decimal comma, as everywhere else in the app.
+	const comma = (value: string) => value.replace('.', ',');
 </script>
 
 <div class="inspection" data-unsaved={Boolean(note || weight || purity || customerResult || pending)}>
-	<h3>Catatan pemeriksaan</h3>
-	<p>Catat hasil manual atau pemeriksaan tertunda. Riwayat menyimpan setiap catatan; catatan baru tidak menghapus catatan sebelumnya.</p>
+	<h3>{stage === 'validation' ? 'Validasi ulang' : 'Pemeriksaan awal'}</h3>
+	<p>Centang pemeriksaan pada kartu barang. Formulir di bawah untuk pemeriksaan tertunda, catatan internal, hasil untuk pelanggan dan pemakaian alat. Riwayat menyimpan setiap catatan; catatan baru tidak menghapus catatan sebelumnya.</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if listError}<p class="error" role="alert">{listError}</p>{/if}
 	{#if notice}<p role="status">{notice}</p>{/if}
 	{#if evidenceMessage}<p role="status">{evidenceMessage}</p>{/if}
 	{#if evidenceError}<p class="error" role="alert">{evidenceError}</p>{/if}
 	{#if !loading && !listError && items.length}
+		<ItemChecklist {ticketId} {items} {notes} phase={stage} {busy} {graphql} onTick={tick} onChanged={onInspectionChanged} />
 		<h4>Catatan terakhir per barang</h4>
 		<p>Menampilkan catatan terbaru untuk setiap tahap dan jenis, bukan penilaian kelulusan pemeriksaan.</p>
 		{#each items as item (item.id)}
 			<div class="item-summary">
 				<strong>{item.description}</strong>
 				{#if !latest.has(item.id)}<p>Belum ada catatan pemeriksaan.</p>
-				{:else}<ul>{#each latest.get(item.id) ?? [] as entry (entry.id)}<li>{entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · <strong>{entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}</strong>{#if entry.weight_grams != null} · {entry.weight_grams} gram{/if}{#if entry.purity_percent != null} · {entry.purity_percent}%{/if}{#if entry.customer_result} · Hasil untuk pelanggan: {entry.customer_result}{/if}{#if entry.note} · Internal: {entry.note}{/if}{#if entry.status === 'pending'} <button type="button" class="secondary" disabled={busy || storageError || pending !== null} onclick={() => continueInspection(entry)} aria-label={`Lanjutkan ${kinds[entry.kind]} ${entry.phase === 'initial' ? 'pemeriksaan awal' : 'validasi ulang'} untuk ${item.description}`}>Lanjutkan pemeriksaan</button>{/if}
+				{:else}<ul>{#each latest.get(item.id) ?? [] as entry (entry.id)}<li>{entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · <strong>{entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}</strong>{#if entry.weight_grams != null} · {comma(entry.weight_grams)} gram{/if}{#if entry.purity_percent != null} · {comma(entry.purity_percent)}%{/if}{#if entry.customer_result} · Hasil untuk pelanggan: {entry.customer_result}{/if}{#if entry.note} · Internal: {entry.note}{/if}{#if entry.status === 'pending'} <button type="button" class="secondary" disabled={busy || storageError || pending !== null} onclick={() => continueInspection(entry)} aria-label={`Lanjutkan ${kinds[entry.kind]} ${entry.phase === 'initial' ? 'pemeriksaan awal' : 'validasi ulang'} untuk ${item.description}`}>Lanjutkan pemeriksaan</button>{/if}
 					{#if entry.status === 'recorded' && evidenceKinds.includes(entry.kind)}
 						<span class="evidence">
 							{#each evidence[entry.id] ?? [] as photoId, index (photoId)}<a href={`${photoBase}&id=${photoId}`} target="_blank" rel="noopener">Foto bukti {index + 1}</a>{/each}
@@ -179,18 +198,18 @@
 		{/each}
 	{/if}
 	<h4>Riwayat catatan</h4>
-	{#if loading}<p>Memuat pemeriksaan…</p>{:else if !listError && notes.length === 0}<p>Belum ada catatan pemeriksaan.</p>{:else if !listError}<ul>{#each notes as entry (entry.id)}<li><strong>{items.find((item) => item.id === entry.item_id)?.description ?? 'Barang'}</strong> · {entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · {entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}{#if entry.weight_grams != null} · {entry.weight_grams} gram{/if}{#if entry.purity_percent != null} · {entry.purity_percent}%{/if}{#if entry.customer_result} · Hasil untuk pelanggan: {entry.customer_result}{/if}{#if entry.note} · Internal: {entry.note}{/if} <span>({new Date(entry.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB)</span></li>{/each}</ul>{/if}
+	{#if loading}<p>Memuat pemeriksaan…</p>{:else if !listError && notes.length === 0}<p>Belum ada catatan pemeriksaan.</p>{:else if !listError}<ul>{#each notes as entry (entry.id)}<li><strong>{items.find((item) => item.id === entry.item_id)?.description ?? (entry.item_description ? `${entry.item_description} (dikeluarkan)` : 'Barang')}</strong> · {entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · {entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}{#if entry.weight_grams != null} · {comma(entry.weight_grams)} gram{/if}{#if entry.purity_percent != null} · {comma(entry.purity_percent)}%{/if}{#if entry.customer_result} · Hasil untuk pelanggan: {entry.customer_result}{/if}{#if entry.note} · Internal: {entry.note}{/if} <span>({new Date(entry.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB)</span></li>{/each}</ul>{/if}
 	<InspectionDevices bind:this={devicePanel} bind:held {ticketId} {items} {graphql} {itemId} {phase} readonly={readonly()}
 		onreserved={(use) => { if (pending) return; itemId = use.itemId; phase = use.phase; kind = use.kind; status = 'recorded'; notice = 'Alat dipesan. Isi hasil pemeriksaan, lalu simpan catatan.'; }} />
 	<form onsubmit={(event) => { event.preventDefault(); void save(); }}>
 		<fieldset disabled={busy || storageError || pending !== null || readonly()}>
 			<label>Barang<select bind:this={itemSelect} bind:value={itemId} required><option value="">Pilih barang</option>{#each items as item (item.id)}<option value={item.id}>{item.description}</option>{/each}</select></label>
-			<label>Tahap<select bind:value={phase}><option value="initial">Pemeriksaan awal</option><option value="validation">Validasi ulang</option></select></label>
-			<label>Jenis pemeriksaan<select bind:value={kind}><option value="magnet">Magnet</option><option value="weight">Berat</option><option value="water">Timbangan air</option><option value="xrf">XRF</option></select></label>
+			{#if phase !== stage}<p class="phase-note">Catatan ini untuk tahap {phase === 'initial' ? 'pemeriksaan awal' : 'validasi ulang'}, mengikuti alat atau catatan yang sedang berjalan.</p>{/if}
+			<label>Jenis pemeriksaan<select bind:value={kind}><option value="magnet">Magnet</option>{#if kind === 'weight'}<option value="weight">Berat</option>{/if}<option value="water">Timbangan air (berat dan uji air)</option><option value="xrf">XRF</option></select></label>
 			<label>Status<select bind:value={status}><option value="pending">Tertunda</option><option value="recorded">Hasil dicatat</option></select></label>
-			{#if kind === 'weight' && status === 'recorded'}<label>Berat dalam gram (opsional)<input type="text" inputmode="decimal" maxlength="100" bind:value={weight} aria-describedby="weight-help" /></label><p id="weight-help">Masukkan angka dari timbangan; gunakan titik atau koma desimal. Angka tidak dibulatkan.</p>{/if}
+			{#if (kind === 'water' || kind === 'weight') && status === 'recorded'}<label>Berat dalam gram (opsional)<input type="text" inputmode="decimal" maxlength="100" bind:value={weight} aria-describedby="weight-help" /></label><p id="weight-help">Masukkan berat dari timbangan air dengan dua angka di belakang koma, misalnya 3,55.</p>{/if}
 			{#if kind === 'xrf' && status === 'recorded'}<label>Kadar XRF dalam persen (opsional)<input type="text" inputmode="decimal" maxlength="100" bind:value={purity} aria-describedby="purity-help" /></label><p id="purity-help">Masukkan hasil manual antara 0 dan 100 persen. Nilai ini terlihat pada tablet pelanggan dan tidak dibulatkan.</p>{/if}
-			<label>Catatan internal CS{noteRequired ? '' : ' (opsional)'}<textarea maxlength="1000" rows="3" bind:value={note} required={noteRequired} aria-describedby={status === 'recorded' ? 'note-help' : undefined}></textarea></label>{#if status === 'recorded'}<p id="note-help">Wajib diisi bila hasil pemeriksaan belum diisi. Tidak tampil di tablet pelanggan maupun di laporan.</p>{/if}
+			<label>Catatan internal CS{noteRequired ? '' : ' (opsional)'}<textarea maxlength="1000" rows="3" bind:value={note} required={noteRequired} aria-describedby={status === 'recorded' ? 'note-help' : undefined}></textarea></label>{#if status === 'recorded'}<p id="note-help">Opsional. Tidak tampil di tablet pelanggan maupun di laporan.</p>{/if}
 			{#if status === 'recorded'}<label>Hasil untuk pelanggan (opsional)<textarea maxlength="1000" rows="3" bind:value={customerResult} aria-describedby="customer-result-help"></textarea></label><p id="customer-result-help">Teks ini akan terlihat pada tablet pelanggan yang terhubung.</p>{/if}
 		</fieldset>
 		<div class="actions"><button disabled={busy || storageError || (!pending && items.length === 0) || readonly()}>{pending ? 'Coba lagi' : 'Simpan catatan'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang pemeriksaan</button></div>

@@ -37,33 +37,34 @@ try {
 	run('set', 'viewport', '1200', '900');
 	run('open', new URL('/admin/antrean', base).href);
 	run('wait', '#pemeriksaan-tertunda button:not(:disabled)');
-	// Antrean opens its Operasional submenu (Antrean, Pengalihan sesi); close it to measure the full-width layout.
+	// Antrean opens its Pelayanan submenu (Antrean, Pengalihan sesi); close it to measure the full-width layout.
 	snapshot = run('snapshot', '-i');
-	if (!snapshot.includes('link "Pengalihan sesi"')) throw new Error('Operasional submenu should list Pengalihan sesi');
+	if (!snapshot.includes('link "Pengalihan sesi"')) throw new Error('Pelayanan submenu should list Pengalihan sesi');
 	run('click', ref(snapshot, 'button "Tutup submenu"'));
-	if (run('eval', 'document.activeElement.getAttribute("aria-label")').trim().replaceAll('"', '') !== 'Operasional') throw new Error('Closing the submenu should return focus to its group button');
+	if (run('eval', 'document.activeElement.getAttribute("aria-label")').trim().replaceAll('"', '') !== 'Pelayanan') throw new Error('Closing the submenu should return focus to its group button');
 	let layout = run('eval', 'getComputedStyle(document.querySelector(\'.page-grid\')).gridTemplateColumns');
 	if (layout.trim().replaceAll('"', '').split(/\s+/).length !== 2) throw new Error('Queue should have two columns with the sidebar collapsed');
 	snapshot = run('snapshot', '-i');
-	run('click', ref(snapshot, 'button "Pengelolaan"'));
+	run('click', ref(snapshot, 'button "Barang & harga"'));
 	snapshot = run('snapshot', '-i');
-	run('hover', ref(snapshot, 'link "Media"'));
-	const panelState = JSON.parse(run('eval', 'JSON.stringify({activeSubmenu:document.querySelectorAll(".sub-link[aria-current=page]").length,tooltip:getComputedStyle(document.querySelector("a[aria-label=Media] .nav-label")).visibility,tooltipLeft:document.querySelector("a[aria-label=Media] .nav-label").getBoundingClientRect().left,panelRight:document.querySelector(".subpanel").getBoundingClientRect().right,closeSize:document.querySelector(".panel-heading button").offsetWidth})'));
+	run('hover', ref(snapshot, 'link "Dashboard"'));
+	const panelState = JSON.parse(run('eval', 'JSON.stringify({activeSubmenu:document.querySelectorAll(".sub-link[aria-current=page]").length,tooltip:getComputedStyle(document.querySelector("a[aria-label=Dashboard] .nav-label")).visibility,tooltipLeft:document.querySelector(".rail-control[aria-label=\'Layar TV\'] .nav-label").getBoundingClientRect().left,panelRight:document.querySelector(".subpanel").getBoundingClientRect().right,closeSize:document.querySelector(".panel-heading button").offsetWidth})'));
 	const panel = typeof panelState === 'string' ? JSON.parse(panelState) : panelState;
 	if (panel.activeSubmenu !== 0 || panel.tooltip !== 'visible' || panel.tooltipLeft < panel.panelRight || panel.closeSize < 44) throw new Error('Open submenu obscures labels or implies an inactive page is active');
-	const seamResult = JSON.parse(run('eval', 'JSON.stringify((() => { const rail = document.querySelector(".rail"), panel = document.querySelector(".subpanel"), r = rail.getBoundingClientRect(), p = panel.getBoundingClientRect(), rs = getComputedStyle(rail), ps = getComputedStyle(panel); return {gap: p.left - r.right, top: p.top - r.top, bottom: p.bottom - r.bottom, railTop: rs.borderTopRightRadius, railBottom: rs.borderBottomRightRadius, panelTop: ps.borderTopLeftRadius, panelBottom: ps.borderBottomLeftRadius}; })())'));
+	// The rail's background runs the length of the page; the submenu is as tall as the screen beside it.
+	const seamResult = JSON.parse(run('eval', 'JSON.stringify((() => { const rail = document.querySelector(".rail"), panel = document.querySelector(".subpanel"), r = rail.getBoundingClientRect(), p = panel.getBoundingClientRect(), rs = getComputedStyle(rail), ps = getComputedStyle(panel); return {gap: p.left - r.right, top: p.top - r.top, bottom: p.bottom - Math.min(r.bottom, innerHeight - 12), railTop: rs.borderTopRightRadius, railBottom: rs.borderBottomRightRadius, panelTop: ps.borderTopLeftRadius, panelBottom: ps.borderBottomLeftRadius}; })())'));
 	const seam = typeof seamResult === 'string' ? JSON.parse(seamResult) : seamResult;
 	if (Math.abs(seam.gap) > 1 || Math.abs(seam.top) > 1 || Math.abs(seam.bottom) > 1 || [seam.railTop, seam.railBottom, seam.panelTop, seam.panelBottom].some(radius => radius !== '0px')) throw new Error('Sidebar and submenu do not form a continuous shell');
 	layout = run('eval', 'getComputedStyle(document.querySelector(\'.page-grid\')).gridTemplateColumns');
 	if (layout.trim().replaceAll('"', '').split(/\s+/).length !== 1) throw new Error('Queue should use one column when the submenu narrows the workspace');
-	run('click', ref(snapshot, 'button "Pengelolaan"'));
+	run('click', ref(snapshot, 'button "Barang & harga"'));
 	run('open', new URL('/admin', base).href);
 	run('set', 'viewport', '1000', '900');
 	snapshot = run('snapshot');
 	if (snapshot.includes('Tindakan admin') || snapshot.includes('Ubah kata sandi')) throw new Error('Dashboard should no longer hold admin tools or the password form');
 	run('set', 'viewport', '1440', '900');
 	snapshot = run('snapshot', '-i');
-	run('click', ref(snapshot, 'button "Pengelolaan"'));
+	run('click', ref(snapshot, 'button "Barang & harga"'));
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'link "Harga acuan"'));
 	run('wait', '--url', '**/admin/harga');
@@ -77,9 +78,11 @@ try {
 	run('open', new URL('/admin', base).href);
 	run('snapshot', '-i');
 	run('scroll', 'down', '600');
-	const sticky = JSON.parse(run('eval', 'JSON.stringify({scroll: scrollY, top: document.querySelector(".topbar").getBoundingClientRect().top, height: document.querySelector("aside").getBoundingClientRect().height, overflow: document.documentElement.scrollWidth > innerWidth})'));
+	// After scrolling: the header stays 12px from the top, the rail's background runs the length of the page so it
+	// covers the screen (up to the shell's 12px margin), and its first menu button is still on screen.
+	const sticky = JSON.parse(run('eval', 'JSON.stringify({scroll: scrollY, top: document.querySelector(".topbar").getBoundingClientRect().top, railTop: document.querySelector(".rail").getBoundingClientRect().top, railBottom: document.querySelector(".rail").getBoundingClientRect().bottom, button: document.querySelector(".rail-control").getBoundingClientRect().top, inner: innerHeight, overflow: document.documentElement.scrollWidth > innerWidth})'));
 	const geometry = typeof sticky === 'string' ? JSON.parse(sticky) : sticky;
-	if (geometry.scroll < 100 || Math.abs(geometry.top - 12) > 1 || Math.abs(geometry.height - 876) > 1 || geometry.overflow) throw new Error('Sticky header or full-height sidebar geometry failed');
+	if (geometry.scroll < 100 || Math.abs(geometry.top - 12) > 1 || geometry.railTop > 12 || geometry.railBottom < geometry.inner - 13 || geometry.button < 0 || geometry.button > geometry.inner || geometry.overflow) throw new Error(`Sticky header or full-height sidebar geometry failed: ${JSON.stringify(geometry)}`);
 	run('open', new URL('/admin/harga', base).href);
 	run('wait', '.input-cell input[required]');
 	// The first "Harga baru" field (the jewelry buyback base) holds the last published base price, or the sheet's example before the first publication.
@@ -91,17 +94,18 @@ try {
 	if (!blocked.output.includes('Ada isian yang belum disimpan')) throw new Error('Unsaved price did not trigger a confirmation');
 	run('dialog', 'dismiss');
 	snapshot = run('snapshot', '-i');
-	if (!snapshot.includes('1234567')) throw new Error('Unsaved price was lost after cancelling navigation');
+	// The field shows the amount grouped by thousands once typed.
+	if (!snapshot.includes('1.234.567')) throw new Error('Unsaved price was lost after cancelling navigation');
 	run('fill', ref(snapshot, 'textbox "Harga baru"'), original);
 	run('set', 'viewport', '768', '1024');
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Buka menu"'));
 	snapshot = run('snapshot', '-i');
 	if (!snapshot.includes('button "Tutup menu"')) throw new Error('Tablet menu did not open');
-	run('click', ref(snapshot, 'button "Pengelolaan"'));
+	run('click', ref(snapshot, 'button "Barang & harga"'));
 	snapshot = run('snapshot', '-i');
 	if (snapshot.includes('link "Stok"')) throw new Error('Tablet submenu did not collapse');
-	run('click', ref(snapshot, 'button "Pengelolaan"'));
+	run('click', ref(snapshot, 'button "Barang & harga"'));
 	snapshot = run('snapshot', '-i');
 	if (!snapshot.includes('link "Stok"')) throw new Error('Tablet submenu did not expand');
 	run('press', 'Escape');
@@ -129,7 +133,7 @@ try {
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Buka menu"'));
 	snapshot = run('snapshot', '-i');
-	run('click', ref(snapshot, 'button "Pengelolaan"'));
+	run('click', ref(snapshot, 'button "Barang & harga"'));
 	snapshot = run('snapshot', '-i');
 	if (!snapshot.includes('link "Harga acuan"')) throw new Error('Short viewport navigation is inaccessible');
 	run('press', 'Escape');

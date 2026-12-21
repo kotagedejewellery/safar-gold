@@ -60,7 +60,8 @@ describe('price display', () => {
 		expect(shownMarket(market, off)).toEqual({ gold: null, antam: null });
 		expect(shownMarket(market, { gold: false, antamBuy: false, antamBuyback: true })).toEqual({ gold: null, antam: { ...market.antam, idr_per_gram: null } });
 		expect(shownMarket({ ...market, antam: { ...market.antam, buyback_idr_per_gram: null } }, { gold: false, antamBuy: false, antamBuyback: true })).toEqual({ gold: null, antam: null });
-		expect(marketRows(market, { gold: true, antamBuy: false, antamBuyback: true })).toEqual([{ label: 'Emas dunia', amount: '2300000' }, { label: 'Buyback Antam', amount: '2350000' }]);
+		// Each row carries the change the source reports, when there is one, and when it was fetched.
+		expect(marketRows(market, { gold: true, antamBuy: false, antamBuyback: true })).toEqual([{ label: 'Emas dunia', amount: '2300000', change: '1000', updated_at: '2026-12-17T02:00:00.000Z' }, { label: 'Buyback Antam', amount: '2350000', updated_at: '2026-12-17T02:00:00.000Z' }]);
 		expect(marketRows({ gold: null, antam: null }, { gold: true, antamBuy: true, antamBuyback: true })).toEqual([]);
 	});
 });

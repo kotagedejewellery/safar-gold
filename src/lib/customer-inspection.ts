@@ -7,6 +7,8 @@ export type CustomerInspection = {
 	customer_result: string | null;
 	photo_id?: string | null;
 	photo_source?: 'upload' | 'camera' | null;
+	// The device's display area in a camera photo (x, y, width, height in percent), shown enlarged on the tablet.
+	photo_area?: number[] | null;
 };
 
 export function inspectionComparison(inspections: CustomerInspection[]) {
@@ -25,7 +27,8 @@ export function inspectionValue(inspection: CustomerInspection | undefined) {
 	return 'Dicatat';
 }
 
-export const checkKinds = ['magnet', 'weight', 'water', 'xrf'] as const;
+// The tablet's check cards. The water scale also gives the weight (P13), so its card shows the weight too.
+export const checkKinds = ['magnet', 'water', 'xrf'] as const;
 export type CheckStatus = 'none' | 'active' | 'recorded' | 'validated';
 // One status per check for the tablet's check cards: a pending note in the latest step means the check is under way;
 // otherwise validated once the re-check is recorded, recorded after the first check, or not started.

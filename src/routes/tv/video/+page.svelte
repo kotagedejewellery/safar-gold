@@ -3,10 +3,10 @@
 	import '../../../lib/video-tokens.css';
 	import logo from '#lib/assets/safar-logo.webp';
 	import QueueIcon from '#lib/QueueIcon.svelte';
-	import { template } from '../../../lib/tv-layouts';
+	import { areasOf, type Orientation, type Zone } from '../../../lib/tv-layouts';
 	import TvZone from './TvZone.svelte';
 	type Item = { id: string; kind: 'video' | 'image' | 'youtube' | 'vimeo'; duration: number | null; src?: string };
-	let playlist = $state<{ version: number; paused: boolean; template: string; zones: { items: Item[] }[] } | null>(null);
+	let playlist = $state<{ version: number; paused: boolean; template: string; orientation?: Orientation; areas?: Zone[] | null; zones: { items: Item[] }[] } | null>(null);
 	let connectionState = $state<'loading' | 'ready' | 'offline'>('loading');
 	// The branded idle view covers the screen until any zone shows its first item.
 	let playing = $state(false);
@@ -17,7 +17,7 @@
 	let mount = $state(0);
 	let nudge = $state(0);
 	let cursorIdle = $state(true);
-	const zones = $derived(playlist ? template(playlist.template).zones.map((box, zone) => ({ box, items: playlist?.zones[zone]?.items ?? [] })) : []);
+	const zones = $derived(playlist ? areasOf(playlist).map((box, zone) => ({ box, items: playlist?.zones[zone]?.items ?? [] })) : []);
 	const filled = $derived(zones.map((zone, index) => zone.items.length ? index : -1).filter((index) => index >= 0));
 	const empty = $derived(!filled.length);
 	const failed = $derived(filled.length > 0 && filled.every((index) => failedZones.includes(index)));
@@ -50,7 +50,7 @@
 <main class:cursor-idle={cursorIdle}>
 	{#if playlist && !playlist.paused && !empty && !failed}
 		{#key mount}
-			<div class="screen" class:shown={playing}>
+			<div class="screen" class:shown={playing} class:portrait={playlist.orientation === 'portrait'} class:landscape={playlist.orientation !== 'portrait'}>
 				{#each zones as zone, index (index)}
 					<div class="zone" data-zone={index + 1} style={`left:${zone.box.x}%;top:${zone.box.y}%;width:${zone.box.w}%;height:${zone.box.h}%`}>
 						<TvZone items={zone.items} {nudge} offline={connectionState === 'offline'} onshow={() => { playing = true; }} onfail={() => { failedZones = [...failedZones, index]; }} onblocked={(blocked) => { autoplayBlocked = blocked; }} />
@@ -84,6 +84,9 @@
 	main.cursor-idle, main.cursor-idle * { cursor: none; }
 	/* No browser controls: nobody operates a shop-floor screen. Zones are placed by the template in percent of the screen. */
 	.screen { position: absolute; inset: 0; height: 100svh; opacity: 0; }
+	/* A layout made for the other orientation sits in the middle at its own shape, so nothing is stretched. */
+	@media (orientation: landscape) { .screen.portrait { inset: 0 auto; left: 50%; width: min(100vw, calc(100svh * 9 / 16)); transform: translateX(-50%); } }
+	@media (orientation: portrait) { .screen.landscape { inset: auto 0; top: 50%; height: min(100svh, calc(100vw * 9 / 16)); transform: translateY(-50%); } }
 	.screen.shown { opacity: 1; }
 	.zone { position: absolute; overflow: hidden; background: var(--video-dark); }
 	/* The branded idle screen stands in whenever nothing is showing, so the screen never looks switched off. */

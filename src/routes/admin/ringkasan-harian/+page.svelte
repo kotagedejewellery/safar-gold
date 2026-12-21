@@ -32,13 +32,16 @@
 	const ticket = (lane: string, number: number) => `${lane === 'lm' ? 'LM' : 'P'}-${String(number).padStart(3, '0')}`;
 	const when = (value: string) => new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' WIB';
 	let editing = $state<string | null>(null), gpValue = $state(''), noteValue = $state(''), startValue = $state('');
-	let attemptId = $state(crypto.randomUUID()), gpInvalid = $state(false);
+	let attemptId = $state(crypto.randomUUID()), gpInvalid = $state(false), submitting = $state(false);
+	// After a save the page reloads; focus goes back to the saved row's button.
+	$effect(() => { if (form?.gpMessage && form.gpRequest) document.getElementById(`gp-open-${form.gpRequest}`)?.focus(); });
 	$effect(() => {
 		if (!form?.gpError) return;
 		editing = form.gpRequest; gpValue = form.gp ?? ''; noteValue = form.note ?? ''; startValue = ''; attemptId = crypto.randomUUID();
 	});
 	const typed = $derived(parseGp(gpValue));
-	const dirty = $derived(editing !== null && (gpValue !== startValue || noteValue !== ''));
+	// A valid save sends the page on purpose, so the form no longer counts as unsaved once it is submitted.
+	const dirty = $derived(editing !== null && !submitting && (gpValue !== startValue || noteValue !== ''));
 	async function openEditor(id: string, current: string | null) {
 		editing = id; gpValue = current === null ? '' : BigInt(current).toLocaleString('id-ID'); startValue = gpValue; noteValue = ''; gpInvalid = false; attemptId = crypto.randomUUID();
 		await tick(); document.getElementById(`gp-input-${id}`)?.focus();
@@ -46,7 +49,7 @@
 	// The row's button only exists again after the editor is gone, so focus waits for the update.
 	async function closeEditor(id: string) { editing = null; gpInvalid = false; await tick(); document.getElementById(`gp-open-${id}`)?.focus(); }
 	function checkBeforeSave(event: SubmitEvent) {
-		if (parseGp(gpValue) !== null && noteValue.trim().length <= 300) return;
+		if (parseGp(gpValue) !== null && noteValue.trim().length <= 300) { submitting = true; return; }
 		event.preventDefault(); gpInvalid = true; document.getElementById(`gp-input-${editing}`)?.focus();
 	}
 </script>
@@ -75,7 +78,7 @@
 		</div>
 
 		{#if isToday && s.pending_payments > 0}
-			<p class="callout">{s.pending_payments} pembayaran masih menunggu konfirmasi Finance. Angka hari ini bertambah begitu pembayaran itu dikonfirmasi. <a href="/admin/pembayaran">Buka Pembayaran</a></p>
+			<p class="callout">{s.pending_payments} pembayaran masih menunggu konfirmasi Finance. {s.closing.closed ? 'Kas hari ini sudah ditutup, jadi pembayaran itu masuk ke tanggal saat dikonfirmasi, bukan ke hari ini.' : 'Angka hari ini bertambah begitu pembayaran itu dikonfirmasi.'} <a href="/admin/pembayaran">Buka Pembayaran</a></p>
 		{/if}
 
 		<div class="groups">
@@ -85,7 +88,7 @@
 					<div class="figure key"><span>Omzet</span><strong>{rupiah(s.sales.total)}</strong><small>{change}</small></div>
 					<div class="figure"><span>Transaksi</span><strong>{s.sales.count}</strong><small>Tunai {rupiah(s.sales.cash)}, transfer {rupiah(s.sales.transfer)}</small></div>
 					<div class="figure"><span>Emas terjual</span><strong>{grams(s.sales.grams)}</strong><small>{s.sales.items} barang{#if s.sales.items_without_weight}, {s.sales.items_without_weight} tanpa gramasi{/if}</small></div>
-					<div class="figure"><span>Rata-rata per gram</span><strong>{s.sales.per_gram ? rupiah(s.sales.per_gram) : '–'}</strong><small>dari barang yang ditimbang</small></div>
+					<div class="figure"><span>Rata-rata per gram</span><strong>{s.sales.per_gram ? rupiah(s.sales.per_gram) : '–'}</strong><small>dari barang yang gramasinya diketahui</small></div>
 				</div>
 			</section>
 			<section class="group" aria-labelledby="buyback-title">
@@ -94,14 +97,14 @@
 					<div class="figure"><span>Total buyback</span><strong>{rupiah(s.buyback.total)}</strong><small>Tunai {rupiah(s.buyback.cash)}, transfer {rupiah(s.buyback.transfer)}</small></div>
 					<div class="figure"><span>Transaksi</span><strong>{s.buyback.count}</strong><small>{s.buyback.items} barang</small></div>
 					<div class="figure"><span>Emas dibeli</span><strong>{grams(s.buyback.grams)}</strong><small>{s.buyback.items_without_weight ? `${s.buyback.items_without_weight} barang tanpa gramasi` : 'Semua barang ditimbang'}</small></div>
-					<div class="figure"><span>Rata-rata per gram</span><strong>{s.buyback.per_gram ? rupiah(s.buyback.per_gram) : '–'}</strong><small>dari barang yang ditimbang</small></div>
+					<div class="figure"><span>Rata-rata per gram</span><strong>{s.buyback.per_gram ? rupiah(s.buyback.per_gram) : '–'}</strong><small>dari barang yang gramasinya diketahui</small></div>
 				</div>
 			</section>
 			<section class="group" aria-labelledby="gp-title">
 				<h3 id="gp-title">GP (diisi admin)</h3>
 				<div class="figures three">
 					<div class="figure"><span>GP</span><strong>{gpRupiah(s.gp.total)}</strong><small>Penjualan {gpRupiah(s.gp.sales)}, buyback {gpRupiah(s.gp.buyback)}</small></div>
-					<div class="figure"><span>Margin penjualan</span><strong>{s.gp.sales_margin === null ? '–' : `${s.gp.sales_margin.replace('.', ',')}%`}</strong><small>GP penjualan dibanding omzetnya, dari transaksi yang GP-nya terisi</small></div>
+					<div class="figure"><span>Margin penjualan</span><strong>{s.gp.sales_margin === null ? '–' : `${s.gp.sales_margin.replace('-', '−').replace('.', ',')}%`}</strong><small>GP penjualan dibanding omzetnya, dari transaksi yang GP-nya terisi</small></div>
 					<div class="figure" class:attention={s.gp.filled < s.gp.count}><span>GP terisi</span><strong>{s.gp.filled} dari {s.gp.count}</strong>
 						<small>{#if s.gp.count === 0}Belum ada transaksi dibayar{:else if s.gp.filled < s.gp.count}<a href="#gp-panel">Isi GP {s.gp.count - s.gp.filled} transaksi</a>{:else}Semua transaksi sudah terisi{/if}</small></div>
 				</div>
@@ -111,7 +114,8 @@
 				<div class="figures three">
 					<div class="figure"><span>Selisih tunai</span><strong>{signed(BigInt(s.net_cash))}</strong><small>diterima tunai dikurangi dibayarkan tunai</small></div>
 					<div class="figure"><span>Pelayanan selesai</span><strong>{s.services.completed}</strong></div>
-					<div class="figure"><span>Pelayanan dibatalkan</span><strong>{s.services.cancelled}</strong></div>
+					<div class="figure"><span>Pelayanan dibatalkan</span><strong>{s.services.cancelled}</strong>
+						{#if s.services.cancel_reasons.length}<ul class="reasons" aria-label="Alasan batal">{#each s.services.cancel_reasons as entry (entry.reason)}<li><span>{entry.reason}</span><span class="count">{entry.count}</span></li>{/each}</ul>{/if}</div>
 				</div>
 			</section>
 		</div>
@@ -234,6 +238,9 @@
 	.figure span { color: #526070; font-size: .85rem; font-weight: 650; }
 	.figure strong { color: #182332; font-size: 1.25rem; line-height: 1.25; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 	.figure small { color: #526070; font-size: .8rem; line-height: 1.4; }
+	.reasons { display: grid; gap: 2px; margin: 4px 0 0; padding: 0; list-style: none; color: #526070; font-size: .8rem; line-height: 1.4; }
+	.reasons li { display: flex; justify-content: space-between; gap: 12px; }
+	.reasons .count { color: #182332; font-weight: 700; font-variant-numeric: tabular-nums; }
 	.figure.key { border-color: #182332; background: #182332; }
 	.figure.key span, .figure.key small { color: #e7c77f; }
 	.figure.key strong { color: #fffcf5; font: 700 1.6rem/1.2 'Safar Playfair', Georgia, serif; font-variant-numeric: lining-nums tabular-nums; }

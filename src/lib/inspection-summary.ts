@@ -1,4 +1,4 @@
-export type InspectionNote = { id: string; item_id: string; phase: string; kind: string; status: string; note: string; weight_grams?: string | null; customer_result?: string | null; purity_percent?: string | null; created_at: string };
+export type InspectionNote = { id: string; item_id: string; phase: string; kind: string; status: string; note: string; weight_grams?: string | null; customer_result?: string | null; purity_percent?: string | null; created_at: string; item_description?: string | null };
 
 // Input follows the server's newest-first order, including its ID tie-breaker.
 export function latestInspectionNotes(notes: InspectionNote[]) {

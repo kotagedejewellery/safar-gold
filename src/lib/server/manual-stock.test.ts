@@ -38,9 +38,9 @@ describe.skipIf(!local)('manual stock', () => {
 			const createArgs = { id: itemId, name: 'Uji stok', unit: 'gram' };
 			expect((await graphql(admin.cookie, create, createArgs)).data.createStockItem).toEqual({ id: itemId, balance: '0' });
 			expect((await graphql(admin.cookie, create, createArgs)).data.createStockItem.id).toBe(itemId);
-			const incoming = { id: inId, itemId, direction: 'in', quantity: '1,1234567890123456789', reason: 'Stok awal uji' };
-			expect((await graphql(admin.cookie, adjust, incoming)).data.adjustStock.balance).toBe('1.1234567890123456789');
-			expect((await graphql(admin.cookie, adjust, incoming)).data.adjustStock.balance).toBe('1.1234567890123456789');
+			const incoming = { id: inId, itemId, direction: 'in', quantity: '1,123456', reason: 'Stok awal uji' };
+			expect((await graphql(admin.cookie, adjust, incoming)).data.adjustStock.balance).toBe('1.123456');
+			expect((await graphql(admin.cookie, adjust, incoming)).data.adjustStock.balance).toBe('1.123456');
 			expect((await graphql(admin.cookie, adjust, { ...incoming, quantity: '2' })).errors).toBeDefined();
 			expect((await graphql(admin.cookie, adjust, { ...incoming, id: randomUUID(), quantity: '0' })).errors).toBeDefined();
 			expect((await graphql(admin.cookie, resolve, { id: cancelledId, itemId })).data.resolveStockMovement).toBe('cancelled');
@@ -49,7 +49,7 @@ describe.skipIf(!local)('manual stock', () => {
 			expect(outcomes.filter(result => result.data?.adjustStock)).toHaveLength(1);
 			expect(outcomes.filter(result => result.errors)).toHaveLength(1);
 			const history = await graphql(admin.cookie, 'query($itemId: ID!) { adminStockItem(id: $itemId) { balance } adminStockHistory(itemId: $itemId) { movements { id direction quantity reason } } }', { itemId });
-			expect(history.data.adminStockItem.balance).toBe('0.1234567890123456789');
+			expect(history.data.adminStockItem.balance).toBe('0.123456');
 			expect(history.data.adminStockHistory.movements).toHaveLength(2);
 			expect(history.data.adminStockHistory.movements.map((movement: { direction: string }) => movement.direction)).toEqual(['out', 'in']);
 			const racing = await Promise.all([graphql(admin.cookie, adjust, { ...incoming, id: raceId }), graphql(admin.cookie, resolve, { id: raceId, itemId })]);
@@ -120,17 +120,17 @@ describe.skipIf(!local)('manual stock', () => {
 		const resolve = 'mutation($id: ID!, $itemId: ID!) { resolveStockMovement(id: $id, itemId: $itemId) }';
 		try {
 			await graphql(admin.cookie, create, { id: itemId, name: 'Pratinjau uji', unit: 'gram' });
-			const incoming = { itemId, direction: 'in', quantity: '1.1234567890123456789', reason: 'Uji' };
+			const incoming = { itemId, direction: 'in', quantity: '1.123456', reason: 'Uji' };
 			await graphql(admin.cookie, adjust, { ...incoming, id: initialId });
 			for (const cookie of ['', cs.cookie]) expect((await graphql(cookie, preview, { itemId, direction: 'out', quantity: '0.2' })).errors).toBeDefined();
-			expect((await graphql(admin.cookie, preview, { itemId, direction: 'out', quantity: '0.2' })).data.adminStockAdjustmentPreview).toEqual({ current_balance: '1.1234567890123456789', resulting_balance: '0.9234567890123456789', version: '1', allowed: true });
+			expect((await graphql(admin.cookie, preview, { itemId, direction: 'out', quantity: '0.2' })).data.adminStockAdjustmentPreview).toEqual({ current_balance: '1.123456', resulting_balance: '0.923456', version: '1', allowed: true });
 			expect((await graphql(admin.cookie, preview, { itemId, direction: 'out', quantity: '2' })).data.adminStockAdjustmentPreview.allowed).toBe(false);
 			await graphql(admin.cookie, adjust, { ...incoming, id: concurrentId, quantity: '0.1' });
 			const stale = { id: staleId, itemId, direction: 'out', quantity: '0.2', reason: 'Uji', expectedVersion: '1' };
 			expect((await graphql(admin.cookie, adjust, stale)).errors).toBeDefined();
 			const fresh = { ...stale, id: finalId, expectedVersion: '2' };
-			expect((await graphql(admin.cookie, adjust, fresh)).data.adjustStock.balance).toBe('1.0234567890123456789');
-			expect((await graphql(admin.cookie, adjust, fresh)).data.adjustStock.balance).toBe('1.0234567890123456789');
+			expect((await graphql(admin.cookie, adjust, fresh)).data.adjustStock.balance).toBe('1.023456');
+			expect((await graphql(admin.cookie, adjust, fresh)).data.adjustStock.balance).toBe('1.023456');
 			const concurrentPreview = (await graphql(admin.cookie, preview, { itemId, direction: 'out', quantity: '0.1' })).data.adminStockAdjustmentPreview;
 			const outcomes = await Promise.all(raceIds.map(id => graphql(admin.cookie, adjust, { id, itemId, direction: 'out', quantity: '0.1', reason: 'Uji bersamaan', expectedVersion: concurrentPreview.version })));
 			expect(outcomes.filter(result => result.data?.adjustStock)).toHaveLength(1);
@@ -139,7 +139,7 @@ describe.skipIf(!local)('manual stock', () => {
 			expect((await graphql(admin.cookie, resolve, { id: raceIds[winningIndex], itemId })).data.resolveStockMovement).toBe('saved');
 			expect((await graphql(admin.cookie, resolve, { id: raceIds[1 - winningIndex], itemId })).data.resolveStockMovement).toBe('cancelled');
 			const history = (await graphql(admin.cookie, 'query($itemId: ID!) { adminStockItem(id: $itemId) { balance } adminStockHistory(itemId: $itemId) { movements { id } } }', { itemId })).data;
-			expect(history.adminStockItem.balance).toBe('0.9234567890123456789');
+			expect(history.adminStockItem.balance).toBe('0.923456');
 			expect(history.adminStockHistory.movements.filter((movement: { id: string }) => raceIds.includes(movement.id))).toHaveLength(1);
 		} finally {
 			for (const id of [initialId, concurrentId, staleId, finalId, ...raceIds]) { await authPool.query('DELETE FROM stock_movements WHERE id = $1 AND item_id = $2', [id, itemId]); await authPool.query('DELETE FROM stock_movement_cancellations WHERE id = $1 AND item_id = $2', [id, itemId]); }

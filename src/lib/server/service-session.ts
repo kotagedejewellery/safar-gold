@@ -2,7 +2,7 @@ import type { Pool } from 'pg';
 import { isSessionPaid, refuseWhenPaid } from './payment-lock';
 import { advanceStage } from './service-stage';
 import { deductSoldStock, StockShortError } from './sold-stock';
-import { discoverySources, goldOwnerships, validChoice } from '../intake-options';
+import { goldOrigins, goldOwnerships, storedDiscoverySources, validChoice } from '../intake-options';
 
 export async function openServiceSession(pool: Pool, ticketId: string, ownerId: string) {
 	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ticketId)) throw new Error('Invalid ticket identifier');
@@ -53,7 +53,7 @@ export async function getServiceIntake(pool: Pool, ticketId: string, ownerId: st
 	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ticketId)) throw new Error('Invalid ticket identifier');
 	const result = await pool.query(
 		`SELECT s.ticket_id, t.lane, t.number, t.service_date::text AS service_date, t.call_name,
-		 s.discovery_source, s.gold_ownership, s.item_count, s.intake_version, s.transaction_intent,
+		 s.discovery_source, s.gold_ownership, s.gold_origin, s.purchase_place, s.purchase_year, s.item_count, s.intake_version, s.transaction_intent,
 		 s.cancelled_at::text AS cancelled_at, s.cancel_reason, s.completed_at::text AS completed_at
 		 FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id
 		 WHERE s.ticket_id = $1 AND s.owner_id = $2`, [ticketId, ownerId]
@@ -69,7 +69,7 @@ export async function saveTransactionIntent(pool: Pool, ticketId: string, ownerI
 		await refuseWhenPaid(client, ticketId);
 		// Buying takes items from stock and selling records the customer's items, and items are never removed: once an
 		// item is recorded, the intent cannot move into or out of buying.
-		const current = await client.query(`SELECT transaction_intent AS intent, EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = s.ticket_id) AS has_item
+		const current = await client.query(`SELECT transaction_intent AS intent, EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = s.ticket_id AND i.removed_at IS NULL) AS has_item
 			FROM service_sessions s WHERE ticket_id = $1 AND owner_id = $2 FOR NO KEY UPDATE`, [ticketId, ownerId]);
 		if (current.rows[0]?.has_item && (current.rows[0].intent === 'customer_buys') !== (intent === 'customer_buys')) throw new Error('Items recorded');
 		const result = await client.query(
@@ -86,11 +86,17 @@ export async function saveTransactionIntent(pool: Pool, ticketId: string, ownerI
 	finally { client.release(); }
 }
 
-export async function saveServiceIntake(pool: Pool, ticketId: string, ownerId: string, input: { discovery_source: string | null; gold_ownership: string | null; item_count: number | null; intake_version: number }) {
+// gold_origin, purchase_place and purchase_year (P9) are optional: left out, they are cleared like the other answers.
+export async function saveServiceIntake(pool: Pool, ticketId: string, ownerId: string, input: { discovery_source: string | null; gold_ownership: string | null; item_count: number | null; intake_version: number;
+	gold_origin?: string | null; purchase_place?: string | null; purchase_year?: number | null }) {
 	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(ticketId)) throw new Error('Invalid ticket identifier');
 	const { discovery_source, gold_ownership, item_count, intake_version } = input;
-	if ([discovery_source, gold_ownership].some((value) => value !== null && (typeof value !== 'string' || value.length > 200)) ||
-		!validChoice(discovery_source, discoverySources) || !validChoice(gold_ownership, goldOwnerships) ||
+	const gold_origin = input.gold_origin ?? null, purchase_year = input.purchase_year ?? null;
+	const purchase_place = typeof input.purchase_place === 'string' ? input.purchase_place.trim() || null : input.purchase_place ?? null;
+	if ([discovery_source, gold_ownership, gold_origin].some((value) => value !== null && (typeof value !== 'string' || value.length > 200)) ||
+		!validChoice(discovery_source, storedDiscoverySources) || !validChoice(gold_ownership, goldOwnerships) || !validChoice(gold_origin, goldOrigins) ||
+		(purchase_place !== null && (typeof purchase_place !== 'string' || purchase_place.length > 100)) ||
+		(purchase_year !== null && (!Number.isInteger(purchase_year) || purchase_year < 1900 || purchase_year > new Date().getFullYear())) ||
 		(item_count !== null && (!Number.isInteger(item_count) || item_count < 0 || item_count > 10000)) ||
 		!Number.isInteger(intake_version) || intake_version < 0) throw new Error('Invalid intake');
 	// The declared item count decides whether the review is ready: the intake and the stage it moves commit together.
@@ -98,10 +104,10 @@ export async function saveServiceIntake(pool: Pool, ticketId: string, ownerId: s
 	try {
 		await client.query('BEGIN');
 		const result = await client.query(
-			`UPDATE service_sessions SET discovery_source = $3, gold_ownership = $4, item_count = $5, intake_version = intake_version + 1
+			`UPDATE service_sessions SET discovery_source = $3, gold_ownership = $4, item_count = $5, gold_origin = $7, purchase_place = $8, purchase_year = $9, intake_version = intake_version + 1
 			 WHERE ticket_id = $1 AND owner_id = $2 AND intake_version = $6 AND cancelled_at IS NULL AND completed_at IS NULL
-			 RETURNING ticket_id, discovery_source, gold_ownership, item_count, intake_version`,
-			[ticketId, ownerId, discovery_source, gold_ownership, item_count, intake_version]
+			 RETURNING ticket_id, discovery_source, gold_ownership, gold_origin, purchase_place, purchase_year, item_count, intake_version`,
+			[ticketId, ownerId, discovery_source, gold_ownership, item_count, intake_version, gold_origin, purchase_place, purchase_year]
 		);
 		if (!result.rows.length) throw new Error('Session unavailable or changed');
 		await advanceStage(client, ticketId, ownerId, null);

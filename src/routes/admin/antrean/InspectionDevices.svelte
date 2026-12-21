@@ -7,6 +7,8 @@
 
 	type Reservation = { id: string; ticket_id: string; item_id: string; phase: string; desk_label: string | null; camera: 'off' | 'checking' | 'ready' | 'none'; no_camera_reason: string | null; started_at: string; cs_name: string | null; ticket_label: string; mine: boolean; token: string | null };
 	type Device = { id: string; label: string; kind: 'weight' | 'water' | 'xrf'; camera: boolean; camera_url: string | null; camera_stream: string | null; reservation: Reservation | null };
+	type QueueKind = { kind: string; waiting: number; units: number; held_by: string[] };
+	type Place = { id: string; kind: string; item_id: string; phase: string; offered_device_id: string | null; offered_label: string | null; offer_seconds: number | null; position: number };
 	export type Held = { reservationId: string; itemId: string; phase: string; kind: string; address: CameraAddress | null };
 	let { ticketId, items, graphql, itemId, phase, readonly, onreserved, held = $bindable(null) }: {
 		ticketId: string; items: { id: string; description: string }[]; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>;
@@ -20,6 +22,12 @@
 	let busy = $state(''), message = $state(''), error = $state('');
 	let checking = $state(false), cameraFailed = $state(false), reason = $state(''), reasonNote = $state('');
 	let now = $state(Date.now());
+	// The lines per kind (specs/modul-cs-pelanggan.md, bagian 5): ask for a kind, wait in line, take the unit offered.
+	let queueKinds = $state<QueueKind[]>([]), place = $state<Place | null>(null), offerEnds = $state(0);
+	const placeFields = 'id kind item_id phase offered_device_id offered_label offer_seconds position';
+	const queueFields = `kinds { kind waiting units held_by } mine { ${placeFields} }`;
+	const offerLeft = $derived(place?.offered_device_id ? Math.max(0, Math.ceil((offerEnds - now) / 1000)) : 0);
+	const waitingFor = (kind: string) => queueKinds.find((entry) => entry.kind === kind)?.waiting ?? 0;
 
 	const mine = $derived(devices.find((device) => device.reservation?.mine) ?? null);
 	const here = $derived(mine && mine.reservation?.ticket_id === ticketId ? mine : null);
@@ -33,9 +41,68 @@
 	const minutes = (since: string) => Math.max(0, Math.floor((now - Date.parse(since)) / 60000));
 
 	export async function load() {
-		try { devices = (await graphql(`{ inspectionDevices { ${fields} } }`)).inspectionDevices; loadError = false; now = Date.now(); }
+		try {
+			devices = (await graphql(`{ inspectionDevices { ${fields} } }`)).inspectionDevices;
+			setQueue((await graphql(`{ inspectionDeviceQueue { ${queueFields} } }`)).inspectionDeviceQueue);
+			loadError = false;
+		}
 		catch { loadError = true; }
 		finally { loaded = true; }
+	}
+
+	function setQueue(state: { kinds: QueueKind[]; mine: Place | null }) {
+		now = Date.now();
+		queueKinds = state.kinds;
+		// An offer that ran out while this screen only polled (not after Ambil alat or Tidak jadi, which set busy).
+		const before = place;
+		if (before?.offered_device_id && !state.mine && !busy) message = `Waktu mengambil ${before.offered_label ?? 'alat'} habis; alat ditawarkan ke meja berikutnya. Minta alat lagi bila masih diperlukan.`;
+		place = state.mine;
+		offerEnds = place?.offer_seconds != null ? now + place.offer_seconds * 1000 : 0;
+	}
+
+	async function afterReserved(use: { itemId: string; phase: string; kind: string }, camera: string | undefined) {
+		onreserved(use);
+		await load();
+		if (camera === 'checking') await checkCamera();
+	}
+
+	// Asks for any unit of a kind: a free one is taken at once; otherwise this desk joins the line for that kind.
+	async function request(kind: string) {
+		if (busy || readonly) return;
+		if (!itemId) { error = 'Pilih barang dan tahap pada formulir di bawah, lalu pilih alat.'; return; }
+		busy = kind; message = ''; error = ''; cameraFailed = false;
+		try {
+			const result = (await graphql(`mutation($id: ID!, $kind: String!, $ticketId: ID!, $itemId: ID!, $phase: String!) { requestInspectionDevice(id: $id, kind: $kind, ticketId: $ticketId, itemId: $itemId, phase: $phase) { status reservation { camera } queue { ${placeFields} } } }`,
+				{ id: crypto.randomUUID(), kind, ticketId, itemId, phase })).requestInspectionDevice;
+			if (result.status === 'reserved') await afterReserved({ itemId, phase, kind }, result.reservation?.camera);
+			else if (result.status === 'holding') message = 'Anda masih memakai alat lain. Lepas alat itu dulu.';
+			else { await load(); message = `Semua ${kinds[kind]} sedang dipakai. Anda masuk antrean; alat yang selesai dipakai ditawarkan ke Anda sesuai urutan.`; }
+		} catch { error = 'Permintaan alat belum terkirim. Coba lagi.'; await load(); }
+		finally { busy = ''; }
+	}
+
+	async function claim() {
+		const entry = place;
+		if (!entry?.offered_device_id || busy) return;
+		busy = entry.id; message = ''; error = ''; cameraFailed = false;
+		try {
+			const result = (await graphql('mutation($entryId: ID!, $reservationId: ID!) { claimDeviceOffer(entryId: $entryId, reservationId: $reservationId) { status reservation { camera } } }',
+				{ entryId: entry.id, reservationId: crypto.randomUUID() })).claimDeviceOffer;
+			if (result.status === 'reserved') await afterReserved({ itemId: entry.item_id, phase: entry.phase, kind: entry.kind }, result.reservation?.camera);
+			else if (result.status === 'missed') { message = `Waktu mengambil ${entry.offered_label ?? 'alat'} habis; alat ditawarkan ke meja berikutnya. Minta alat lagi bila masih diperlukan.`; await load(); }
+			else if (result.status === 'holding') message = 'Anda masih memakai alat lain. Lepas alat itu dulu.';
+			else await load();
+		} catch { error = 'Alat belum dapat diambil. Coba lagi.'; await load(); }
+		finally { busy = ''; }
+	}
+
+	async function leave() {
+		const entry = place;
+		if (!entry || busy) return;
+		busy = entry.id; error = '';
+		try { await graphql('mutation($id: ID!) { leaveDeviceQueue(id: $id) }', { id: entry.id }); message = `Anda keluar dari antrean ${kinds[entry.kind]}.`; await load(); }
+		catch { error = 'Belum dapat keluar dari antrean. Coba lagi.'; }
+		finally { busy = ''; }
 	}
 
 	async function reserve(device: Device) {
@@ -45,13 +112,10 @@
 		try {
 			const result = (await graphql('mutation($id: ID!, $deviceId: ID!, $ticketId: ID!, $itemId: ID!, $phase: String!) { reserveInspectionDevice(id: $id, deviceId: $deviceId, ticketId: $ticketId, itemId: $itemId, phase: $phase) { status holder { desk_label cs_name } reservation { camera } } }',
 				{ id: crypto.randomUUID(), deviceId: device.id, ticketId, itemId, phase })).reserveInspectionDevice;
-			if (result.status === 'busy') message = result.holder ? `${device.label} sedang dipakai ${result.holder.desk_label ?? 'meja lain'} (${result.holder.cs_name ?? 'CS lain'}). Tunggu sampai dilepas.` : `${device.label} baru saja dipakai meja lain.`;
+			if (result.status === 'busy' && waitingFor(device.kind)) message = `${device.label} sedang ditawarkan ke meja yang lebih dulu mengantre. Pilih Minta ${kinds[device.kind]} untuk ikut antrean.`;
+			else if (result.status === 'busy') message = result.holder ? `${device.label} sedang dipakai ${result.holder.desk_label ?? 'meja lain'} (${result.holder.cs_name ?? 'CS lain'}). Tunggu sampai dilepas.` : `${device.label} baru saja dipakai meja lain.`;
 			else if (result.status === 'holding') message = 'Anda masih memakai alat lain. Lepas alat itu dulu.';
-			else if (result.status === 'reserved') {
-				onreserved({ itemId, phase, kind: device.kind });
-				await load();
-				if (result.reservation?.camera === 'checking') await checkCamera();
-			}
+			else if (result.status === 'reserved') await afterReserved({ itemId, phase, kind: device.kind }, result.reservation?.camera);
 		} catch { error = 'Alat belum dapat dipakai. Muat ulang daftar alat dan coba lagi.'; await load(); }
 		finally { busy = ''; }
 	}
@@ -91,7 +155,9 @@
 	onMount(() => {
 		void load();
 		const refresh = () => { if (!document.hidden) void load(); };
-		const poll = setInterval(refresh, 10000);
+		// Every 10 seconds; every 5 while waiting in line, so an offer is seen soon after a unit comes free.
+		let ticks = 0;
+		const poll = setInterval(() => { ticks++; if (place || ticks % 2 === 0) refresh(); }, 5000);
 		// Sign of life every 30 seconds; a reservation without one for 2 minutes is freed for other desks.
 		const beat = setInterval(async () => {
 			const r = mine?.reservation;
@@ -101,9 +167,18 @@
 				if (!alive) { message = 'Pemakaian alat berakhir karena tidak aktif lebih dari 2 menit atau sesi berubah. Pakai alat lagi bila masih diperlukan.'; await load(); }
 			} catch { /* the next beat tries again */ }
 		}, 30000);
-		const clock = setInterval(() => (now = Date.now()), 30000);
+		const queueBeat = setInterval(async () => {
+			const entry = place;
+			if (!entry) return;
+			try {
+				const alive = (await graphql('mutation($id: ID!) { touchDeviceQueue(id: $id) }', { id: entry.id })).touchDeviceQueue;
+				if (!alive) { message = 'Antrean alat berakhir karena tidak aktif lebih dari 2 menit atau sesi berubah. Minta alat lagi bila masih diperlukan.'; await load(); }
+			} catch { /* the next beat tries again */ }
+		}, 30000);
+		// Each second while an offer runs (for the countdown), otherwise every 30 seconds.
+		const clock = setInterval(() => { if (place?.offered_device_id || Date.now() - now >= 30000) now = Date.now(); }, 1000);
 		document.addEventListener('visibilitychange', refresh);
-		return () => { clearInterval(poll); clearInterval(beat); clearInterval(clock); document.removeEventListener('visibilitychange', refresh); };
+		return () => { clearInterval(poll); clearInterval(beat); clearInterval(queueBeat); clearInterval(clock); document.removeEventListener('visibilitychange', refresh); };
 	});
 </script>
 
@@ -118,6 +193,9 @@
 			{@const r = here.reservation}
 			<div class="held">
 				<p><strong>Anda memakai {here.label}</strong> untuk {describe(r.item_id)}, {phaseName(r.phase)}. Isi hasil pada formulir di bawah lalu simpan; alat dilepas otomatis{r.camera === 'ready' ? ' dan foto kamera alat diambil sebagai foto bukti' : ''}.</p>
+				{#if minutes(r.started_at) >= 3 && waitingFor(here.kind)}
+					<p class="reminder" role="status">{waitingFor(here.kind)} meja menunggu {kinds[here.kind]}. Simpan hasil atau lepas alat bila belum dipakai.</p>
+				{/if}
 				{#if r.camera === 'ready'}
 					{@const address = addressOf(here)}
 					{#if address}<div class="preview"><CameraStream {address} label={`Pratinjau kamera ${here.label}`} /></div>{/if}
@@ -148,6 +226,33 @@
 			<div class="actions"><button type="button" class="secondary" onclick={release} disabled={!!busy}>Lepas {mine.label}</button></div>
 		{/if}
 
+		{#if place}
+			{@const left = offerLeft}
+			<div class="held place" aria-live="polite">
+				{#if place.offered_device_id}
+					<p><strong>{place.offered_label ?? kinds[place.kind]} siap untuk Anda</strong> untuk {describe(place.item_id)}, {phaseName(place.phase)}. Ambil dalam {left} detik; setelah itu alat ditawarkan ke meja berikutnya.</p>
+					<div class="actions">
+						<button type="button" onclick={claim} disabled={!!busy || left === 0}>{busy === place.id ? 'Mengambil…' : 'Ambil alat'}</button>
+						<button type="button" class="secondary" onclick={leave} disabled={!!busy}>Tidak jadi</button>
+					</div>
+				{:else}
+					<p><strong>Menunggu {kinds[place.kind]}, urutan ke-{place.position}</strong> untuk {describe(place.item_id)}, {phaseName(place.phase)}. Halaman ini memberi tahu saat alat siap; biarkan tetap terbuka.</p>
+					<div class="actions"><button type="button" class="secondary" onclick={leave} disabled={!!busy}>Keluar antrean</button></div>
+				{/if}
+			</div>
+		{/if}
+
+		{#if !mine && !place && !readonly && queueKinds.some((entry) => entry.units)}
+			<div class="kinds">
+				{#each queueKinds.filter((entry) => entry.units) as entry (entry.kind)}
+					<div class="kind-row">
+						<span class="name"><strong>{kinds[entry.kind]}</strong> <span class="kind">{entry.units} unit{entry.held_by.length ? ` · dipakai ${entry.held_by.join(', ')}` : ''}{entry.waiting ? ` · ${entry.waiting} menunggu` : ''}</span></span>
+						<button type="button" class="secondary" onclick={() => request(entry.kind)} disabled={!!busy || !itemId} aria-label={`Minta ${kinds[entry.kind]} untuk ${itemId ? describe(itemId) : 'barang terpilih'}, ${phaseName(phase)}`}>{busy === entry.kind ? 'Meminta…' : `Minta ${kinds[entry.kind]}`}</button>
+					</div>
+				{/each}
+			</div>
+		{/if}
+
 		<ul>
 			{#each devices as device (device.id)}
 				{@const r = device.reservation}
@@ -156,11 +261,11 @@
 					{#if !r}<span class="state free">Siap</span>
 					{:else if r.mine}<span class="state mine">Dipakai Anda</span>
 					{:else}<span class="state busy">Dipakai {r.desk_label ?? 'meja lain'} · {r.cs_name ?? 'CS lain'} · {minutes(r.started_at)} mnt</span>{/if}
-					{#if !r && !mine && !readonly}<button type="button" onclick={() => reserve(device)} disabled={!!busy || !itemId} aria-label={`Pakai ${device.label} untuk ${itemId ? describe(itemId) : 'barang terpilih'}, ${phaseName(phase)}`}>{busy === device.id ? 'Memesan…' : 'Pakai alat'}</button>{/if}
+					{#if !r && !mine && !place && !readonly}<button type="button" onclick={() => reserve(device)} disabled={!!busy || !itemId} aria-label={`Pakai ${device.label} untuk ${itemId ? describe(itemId) : 'barang terpilih'}, ${phaseName(phase)}`}>{busy === device.id ? 'Memesan…' : 'Pakai alat'}</button>{/if}
 				</li>
 			{/each}
 		</ul>
-		{#if !mine && !readonly}<p class="hint">Pilih barang dan tahap pada formulir di bawah, lalu Pakai alat. Alat lain tetap dapat dipakai meja lain.</p>{/if}
+		{#if !mine && !place && !readonly}<p class="hint">Pilih barang dan tahap pada formulir di bawah, lalu Minta alat menurut jenisnya: alat yang siap langsung dipakai, bila semua sedang dipakai Anda masuk antrean. Pakai alat memilih unit tertentu.</p>{/if}
 	</section>
 {/if}
 
@@ -179,6 +284,10 @@
 	.busy { background: #ece9e2; color: #4c4a45; }
 	.held { margin-top: 10px; padding: 12px; border: 1px solid #e3cf9f; border-radius: 10px; background: #fdf7e9; }
 	.held p:first-child { margin-top: 0; color: #3d3d3d; }
+	.reminder { padding: 8px 12px; border-radius: 8px; background: #fff; color: #6b4b06; font-weight: 600; }
+	.place p:first-child { margin-top: 0; }
+	.kinds { display: grid; gap: 8px; margin-top: 12px; }
+	.kind-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 10px 12px; border: 1px solid #e3cf9f; border-radius: 10px; background: #fff; }
 	.preview { max-width: 480px; margin-top: 10px; }
 	.actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; }
 	.no-camera { display: grid; gap: 10px; margin: 12px 0 0; padding: 12px; border: 1px solid #e8e4d8; border-radius: 10px; }

@@ -14,3 +14,9 @@ export function callSummary(recallCount: number | null | undefined, seconds: num
 	const ago = seconds === null ? '' : seconds < 60 ? ', baru saja' : seconds < 3600 ? `, terakhir ${Math.floor(seconds / 60)} menit lalu` : `, terakhir ${Math.floor(seconds / 3600)} jam lalu`;
 	return `Dipanggil ${times}×${ago}`;
 }
+
+/** Why a new call was refused: the CS still has a customer on the way or at the desk (one customer at a time). */
+export const callRefusalText: Record<string, string> = {
+	CALLER_AWAITING_CUSTOMER: 'Nomor yang Anda panggil sebelumnya belum dimulai. Mulai sesinya saat pelanggan tiba, panggil ulang, atau tandai tidak hadir, lalu panggil nomor berikutnya.',
+	CALLER_SERVING: 'Anda masih melayani pelanggan di meja. Tekan "Selesai di meja" pada sesi itu, lalu panggil nomor berikutnya.'
+};

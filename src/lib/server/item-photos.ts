@@ -30,12 +30,18 @@ export async function saveItemPhoto(pool: Pool, ticketId: string, actorId: strin
 		const note = await client.query(`SELECT 1 FROM inspection_notes WHERE id = $1 AND item_id = $2 AND status = 'recorded' AND kind IN ('weight', 'water', 'xrf')`, [noteId, itemId]);
 		if (!note.rowCount) throw new Error('Photo unavailable');
 	}
-	const result = await client.query(`INSERT INTO item_photos (id, item_id, actor_id, content_type, content, note_id, source)
-		SELECT $1, i.id, $4, $5, $6, $7::uuid, $8 FROM service_items i JOIN service_sessions s ON s.ticket_id = i.ticket_id
-		WHERE i.id = $2 AND s.ticket_id = $3 AND s.owner_id = $4
+	// A device camera's photo keeps the device's display area: the device whose reservation this CS released by
+	// recording that note.
+	const area = source === 'camera' ? (await client.query(`SELECT d.screen_area FROM inspection_notes n
+		JOIN device_reservations r ON r.ticket_id = $2 AND r.item_id = n.item_id AND r.phase = n.phase AND r.cs_id = $3 AND r.release_reason = 'recorded'
+		JOIN inspection_devices d ON d.id = r.device_id AND d.kind = n.kind AND d.camera_stream IS NOT NULL
+		WHERE n.id = $1 ORDER BY r.released_at DESC LIMIT 1`, [noteId, ticketId, actorId])).rows[0]?.screen_area ?? null : null;
+	const result = await client.query(`INSERT INTO item_photos (id, item_id, actor_id, content_type, content, note_id, source, screen_area)
+		SELECT $1, i.id, $4, $5, $6, $7::uuid, $8, $9::smallint[] FROM service_items i JOIN service_sessions s ON s.ticket_id = i.ticket_id
+		WHERE i.id = $2 AND i.removed_at IS NULL AND s.ticket_id = $3 AND s.owner_id = $4
 		ON CONFLICT (id) DO UPDATE SET id = item_photos.id
 		WHERE item_photos.item_id = $2 AND item_photos.actor_id = $4 AND item_photos.content_type = $5 AND item_photos.content = $6 AND item_photos.note_id IS NOT DISTINCT FROM $7::uuid AND item_photos.source = $8
-		RETURNING id`, [id, itemId, ticketId, actorId, type, content, noteId, source]);
+		RETURNING id`, [id, itemId, ticketId, actorId, type, content, noteId, source, area]);
 	if (!result.rows.length) throw new Error('Photo unavailable');
 	await client.query('COMMIT');
 	return result.rows[0];

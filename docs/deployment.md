@@ -49,12 +49,12 @@ Ganti nama dan email dengan identitas admin yang benar. Perintah memerlukan akse
 
 Urutan menyiapkan toko setelah admin pertama dapat masuk. Semua langkah dilakukan admin dari aplikasi kecuali yang disebut lain; daftar hal yang masih ditunggu dari Safar ada di [daftar periksa grand opening](daftar-periksa-grand-opening.md).
 
-1. **Akun.** Di Administrasi → Pengguna, buat akun CS dan Finance untuk setiap petugas, satu akun Kios untuk tablet kios, dan satu akun Tablet pelanggan untuk setiap meja.
-2. **Naskah persetujuan.** Di Pengelolaan → Naskah persetujuan, tetapkan tiga naskah resmi dari Safar: persetujuan pemeriksaan barang, akad jual beli, dan pernyataan asal barang. Tanpa akad (dan pernyataan asal barang untuk pelanggan yang menjual), pengajuan rincian ke Finance tertahan.
-3. **Meja dan tablet.** Di Administrasi → Meja & tablet, daftarkan setiap meja pelayanan dan pasang akun Tablet pelanggan di mejanya. Tablet masuk sekali dengan akunnya, lalu menunggu di meja tersebut. Setiap CS memilih mejanya di dashboard.
+1. **Akun.** Di Pengaturan → Pengguna, buat akun CS dan Finance untuk setiap petugas, satu akun Kios untuk tablet kios, dan satu akun Tablet pelanggan untuk setiap meja.
+2. **Naskah persetujuan.** Di Pengaturan → Naskah persetujuan, tetapkan tiga naskah resmi dari Safar: persetujuan pemeriksaan barang, akad jual beli, dan pernyataan asal barang. Tanpa akad (dan pernyataan asal barang untuk pelanggan yang menjual), pengajuan rincian ke Finance tertahan.
+3. **Meja dan tablet.** Di Pengaturan → Meja & tablet, daftarkan setiap meja pelayanan dan pasang akun Tablet pelanggan di mejanya. Tablet masuk sekali dengan akunnya, lalu menunggu di meja tersebut. Setiap CS memilih mejanya di dashboard.
 4. **Alat uji dan kamera.** Di Meja & tablet → Alat uji, daftarkan timbangan, timbangan air dan XRF. Alamat server dan nama kamera diisi hanya untuk alat yang berkamera, setelah mini PC kamera dipasang menurut [`deploy/kamera/README.md`](../deploy/kamera/README.md) dan DNS `kamera.safargold.com` disiapkan. Uji tayangan lebih dulu di `/uji-kamera` sesuai [panduan uji coba kamera](uji-coba-kamera-alat.md).
-5. **Harga.** Isi `METALPRICE_API_KEY` dan `FIRECRAWL_API_KEY` di `.env.production` di VPS (lihat Kebutuhan VPS di atas), lalu buat ulang container `app`. Harga acuan Safar tetap diterbitkan manual oleh admin di Pengelolaan → Harga acuan.
-6. **TV dan video.** Buka `/tv` di browser TV antrean dan aktifkan suara. Unggah dan terbitkan video di Media → Video TV; TV portrait membuka `/tv/video`.
+5. **Harga.** Isi `METALPRICE_API_KEY` dan `FIRECRAWL_API_KEY` di `.env.production` di VPS (lihat Kebutuhan VPS di atas), lalu buat ulang container `app`. Harga acuan Safar tetap diterbitkan manual oleh admin di Barang & harga → Harga acuan.
+6. **TV dan video.** Buka `/tv` di browser TV antrean dan aktifkan suara. Unggah dan terbitkan video di Layar TV → Konten TV; TV portrait membuka `/tv/video`.
 7. **Kios.** Di tablet kios, masuk di `/login` dengan akun Kios; kios terbuka di `/kios`.
 8. **Uji perangkat.** Jalankan dan catat [uji perangkat toko](device-acceptance.md) dengan data contoh sebelum melayani pelanggan.
 

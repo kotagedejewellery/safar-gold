@@ -5,7 +5,9 @@
 	import { framesDecoded, openStream, stallWatch, type CameraAddress } from './camera-pilot';
 
 	export type StreamStatus = 'connecting' | 'playing' | 'stalled';
-	let { address, label, onstatus }: { address: CameraAddress; label: string; onstatus?: (status: StreamStatus) => void } = $props();
+	// area: the part of the picture showing the device's display (x, y, width, height in percent), shown enlarged.
+	let { address, label, onstatus, area = null }: { address: CameraAddress; label: string; onstatus?: (status: StreamStatus) => void; area?: number[] | null } = $props();
+	const crop = $derived(area?.length === 4 ? { box: `aspect-ratio: ${area[2] * 16} / ${area[3] * 9}`, video: `width: ${10000 / area[2]}%; left: ${-area[0] * 100 / area[2]}%; top: ${-area[1] * 100 / area[3]}%` } : null);
 
 	// State, so the connection starts once the element is bound.
 	let video = $state<HTMLVideoElement>();
@@ -58,14 +60,15 @@
 	});
 </script>
 
-<div class="camera-stream" data-status={status}>
+<div class="camera-stream" class:cropped={crop} data-status={status} style={crop?.box}>
 	<!-- svelte-ignore a11y_media_has_caption -->
-	<video bind:this={video} autoplay muted playsinline aria-label={label}></video>
+	<video bind:this={video} autoplay muted playsinline aria-label={label} style={crop?.video}></video>
 	{#if status !== 'playing'}<p class="camera-stream-state" role="status">{status === 'connecting' ? 'Menyambungkan kamera…' : 'Tayangan kamera terputus, menyambung ulang…'}</p>{/if}
 </div>
 
 <style>
 	.camera-stream { position: relative; overflow: hidden; border-radius: 12px; background: #0f1723; }
 	video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: contain; }
+	.cropped video { position: absolute; max-width: none; height: auto; }
 	.camera-stream-state { position: absolute; inset: auto 0 0; margin: 0; padding: 10px 14px; background: rgb(15 23 35 / .78); color: #fff9ef; font-size: .95rem; }
 </style>

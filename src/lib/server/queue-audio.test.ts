@@ -23,7 +23,8 @@ describe.skipIf(!local)('queue audio feed', () => {
 			const baseline = await publicQueueAudio(pool, null);
 			await client.query("INSERT INTO queue_tickets (id, service_date, lane, number) VALUES ($1, (now() AT TIME ZONE 'Asia/Jakarta')::date, 'lm', $3), ($2, (now() AT TIME ZONE 'Asia/Jakarta')::date, 'perhiasan', $4)", [...ids, ...numbers]);
 			await callTicket(pool, ids[0], actor);
-			await callTicket(pool, ids[1], actor);
+			// A second CS calls the other lane: one CS calls one customer at a time.
+			await callTicket(pool, ids[1], 'test-owner-2');
 			await callTicket(pool, ids[0], actor);
 			await recallTicket(pool, ids[0], recalls[0], actor);
 			await recallTicket(pool, ids[0], recalls[0], actor);

@@ -176,10 +176,10 @@ export async function customerDetail(pool: Pool, ownerId: string, ticketId: stri
 	// whether its latest event is a confirmation (the same rule as isSessionPaid for that request).
 	const extra = await pool.query(
 		`SELECT s.ticket_id, s.discovery_source, s.gold_ownership, s.payout_bank, s.payout_account_number, s.payout_account_name,
-			s.completed_at IS NOT NULL AS completed, (SELECT count(*)::int FROM service_items i WHERE i.ticket_id = s.ticket_id) AS item_count,
+			s.completed_at IS NOT NULL AS completed, (SELECT count(*)::int FROM service_items i WHERE i.ticket_id = s.ticket_id AND i.removed_at IS NULL) AS item_count,
 			to_char(s.completed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS completed_at, cu.name AS completed_by,
 			to_char(s.cancelled_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS cancelled_at, s.cancel_reason,
-			(SELECT coalesce(jsonb_agg(i.description ORDER BY i.created_at, i.id), '[]'::jsonb) FROM (SELECT i.description, i.created_at, i.id FROM service_items i WHERE i.ticket_id = s.ticket_id ORDER BY i.created_at, i.id LIMIT 50) i) AS items,
+			(SELECT coalesce(jsonb_agg(i.description ORDER BY i.created_at, i.id), '[]'::jsonb) FROM (SELECT i.description, i.created_at, i.id FROM service_items i WHERE i.ticket_id = s.ticket_id AND i.removed_at IS NULL ORDER BY i.created_at, i.id LIMIT 50) i) AS items,
 			(SELECT a.id FROM sale_agreement_requests a JOIN sale_agreement_decisions d ON d.request_id = a.id AND d.decision = 'agree' WHERE a.ticket_id = s.ticket_id ORDER BY a.sequence DESC LIMIT 1) AS agreement_id, r.id AS request_id,
 			v.version, v.total_rupiah::text AS version_total, r.invoice_number, r.direction, r.total_rupiah::text AS request_total,
 			(SELECT e.action FROM payment_events e WHERE e.request_id = r.id ORDER BY e.sequence DESC LIMIT 1) = 'confirmed' AS paid
@@ -255,7 +255,7 @@ export async function eraseCustomerIdentity(pool: Pool, ownerId: string, ticketI
 		), blocked AS (
 			SELECT EXISTS (SELECT 1 FROM previous WHERE running) AS running
 		), erased AS (
-			UPDATE service_sessions s SET customer_name = NULL, customer_phone = NULL, customer_nik = NULL,
+			UPDATE service_sessions s SET customer_name = NULL, customer_phone = NULL, customer_nik = NULL, customer_address = NULL,
 			whatsapp_consent = NULL, whatsapp_consent_at = NULL, whatsapp_consent_by = NULL, identity_version = s.identity_version + 1,
 			payout_bank = NULL, payout_account_number = NULL, payout_account_name = NULL, payout_version = s.payout_version + 1
 			FROM previous WHERE s.ticket_id = previous.ticket_id AND NOT (SELECT running FROM blocked) RETURNING s.ticket_id

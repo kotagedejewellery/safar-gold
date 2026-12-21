@@ -1,13 +1,17 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	// The three parts of Stok: items with a balance, items bought from customers, and their handovers for processing.
 	// Barang masuk shows how many items wait in the store, Serah terima how many handovers are still at processing.
 	const tabs = [{ href: '/admin/stok', label: 'Stok barang', count: null }, { href: '/admin/stok/barang-masuk', label: 'Barang masuk', count: 'intake' }, { href: '/admin/stok/serah-terima', label: 'Serah terima', count: 'processing' }] as const;
 	const active = $derived(tabs.findLast((tab) => page.url.pathname === tab.href || page.url.pathname.startsWith(`${tab.href}/`))?.href);
 	let counts = $state<{ intake: number; processing: number } | null>(null);
-	// Read again on each move between the tabs, so a new handover or a finished service shows at once.
+	// Read again on each move between the tabs, so a new handover or a finished service shows at once, and when a page
+	// changes them in place (refreshStockCounts: a result or a cancellation).
+	let changes = $state(0);
+	onMount(() => { const changed = () => { changes += 1; }; window.addEventListener('stock-counts', changed); return () => window.removeEventListener('stock-counts', changed); });
 	$effect(() => {
-		void page.url.pathname;
+		void page.url.pathname; void changes;
 		fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ adminStockTabCounts { intake processing } }' }) })
 			.then((response) => response.json()).then((body) => { if (body?.data?.adminStockTabCounts) counts = body.data.adminStockTabCounts; }).catch(() => {});
 	});

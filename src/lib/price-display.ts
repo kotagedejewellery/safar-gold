@@ -91,7 +91,7 @@ export function readDisplay(stored: unknown, p: FormulaParameters): PriceDisplay
 	};
 }
 
-type MarketPrice = { idr_per_gram: string; buyback_idr_per_gram?: string | null } | null;
+type MarketPrice = { idr_per_gram: string; buyback_idr_per_gram?: string | null; fetched_at?: string; change_idr_per_gram?: string | null; buyback_change_idr_per_gram?: string | null } | null;
 type PublicMarket = { gold: (MarketPrice & object) | null; antam: (MarketPrice & object) | null };
 
 /** The market data a channel shows: a price switched off reads as null (Antam's row is null when both are off). */
@@ -102,12 +102,16 @@ export function shownMarket<M extends PublicMarket>(market: M, choice: MarketCho
 	return { gold: choice.gold ? market.gold : null, antam: antam && (antam.idr_per_gram || antam.buyback_idr_per_gram) ? antam : null } as { gold: M['gold']; antam: (NonNullable<M['antam']> & { idr_per_gram: string | null; buyback_idr_per_gram: string | null }) | null };
 }
 
-/** The market data as rows for the TV's "Harga pasar" list, per gram. */
+/**
+ * The market data as rows for the TV's "Harga pasar" band, per gram, with the change the source reports (world gold:
+ * against the day before; Antam: as published) and when the value was fetched, when known.
+ */
 export function marketRows(market: PublicMarket, choice: MarketChoice): PublicRow[] {
 	const shown = shownMarket(market, choice);
+	const extra = (change: string | null | undefined, fetched: string | undefined) => ({ ...(change ? { change } : {}), ...(fetched ? { updated_at: fetched } : {}) });
 	return [
-		...(shown.gold ? [{ label: 'Emas dunia', amount: shown.gold.idr_per_gram }] : []),
-		...(shown.antam?.idr_per_gram ? [{ label: 'Emas Antam', amount: shown.antam.idr_per_gram }] : []),
-		...(shown.antam?.buyback_idr_per_gram ? [{ label: 'Buyback Antam', amount: shown.antam.buyback_idr_per_gram }] : [])
+		...(shown.gold ? [{ label: 'Emas dunia', amount: shown.gold.idr_per_gram, ...extra(shown.gold.change_idr_per_gram, shown.gold.fetched_at) }] : []),
+		...(shown.antam?.idr_per_gram ? [{ label: 'Emas Antam', amount: shown.antam.idr_per_gram, ...extra(shown.antam.change_idr_per_gram, shown.antam.fetched_at) }] : []),
+		...(shown.antam?.buyback_idr_per_gram ? [{ label: 'Buyback Antam', amount: shown.antam.buyback_idr_per_gram, ...extra(shown.antam.buyback_change_idr_per_gram, shown.antam.fetched_at) }] : [])
 	];
 }

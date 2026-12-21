@@ -1,10 +1,14 @@
+import { settleDeviceQueues } from './device-queue';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { cameraAddress } from '../camera-pilot';
 import { placedToday } from './desk-day';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-export const deviceKinds = ['weight', 'water', 'xrf'] as const;
+// The devices in use (P13): the water scale also gives the weight, so a separate digital scale ('weight') is no longer
+// reserved, queued or added; an existing one is kept as history and can only be turned off.
+export const deviceKinds = ['water', 'xrf'] as const;
+const retiredDeviceKind = 'weight';
 export const noCameraReasons = ['camera_down', 'network', 'other'] as const;
 
 // A reservation is in force while it is open, its CS sent a sign of life in the last two minutes and its session is
@@ -13,7 +17,7 @@ export const noCameraReasons = ['camera_down', 'network', 'other'] as const;
 export const inForceSql = (r: string) => `(${r}.released_at IS NULL AND ${r}.heartbeat_at > now() - interval '2 minutes'
 	AND EXISTS (SELECT 1 FROM service_sessions rs WHERE rs.ticket_id = ${r}.ticket_id AND rs.owner_id = ${r}.cs_id AND rs.cancelled_at IS NULL AND rs.completed_at IS NULL))`;
 
-async function closeLapsed(db: Pool | PoolClient, deviceId: string | null, csId: string | null) {
+export async function closeLapsed(db: Pool | PoolClient, deviceId: string | null, csId: string | null) {
 	await db.query(
 		`UPDATE device_reservations r SET released_at = now(), release_reason = CASE WHEN EXISTS (SELECT 1 FROM service_sessions rs WHERE rs.ticket_id = r.ticket_id
 		   AND rs.owner_id = r.cs_id AND rs.cancelled_at IS NULL AND rs.completed_at IS NULL) THEN 'expired' ELSE 'session_ended' END
@@ -61,11 +65,13 @@ type Device = { id: string; camera_url: string | null; camera_stream: string | n
 // administrator also sees inactive devices.
 export async function listInspectionDevices(pool: Pool, actorId: string, admin = false) {
 	await closeLapsed(pool, null, null).catch(() => undefined);
+	// Reading the devices also moves the lines on: a unit that came free is offered to the next CS waiting for it.
+	await settleDeviceQueues(pool).catch(() => undefined);
 	const result = await pool.query(
 		`SELECT d.id, d.label, d.kind, d.camera_url, d.camera_stream, d.active,
 		 (SELECT to_jsonb(x) FROM (SELECT ${reservationColumns} FROM device_reservations r JOIN "user" u ON u.id = r.cs_id
 		   JOIN queue_tickets t ON t.id = r.ticket_id WHERE r.device_id = d.id AND ${inForceSql('r')}) x) AS reservation
-		 FROM inspection_devices d WHERE d.active OR $1 ORDER BY CASE d.kind WHEN 'weight' THEN 1 WHEN 'water' THEN 2 ELSE 3 END, lower(d.label), d.id`, [admin]
+		 FROM inspection_devices d WHERE (d.active AND d.kind <> 'weight') OR $1 ORDER BY CASE d.kind WHEN 'weight' THEN 1 WHEN 'water' THEN 2 ELSE 3 END, lower(d.label), d.id`, [admin]
 	);
 	return (result.rows as Device[]).map((device) => {
 		const held = device.reservation;
@@ -85,8 +91,10 @@ export async function reserveInspectionDevice(pool: Pool, actorId: string, input
 	const client = await pool.connect();
 	try {
 		await client.query('BEGIN');
-		const device = await client.query('SELECT camera_stream FROM inspection_devices WHERE id = $1 AND active FOR UPDATE', [deviceId]);
+		const device = await client.query("SELECT camera_stream, kind FROM inspection_devices WHERE id = $1 AND active AND kind <> 'weight' FOR UPDATE", [deviceId]);
 		if (!device.rowCount) throw new Error('Device unavailable');
+		// The same lock as the line for this kind (device-queue.ts), so a unit is never offered and claimed at once.
+		await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`safar-device-queue:${device.rows[0].kind}`]);
 		const existing = await client.query('SELECT device_id, ticket_id, item_id, phase, cs_id FROM device_reservations WHERE id = $1', [id]);
 		if (existing.rowCount) {
 			const row = existing.rows[0];
@@ -97,10 +105,14 @@ export async function reserveInspectionDevice(pool: Pool, actorId: string, input
 		await closeLapsed(client, deviceId, actorId);
 		const item = await client.query(
 			`SELECT 1 FROM service_items i JOIN service_sessions s ON s.ticket_id = i.ticket_id
-			 WHERE i.id = $1 AND s.ticket_id = $2 AND s.owner_id = $3 AND s.cancelled_at IS NULL AND s.completed_at IS NULL FOR SHARE OF s`, [itemId, ticketId, actorId]
+			 WHERE i.id = $1 AND i.removed_at IS NULL AND s.ticket_id = $2 AND s.owner_id = $3 AND s.cancelled_at IS NULL AND s.completed_at IS NULL FOR SHARE OF s`, [itemId, ticketId, actorId]
 		);
 		if (!item.rowCount) throw new Error('Item unavailable');
 		const desk = await client.query(`SELECT d.desk_label FROM service_desk_assignments d WHERE d.ticket_id = $1 AND ${placedToday('d')} LIMIT 1`, [ticketId]);
+		// A unit offered to the first in line waits for that CS (device-queue.ts) until the offer is taken or runs out.
+		const offered = await client.query(`SELECT q.desk_label, u.name AS cs_name FROM device_queue_entries q JOIN "user" u ON u.id = q.cs_id
+			WHERE q.offered_device_id = $1 AND q.ended_at IS NULL AND q.cs_id <> $2 AND q.offered_at > now() - interval '60 seconds'`, [deviceId, actorId]);
+		if (offered.rowCount) { await client.query('ROLLBACK'); return { status: 'busy', holder: { desk_label: offered.rows[0].desk_label, cs_name: offered.rows[0].cs_name }, reservation: null }; }
 		const held = await client.query(
 			`SELECT r.device_id = $1 AS same_device, r.desk_label, u.name AS cs_name FROM device_reservations r JOIN "user" u ON u.id = r.cs_id
 			 WHERE r.released_at IS NULL AND (r.device_id = $1 OR r.cs_id = $2) ORDER BY (r.device_id = $1) DESC LIMIT 1`, [deviceId, actorId]
@@ -114,6 +126,8 @@ export async function reserveInspectionDevice(pool: Pool, actorId: string, input
 			`INSERT INTO device_reservations (id, device_id, ticket_id, item_id, phase, cs_id, desk_label, camera)
 			 VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`, [id, deviceId, ticketId, itemId, phase, actorId, desk.rows[0]?.desk_label ?? null, device.rows[0].camera_stream ? 'checking' : 'off']
 		);
+		// Choosing a unit directly ends the CS's place in line.
+		await client.query("UPDATE device_queue_entries SET ended_at = now(), end_reason = 'served' WHERE cs_id = $1 AND ended_at IS NULL", [actorId]);
 		await client.query('COMMIT');
 	} catch (error) {
 		await client.query('ROLLBACK').catch(() => undefined);
@@ -124,7 +138,7 @@ export async function reserveInspectionDevice(pool: Pool, actorId: string, input
 	return reservationState(pool, actorId, id);
 }
 
-async function reservationState(pool: Pool, actorId: string, id: string) {
+export async function reservationState(pool: Pool, actorId: string, id: string) {
 	const device = (await listInspectionDevices(pool, actorId)).find((entry) => entry.reservation?.id === id && entry.reservation.mine);
 	return device ? { status: 'reserved', holder: null, reservation: device.reservation } : { status: 'ended', holder: null, reservation: null };
 }
@@ -172,18 +186,32 @@ export async function releaseOnRecord(client: PoolClient, actorId: string, ticke
 }
 
 // Administrator: registers or edits a device. The camera address must be HTTPS (plain HTTP only on localhost for development).
-export async function saveInspectionDevice(pool: Pool, actorId: string, input: { id: string; label: string; kind: string; cameraUrl?: string | null; cameraStream?: string | null; active: boolean }) {
+/** The display area typed by the administrator ("x, y, lebar, tinggi" in percent of the picture); null when left empty. */
+export function screenAreaOf(text: string | null | undefined) {
+	const value = text?.trim() ?? '';
+	if (!value) return null;
+	const match = /^(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})$/.exec(value);
+	const area = match?.slice(1).map(Number);
+	if (!area || area[2] < 5 || area[3] < 5 || area[0] + area[2] > 100 || area[1] + area[3] > 100) throw new Error('Invalid area');
+	return area;
+}
+
+export async function saveInspectionDevice(pool: Pool, actorId: string, input: { id: string; label: string; kind: string; cameraUrl?: string | null; cameraStream?: string | null; screenArea?: string | null; active: boolean }) {
 	const label = typeof input.label === 'string' ? input.label.trim() : '';
 	const url = input.cameraUrl?.trim() || null, stream = input.cameraStream?.trim() || null;
-	if (!uuid.test(input.id) || !label || label.length > 60 || !deviceKinds.includes(input.kind as (typeof deviceKinds)[number]) || typeof input.active !== 'boolean') throw new Error('Invalid device');
+	if (!uuid.test(input.id) || !label || label.length > 60 || !(deviceKinds.includes(input.kind as (typeof deviceKinds)[number]) || input.kind === retiredDeviceKind) || typeof input.active !== 'boolean') throw new Error('Invalid device');
+	// A digital scale is only kept, turned off, under the kind it already had.
+	if (input.kind === retiredDeviceKind && (input.active || (await pool.query('SELECT 1 FROM inspection_devices WHERE id = $1 AND kind = $2', [input.id, retiredDeviceKind])).rowCount === 0)) throw new Error('Retired kind');
 	if ((url === null) !== (stream === null)) throw new Error('Invalid camera');
 	const camera = url && stream ? cameraAddress(url, stream) : null;
 	if (url && (!camera || url.length > 200)) throw new Error('Invalid camera');
+	const area = screenAreaOf(input.screenArea);
+	if (area && !camera) throw new Error('Invalid area');
 	try {
 		await pool.query(
-			`INSERT INTO inspection_devices (id, label, kind, camera_url, camera_stream, active, created_by) VALUES ($1, $2, $3, $4, $5, $6, $7)
-			 ON CONFLICT (id) DO UPDATE SET label = EXCLUDED.label, kind = EXCLUDED.kind, camera_url = EXCLUDED.camera_url, camera_stream = EXCLUDED.camera_stream, active = EXCLUDED.active`,
-			[input.id, label, input.kind, camera?.base ?? null, camera?.name ?? null, input.active, actorId]
+			`INSERT INTO inspection_devices (id, label, kind, camera_url, camera_stream, active, created_by, screen_area) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			 ON CONFLICT (id) DO UPDATE SET label = EXCLUDED.label, kind = EXCLUDED.kind, camera_url = EXCLUDED.camera_url, camera_stream = EXCLUDED.camera_stream, active = EXCLUDED.active, screen_area = EXCLUDED.screen_area`,
+			[input.id, label, input.kind, camera?.base ?? null, camera?.name ?? null, input.active, actorId, area]
 		);
 	} catch (error) {
 		if (typeof error === 'object' && error !== null && 'code' in error && error.code === '23505') throw new Error('Device label taken');
@@ -195,8 +223,8 @@ export async function saveInspectionDevice(pool: Pool, actorId: string, input: {
 // token only while the camera is ready.
 export async function tabletDevice(pool: Pool, ticketId: string) {
 	const result = await pool.query(
-		`SELECT r.id, r.phase, r.camera, d.kind, d.label, d.camera_url, d.camera_stream,
-		 (SELECT count(*)::int FROM service_items o WHERE o.ticket_id = i.ticket_id AND (o.created_at, o.id) < (i.created_at, i.id)) AS item_index
+		`SELECT r.id, r.phase, r.camera, d.kind, d.label, d.camera_url, d.camera_stream, d.screen_area,
+		 (SELECT count(*)::int FROM service_items o WHERE o.ticket_id = i.ticket_id AND o.removed_at IS NULL AND (o.created_at, o.id) < (i.created_at, i.id)) AS item_index
 		 FROM device_reservations r JOIN inspection_devices d ON d.id = r.device_id JOIN service_items i ON i.id = r.item_id
 		 WHERE r.ticket_id = $1 AND ${inForceSql('r')} LIMIT 1`, [ticketId]
 	);
@@ -205,5 +233,5 @@ export async function tabletDevice(pool: Pool, ticketId: string) {
 	const live = row.camera === 'ready' && row.camera_stream;
 	// item_index is the item's position in the tablet's item list (ordered by creation).
 	return { item_index: row.item_index, phase: row.phase, kind: row.kind, label: row.label, camera: row.camera,
-		stream: live ? { url: row.camera_url, name: row.camera_stream, token: cameraToken(row.id) } : null };
+		stream: live ? { url: row.camera_url, name: row.camera_stream, token: cameraToken(row.id), area: row.screen_area ?? null } : null };
 }

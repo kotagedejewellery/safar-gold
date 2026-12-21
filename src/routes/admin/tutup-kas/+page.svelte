@@ -1,18 +1,18 @@
 <script lang="ts">
 	import '#lib/admin-workspace.css';
-	import { getContext, onMount, tick } from 'svelte';
+	import { getContext, onMount } from 'svelte';
 	import { serviceDate } from '../../../lib/customer-format';
+	import { csvCell } from '../../../lib/csv';
 	import { page } from '$app/state';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	let { data } = $props();
-	type Line = { invoice_number: string; direction: 'receive' | 'pay'; method: 'cash' | 'transfer'; total_rupiah: string; lane: 'lm' | 'perhiasan'; number: number; reference: string | null; actor_name: string; confirmed_at: string };
+	type Line = { invoice_number: string; direction: 'receive' | 'pay'; method: 'cash' | 'transfer'; total_rupiah: string; lane: 'lm' | 'perhiasan'; number: number; reference: string | null; note?: string | null; actor_name: string; confirmed_at: string };
 	type Day = { id: string | null; date: string; closed: boolean; closable: boolean; receive_count: number; pay_count: number; receive_cash: string; receive_transfer: string; pay_cash: string; pay_transfer: string;
 		pending_count: number; lines: Line[] | null; note: string | null; closed_at: string | null; closed_by_name: string | null };
 
 	const finance = $derived(data.user.role === 'finance');
 	const totals = 'id date closed closable receive_count pay_count receive_cash receive_transfer pay_cash pay_transfer pending_count note closed_at closed_by_name';
-	const dayQuery = `query($date: String) { financeCashDay(date: $date) { ${totals} lines { invoice_number direction method total_rupiah lane number reference actor_name confirmed_at } } }`;
-	const historyQuery = `{ financeCashClosings { ${totals} } }`;
+	const dayQuery = `query($date: String) { financeCashDay(date: $date) { ${totals} lines { invoice_number direction method total_rupiah lane number reference note actor_name confirmed_at } } }`;
 	const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 	const rupiah = (digits: string | bigint) => `Rp ${BigInt(digits).toLocaleString('id-ID')}`;
 	const net = (day: Day) => BigInt(day.receive_cash) - BigInt(day.pay_cash);
@@ -26,7 +26,7 @@
 	// The dashboard links an unclosed earlier day here (?tanggal=YYYY-MM-DD).
 	const requested = page.url.searchParams.get('tanggal');
 	let date = $state(requested && /^\d{4}-\d{2}-\d{2}$/.test(requested) && requested <= today ? requested : today);
-	let day = $state<Day | null>(null), history = $state<Day[]>([]);
+	let day = $state<Day | null>(null);
 	let loading = $state(true), loadError = $state('');
 	let note = $state(''), busy = $state(false), message = $state(''), actionError = $state('');
 	let closeId: string | null = null;
@@ -42,31 +42,24 @@
 		const version = ++loadVersion;
 		loading = !day; loadError = '';
 		try {
-			const [selected, list] = await Promise.all([graphql(dayQuery, { date }), graphql(historyQuery)]);
+			const selected = await graphql(dayQuery, { date });
 			if (version !== loadVersion) return;
-			day = selected.financeCashDay; history = list.financeCashClosings;
+			day = selected.financeCashDay;
 		} catch { if (version === loadVersion) loadError = 'Data kas tidak dapat dimuat. Periksa koneksi, lalu muat ulang.'; }
 		finally { if (version === loadVersion) loading = false; }
 	}
-	let dayHeading = $state<HTMLHeadingElement>();
 	function show(value: string) { date = value; day = null; message = ''; actionError = ''; closeId = null; return load(); }
-	// Lihat in the history swaps the recap above, so the view moves there and focus follows.
-	async function showFromHistory(value: string) {
-		await show(value);
-		await tick();
-		dayHeading?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-		dayHeading?.focus({ preventScroll: true });
-	}
 
 	const results: Record<string, string> = {
 		closed: 'Kas ditutup. Rekap ini tidak dapat diubah lagi.',
-		already_closed: 'Kas hari ini sudah ditutup petugas lain. Rekap yang tersimpan ditampilkan.',
-		future_date: 'Tanggal belum tiba, jadi kas belum dapat ditutup.'
+		already_closed: 'Kas tanggal ini sudah ditutup petugas lain. Rekap yang tersimpan ditampilkan.',
+		future_date: 'Tanggal belum tiba, jadi kas belum dapat ditutup.',
+		nothing_to_close: 'Tidak ada pembayaran yang dikonfirmasi pada tanggal ini, jadi kasnya tidak perlu ditutup.'
 	};
 	async function closeDay() {
 		if (!day || busy || day.closed) return;
 		actionError = ''; message = '';
-		const pending = day.pending_count ? ` ${day.pending_count} pembayaran masih menunggu konfirmasi dan tidak ikut dalam rekap ini.` : '';
+		const pending = day.pending_count ? ` ${day.pending_count} pembayaran ${day.date < today ? 'yang diajukan sampai tanggal ini ' : ''}masih menunggu konfirmasi dan tidak ikut dalam rekap ini.` : '';
 		if (!closeId && !(await confirmAction(`Tutup kas ${longDate(day.date)}?${pending} Setelah ditutup, rekap tidak dapat diubah dan konfirmasi pada tanggal ini tidak dapat dicatat atau dibatalkan.`))) return;
 		busy = true; closeId ??= crypto.randomUUID();
 		try {
@@ -81,23 +74,28 @@
 	// The CSV holds what the screen shows, without customer data; Excel opens it with the UTF-8 mark.
 	function downloadCsv() {
 		if (!day?.lines) return;
-		const cell = (value: string | number | null) => `"${String(value ?? '').replaceAll('"', '""')}"`;
-		const rows = [['Invoice', 'Antrean', 'Arah', 'Metode', 'Total (Rp)', 'Referensi', 'Dikonfirmasi oleh', 'Waktu konfirmasi'],
-			...day.lines.map((line) => [line.invoice_number, ticket(line), line.direction === 'receive' ? 'Terima' : 'Bayar', methodName(line.method), line.total_rupiah, line.reference, line.actor_name, when(line.confirmed_at)])];
-		const url = URL.createObjectURL(new Blob(['﻿' + rows.map((row) => row.map(cell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+		const rows = [['Invoice', 'Antrean', 'Arah', 'Metode', 'Total (Rp)', 'Referensi', 'Keterangan', 'Dikonfirmasi oleh', 'Waktu konfirmasi'],
+			...day.lines.map((line) => [line.invoice_number, ticket(line), line.direction === 'receive' ? 'Terima' : 'Bayar', methodName(line.method), line.total_rupiah, line.reference, line.note ?? null, line.actor_name, when(line.confirmed_at)])];
+		const url = URL.createObjectURL(new Blob(['﻿' + rows.map((row) => row.map(csvCell).join(',')).join('\r\n')], { type: 'text/csv;charset=utf-8' }));
 		const link = Object.assign(document.createElement('a'), { href: url, download: `tutup-kas-${day.date}${day.closed ? '' : '-sementara'}.csv` });
 		link.click();
 		URL.revokeObjectURL(url);
 	}
 
+	// The print carries the store, the time it was printed and room to sign; set on every print, also from the browser menu.
+	let printedAt = $state('');
+	const stampPrint = () => { printedAt = new Date().toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }) + ' WIB'; };
+
 	onMount(() => { void load(); });
 </script>
 
 <svelte:head><title>Tutup kas — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
+<svelte:window onbeforeprint={stampPrint} />
 <main data-unsaved={Boolean(note)}>
 	<section class="admin-workspace">
+		<div class="print-head"><strong>Safar Gold</strong><span>Rekap tutup kas</span><span>Dicetak {printedAt}</span></div>
 		<h1>Tutup kas</h1>
-		<p>{finance ? 'Periksa rekap pembayaran yang dikonfirmasi pada satu tanggal, lalu tutup kasnya. Rekap yang sudah ditutup tidak dapat diubah atau dibuka kembali.' : 'Lihat rekap kas harian yang ditutup Finance. Hanya Finance yang dapat menutup kas.'}</p>
+		<p class="intro">{finance ? 'Periksa rekap pembayaran yang dikonfirmasi pada satu tanggal, lalu tutup kasnya. Rekap yang sudah ditutup tidak dapat diubah atau dibuka kembali.' : 'Lihat rekap kas harian yang ditutup Finance. Hanya Finance yang dapat menutup kas.'}</p>
 
 		<div class="page-panel">
 			<div class="toolbar">
@@ -112,7 +110,7 @@
 			{#if loading && !day}<p>Memuat rekap…</p>
 			{:else if day}
 				<div class="day-head">
-					<h2 bind:this={dayHeading} tabindex="-1">{longDate(day.date)}</h2>
+					<h2>{longDate(day.date)}</h2>
 					{#if day.closed}<span class="state closed">Ditutup</span>{:else}<span class="state open">Belum ditutup</span>{/if}
 				</div>
 				{#if day.closed}<p class="closed-by">Ditutup {day.closed_by_name}, {when(day.closed_at!)}{#if day.note}<span class="note">Catatan: {day.note}</span>{/if}</p>
@@ -130,7 +128,7 @@
 					</section>
 				</div>
 				<p class="counts">{day.receive_count} penerimaan dari pelanggan, {day.pay_count} pembayaran kepada pelanggan.</p>
-				{#if day.pending_count}<div class="pending" role="status"><p><strong>{day.pending_count} pembayaran {day.closed ? 'masih menunggu konfirmasi saat kas ditutup' : 'masih menunggu konfirmasi'}</strong> dan tidak ikut dalam rekap ini.{day.closed ? '' : ' Konfirmasi yang dicatat setelah kas ditutup tidak masuk ke tanggal ini.'}</p>{#if !day.closed}<a href="/admin/pembayaran">Buka pembayaran menunggu</a>{/if}</div>{/if}
+				{#if day.pending_count}<div class="pending" role="status"><p><strong>{day.pending_count} pembayaran {day.date < today ? 'yang diajukan sampai tanggal ini ' : ''}{day.closed ? 'masih menunggu konfirmasi saat kas ditutup' : 'masih menunggu konfirmasi'}</strong> dan tidak ikut dalam rekap ini.{day.closed || day.date < today ? '' : ' Konfirmasi yang dicatat setelah kas ditutup tidak masuk ke tanggal ini.'}</p>{#if !day.closed}<a href="/admin/pembayaran">Buka pembayaran menunggu</a>{/if}</div>{/if}
 
 				{#if day.lines?.length}
 					<div class="table-wrap"><table class="cash-table"><thead><tr><th>Invoice</th><th>Antrean</th><th>Arah</th><th>Metode</th><th class="amount">Total</th><th>Dikonfirmasi</th></tr></thead><tbody>
@@ -138,13 +136,16 @@
 							<td><strong>{line.invoice_number}</strong></td>
 							<td>{ticket(line)}</td>
 							<td><span class="direction {line.direction}">{line.direction === 'receive' ? 'Diterima' : 'Dibayarkan'}</span></td>
-							<td>{methodName(line.method)}{#if line.reference}<small>Ref. {line.reference}</small>{/if}</td>
+							<td>{methodName(line.method)}{#if line.reference}<small>Ref. {line.reference}</small>{/if}{#if line.note}<small>{line.note}</small>{/if}</td>
 							<td class="amount">{rupiah(line.total_rupiah)}</td>
 							<td>{time(line.confirmed_at)}<small>{line.actor_name}</small></td>
 						</tr>{/each}
 					</tbody></table></div>
-				{:else}<p class="empty">Tidak ada pembayaran yang dikonfirmasi pada tanggal ini.</p>{/if}
+				{:else}<p class="empty">Tidak ada pembayaran yang dikonfirmasi pada tanggal ini.{!day.closed && !day.closable && day.date < today ? ' Tanggal lampau tanpa konfirmasi tidak perlu ditutup.' : ''}</p>{/if}
 
+				{#if day.closed}
+					<div class="signatures"><div><span>Diserahkan oleh</span><span class="sign-line"></span><small>Finance</small></div><div><span>Diperiksa oleh</span><span class="sign-line"></span><small>Admin atau pemilik</small></div></div>
+				{/if}
 				{#if message}<p class="success" role="status">{message}</p>{/if}
 				{#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
 				{#if finance && !day.closed && day.closable}
@@ -158,22 +159,7 @@
 			{/if}
 		</div>
 
-		<div class="page-panel history">
-			<h2>Riwayat tutup kas</h2>
-			{#if history.length === 0}<p class="empty">Belum ada kas yang ditutup.</p>
-			{:else}
-				<div class="table-wrap"><table class="history-table"><thead><tr><th>Tanggal</th><th class="amount">Diterima</th><th class="amount">Dibayarkan</th><th class="amount">Selisih tunai</th><th>Ditutup oleh</th><th class="actions-head">Tindakan</th></tr></thead><tbody>
-					{#each history as closing (closing.id)}<tr>
-						<td><strong>{serviceDate(closing.date)}</strong></td>
-						<td class="amount">{rupiah(BigInt(closing.receive_cash) + BigInt(closing.receive_transfer))}</td>
-						<td class="amount">{rupiah(BigInt(closing.pay_cash) + BigInt(closing.pay_transfer))}</td>
-						<td class="amount">{signed(net(closing))}</td>
-						<td>{closing.closed_by_name}<small>{when(closing.closed_at!)}</small></td>
-						<td><div class="row-actions"><button type="button" class="secondary" aria-label={`Lihat tutup kas ${closing.date}`} onclick={() => showFromHistory(closing.date)}>Lihat</button></div></td>
-					</tr>{/each}
-				</tbody></table></div>
-			{/if}
-		</div>
+		<p class="history-link">Kas yang sudah ditutup tercantum di <a href="/admin/riwayat/tutup-kas">Riwayat tutup kas</a>.</p>
 	</section>
 </main>
 
@@ -211,10 +197,7 @@
 	td small { display: block; color: #526070; font-size: .8rem; }
 	.cash-table td strong { white-space: nowrap; }
 	.figure strong { white-space: nowrap; }
-	.admin-workspace.admin-workspace :is(.cash-table, .history-table) :is(th, td).amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
-	th.actions-head { text-align: right; }
-	.row-actions { display: flex; justify-content: flex-end; }
-	.admin-workspace .row-actions button.secondary { min-height: 40px; padding: 8px 14px; font-size: .875rem; }
+	.admin-workspace.admin-workspace .cash-table :is(th, td).amount { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 	.direction { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: .8rem; font-weight: 700; white-space: nowrap; }
 	.direction.receive { background: #dfe7f4; color: #24406f; }
 	.direction.pay { background: #f3e3d3; color: #6a3b12; }
@@ -224,8 +207,8 @@
 	.close-form label { display: grid; gap: 6px; color: #202b3a; font-weight: 650; }
 	textarea { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #bfc6ce; border-radius: 8px; background: #fff; font: inherit; }
 	.close-form button { justify-self: start; min-height: 48px; }
-	.history { margin-top: 24px; }
-	.history h2 { margin-bottom: 14px; }
+	.history-link { margin: 20px 0 0; font-size: .9rem; }
+	.history-link a { color: #182332; font-weight: 650; }
 	.error, .success { padding: 10px 14px; border-radius: 8px; }
 	.error { border: 1px solid #dca8a8; color: #8e1e1e; background: #fff7f7; }
 	.success { border: 1px solid #a9c5ab; color: #28542e; background: #f4fbf4; }
@@ -235,15 +218,27 @@
 		.toolbar { display: grid; grid-template-columns: minmax(0, 1fr); } .date { margin-right: 0; }
 	}
 	/* Rows become cards once the columns no longer fit the content width (tablets with the drawer, phones). */
-	@container admin-content (max-width: 800px) {
-		.cash-table thead, .history-table thead { display: none; }
-		.cash-table tr, .history-table tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px 14px; border-bottom: 1px solid #eeeae2; }
-		.admin-workspace.admin-workspace :is(.cash-table, .history-table) td { padding: 0; border: 0; }
+	/* Cards on a narrow screen only: on paper the table keeps its columns. */
+	@media screen { @container admin-content (max-width: 800px) {
+		.cash-table thead { display: none; }
+		.cash-table tr { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 12px 14px; border-bottom: 1px solid #eeeae2; }
+		.admin-workspace.admin-workspace .cash-table td { padding: 0; border: 0; }
 		.cash-table td:nth-child(5) { grid-row: 1; grid-column: 2; }
 		.cash-table td:nth-child(3) { grid-column: 2; justify-self: end; }
-		.history-table td:nth-child(2), .history-table td:nth-child(3) { display: none; }
-		.history-table td:nth-child(4) { grid-row: 1; grid-column: 2; }
-		.history-table td:last-child { grid-column: 2; }
+	} }
+	.print-head, .signatures { display: none; }
+	@media print {
+		:global(html body) { background: #fff; }
+		.toolbar, .history-link, .close-form, h1, .intro, .success { display: none; }
+		.print-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin-bottom: 16px; padding-bottom: 8px; border-bottom: 2px solid #182332; color: #182332; }
+		.print-head strong { font: 700 1.3rem 'Safar Playfair', Georgia, serif; }
+		.print-head span:last-child { margin-left: auto; color: #526070; font-size: .85rem; }
+		.signatures { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; margin-top: 40px; break-inside: avoid; }
+		.signatures div { display: grid; gap: 6px; color: #182332; font-weight: 650; }
+		.signatures .sign-line { height: 72px; border-bottom: 1px solid #182332; }
+		.signatures small { color: #526070; font-weight: 400; }
+		.admin-workspace.admin-workspace .page-panel { padding: 16px; }
+		.admin-workspace.admin-workspace .table-wrap { overflow: visible; }
+		.admin-workspace.admin-workspace .cash-table :is(th, td) { padding: 6px 8px; font-size: .78rem; }
 	}
-	@media print { :global(body) { background: #fff; } .toolbar, .history, .close-form { display: none; } }
 </style>

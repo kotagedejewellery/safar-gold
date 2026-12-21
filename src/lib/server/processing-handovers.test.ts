@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
-import { cancelProcessingHandover, createProcessingHandover, fixStockIntake, getProcessingHandover, recordProcessingResult, stockIntake, stockTabCounts } from './processing-handovers';
+import { cancelProcessingHandover, createProcessingHandover, fixStockIntake, getProcessingHandover, recordProcessingResult, resultStockItems, stockIntake, stockTabCounts } from './processing-handovers';
 import { buybackCategories } from './stock-catalog';
 import { createStockItem, getStockItem, previewStockCorrection, stockHistory } from './manual-stock';
 import { processingHandoverPdf } from './documents';
@@ -115,6 +115,15 @@ describe.skipIf(!local)('barang masuk and serah terima pengolahan', () => {
 		await expect(recordProcessingResult(authPool, admin, { ...result, finishedOn: '2999-01-01' })).rejects.toThrow('Invalid finish date');
 		await expect(recordProcessingResult(authPool, admin, { ...result, finishedOn: '2000-01-01' })).rejects.toThrow('Invalid finish date');
 		await expect(recordProcessingResult(authPool, admin, { ...result, movementId: null })).rejects.toThrow('Invalid result');
+		// A result is fine gold in gram: an item counted otherwise is neither offered nor accepted.
+		const box = randomUUID();
+		await createStockItem(authPool, admin, box, `Kotak uji ${randomUUID().slice(0, 8)}`, 'pcs');
+		const targets = (await resultStockItems(authPool)).map((stock: { id: string }) => stock.id);
+		expect(targets).toContain(fine);
+		expect(targets).not.toContain(box);
+		await expect(recordProcessingResult(authPool, admin, { ...result, stockItemId: box })).rejects.toThrow('Stock unavailable');
+		expect((await getStockItem(authPool, box)).balance).toBe('0');
+		await authPool.query('DELETE FROM stock_items WHERE id = $1', [box]);
 		expect(await recordProcessingResult(authPool, admin, result)).toMatchObject({ status: 'done', finished_on: today, fine_weight: '2.05', result_note: 'Susut wajar', result_by_name: 'Uji admin', result_stock_unit: 'gram' });
 		expect(await recordProcessingResult(authPool, admin, result)).toMatchObject({ status: 'done' });
 		await expect(recordProcessingResult(authPool, admin, { ...result, fineWeight: '2' })).rejects.toThrow('Result recorded');

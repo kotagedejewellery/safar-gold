@@ -1,0 +1,32 @@
+/* Customer tablet "Atelier" look: warm paper, navy ink, gold used only for what is current or taken from the
+   transaction. Shared by the desk tablet (/pelanggan) and the dev prototypes. */
+@font-face { font-family: 'Safar Playfair'; src: url('../assets/fonts/playfair-display-latin.woff2') format('woff2'); font-style: normal; font-weight: 600 700; font-display: swap; }
+@font-face { font-family: 'Safar Manrope'; src: url('../assets/fonts/manrope-latin.woff2') format('woff2'); font-style: normal; font-weight: 400 700; font-display: swap; }
+
+.tablet-ui {
+	--t-paper: #faf8f3;
+	--t-card: #ffffff;
+	--t-tint: #f6f1e6;
+	--t-line: #e8e1d3;
+	--t-ink: #182332;
+	--t-text: #2a3442;
+	--t-muted: #5f6876;
+	--t-quiet: #8a919c;
+	--t-gold: #c89116;
+	--t-gold-ink: #8a6410;
+	--t-gold-soft: #f8efd8;
+	--t-ok: #1d6b3a;
+	--t-ok-soft: #e5f2e8;
+	--t-serif: 'Safar Playfair', Georgia, serif;
+	--t-sans: 'Safar Manrope', system-ui, sans-serif;
+	--t-radius: 14px;
+	min-height: 100dvh;
+	background: var(--t-paper);
+	color: var(--t-text);
+	font-family: var(--t-sans);
+	font-variant-numeric: tabular-nums;
+}
+.tablet-ui *, .tablet-ui *::before, .tablet-ui *::after { box-sizing: border-box; }
+.tablet-ui :focus-visible { outline: 3px solid var(--t-gold-ink); outline-offset: 3px; }
+.tablet-ui .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .tablet-ui *, .tablet-ui *::before, .tablet-ui *::after { animation: none !important; transition: none !important; } }

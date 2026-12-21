@@ -14,7 +14,7 @@ describe.skipIf(!local)('pending inspections', () => {
 			await client.query('BEGIN');
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, cancelled_at timestamptz, completed_at timestamptz) ON COMMIT DROP');
-			await client.query('CREATE TEMP TABLE service_items (id uuid, ticket_id uuid) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_items (id uuid, ticket_id uuid, removed_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE inspection_notes (id uuid, item_id uuid, phase text, kind text, status text, created_at timestamptz) ON COMMIT DROP');
 			const tickets = [randomUUID(), randomUUID()], items = [randomUUID(), randomUUID(), randomUUID()];
 			await client.query("INSERT INTO queue_tickets VALUES ($1, 'lm'), ($2, 'perhiasan')", tickets);
@@ -37,7 +37,7 @@ describe.skipIf(!local)('pending inspections', () => {
 			await client.query('BEGIN');
 			await client.query('CREATE TEMP TABLE queue_tickets (id uuid, lane text, number integer, service_date date) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, cancelled_at timestamptz, completed_at timestamptz) ON COMMIT DROP');
-			await client.query('CREATE TEMP TABLE service_items (id uuid, ticket_id uuid, description text) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_items (id uuid, ticket_id uuid, description text, removed_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE inspection_notes (id uuid, item_id uuid, phase text, kind text, status text, created_at timestamptz) ON COMMIT DROP');
 			const firstTicket = randomUUID(), otherTicket = randomUUID();
 			await client.query("INSERT INTO queue_tickets VALUES ($1, 'lm', 1, '2026-01-01'), ($2, 'perhiasan', 1, '2026-01-02')", [firstTicket, otherTicket]);

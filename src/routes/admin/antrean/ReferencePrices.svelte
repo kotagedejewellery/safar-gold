@@ -1,6 +1,16 @@
 <script lang="ts">
 	import { formatAmount } from '../../tv/price-format';
 	import { onMount } from 'svelte';
+	// The session decides which prices the CS needs: a purchase shows Jual LM, selling shows the buyback of its lane.
+	let { lane = null, intent = null }: { lane?: string | null; intent?: string | null } = $props();
+	const relevant = (name: string) => {
+		const n = name.toLowerCase();
+		const sell = n.startsWith('jual lm'), lm = n.startsWith('buyback lm'), jewelry = n.startsWith('buyback perhiasan');
+		if (intent === 'customer_buys') return sell;
+		if (lane === 'perhiasan') return jewelry;
+		if (lane === 'lm') return intent === 'customer_sells' ? lm : sell || lm;
+		return true;
+	};
 	type Prices = { published_at: string; entries: { name: string; amount: string; unit: string }[] };
 	let prices = $state<Prices | null>(null);
 	let priceState = $state<'loading' | 'ready' | 'offline'>('loading');
@@ -42,13 +52,15 @@
 
 <div class="prices">
 	<h2>Harga acuan</h2>
-	<p>Harga ini sebagai informasi dan belum digunakan untuk menghitung transaksi.</p>
+	<p>Harga terbaru. Nominal transaksi memakai terbitan yang tercatat pada sesi; lihat di tab Tinjau &amp; akad.</p>
 	{#if priceState === 'loading'}<p>Memuat harga…</p>
 	{:else if priceState === 'offline'}<p role="alert">Harga belum dapat diperbarui. Periksa koneksi; sistem akan mencoba kembali.</p>
 	{:else if !prices}<p>Harga acuan belum dipublikasikan.</p>
 	{:else}
 		<p>Diterbitkan {new Date(prices.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p>
-		<ul>{#each prices.entries as entry}<li><span>{entry.name}</span><strong>Rp {formatAmount(entry.amount)} / {entry.unit}</strong></li>{/each}</ul>
+		{@const shown = prices.entries.some((entry) => relevant(entry.name)) ? prices.entries.filter((entry) => relevant(entry.name)) : prices.entries}
+		{#if shown.length < prices.entries.length}<p class="scope">Sesuai keperluan sesi ini. Harga lain ada di tabel lengkap.</p>{/if}
+		<ul>{#each shown as entry}<li><span>{entry.name}</span><strong>Rp {formatAmount(entry.amount)} / {entry.unit}</strong></li>{/each}</ul>
 		<details class="full" bind:open={tableOpen}>
 			<summary>Tabel lengkap</summary>
 			{#if tableState === 'loading' && !table}<p>Memuat tabel…</p>
@@ -82,6 +94,7 @@
 	.prices { margin-top: 24px; padding: 20px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
 	h2 { margin: 0; font: 1.25rem 'Safar Playfair', Georgia, serif; }
 	p { color: #606060; line-height: 1.5; }
+	.scope { margin-bottom: 0; font-size: .875rem; }
 	ul { padding: 0; list-style: none; }
 	li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 16px; padding: 12px 0; border-top: 1px solid #e8e4d8; overflow-wrap: anywhere; }
 	strong { font-variant-numeric: tabular-nums; }

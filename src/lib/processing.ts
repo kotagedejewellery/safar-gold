@@ -69,3 +69,5 @@ export function karatGroup(purity: string): KaratGroup {
 }
 /** The karat a measured purity stands for, for reading beside the percentage. */
 export const karatLabel = (purity: string) => karatGroup(purity).label;
+/** The karat with the measured percentage typed out ("K10 · 41,7%"); fine gold at 99,99% reads once ("K24 99,99%"). */
+export const karatWithPercent = (purity: string, percent: string) => { const label = karatLabel(purity), text = `${percent}%`; return label.endsWith(` ${text}`) ? label : `${label} · ${text}`; };

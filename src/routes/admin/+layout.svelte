@@ -39,7 +39,7 @@
 			else if (!confirmDiscard()) navigation.cancel();
 		}
 	});
-	const links = [
+	const links: { href: string; label: string; short?: string; roles: string[] }[] = [
 		{ href: '/admin', label: 'Dashboard', roles: ['admin', 'cs', 'finance'] },
 		{ href: '/admin/antrean', label: 'Antrean', roles: ['admin', 'cs'] },
 		{ href: '/admin/pengalihan-sesi', label: 'Pengalihan sesi', roles: ['admin'] },
@@ -54,22 +54,32 @@
 		{ href: '/admin/tampilan-harga', label: 'Tampilan harga', roles: ['admin'] },
 		{ href: '/admin/stok', label: 'Stok', roles: ['admin'] },
 		{ href: '/admin/naskah-persetujuan', label: 'Naskah persetujuan', roles: ['admin'] },
-		{ href: '/admin/video', label: 'Video TV', roles: ['admin'] },
+		{ href: '/admin/rekening-safar', label: 'Rekening Safar', roles: ['admin'] },
+		{ href: '/admin/video', label: 'Konten TV', roles: ['admin'] },
+		// Riwayat: read-only lists across dates; short is the name inside the Riwayat submenu.
+		{ href: '/admin/riwayat/pelayanan', label: 'Riwayat pelayanan', short: 'Pelayanan', roles: ['admin', 'cs'] },
+		{ href: '/admin/riwayat/transaksi', label: 'Riwayat transaksi', short: 'Transaksi', roles: ['admin', 'finance'] },
+		{ href: '/admin/riwayat/tutup-kas', label: 'Riwayat tutup kas', short: 'Tutup kas', roles: ['admin', 'finance'] },
+		{ href: '/admin/riwayat/stok', label: 'Riwayat stok', short: 'Stok', roles: ['admin'] },
+		{ href: '/admin/riwayat/harga', label: 'Riwayat harga acuan', short: 'Harga acuan', roles: ['admin'] },
+		{ href: '/admin/riwayat/pengalihan', label: 'Riwayat pengalihan sesi', short: 'Pengalihan sesi', roles: ['admin'] },
 		// Reached from the account menu, not the sidebar.
 		{ href: '/admin/akun', label: 'Akun saya', roles: ['admin', 'cs', 'finance'] }
 	];
 	let current = $derived(links.findLast((link) => page.url.pathname === link.href || (link.href !== '/admin' && page.url.pathname.startsWith(`${link.href}/`)))?.label ?? 'Dashboard');
+	// Menu groups by the work they serve; icon is the menu icon of the group's rail button.
 	const groups = [
-		{ label: 'Dashboard', paths: ['/admin'] },
-		{ label: 'Operasional', paths: ['/admin/antrean', '/admin/pengalihan-sesi', '/admin/penilaian-cs'] },
-		{ label: 'Pelanggan', paths: ['/admin/pelanggan'] },
-		{ label: 'Pembayaran', paths: ['/admin/pembayaran'] },
-		{ label: 'Tutup kas', paths: ['/admin/tutup-kas'] },
-		{ label: 'Ringkasan harian', paths: ['/admin/ringkasan-harian'] },
-		{ label: 'Pengelolaan', paths: ['/admin/harga', '/admin/tampilan-harga', '/admin/stok', '/admin/naskah-persetujuan'] },
-		{ label: 'Media', paths: ['/admin/video'] },
-		{ label: 'Administrasi', paths: ['/admin/users', '/admin/meja'] }
+		{ label: 'Dashboard', icon: '/admin', paths: ['/admin'] },
+		{ label: 'Pelayanan', icon: '/admin/antrean', paths: ['/admin/antrean', '/admin/pelanggan', '/admin/pengalihan-sesi'] },
+		{ label: 'Keuangan', icon: '/admin/pembayaran', paths: ['/admin/pembayaran', '/admin/tutup-kas', '/admin/rekening-safar'] },
+		{ label: 'Barang & harga', icon: '/admin/stok', paths: ['/admin/harga', '/admin/stok'] },
+		{ label: 'Laporan', icon: '/admin/ringkasan-harian', paths: ['/admin/ringkasan-harian', '/admin/penilaian-cs'] },
+		{ label: 'Riwayat', icon: '/admin/riwayat', paths: ['/admin/riwayat/pelayanan', '/admin/riwayat/transaksi', '/admin/riwayat/tutup-kas', '/admin/riwayat/stok', '/admin/riwayat/harga', '/admin/riwayat/pengalihan'] },
+		{ label: 'Layar TV', icon: '/admin/video', paths: ['/admin/tampilan-harga', '/admin/video'] },
+		{ label: 'Pengaturan', icon: '/admin/pengaturan', paths: ['/admin/users', '/admin/meja', '/admin/naskah-persetujuan'] }
 	];
+	// A Riwayat page shows the icon of the work it records.
+	const iconOf = (href: string) => ({ '/admin/riwayat/pelayanan': '/admin/antrean', '/admin/riwayat/transaksi': '/admin/pembayaran', '/admin/riwayat/tutup-kas': '/admin/tutup-kas', '/admin/riwayat/stok': '/admin/stok', '/admin/riwayat/harga': '/admin/harga', '/admin/riwayat/pengalihan': '/admin/pengalihan-sesi' } as Record<string, string>)[href] ?? href;
 	// Finance sees how many payments wait, from any page; refreshed on navigation and every 30 seconds.
 	let pendingPayments = $state(0);
 	async function loadPendingPayments() {
@@ -125,13 +135,17 @@
 						{:else if href === '/admin/pengalihan-sesi'}<path d="M4 8h14l-3-3M20 16H6l3 3"/>
 						{:else if href === '/admin/penilaian-cs'}<path d="m12 3 2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.8l-5.4 2.9 1.1-6.1-4.5-4.2 6.1-.8z"/>
 						{:else if href === '/admin/naskah-persetujuan'}<path d="M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5"/>
+						{:else if href === '/admin/rekening-safar'}<path d="M3 10 12 4l9 6M5 10v8M9.5 10v8M14.5 10v8M19 10v8M3 20h18"/>
 						{:else if href === '/admin/meja'}<rect x="3" y="4" width="11" height="15" rx="1.5"/><path d="M8 16h1M17 9h4v10h-4zM3 22h18"/>
+						{:else if href === '/admin/riwayat'}<path d="M3.5 12a8.5 8.5 0 1 0 2.5-6"/><path d="M3 4v4h4"/><path d="M12 8v4l3 2"/>
+						{:else if href === '/admin/pengaturan'}<path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/>
 						{:else}<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>{/if}
 					</svg>
 {/snippet}
 
 <svelte:window onkeydown={(event) => {
-	if (event.key !== 'Escape' || logoutDialog?.open || actionDialog?.open) return;
+	// A page that handled Escape itself (an editor, a menu) or an open dialog keeps it: the menu stays as it is.
+	if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open]')) return;
 	if (accountOpen) { accountOpen = false; accountTrigger?.focus(); }
 	else if (menuOpen) void closeMenu();
 	else if (expandedGroup) void collapseGroup();
@@ -141,23 +155,24 @@
 	<aside id="admin-menu" class:open={menuOpen} class:with-panel={expandedGroup !== ''} aria-label="Navigasi Safar Gold">
 		<div class="rail">
 			<button class="close-menu" bind:this={closeMenuButton} onclick={closeMenu}>Tutup menu</button>
+			<div class="rail-top">
 			<a class="brand" href="/admin" aria-label="Safar Gold - Dashboard" onclick={() => menuOpen = false}><img class="brand-logo" src={logo} alt="" /><span class="brand-label">Safar Gold<small>Sistem operasional</small></span></a>
 			<nav aria-label="Menu utama">
 				{#each navigation as group}
 					<div class="nav-group">
 						{#if group.items.length === 1}
-							<a class="rail-control" href={group.items[0].href} aria-label={group.label === 'Pembayaran' && pendingPayments ? `Pembayaran, ${pendingPayments} menunggu konfirmasi` : group.label} class:active={activeGroup?.label === group.label} aria-current={activeGroup?.label === group.label ? 'page' : undefined} onclick={() => menuOpen = false}>
-								{@render menuIcon(group.items[0].href)}<span class="nav-label">{group.label}</span>{#if group.label === 'Pembayaran' && pendingPayments}<span class="nav-badge" aria-hidden="true">{pendingPayments > 99 ? '99+' : pendingPayments}</span>{/if}
+							<a class="rail-control" href={group.items[0].href} aria-label={group.items[0].href === '/admin/pembayaran' && pendingPayments ? `${group.label}, ${pendingPayments} pembayaran menunggu konfirmasi` : group.label} class:active={activeGroup?.label === group.label} aria-current={activeGroup?.label === group.label ? 'page' : undefined} onclick={() => menuOpen = false}>
+								{@render menuIcon(group.icon)}<span class="nav-label">{group.label}</span>{#if group.items[0].href === '/admin/pembayaran' && pendingPayments}<span class="nav-badge" aria-hidden="true">{pendingPayments > 99 ? '99+' : pendingPayments}</span>{/if}
 							</a>
 						{:else}
-							<button class="rail-control" aria-label={group.label} class:active={activeGroup?.label === group.label} aria-expanded={expandedGroup === group.label} aria-controls="management-menu" onclick={() => groupOverride = expandedGroup === group.label ? '' : group.label}>
-								{@render menuIcon(group.label === 'Pengelolaan' ? '/admin/stok' : group.items[0].href)}<span class="nav-label">{group.label}</span><svg class="submenu-indicator" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 2 4 4-4 4" /></svg>
+							<button class="rail-control" aria-label={group.items.some((link) => link.href === '/admin/pembayaran') && pendingPayments ? `${group.label}, ${pendingPayments} pembayaran menunggu konfirmasi` : group.label} class:active={activeGroup?.label === group.label} aria-expanded={expandedGroup === group.label} aria-controls="management-menu" onclick={() => groupOverride = expandedGroup === group.label ? '' : group.label}>
+								{@render menuIcon(group.icon)}<span class="nav-label">{group.label}</span>{#if group.items.some((link) => link.href === '/admin/pembayaran') && pendingPayments}<span class="nav-badge" aria-hidden="true">{pendingPayments > 99 ? '99+' : pendingPayments}</span>{/if}<svg class="submenu-indicator" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m4 2 4 4-4 4" /></svg>
 							</button>
 							{#if expandedGroup === group.label}
 								<section class="subpanel" id="management-menu" aria-label={group.label}>
 									<div class="panel-heading"><h2>{group.label}</h2><button aria-label="Tutup submenu" onclick={collapseGroup}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button></div>
 									{#each group.items as link}
-										<a class="sub-link" href={link.href} aria-current={current === link.label ? 'page' : undefined} onclick={() => menuOpen = false}>{@render menuIcon(link.href)}<span>{link.label}</span></a>
+										<a class="sub-link" href={link.href} aria-current={current === link.label ? 'page' : undefined} onclick={() => menuOpen = false}>{@render menuIcon(iconOf(link.href))}<span>{link.short ?? link.label}</span>{#if link.href === '/admin/pembayaran' && pendingPayments}<span class="sub-count">{pendingPayments > 99 ? '99+' : pendingPayments}<span class="sr-only"> menunggu konfirmasi</span></span>{/if}</a>
 									{/each}
 								</section>
 							{/if}
@@ -165,6 +180,7 @@
 					</div>
 				{/each}
 			</nav>
+			</div>
 			<div class="sidebar-foot"><button class="rail-control rail-logout" aria-label="Keluar dari akun" onclick={() => { signOutError = ''; logoutDialog.showModal(); }}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 4H5v16h5m4-4 4-4-4-4m4 4H9"/></svg><span class="nav-label">Keluar</span></button></div>
 		</div>
 	</aside>
@@ -199,9 +215,12 @@
 	:global(body) { margin: 0; background: #f8f6f0; color: #242321; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	:global(*) { box-sizing: border-box; }
 	.shell { --navy: #182332; --gold: #e7c77f; display: flex; gap: 12px; min-height: 100dvh; padding: 12px; }
-	aside { position: sticky; top: 12px; z-index: 20; flex: 0 0 80px; width: 80px; height: calc(100dvh - 24px); color: #ede9e1; }
+	/* The navy column runs the full page height with Keluar at its foot; the logo and menu stay in view while the page
+	   scrolls. Keluar is also in the account menu of the sticky top bar. */
+	aside { position: relative; z-index: 20; flex: 0 0 80px; width: 80px; align-self: stretch; color: #ede9e1; }
 	aside.with-panel { flex-basis: 320px; width: 320px; }
-	.rail { width: 80px; height: 100%; display: flex; flex-direction: column; align-items: center; padding: 0 10px; background: var(--navy); border-radius: 18px; }
+	.rail { width: 80px; height: 100%; min-height: calc(100dvh - 24px); display: flex; flex-direction: column; align-items: center; padding: 0 10px; background: var(--navy); border-radius: 18px; }
+	.rail-top { position: sticky; top: 12px; z-index: 1; display: flex; flex-direction: column; width: 100%; }
 	.brand { display: flex; justify-content: center; align-items: center; color: #ede9e1; text-decoration: none; flex: 0 0 76px; padding: 0; }
 	.brand-logo { width: 36px; height: 36px; object-fit: contain; }
 	.brand-label { display: none; }
@@ -224,9 +243,9 @@
 		.with-panel .rail-control[aria-expanded="true"] .nav-label { display: none; }
 		.nav-label::before { content: ''; position: absolute; left: -6px; top: calc(50% - 6px); width: 12px; height: 12px; background: #182332; transform: rotate(45deg); }
 	}
-	.sidebar-foot { display: grid; place-items: center; width: 100%; flex: 0 0 72px; border-top: 1px solid #354255; }
+	.sidebar-foot { display: grid; place-items: center; width: 100%; flex: 0 0 72px; margin-top: auto; border-top: 1px solid #354255; }
 	.avatar { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--gold); color: #242321; font-weight: 700; flex-shrink: 0; }
-	.subpanel { position: absolute; top: 0; bottom: 0; left: 80px; width: 240px; overflow-y: auto; padding: 0 16px 16px; background: #202e3e; border-left: 1px solid #354255; border-radius: 0 18px 18px 0; scrollbar-width: thin; scrollbar-color: #aab3bf #202e3e; }
+	.subpanel { position: absolute; top: 0; left: 70px; height: calc(100dvh - 24px); width: 240px; overflow-y: auto; padding: 0 16px 16px; background: #202e3e; border-left: 1px solid #354255; border-radius: 0 18px 18px 0; scrollbar-width: thin; scrollbar-color: #aab3bf #202e3e; }
 	.panel-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 76px; margin-bottom: 12px; border-bottom: 1px solid #354255; }
 	.panel-heading h2 { margin: 0; color: #fffaf0; font-size: 1rem; font-weight: 700; }
 	.panel-heading button { display: grid; place-items: center; min-width: 44px; min-height: 44px; border: 0; border-radius: 8px; color: #b9c3ce; background: transparent; }
@@ -239,6 +258,8 @@
 	.sub-link[aria-current="page"] { background: #35465a; color: #fffaf0; font-weight: 700; }
 	.sub-link[aria-current="page"]::before { content: ''; position: absolute; left: 0; top: 11px; bottom: 11px; width: 2px; border-radius: 2px; background: var(--gold); }
 	.sub-link[aria-current="page"]:hover { background: #405169; }
+	.sub-count { margin-left: auto; min-width: 22px; padding: 1px 7px; border-radius: 99px; background: #c89116; color: #182332; font-size: .75rem; font-weight: 800; text-align: center; font-variant-numeric: tabular-nums; }
+	.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 	.workspace { min-width: 0; flex: 1; }
 	.topbar { position: sticky; top: 12px; z-index: 10; min-height: 72px; display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 24px; background: #fffcf5; color: #242321; border: 1px solid #e9e1d2; border-radius: 12px; }
 	/* The sticky bar sits 8–12px below the viewport edge; this strip in the page colour keeps scrolled content out of that gap. */
@@ -275,7 +296,8 @@
 		.shell { padding: 8px; gap: 0; }
 		aside, aside.with-panel { position: fixed; top: 8px; bottom: 8px; left: 8px; width: min(320px, calc(100vw - 32px)); height: calc(100dvh - 16px); visibility: hidden; transform: translateX(calc(-100% - 16px)); transition: transform .18s ease, visibility .18s; }
 		aside.open { visibility: visible; transform: translateX(0); }
-		.rail { width: 100%; padding: 16px; border-radius: 18px; align-items: stretch; background: var(--navy); }
+		.rail-top { display: contents; }
+		.rail { width: 100%; height: 100%; min-height: 0; padding: 16px; border-radius: 18px; align-items: stretch; background: var(--navy); }
 		.close-menu { display: block; align-self: flex-end; min-height: 44px; padding: 8px 12px; border: 1px solid #847862; border-radius: 8px; background: transparent; color: #ede9e1; }
 		.brand { justify-content: flex-start; gap: 12px; flex: 0 0 auto; padding: 12px 0 24px; }
 		.brand-label { display: block; font-weight: 650; }
@@ -283,7 +305,7 @@
 		.submenu-indicator { position: static; width: 16px; height: 16px; margin-left: auto; }
 		.rail-control { justify-content: flex-start; gap: 14px; width: 100%; padding: 12px; }
 		.nav-label { position: static; transform: none; padding: 0; background: none; color: inherit; visibility: visible; opacity: 1; white-space: normal; }
-		.subpanel { position: static; width: auto; margin: 8px 0 0 24px; padding: 8px; border-radius: 12px; overflow: visible; }
+		.subpanel { position: static; height: auto; width: auto; margin: 8px 0 0 24px; padding: 8px; border-radius: 12px; overflow: visible; }
 		.panel-heading { display: none; }
 		.sidebar-foot { display: flex; align-items: center; flex: 0 0 auto; padding: 16px 0 0; }
 		.rail-logout { width: auto; flex: 1; }

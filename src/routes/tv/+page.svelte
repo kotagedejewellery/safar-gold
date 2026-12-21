@@ -3,7 +3,7 @@
 	import QueueAudio from './QueueAudio.svelte';
 	import QueueIcon from '#lib/QueueIcon.svelte';
 	import { laneNames } from '../../lib/lanes';
-	import { formatAmount, formatChange } from './price-format';
+	import { formatAmount, formatChange, marketMove } from './price-format';
 	import { priceSlides, slideColumns, type TvGroups } from './price-pages';
 	import { holding, nextStep, queueStep, slideAt, type CalledNow, type Hold } from './slides';
 	import { priceStamp, wibDay } from './price-stamp';
@@ -22,13 +22,14 @@
 	// The screen turns between the queue slide and the price slides (queue, price 1, queue, price 2, …), each shown for
 	// the time set in "Tampilan harga" (15 and 10 seconds by default). A price slide is one list of the TV's choice
 	// (tv_groups; older publications use the website's groups, a hand-typed list its entries), up to twelve gold cards,
-	// with the market rows chosen for the TV as a list of their own. A call brings the queue slide back at once and holds
-	// it until the CS opens the session (see slides.ts). Without prices the queue slide stays.
+	// The market rows chosen for the TV are no slide: they sit in a band under the queue lanes, with their move. A call
+	// brings the queue slide back at once and holds it until the CS opens the session (see slides.ts). Without prices
+	// the queue slide stays.
 	let step = $state(0);
 	let hold: Hold | null = null;
 	const shownGroups = (): TvGroups | null => { const list = prices?.tv_groups ?? prices?.groups; return list && (list.sell?.length || list.buyback?.length || list.jewelry?.length || list.other?.length) ? list : null; };
 	// Plain functions, read on every turn, so the rotation always counts the slides on screen now.
-	const currentSlides = () => (prices && priceState === 'ready' ? priceSlides(shownGroups(), prices.entries, prices.tv_market ?? []) : []);
+	const currentSlides = () => (prices && priceState === 'ready' ? priceSlides(shownGroups(), prices.entries) : []);
 	const timing = () => prices?.tv_timing ?? { queueSeconds: 15, priceSeconds: 10 };
 	let slides = $derived(currentSlides());
 	let slide = $derived(slideAt(step, slides.length));
@@ -37,6 +38,11 @@
 	const clockTime = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
 	let today = $state(''), time = $state(''), todayWib = $state('');
 	let stamp = $derived(prices ? priceStamp(prices.published_at, todayWib) : null);
+	// The market band: the rows chosen for the TV, and when the newest of them was fetched.
+	let market = $derived(priceState === 'ready' ? prices?.tv_market ?? [] : []);
+	const marketTime = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+	const newestTime = (rows: PublicRow[]) => { const times = rows.map((row) => row.updated_at).filter((value): value is string => !!value).sort(); return times.length ? marketTime.format(new Date(times.at(-1)!)) : ''; };
+	let marketUpdated = $derived(newestTime(market));
 	let lastQueueUpdate = $state('');
 	let lanes = [{ id: 'lm', name: laneNames.lm.full, prefix: laneNames.lm.prefix }, { id: 'perhiasan', name: laneNames.perhiasan.full, prefix: laneNames.perhiasan.prefix }] as const;
 	const format = (prefix: string, number: number) => `${prefix}-${String(number).padStart(3, '0')}`;
@@ -85,8 +91,9 @@
 				if (!response.ok) throw new Error('Unavailable');
 				const next = await response.json();
 				if (!stopped) {
-					// A new publication or a new choice of prices starts again from the queue slide.
-					const choice = (value: typeof prices) => JSON.stringify(value ? [value.published_at, value.tv_groups ?? value.groups ?? value.entries, value.tv_market ?? []] : null);
+					// A new publication or a new choice of prices starts again from the queue slide; new market values only
+					// update the band on the queue slide.
+					const choice = (value: typeof prices) => JSON.stringify(value ? [value.published_at, value.tv_groups ?? value.groups ?? value.entries] : null);
 					const changed = choice(prices) !== choice(next) || priceState !== 'ready';
 					prices = next; priceState = 'ready';
 					if (changed) restartRotation();
@@ -118,7 +125,7 @@
 			<QueueAudio />
 		</div>
 	</header>
-	<div class="content" class:price-content={!!priceSlide}>
+	<div class="content" class:price-content={!!priceSlide} class:with-market={!priceSlide && connectionState === 'ready' && market.length > 0}>
 		{#if priceSlide}
 			{@const cards = priceSlide.rows}
 			{#key step}
@@ -126,7 +133,6 @@
 					<div class="slide-head">
 						<div class="slide-title"><p>Pricelist Safar Gold</p><h2>{priceSlide.title}{#if priceSlide.pages > 1}<span class="slide-part"> {priceSlide.page + 1}/{priceSlide.pages}</span>{/if}</h2></div>
 						{#if stamp}<p class="update" class:stale={stamp.stale}><span class="update-tag">Update</span><span class="update-text">{stamp.text}</span></p>{/if}
-						{#if priceSlide.key === 'market'}<p class="slide-note">Data pasar terakhir yang berhasil diambil, bukan harga Safar Gold.</p>{/if}
 					</div>
 					<ul class="cards" style:--cols={slideColumns(cards.length)} style:--rows={Math.ceil(cards.length / slideColumns(cards.length))}>
 						{#each cards as card, index (index)}
@@ -155,16 +161,30 @@
 		{:else}
 			<div class="lanes" aria-label="Nomor antrean">
 				{#each lanes as lane}
-					{@const called = tickets.find((ticket) => ticket.lane === lane.id && ticket.status === 'called')}
+					{@const calls = tickets.filter((ticket) => ticket.lane === lane.id && ticket.status === 'called')}
+					{@const called = calls[0]}
+					{@const onTheWay = calls.slice(1).filter((ticket) => !ticket.in_service)}
 					{@const waiting = tickets.filter((ticket) => ticket.lane === lane.id && ticket.status === 'waiting')}
 					{@const waitingTotal = Math.max(waiting.length, waiting[0]?.waiting_total ?? 0)}
 					<section class="lane lane-{lane.id}" class:fresh={!!called && fresh[lane.id]} aria-label={lane.name}>
 						<h1><svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{#if lane.id === 'lm'}<path d="M7.5 11 9 6h6l1.5 5Zm-5 7L4 13h6l1.5 5Zm10 0 1.5-5h6l1.5 5Z" />{:else}<circle cx="12" cy="15" r="6" /><path d="M9 5.5 10.5 3h3L15 5.5 12 9Z" />{/if}</svg>{lane.name}<span class="prefix" aria-hidden="true">{lane.prefix}</span></h1>
 						<div class="call">{#if called}<p class="label">{fresh[lane.id] ? (called.recalls ? 'Panggilan ulang' : 'Panggilan baru') : 'Panggilan terakhir'}</p>{#key callKey(called)}<p class="number">{format(lane.prefix, called.number)}</p>{/key}{#if called.desk}<p class="desk" style:--desk-len={called.desk.length}><span>Silakan menuju</span> <strong>{called.desk}</strong></p>{/if}{:else}<p class="number empty"><QueueIcon name="clock" /> <span>Belum ada panggilan</span></p><p class="hint">Silakan ambil nomor di kiosk</p>{/if}</div>
+						{#if onTheWay.length}<div class="also"><p class="label">Juga dipanggil</p><ul>{#each onTheWay as ticket (ticket.number)}<li><strong>{format(lane.prefix, ticket.number)}</strong>{#if ticket.desk}<span>{ticket.desk}</span>{/if}</li>{/each}</ul></div>{/if}
 						<div class="next"><div class="next-heading"><p class="label">Nomor berikutnya</p>{#if waitingTotal}<p class="count">{waitingTotal} orang menunggu</p>{/if}</div><div class="waiting">{#if waiting.length}{#each waiting as ticket, index}<span class:first={index === 0}>{format(lane.prefix, ticket.number)}</span>{/each}{:else}<span class="no-waiting">Belum ada antrean</span>{/if}</div></div>
 					</section>
 				{/each}
 			</div>
+			{#if market.length}
+				<section class="market" aria-label="Harga pasar">
+					<div class="market-head"><h2>Harga pasar</h2><p>per gram{#if marketUpdated}{' · '}diperbarui {marketUpdated} WIB{/if}</p><p class="market-note">Data pasar, bukan harga Safar Gold</p></div>
+					<ul class="market-rows" style:--market-cols={market.length}>
+						{#each market as row (row.label)}
+							{@const move = marketMove(row.amount, row.change)}
+							<li><span class="market-label">{row.label}</span><span class="market-value"><span class="card-currency">Rp</span> {formatAmount(row.amount)}</span>{#if move}<span class="market-move {move.trend}">{#if move.trend !== 'flat'}<svg viewBox="0 0 24 24" aria-hidden="true">{#if move.trend === 'up'}<path d="M12 5l7 10H5z" />{:else}<path d="M12 19 5 9h14z" />{/if}</svg><span class="visually-hidden">{move.trend === 'up' ? 'Naik' : 'Turun'}</span>{move.amount}{#if move.percent}{` (${move.percent})`}{/if}{:else}<span aria-hidden="true">–</span> Tetap{/if}</span>{/if}</li>
+						{/each}
+					</ul>
+				</section>
+			{/if}
 		{/if}
 	</div>
 </main>
@@ -211,6 +231,14 @@
 	@keyframes call-ring { from { box-shadow: inset 0 0 0 18px var(--lane-band); } to { box-shadow: inset 0 0 0 6px var(--lane-band); } }
 	@keyframes number-in { from { transform: scale(.9); opacity: .35; } to { transform: none; opacity: 1; } }
 	@media (prefers-reduced-motion: reduce) { .lane.fresh, .fresh .number { animation: none; } }
+	/* Earlier calls whose customer is still on the way, one chip each with the desk, so a quick second call at another
+	   desk never takes the first number off the screen. */
+	.also { margin: 0 var(--pad); padding: clamp(8px, 1.4vh, 14px) 0; border-top: 1px solid var(--lane-line); }
+	.also .label { margin-bottom: 6px; font-size: clamp(1rem, 1.4vw, 1.7rem); }
+	.also ul { display: flex; flex-wrap: wrap; gap: clamp(6px, .6vw, 10px); margin: 0; padding: 0; list-style: none; }
+	.also li { display: inline-flex; align-items: baseline; gap: .5em; padding: .3em .7em; border: 2px solid var(--lane-band); border-radius: 8px; background: var(--lane-chip); color: #182332; font-size: clamp(1rem, 1.7vw, 2rem); font-variant-numeric: tabular-nums; }
+	.also li strong { font-weight: 750; }
+	.also li span { color: var(--lane-muted); font-size: .8em; font-weight: 650; }
 	.next { margin: 0 var(--pad); padding: clamp(10px, 2vh, 20px) 0 var(--pad); border-top: 1px solid var(--lane-line); }
 	.next-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 16px; margin-bottom: 8px; } .next-heading .label { margin: 0; }
 	.count { margin: 0; color: var(--lane-accent); font-size: clamp(1rem, 1.5vw, 1.8rem); font-weight: 700; font-variant-numeric: tabular-nums; }
@@ -253,6 +281,23 @@
 	.strip-lane { color: #b8ab8d; }
 	.strip-dot { color: #7c6a44; }
 	.disclaimer { margin: 0; color: #a89f8a; font-size: clamp(.8rem, 1.7vh, 1.1rem); }
+	/* The market band under the lanes: navy like the header, one tile a market price with its move in a light pill
+	   (green up, red down, grey unchanged), the word and the arrow carrying the direction besides the colour. */
+	.content.with-market { grid-template-rows: minmax(0, 1fr) auto; }
+	.market { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: clamp(12px, 2vw, 32px); padding: clamp(10px, 1.6vh, 18px) clamp(16px, 2vw, 28px); border-radius: 14px; background: #152534; color: #fff9ef; }
+	.market-head h2 { margin: 0; color: #e7c77f; font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.2rem, 2vw, 2.2rem); line-height: 1.1; }
+	.market-head p { margin: 4px 0 0; color: #d6cdbb; font-size: clamp(.85rem, 1.1vw, 1.25rem); font-variant-numeric: tabular-nums; }
+	.market-head .market-note { color: #aeb6c1; }
+	.market-rows { display: grid; grid-template-columns: repeat(var(--market-cols), minmax(0, 1fr)); gap: clamp(8px, 1vw, 16px); margin: 0; padding: 0; list-style: none; }
+	.market-rows li { min-width: 0; display: grid; gap: 4px; padding: clamp(8px, 1.2vh, 14px) clamp(10px, 1.2vw, 18px); border: 1px solid #354255; border-radius: 10px; background: #1d3044; }
+	.market-label { color: #d6cdbb; font-size: clamp(.9rem, 1.2vw, 1.35rem); font-weight: 650; }
+	.market-value { overflow: hidden; color: #fff9ef; font-size: clamp(1.3rem, 2.3vw, 2.6rem); font-weight: 800; line-height: 1.1; white-space: nowrap; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+	.market-value .card-currency { color: #e7c77f; }
+	.market-move { justify-self: start; display: inline-flex; align-items: center; gap: .3em; padding: .15em .6em; border-radius: 999px; background: #eef0f3; color: #45505e; font-size: clamp(.85rem, 1.15vw, 1.3rem); font-weight: 750; white-space: nowrap; font-variant-numeric: tabular-nums; }
+	.market-move svg { width: .9em; height: .9em; fill: currentColor; }
+	.market-move.up { background: #e3f3e9; color: #1d6b40; }
+	.market-move.down { background: #fbe7e5; color: #b3261e; }
+	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	@media (max-width: 1100px) { .clock-date { display: none; } }
-	@media (max-width: 700px) { header { gap: 8px; padding-inline: 12px; } .clock { display: none; } .brand span:not(.divider), .divider { display: none; } .content { padding-inline: 12px; } .lane { --pad: 12px; } .prefix { display: none; } .number { font-size: 9vw; white-space: nowrap; overflow-wrap: normal; } .waiting { grid-template-columns: repeat(auto-fill, minmax(4.6em, 1fr)); font-size: .85rem; } .waiting span { white-space: nowrap; overflow-wrap: normal; } .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; } .card { max-height: none; } }
+	@media (max-width: 700px) { header { gap: 8px; padding-inline: 12px; } .clock { display: none; } .brand span:not(.divider), .divider { display: none; } .content { padding-inline: 12px; } .lane { --pad: 12px; } .prefix { display: none; } .number { font-size: 9vw; white-space: nowrap; overflow-wrap: normal; } .waiting { grid-template-columns: repeat(auto-fill, minmax(4.6em, 1fr)); font-size: .85rem; } .waiting span { white-space: nowrap; overflow-wrap: normal; } .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; } .card { max-height: none; } .market { grid-template-columns: 1fr; } .market-rows { grid-template-columns: 1fr; } }
 </style>

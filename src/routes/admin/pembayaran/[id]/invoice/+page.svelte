@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { PageData } from './$types';
 	let { data }: { data: PageData } = $props();
-	type Line = { item_id: string; description: string; amount_rupiah: string };
+	type Line = { item_id: string; description: string; amount_rupiah: string; formula_rupiah?: string | null; price_note?: string | null };
 	type Event = { action: string; method: string | null; reference: string | null; actor_name: string; created_at: string };
 	let payment = $derived(data.payment as typeof data.payment & { items: Line[]; last_event: Event | null; total_rupiah: string; status: string; direction: string; invoice_number: string; lane: string; number: number; service_date: string; owner_name: string; submitted_at: string; version: number; customer_name: string | null });
 	import { serviceDate } from '../../../../../lib/customer-format';
@@ -25,9 +25,9 @@
 			<div><dt>Diajukan</dt><dd>{when(payment.submitted_at)}, rincian versi {payment.version}</dd></div>
 			<div><dt>Status</dt><dd>{statusName[payment.status] ?? payment.status}{#if payment.status === 'paid' && payment.last_event}{' '}{payment.last_event.method === 'transfer' ? 'transfer' : 'tunai'}<span class="sub">{payment.last_event.actor_name}, {when(payment.last_event.created_at)}{#if payment.last_event.reference}, ref. {payment.last_event.reference}{/if}</span>{/if}</dd></div>
 		</dl>
-		<table><thead><tr><th>Barang</th><th class="amount">Nominal</th></tr></thead><tbody>{#each payment.items as line (line.item_id)}<tr><td>{line.description}</td><td class="amount">{rupiah(line.amount_rupiah)}</td></tr>{/each}</tbody>
+		<table><thead><tr><th>Barang</th><th class="amount">Nominal</th></tr></thead><tbody>{#each payment.items as line (line.item_id)}<tr><td>{line.description}{#if line.price_note}<span class="sub">Harga acuan {line.formula_rupiah ? rupiah(line.formula_rupiah) : '—'}; alasan CS: {line.price_note}</span>{/if}</td><td class="amount">{rupiah(line.amount_rupiah)}</td></tr>{/each}</tbody>
 			<tfoot><tr><th>Total</th><th class="amount">{rupiah(payment.total_rupiah)}</th></tr></tfoot></table>
-		<p class="note">Nominal manual dari CS. Dokumen internal untuk Finance; bukan nota, akad, atau bukti pembayaran pelanggan. Template resmi belum ditetapkan.</p>
+		<p class="note">Nominal sesuai rincian yang disetujui pelanggan. Dokumen internal untuk Finance; bukan nota, akad, atau bukti pembayaran pelanggan. Template resmi belum ditetapkan.</p>
 	</article>
 </main>
 

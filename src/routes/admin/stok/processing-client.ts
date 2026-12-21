@@ -1,5 +1,5 @@
 import { formatAmount } from '../../tv/price-format';
-import { karatLabel } from '../../../lib/processing';
+import { karatWithPercent } from '../../../lib/processing';
 
 // GraphQL for Barang masuk and Serah terima: the error's code (ITEMS_UNAVAILABLE, RESULT_RECORDED, ...) is kept so the
 // page can explain a refusal; anything else is "Unavailable".
@@ -13,13 +13,16 @@ export async function graphql(query: string, variables: Record<string, unknown> 
 	return body.data;
 }
 
-/** Grams as typed, grouped Indonesian style ("1.250,5"). */
-export const grams = (value: string) => formatAmount(value);
-/** Grams with at least two decimals ("0,50"), for estimates. */
+/** Tells the stock tabs to read their counts again, after a change on the same page (a result or a cancellation). */
+export const refreshStockCounts = () => window.dispatchEvent(new Event('stock-counts'));
+
+/** Grams with at least two decimals, grouped Indonesian style ("1.250,50", "5,00"), as the handover PDF prints them. */
 export const grams2 = (value: string) => { const [whole, part = ''] = value.split('.'); return formatAmount(`${whole}.${part.padEnd(2, '0')}`); };
+/** Weights read the same everywhere in Stok: see grams2. */
+export const grams = grams2;
 export const rupiah = (value: string) => `Rp ${formatAmount(value)}`;
 /** "K10 · 41,7%" */
-export const purity = (value: string) => `${karatLabel(value)} · ${formatAmount(value)}%`;
+export const purity = (value: string) => karatWithPercent(value, formatAmount(value));
 export const wib = (value: string) => `${new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })} WIB`;
 export const day = (value: string) => new Date(`${value.slice(0, 10)}T00:00:00Z`).toLocaleDateString('id-ID', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
 export const jakartaToday = () => new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });

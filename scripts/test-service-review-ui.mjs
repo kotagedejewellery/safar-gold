@@ -100,7 +100,7 @@ try {
 	login(admin, accounts.admin, '/admin');
 	admin('open', new URL('/admin/penilaian-cs', origin).href);
 	admin('wait', '--text', comment);
-	const recap = read(admin, 'document.querySelector("main").innerText');
+	const recap = read(admin, 'document.querySelector("main").innerText.replace(/\\s+/g, " ")');
 	expect(recap.includes('Rekap per CS') && recap.includes('4 Baik'), 'Recap missing');
 	shot(admin, 'review-admin-recap.png');
 	console.log('Service review UI check passed');

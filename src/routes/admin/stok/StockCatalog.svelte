@@ -18,24 +18,26 @@
 	let formHeading = $state<HTMLElement | null>(null), reviewHeading = $state<HTMLElement | null>(null);
 
 	const qty = (value: string) => formatAmount(value);
+	// Decimal arithmetic on strings with up to 4 decimals (fine gold), exact.
+	const scaled = (value: string) => { const [whole, part = ''] = value.replace(',', '.').split('.'); return BigInt(whole + part.padEnd(4, '0')); };
+	const unscale = (value: bigint) => { const negative = value < 0n, digits = (negative ? -value : value).toString().padStart(5, '0'); const part = digits.slice(-4).replace(/0+$/, ''); return `${negative ? '-' : ''}${digits.slice(0, -4)}${part ? `.${part}` : ''}`; };
 	const label = (row: Row) => (row.kind === 'lm' ? `${row.weight!.replace('.', ',')} gr` : row.name);
 	const sizes = $derived(rows.filter((row) => row.kind === 'lm'));
 	const pure = $derived(rows.find((row) => row.kind === 'pure') ?? null);
 	// Sizes with no stock can be hidden while reading; every size shows while stock is being typed.
-	const shownSizes = $derived(hideEmpty && !mode ? sizes.filter((row) => row.balance !== '0' || (chosenId !== null && row.item_id === chosenId)) : sizes);
+	const shownSizes = $derived(hideEmpty && !mode ? sizes.filter((row) => scaled(row.balance) !== 0n || (chosenId !== null && row.item_id === chosenId)) : sizes);
 	const modeNames: Record<Batch['mode'], string> = { in: 'Stok masuk', count: 'Opname', out: 'Keluar' };
-	// Weights carry at most one decimal and keping are whole, so tenths of a gram are exact.
+	// Weights carry at most one decimal. Balances are read as exact decimals (scaled), so a balance stored as "16.0"
+	// still adds up; rupiah are rounded to whole rupiah.
 	const tenths = (weight: string) => Math.round(Number(weight) * 10);
+	const rupiahOf = (row: Row) => (row.price ? (scaled(row.balance) * BigInt(row.price) + 5000n) / 10000n : 0n);
 	const totals = $derived({
-		pieces: sizes.reduce((sum, row) => sum + BigInt(row.balance), 0n).toString(),
-		grams: (() => { const t = sizes.reduce((sum, row) => sum + BigInt(row.balance) * BigInt(tenths(row.weight!)), 0n); return `${t / 10n}${t % 10n ? `.${t % 10n}` : ''}`; })(),
-		value: sizes.reduce((sum, row) => sum + (row.price ? BigInt(row.balance) * BigInt(row.price) : 0n), 0n).toString(),
-		unpriced: sizes.some((row) => !row.price && row.balance !== '0')
+		pieces: unscale(sizes.reduce((sum, row) => sum + scaled(row.balance), 0n)),
+		grams: unscale(sizes.reduce((sum, row) => sum + scaled(row.balance) * BigInt(tenths(row.weight!)), 0n) / 10n),
+		value: sizes.reduce((sum, row) => sum + rupiahOf(row), 0n).toString(),
+		unpriced: sizes.some((row) => !row.price && scaled(row.balance) !== 0n)
 	});
 	const valid = (_row: Row, value: string) => /^\d{1,6}$/.test(value) && (mode === 'count' || /[1-9]/.test(value));
-	// Decimal arithmetic on strings with up to 4 decimals (fine gold), exact.
-	const scaled = (value: string) => { const [whole, part = ''] = value.replace(',', '.').split('.'); return BigInt(whole + part.padEnd(4, '0')); };
-	const unscale = (value: bigint) => { const negative = value < 0n, digits = (negative ? -value : value).toString().padStart(5, '0'); const part = digits.slice(-4).replace(/0+$/, ''); return `${negative ? '-' : ''}${digits.slice(0, -4)}${part ? `.${part}` : ''}`; };
 	const lines = $derived(sizes.flatMap((row) => {
 		const value = (inputs[row.key] ?? '').trim();
 		if (!value) return [];
@@ -65,7 +67,7 @@
 	function close() { mode = null; inputs = {}; reason = ''; reviewing = false; formError = ''; batchId = null; }
 	async function review() {
 		formError = '';
-		if (problems.length) { formError = mode === 'in' ? 'Periksa isian yang ditandai: jumlah dalam keping utuh, lebih dari 0.' : 'Periksa isian yang ditandai: jumlah dalam keping utuh (0 bila habis).'; return; }
+		if (problems.length) { formError = mode === 'in' ? 'Periksa isian yang ditandai: jumlah dalam keping utuh, lebih dari 0, maks. 999.999.' : 'Periksa isian yang ditandai: jumlah dalam keping utuh, maks. 999.999 (0 bila habis).'; return; }
 		if (!lines.length) { formError = mode === 'in' ? 'Isi jumlah masuk pada setidaknya satu baris.' : 'Isi jumlah fisik pada setidaknya satu baris yang dihitung.'; return; }
 		if (reason.trim().length < 3) { formError = mode === 'in' ? 'Tulis keterangan, misalnya asal kiriman atau nomor faktur (minimal 3 karakter).' : 'Tulis catatan opname (minimal 3 karakter).'; return; }
 		reviewing = true; batchId = null;
@@ -104,7 +106,7 @@
 				<h3 tabindex="-1" bind:this={formHeading}>{mode === 'in' ? 'Stok masuk' : 'Hitung fisik (opname)'}</h3>
 				<p>{mode === 'in' ? 'Isi jumlah yang masuk pada ukuran yang datang; kosongkan yang lain.' : 'Isi jumlah fisik yang ada di lemari untuk setiap ukuran yang dihitung. Selisihnya dicatat sebagai pergerakan opname; ukuran yang dikosongkan tidak diubah.'}</p>
 			</div>
-		{:else if sizes.some((row) => row.balance === '0')}
+		{:else if sizes.some((row) => scaled(row.balance) === 0n)}
 			<label class="toggle"><input type="checkbox" bind:checked={hideEmpty} /> Sembunyikan ukuran yang kosong</label>
 		{/if}
 		<div class="table-wrap">
@@ -165,7 +167,7 @@
 			<td class="num after" data-label="Sesudah">{#if entry && !entry.problem}<span>{qty(entry.after)} <span class="delta" class:down={entry.change.startsWith('-')} class:same={entry.change === '0'}>{entry.change === '0' ? 'cocok' : signed(entry.change)}</span></span>{:else}—{/if}</td>
 		{:else}
 			<td class="num" data-label="Harga jual">{row.price ? `Rp ${qty(row.price)}` : '—'}</td>
-			<td class="num" data-label="Nilai stok">{row.price ? `Rp ${qty((BigInt(row.balance) * BigInt(row.price)).toString())}` : '—'}</td>
+			<td class="num" data-label="Nilai stok">{row.price ? `Rp ${qty(rupiahOf(row).toString())}` : '—'}</td>
 			<td class="act">{#if row.item_id}<button type="button" class="secondary small" disabled={locked} aria-label={`Riwayat ${row.name}`} onclick={() => onChoose({ id: row.item_id!, name: `LM ${label(row)}`, unit: row.unit, balance: row.balance, catalog_key: row.key })}>Riwayat</button>{/if}</td>
 		{/if}
 	</tr>

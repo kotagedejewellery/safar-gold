@@ -77,7 +77,7 @@
 								<span class="direction {item.direction}">{item.direction === 'receive' ? 'Diterima' : 'Dibayarkan'}</span>
 								<span class="amount">{rupiah(item.total_rupiah)}</span>
 								<span class="age" class:late>{item.earlier ? `sejak ${shortDate(item.submitted_at)}` : item.waiting_minutes < 1 ? 'baru saja' : `menunggu ${age(item.waiting_minutes)}`}</span>
-								<a class="act" href={`/admin/pembayaran?buka=${item.id}`} aria-label={`Konfirmasi ${item.invoice_number}`}>Konfirmasi</a>
+								<a class="act" href={`/admin/pembayaran?buka=${item.id}`} aria-label={`${board.today.closed ? 'Lihat' : 'Konfirmasi'} ${item.invoice_number}`}>{board.today.closed ? 'Lihat' : 'Konfirmasi'}</a>
 							</li>
 						{/each}
 					</ul>

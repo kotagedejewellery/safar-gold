@@ -5,7 +5,7 @@
 	import { onMount } from 'svelte';
 	import InspectionConsentHistory from './InspectionConsentHistory.svelte';
 	let { ticketId, items, graphql }: { ticketId: string; items: { id: string; description: string }[]; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
-	type Context = { lane: string; publication: { id: string; body: string } | null; request: { item_description: string; action_description: string; connected: boolean | null; decision: 'agree' | 'decline' | null; decided_at: string | null; signature: string | null } | null };
+	type Context = { lane: string; publication: { id: string; body: string } | null; request: { id: string; item_description: string; action_description: string; connected: boolean | null; decision: 'agree' | 'decline' | null; decided_at: string | null; signature: string | null } | null };
 	type Pending = { id: string; itemId: string; publicationId: string; action: string };
 	let context = $state<Context | null>(null), pending = $state<Pending | null>(null), itemId = $state(''), action = $state('');
 	let loading = $state(true), busy = $state(false), storageError = $state(false), problem = $state(''), message = $state('');
@@ -58,6 +58,8 @@
 		}, 5000);
 		return () => clearInterval(timer);
 	});
+	// The decision time as the CS reads it, in WIB.
+	const decidedAt = (value: string) => `${new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' })} WIB`;
 </script>
 
 {#if context?.lane === 'perhiasan' || pending || problem || loading}
@@ -65,8 +67,8 @@
 		<h3>Permintaan peninjauan pemeriksaan</h3>
 		<p>Siapkan informasi untuk tablet yang terhubung. Pastikan penjelasan telah dibacakan kepada pelanggan.</p>
 		{#if problem}<p class="error" role="alert">{problem}</p>{/if}{#if message}<p role="status">{message}</p>{/if}
-		{#if loading}<p>Memuat informasi…</p>{:else if context?.request}<p>Permintaan terakhir: {context.request.item_description} — {context.request.action_description}. {context.request.connected ? 'Tablet yang sama masih terhubung.' : 'Tablet terkait tidak lagi terhubung.'}</p>{/if}
-		{#if context?.request}<p role="status">Keputusan pelanggan: {context.request.decision === 'agree' ? 'Setuju' : context.request.decision === 'decline' ? 'Tidak setuju' : 'Belum ada keputusan'}.{#if context.request.decided_at} Dicatat: {context.request.decided_at}.{/if} Muat ulang untuk melihat perubahan.</p>{#if context.request.decision === 'agree' && context.request.signature}<SignatureImage value={context.request.signature} label="Tanda tangan pelanggan untuk {context.request.action_description}" />{/if}{/if}
+		{#if loading}<p>Memuat informasi…</p>{:else if context?.request}<p>Permintaan terakhir: {context.request.item_description} — {context.request.action_description.replace(/\.+\s*$/, '')}. {context.request.connected ? 'Tablet yang sama masih terhubung.' : 'Tablet terkait tidak lagi terhubung.'}</p>{/if}
+		{#if context?.request}<p role="status">Keputusan pelanggan: {context.request.decision === 'agree' ? 'Setuju' : context.request.decision === 'decline' ? 'Tidak setuju' : 'Belum ada keputusan'}.{#if context.request.decided_at}{' '}Dicatat {decidedAt(context.request.decided_at)}.{/if} Muat ulang untuk melihat perubahan.</p>{#if context.request.decision === 'decline'}<p class="declined">Jangan lakukan tindakan itu pada barang ini. Lanjutkan pemeriksaan tanpa tindakan tersebut, keluarkan barang di daftar barang dengan alasan "Pelanggan batal menjual barang ini", atau batalkan pelayanan dengan alasan "Tidak berkenan perhiasan dipotong" bila tidak ada barang lain.</p>{/if}{#if context.request.decision === 'agree' && context.request.signature}<SignatureImage value={context.request.signature} label="Tanda tangan pelanggan untuk {context.request.action_description}" />{/if}{/if}
 		{#if !pending && context && !context.publication}<p>Admin belum menetapkan naskah untuk ditinjau.</p>{/if}
 		{#if context?.publication || pending}
 			{#if !pending && context?.publication}<p>Naskah yang akan ditampilkan:</p><p class="text">{context.publication.body}</p>{/if}
@@ -79,7 +81,8 @@
 			</form>
 		{/if}
 		<button type="button" class="secondary" disabled={loading || busy} onclick={() => load()}>Muat ulang informasi</button>
-		{#if context?.lane === 'perhiasan'}<InspectionConsentHistory {ticketId} {graphql} />{/if}
+		<!-- Reloaded when a request is sent or answered, so the history never lags behind the status above. -->
+		{#if context?.lane === 'perhiasan'}{#key `${context.request?.id ?? ''}:${context.request?.decision ?? ''}`}<InspectionConsentHistory {ticketId} {graphql} />{/key}{/if}
 	</section>
 {/if}
 <style>
@@ -88,4 +91,5 @@
 	form, label { display: grid; gap: 12px; } select, textarea { width: 100%; padding: 12px; font: inherit; border: 1px solid #c9c5bb; border-radius: 8px; } label { font-weight: 600; }
 	button { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; cursor: pointer; } button:disabled { opacity: .55; cursor: not-allowed; } .secondary { margin-top: 12px; background: white; border: 1px solid #c9c5bb; }
 	button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; } .error { color: #8e1e1e; }
+	.declined { padding: 10px 14px; border-radius: 8px; background: #fbf1ea; color: #5c3420; }
 </style>

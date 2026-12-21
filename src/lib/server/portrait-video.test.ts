@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
 import { addLink, currentPublication, deleteLayout, deleteMedia, imageLimit, isOnAir, legacyVideo, listLayouts, listMedia, mediaPath, publicPlaylist, publishLayout, resolveVideoUpload, saveLayout, setPaused, uploadVideo, videoLimit } from './portrait-video';
 import { GET, POST } from '../../routes/api/portrait-videos/+server';
+import { template as preset } from '../tv-layouts';
 import { GET as mediaFile } from '../../routes/api/portrait-video/[id]/+server';
 import { GET as playlistApi } from '../../routes/api/tv-playlist/+server';
 import { GET as legacyApi } from '../../routes/api/portrait-video/+server';
@@ -105,7 +106,7 @@ describe.skipIf(!local)('TV playlist', () => {
 				const image = await uploadVideo(authPool, actor.id, 'poster.png', body(png), randomUUID(), 'image/png');
 				const spare = await uploadVideo(authPool, actor.id, 'lama.png', body(png), randomUUID(), 'image/png');
 				expect(await currentPublication(authPool)).toMatchObject({ version: 0, paused: false, template: 'full', layout_id: null, zones: [[]] });
-				expect(await publicPlaylist(authPool)).toEqual({ version: 0, paused: false, template: 'full', zones: [{ items: [] }], items: [] });
+				expect(await publicPlaylist(authPool)).toEqual({ version: 0, paused: false, template: 'full', orientation: 'landscape', areas: preset('full').zones, zones: [{ items: [] }], items: [] });
 
 				// Invalid layouts are refused with a reason: name, template, zone count per template, at most 30 per zone,
 				// known media, durations (images 5–120 s, videos none), and videos in at most two zones.
@@ -132,7 +133,7 @@ describe.skipIf(!local)('TV playlist', () => {
 				expect(await publishLayout(authPool, actor.id, promo, 1, 0)).toEqual({ status: 'published', version: 1 });
 				expect(await publishLayout(authPool, actor.id, promo, 1, 0)).toEqual({ status: 'conflict', version: 1 });
 				expect(await currentPublication(authPool)).toMatchObject({ version: 1, template: 'main-two', layout_id: promo, layout_name: 'Promo akhir tahun', layout_version: 1 });
-				expect(await publicPlaylist(authPool)).toEqual({ version: 1, paused: false, template: 'main-two', zones: [
+				expect(await publicPlaylist(authPool)).toEqual({ version: 1, paused: false, template: 'main-two', orientation: 'landscape', areas: preset('main-two').zones, zones: [
 					{ items: [{ id: video.id, kind: 'video', duration: null, src: `/api/portrait-video/${video.id}` }, { id: image.id, kind: 'image', duration: 8, src: `/api/portrait-video/${image.id}` }] },
 					{ items: [{ id: second.id, kind: 'video', duration: null, src: `/api/portrait-video/${second.id}` }] }, { items: [{ id: spare.id, kind: 'image', duration: 15, src: `/api/portrait-video/${spare.id}` }] }],
 					items: [{ id: video.id, kind: 'video', duration: null, src: `/api/portrait-video/${video.id}` }, { id: image.id, kind: 'image', duration: 8, src: `/api/portrait-video/${image.id}` }] });
@@ -152,7 +153,7 @@ describe.skipIf(!local)('TV playlist', () => {
 				// Pausing hides everything without changing the copy; publishing keeps the pause.
 				expect(await setPaused(authPool, actor.id, true, 1)).toEqual({ status: 'conflict', version: 2 });
 				expect(await setPaused(authPool, actor.id, true, 2)).toEqual({ status: 'saved', version: 3 });
-				expect(await publicPlaylist(authPool)).toEqual({ version: 3, paused: true, template: 'full', zones: [{ items: [] }], items: [] });
+				expect(await publicPlaylist(authPool)).toEqual({ version: 3, paused: true, template: 'full', orientation: 'landscape', areas: preset('full').zones, zones: [{ items: [] }], items: [] });
 				expect(await legacyVideo(authPool)).toBeNull();
 				expect(await publishLayout(authPool, actor.id, promo, 2, 3)).toEqual({ status: 'published', version: 4 });
 				expect((await currentPublication(authPool)).paused).toBe(true);
@@ -226,6 +227,74 @@ describe.skipIf(!local)('TV playlist', () => {
 		});
 	}, 30000);
 
+	it('saves layouts with their own zones and orientation, and publishes them as saved', async ({ skip }) => {
+		if ((await currentPublication(authPool)).version) skip();
+		const actor = await admin();
+		await withFolder(async () => {
+			try {
+				const image = await uploadVideo(authPool, actor.id, 'poster.png', body(png), randomUUID(), 'image/png');
+				const i = (duration = 10) => ({ id: image.id, duration, enabled: true });
+				const two = [{ x: 0, y: 0, w: 100, h: 70 }, { x: 0, y: 70, w: 100, h: 30 }];
+				// Own zones are refused when they leave the screen, are too small, overlap, number more than six,
+				// or do not match the number of zone lists; "custom" needs zones of its own.
+				const cases: [unknown, string][] = [
+					[{ name: 'A', template: 'custom', orientation: 'sideways', areas: two, zones: [[], []] }, 'orientation'],
+					[{ name: 'A', template: 'custom', zones: [[]] }, 'areas'],
+					[{ name: 'A', template: 'custom', areas: [{ x: 50, y: 0, w: 60, h: 100 }], zones: [[]] }, 'areas'],
+					[{ name: 'A', template: 'custom', areas: [{ x: 0, y: 0, w: 4, h: 100 }], zones: [[]] }, 'areas'],
+					[{ name: 'A', template: 'custom', areas: Array.from({ length: 7 }, (_, n) => ({ x: n * 14, y: 0, w: 14, h: 100 })), zones: Array.from({ length: 7 }, () => []) }, 'areas'],
+					[{ name: 'A', template: 'custom', areas: [{ x: 0, y: 0, w: 60, h: 100 }, { x: 50, y: 0, w: 50, h: 100 }], zones: [[], []] }, 'overlap'],
+					[{ name: 'A', template: 'custom', areas: two, zones: [[]] }, 'zones']];
+				for (const [layout, reason] of cases) expect(await saveLayout(authPool, actor.id, randomUUID(), layout as never, 0)).toEqual({ status: 'invalid', reason });
+
+				// A standing screen with six zones of its own; the zones are stored rounded and published as saved.
+				const six = Array.from({ length: 6 }, (_, n) => ({ x: (n % 2) * 50, y: Math.floor(n / 2) * 33.333, w: 50, h: n < 4 ? 33.333 : 33.334 }));
+				const own = randomUUID();
+				expect(await saveLayout(authPool, actor.id, own, { name: 'Tegak', template: 'custom', orientation: 'portrait', areas: six, zones: [[i()], [], [], [], [], [i(20)]] }, 0)).toEqual({ status: 'saved', version: 1 });
+				const saved = (await listLayouts(authPool)).find((entry) => entry.id === own)!;
+				expect(saved).toMatchObject({ template: 'custom', orientation: 'portrait', version: 1 });
+				expect(saved.areas).toHaveLength(6);
+				expect(saved.areas[5]).toEqual({ x: 50, y: 66.67, w: 50, h: 33.33 });
+				expect(await publishLayout(authPool, actor.id, own, 1, 0)).toEqual({ status: 'published', version: 1 });
+				const shown = await publicPlaylist(authPool);
+				expect(shown).toMatchObject({ template: 'custom', orientation: 'portrait', areas: saved.areas });
+				expect(shown.zones.map((zone) => zone.items.length)).toEqual([1, 0, 0, 0, 0, 1]);
+				// A preset layout without zones of its own still uses its template's zones.
+				const plain = randomUUID();
+				expect(await saveLayout(authPool, actor.id, plain, { name: 'Biasa', template: 'stack', zones: [[], []] }, 0)).toEqual({ status: 'saved', version: 1 });
+				expect((await listLayouts(authPool)).find((entry) => entry.id === plain)).toMatchObject({ orientation: 'landscape', areas: preset('stack').zones });
+			} finally { await cleanUp(actor.id); }
+		});
+	}, 30000);
+
+	it('deletes media in use only when asked to, taking it out of layouts and the screen first', async ({ skip }) => {
+		if ((await currentPublication(authPool)).version) skip();
+		const actor = await admin();
+		await withFolder(async () => {
+			try {
+				const image = await uploadVideo(authPool, actor.id, 'poster.png', body(png), randomUUID(), 'image/png');
+				const other = await uploadVideo(authPool, actor.id, 'lain.png', body(png), randomUUID(), 'image/png');
+				const i = (id: string) => ({ id, duration: 10, enabled: true });
+				const live = randomUUID(), draft = randomUUID();
+				await saveLayout(authPool, actor.id, live, { name: 'Tayang', template: 'split', zones: [[i(image.id), i(other.id)], [i(image.id)]] }, 0);
+				await saveLayout(authPool, actor.id, draft, { name: 'Cadangan', template: 'full', zones: [[i(image.id)]] }, 0);
+				expect(await publishLayout(authPool, actor.id, live, 1, 0)).toEqual({ status: 'published', version: 1 });
+				expect(await deleteMedia(authPool, image.id)).toEqual({ status: 'in_use', on_air: true, layouts: ['Cadangan', 'Tayang'] });
+				await expect(deleteMedia(authPool, image.id, null, true)).rejects.toThrow('Invalid request');
+
+				expect(await deleteMedia(authPool, image.id, actor.id, true)).toEqual({ status: 'deleted' });
+				await expect(unlink(mediaPath(image.id, 'image'))).rejects.toMatchObject({ code: 'ENOENT' });
+				const layouts = await listLayouts(authPool);
+				// Both layouts lose the item and move to a new version; the screen does too, and stays in step with its layout.
+				expect(layouts.find((entry) => entry.id === live)).toMatchObject({ version: 2, zones: [[{ id: other.id }], []] });
+				expect(layouts.find((entry) => entry.id === draft)).toMatchObject({ version: 2, zones: [[]] });
+				expect(await currentPublication(authPool)).toMatchObject({ version: 2, layout_id: live, layout_version: 2 });
+				expect((await publicPlaylist(authPool)).zones.map((zone) => zone.items.map((item) => item.id))).toEqual([[other.id], []]);
+				expect((await listMedia(authPool)).some((item) => item.id === image.id)).toBe(false);
+			} finally { await cleanUp(actor.id); }
+		});
+	}, 30000);
+
 	it('keeps at most ten saved layouts', async () => {
 		const actor = await admin();
 		try {
@@ -259,7 +328,7 @@ describe.skipIf(!local)('TV playlist', () => {
 				expect(part.headers.get('content-range')).toBe('bytes 4-7/12');
 				expect(new Uint8Array(await part.arrayBuffer())).toEqual(mp4.slice(4, 8));
 				expect((await get(video.id, { range: 'bytes=999-' })).status).toBe(416);
-				expect(await (await playlistApi()).json()).toEqual({ version: 2, paused: false, template: 'full', zones: [{ items: [{ id: video.id, kind: 'video', duration: null, src: `/api/portrait-video/${video.id}` }] }], items: [{ id: video.id, kind: 'video', duration: null, src: `/api/portrait-video/${video.id}` }] });
+				expect(await (await playlistApi()).json()).toEqual({ version: 2, paused: false, template: 'full', orientation: 'landscape', areas: preset('full').zones, zones: [{ items: [{ id: video.id, kind: 'video', duration: null, src: `/api/portrait-video/${video.id}` }] }], items: [{ id: video.id, kind: 'video', duration: null, src: `/api/portrait-video/${video.id}` }] });
 				expect(await (await legacyApi()).json()).toEqual({ id: video.id, version: 2 });
 				expect(await setPaused(authPool, actor.id, true, 2)).toMatchObject({ status: 'saved' });
 				await expect(get(video.id)).rejects.toMatchObject({ status: 404 });

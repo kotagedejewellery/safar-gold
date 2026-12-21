@@ -3,14 +3,15 @@
 	import { getContext, onMount } from 'svelte';
 	import '../../../lib/video-tokens.css';
 	import logo from '#lib/assets/safar-logo.webp';
-	import { defaultDuration, durationRange, maxItemsPerZone, maxLayouts, maxVideoZones, playsVideo, template, templates, zonePixels, type ItemKind, type TemplateId } from '../../../lib/tv-layouts';
+	import { areasOf, defaultDuration, durationRange, maxItemsPerZone, maxLayouts, maxVideoZones, maxZones, minZone, orientations, playsVideo, roundZone, template, templates, zonePixels, zonesProblem, type ItemKind, type LayoutKind, type Orientation, type TemplateId, type Zone } from '../../../lib/tv-layouts';
 	import { linkLabels, linkThumbnail, parseLink, type LinkKind } from '../../../lib/tv-links';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	type Kind = 'video' | 'image';
 	type Media = { id: string; source: 'file' | 'link'; kind: ItemKind; content_type: string | null; filename: string; size_bytes: number | null; url: string | null; uploaded_at?: string; on_air: boolean; layouts: string[] };
 	type Item = { id: string; source: 'file' | 'link'; kind: ItemKind; filename: string; url: string | null; duration: number | null; enabled: boolean };
-	type Layout = { id: string; name: string; template: TemplateId; version: number; updated_at?: string; zones: Item[][] };
-	type Publication = { version: number; paused: boolean; published_at: string | null; template: TemplateId; layout_id: string | null; layout_name: string | null; layout_version: number | null; zones: Item[][] };
+	// areas: the zones' rectangles in percent of the screen; zones: the items of each, in the same order.
+	type Layout = { id: string; name: string; template: LayoutKind; orientation: Orientation; areas: Zone[]; version: number; updated_at?: string; zones: Item[][] };
+	type Publication = { version: number; paused: boolean; published_at: string | null; template: LayoutKind; orientation: Orientation; areas: Zone[]; layout_id: string | null; layout_name: string | null; layout_version: number | null; zones: Item[][] };
 	type Pending = { id: string; name: string; size: number; type: string };
 	const types: Record<string, Kind> = { 'video/mp4': 'video', 'image/jpeg': 'image', 'image/png': 'image', 'image/webp': 'image' };
 	const limits: Record<Kind, number> = { video: 50 * 1024 * 1024, image: 10 * 1024 * 1024 };
@@ -30,18 +31,20 @@
 	let dragging = $state<{ zone: number; index: number } | { media: string } | null>(null), over = $state<{ zone: number; index: number } | null>(null);
 	const pendingKey = 'safar-video-upload-pending';
 
-	const copy = (layout: Layout): Layout => ({ ...layout, zones: layout.zones.map((items) => items.map((item) => ({ ...item }))) });
-	const shape = (layout: Layout | null) => layout && JSON.stringify({ name: layout.name, template: layout.template, zones: layout.zones.map((items) => items.map(({ id, duration, enabled }) => ({ id, duration, enabled }))) });
+	const copy = (layout: Layout): Layout => ({ ...layout, areas: areasOf(layout).map((area) => ({ ...area })), zones: layout.zones.map((items) => items.map((item) => ({ ...item }))) });
+	const shape = (layout: Layout | null) => layout && JSON.stringify({ name: layout.name, template: layout.template, orientation: layout.orientation ?? 'landscape', areas: areasOf(layout), zones: layout.zones.map((items) => items.map(({ id, duration, enabled }) => ({ id, duration, enabled }))) });
 	const saved = $derived(draft ? layouts.find((layout) => layout.id === draft?.id) ?? null : null);
 	const changed = $derived(Boolean(draft && (!saved || shape(draft) !== shape(saved))));
-	const boxes = $derived(draft ? template(draft.template).zones : []);
+	const boxes = $derived(draft ? draft.areas : []);
 	// The library adds to this zone; it falls back to zone 1 whenever the draft has fewer zones (undo, another layout).
 	const goal = $derived(draft && target < draft.zones.length ? target : 0);
 	const durationOk = (item: Item) => { const range = durationRange(item.kind); return !range || (Number.isInteger(item.duration) && item.duration! >= range[0] && item.duration! <= range[1]); };
+	const zoneShape = $derived(draft ? zonesProblem(draft.areas) : null);
 	const videoZones = $derived(draft ? draft.zones.filter((items) => items.some((item) => item.enabled && playsVideo(item.kind))).length : 0);
 	const problems = $derived(draft ? [
 		...(!draft.name.trim() || draft.name.trim().length > 60 ? ['Isi nama tata letak, maksimal 60 karakter.'] : []),
 		...(draft.zones.some((items) => items.some((item) => !durationOk(item))) ? ['Durasi gambar harus 5–120 detik, YouTube dan Vimeo 5–3600 detik.'] : []),
+		...(zoneShape === 'overlap' ? ['Ada zona yang bertumpuk. Geser atau ubah ukurannya agar tidak saling menutupi.'] : zoneShape ? [`Setiap zona harus berada di dalam layar, minimal ${minZone}% lebar dan tinggi.`] : []),
 		...(videoZones > maxVideoZones ? [`Video tampil di ${videoZones} zona. Maksimal ${maxVideoZones} zona berisi video agar TV tetap lancar; sembunyikan atau pindahkan video lainnya.`] : [])] : []);
 	const emptyZones = $derived(draft ? draft.zones.map((items, zone) => items.length ? 0 : zone + 1).filter(Boolean) : []);
 	const onAir = $derived(publication?.version && !publication.paused ? publication.layout_id : null);
@@ -59,7 +62,10 @@
 	const reasons: Record<string, string> = {
 		name: 'Isi nama tata letak, maksimal 60 karakter.', template: 'Pilih salah satu templat.', zones: 'Isi zona tidak sesuai templat atau melebihi 30 konten per zona.',
 		missing: 'Ada konten yang tidak lagi tersedia di pustaka. Keluarkan dari zona, lalu simpan lagi.', duration: 'Durasi gambar harus 5–120 detik, YouTube dan Vimeo 5–3600 detik.',
-		video_zones: `Maksimal ${maxVideoZones} zona berisi video.` };
+		video_zones: `Maksimal ${maxVideoZones} zona berisi video.`, orientation: 'Pilih orientasi layar.', areas: `Setiap zona harus berada di dalam layar, minimal ${minZone}% lebar dan tinggi, paling banyak ${maxZones} zona.`,
+		overlap: 'Ada zona yang bertumpuk. Geser atau ubah ukurannya agar tidak saling menutupi.' };
+	// What a layout is called in lists: its preset, or Kustom with its number of zones; and which way the screen stands.
+	const layoutLabel = (layout: { template: LayoutKind; areas?: Zone[] | null; orientation?: Orientation }) => `${layout.template === 'custom' ? `Kustom, ${areasOf(layout).length} zona` : template(layout.template).label} · ${layout.orientation === 'portrait' ? 'tegak' : 'mendatar'}`;
 
 	function clearFile() { selected = null; if (fileInput) fileInput.value = ''; }
 	// The file is checked as soon as it is chosen; a new choice clears the previous problem.
@@ -146,7 +152,7 @@
 		if (!response.ok) throw new Error();
 		return response.json();
 	};
-	const clearEditor = () => { editorMessage = ''; editorProblem = ''; libraryMessage = ''; };
+	const clearEditor = () => { editorMessage = ''; editorProblem = ''; libraryMessage = ''; libraryProblem = ''; };
 
 	// Choosing layouts: unsaved changes are confirmed before they are left.
 	async function leave() { return !changed || await confirmAction('Perubahan tata letak ini belum disimpan. Tinggalkan dan buang perubahan?'); }
@@ -156,7 +162,7 @@
 	}
 	async function create() {
 		if (layouts.length >= maxLayouts || !(await leave())) return;
-		draft = { id: crypto.randomUUID(), name: `Tata letak ${layouts.length + 1}`, template: 'full', version: 0, zones: [[]] }; target = 0; clearEditor();
+		draft = { id: crypto.randomUUID(), name: `Tata letak ${layouts.length + 1}`, template: 'full', orientation: 'landscape', areas: template('full').zones.map((area) => ({ ...area })), version: 0, zones: [[]] }; target = 0; clearEditor();
 	}
 	// A template with fewer zones drops the content of the zones it no longer has, after confirming.
 	async function pick(id: TemplateId) {
@@ -165,8 +171,56 @@
 		const dropped = draft.zones.slice(count).reduce((sum, items) => sum + items.length, 0);
 		if (dropped && !(await confirmAction(`Templat ${template(id).label} hanya punya ${count} zona. ${dropped} konten di zona ${count + 1}${draft.zones.length > count + 1 ? `–${draft.zones.length}` : ''} akan dikeluarkan. Lanjutkan?`))) return;
 		draft.zones = Array.from({ length: count }, (_, zone) => draft?.zones[zone] ?? []);
+		draft.areas = template(id).zones.map((area) => ({ ...area }));
 		draft.template = id;
 	}
+
+	// Own zones: split, remove, set by number or drag in the preview. Any such change makes the layout Kustom.
+	const clamp = (value: number, low: number, high: number) => Math.min(high, Math.max(low, value));
+	function custom() { if (draft) draft.template = 'custom'; }
+	// Splits a zone into two halves, side by side or one above the other; the new half starts empty and becomes the target.
+	function split(zone: number, across: boolean) {
+		if (!draft || draft.areas.length >= maxZones) return;
+		const area = draft.areas[zone], half = (across ? area.w : area.h) / 2;
+		if (half < minZone) { editorProblem = `Zona ${zone + 1} terlalu kecil untuk dibagi.`; return; }
+		const first = roundZone(across ? { ...area, w: half } : { ...area, h: half });
+		const second = roundZone(across ? { x: area.x + first.w, y: area.y, w: area.w - first.w, h: area.h } : { x: area.x, y: area.y + first.h, w: area.w, h: area.h - first.h });
+		draft.areas = [...draft.areas.slice(0, zone), first, second, ...draft.areas.slice(zone + 1)];
+		draft.zones = [...draft.zones.slice(0, zone + 1), [], ...draft.zones.slice(zone + 1)];
+		custom(); target = zone + 1; editorProblem = '';
+	}
+	async function removeZone(zone: number) {
+		if (!draft || draft.areas.length <= 1) return;
+		const count = draft.zones[zone].length;
+		if (count && !(await confirmAction(`Hapus zona ${zone + 1}? ${count} konten di zona ini dikeluarkan dari tata letak; kontennya tetap ada di pustaka.`))) return;
+		draft.areas = draft.areas.filter((_, index) => index !== zone); draft.zones = draft.zones.filter((_, index) => index !== zone);
+		custom(); target = Math.max(0, zone - 1);
+	}
+	function setArea(zone: number, key: keyof Zone, value: number) {
+		if (!draft || !Number.isFinite(value)) return;
+		draft.areas[zone] = roundZone({ ...draft.areas[zone], [key]: value }); custom();
+	}
+	// Dragging in the preview: a zone moves, its corner handle resizes it, in whole percents and inside the screen.
+	let gesture: { zone: number; mode: 'move' | 'resize'; x: number; y: number; start: Zone; width: number; height: number; moved: boolean } | null = null;
+	let previewBox = $state<HTMLDivElement>();
+	function startGesture(event: PointerEvent, zone: number, mode: 'move' | 'resize') {
+		if (!draft || !previewBox || event.button !== 0) return;
+		const rect = previewBox.getBoundingClientRect();
+		gesture = { zone, mode, x: event.clientX, y: event.clientY, start: { ...draft.areas[zone] }, width: rect.width, height: rect.height, moved: false };
+		(event.currentTarget as Element).setPointerCapture(event.pointerId);
+		if (mode === 'resize') { event.stopPropagation(); target = zone; }
+	}
+	function moveGesture(event: PointerEvent) {
+		if (!gesture || !draft) return;
+		if (!gesture.moved && Math.abs(event.clientX - gesture.x) + Math.abs(event.clientY - gesture.y) < 4) return;
+		gesture.moved = true;
+		const dx = Math.round(((event.clientX - gesture.x) / gesture.width) * 100), dy = Math.round(((event.clientY - gesture.y) / gesture.height) * 100), start = gesture.start;
+		draft.areas[gesture.zone] = gesture.mode === 'move'
+			? roundZone({ ...start, x: clamp(start.x + dx, 0, 100 - start.w), y: clamp(start.y + dy, 0, 100 - start.h) })
+			: roundZone({ ...start, w: clamp(start.w + dx, minZone, 100 - start.x), h: clamp(start.h + dy, minZone, 100 - start.y) });
+		custom();
+	}
+	function endGesture() { gesture = null; }
 
 	// Editing zones: nothing is saved until "Simpan tata letak", nothing reaches the TV until it is published.
 	function add(item: Media, zone = goal, index?: number) {
@@ -200,7 +254,7 @@
 		if (!draft || busy || !ready || problems.length || !changed) return;
 		busy = true; clearEditor(); statusMessage = '';
 		try {
-			const result = await post('save=1', { id: draft.id, version: draft.version, layout: { name: draft.name, template: draft.template, zones: draft.zones.map((items) => items.map(({ id, duration, enabled }) => ({ id, duration, enabled }))) } });
+			const result = await post('save=1', { id: draft.id, version: draft.version, layout: { name: draft.name, template: draft.template, orientation: draft.orientation, areas: draft.areas, zones: draft.zones.map((items) => items.map(({ id, duration, enabled }) => ({ id, duration, enabled }))) } });
 			if (result.status === 'saved') {
 				const name = draft.name.trim(); await load(true);
 				editorMessage = publication?.layout_id === draft?.id ? `${name} tersimpan. Terbitkan ke TV agar perubahan tampil.` : `${name} tersimpan.`;
@@ -213,7 +267,7 @@
 	async function publish() {
 		if (!draft || !saved || changed || busy || !ready || !publication) return;
 		const count = draft.zones.reduce((sum, items) => sum + items.filter((item) => item.enabled).length, 0);
-		if (!(await confirmAction(`Terbitkan ${draft.name} (${template(draft.template).label}, ${count} konten tampil) ke TV? TV berganti dalam 10 detik.`))) return;
+		if (!(await confirmAction(`Terbitkan ${draft.name} (${layoutLabel(draft)}, ${count} konten tampil) ke TV? TV berganti dalam 10 detik.`))) return;
 		busy = true; clearEditor(); statusMessage = ''; statusProblem = '';
 		try {
 			const result = await post('publish=1', { id: draft.id, layoutVersion: saved.version, version: publication.version });
@@ -251,20 +305,46 @@
 		} catch { statusProblem = 'Status tayangan belum dapat dipastikan. Muat ulang untuk memeriksa.'; }
 		finally { busy = false; }
 	}
+	// Library filters and selection; deleting works for content in use too, after saying where it is used.
+	let libraryKind = $state(''), unusedOnly = $state(false), librarySearch = $state(''), chosen = $state<string[]>([]);
+	const shownMedia = $derived(media.filter((item) => (!libraryKind || (libraryKind === 'link' ? item.source === 'link' : item.source === 'file' && item.kind === libraryKind))
+		&& (!unusedOnly || (!item.on_air && !item.layouts.length)) && (!librarySearch.trim() || item.filename.toLowerCase().includes(librarySearch.trim().toLowerCase()))));
+	const usedWhere = (item: Media) => [item.on_air ? 'tayangan TV' : '', item.layouts.length ? `tata letak ${item.layouts.join(', ')}` : ''].filter(Boolean).join(' dan ');
+	const inUse = (item: Media) => item.on_air || item.layouts.length > 0;
+	// Content in a saved layout changes that layout, so unsaved edits are kept safe by saving or cancelling them first.
+	function blockedByDraft(items: Media[]) {
+		if (!changed || !items.some(inUse)) return false;
+		libraryProblem = 'Simpan atau batalkan perubahan tata letak dulu, lalu hapus konten yang sedang dipakai.';
+		return true;
+	}
+	async function deleteOne(item: Media) {
+		const result = await post('delete=1', { id: item.id, force: inUse(item) });
+		if (result.status === 'in_use') throw new Error('in_use');
+		chosen = chosen.filter((id) => id !== item.id);
+		if (draft && !inUse(item)) draft.zones = draft.zones.map((items) => items.filter((entry) => entry.id !== item.id));
+	}
 	async function remove(item: Media) {
-		if (busy || !ready || item.on_air || item.layouts.length) return;
-		if (!(await confirmAction(`Hapus ${item.filename} dari pustaka? File dihapus permanen dari server.`))) return;
+		if (busy || !ready || blockedByDraft([item])) return;
+		const gone = item.source === 'file' ? 'File dihapus permanen dari server.' : 'Link dihapus dari pustaka.';
+		if (!(await confirmAction(inUse(item) ? `${item.filename} masih dipakai di ${usedWhere(item)}. Konten akan dikeluarkan dari sana${item.on_air ? ' (TV berganti dalam 10 detik)' : ''}, lalu dihapus. ${gone} Lanjutkan?` : `Hapus ${item.filename} dari pustaka? ${gone}`))) return;
 		busy = true; libraryProblem = ''; libraryMessage = '';
 		try {
-			const result = await post('delete=1', { id: item.id });
-			if (result.status === 'in_use') libraryProblem = `${item.filename} masih dipakai${result.on_air ? ' di tayangan TV' : ''}${result.layouts?.length ? `${result.on_air ? ' dan' : ''} di tata letak ${result.layouts.join(', ')}` : ''}. Keluarkan dulu, lalu hapus.`;
-			else {
-				if (draft) draft.zones = draft.zones.map((items) => items.filter((entry) => entry.id !== item.id));
-				libraryMessage = `${item.filename} dihapus dari pustaka.`;
-			}
-			await load();
-		} catch { libraryProblem = 'Penghapusan belum dapat dipastikan. Muat ulang untuk memeriksa.'; }
+			await deleteOne(item);
+			libraryMessage = inUse(item) ? `${item.filename} dihapus dan dikeluarkan dari ${usedWhere(item)}.` : `${item.filename} dihapus dari pustaka.`;
+			await load(inUse(item));
+		} catch { libraryProblem = 'Penghapusan belum dapat dipastikan. Muat ulang untuk memeriksa.'; await load().catch(() => {}); }
 		finally { busy = false; }
+	}
+	async function removeChosen() {
+		const items = media.filter((item) => chosen.includes(item.id));
+		if (busy || !ready || !items.length || blockedByDraft(items)) return;
+		const used = items.filter(inUse);
+		if (!(await confirmAction(`Hapus ${items.length} konten terpilih dari pustaka?${used.length ? ` ${used.length} di antaranya masih dipakai dan akan dikeluarkan dari tata letak${used.some((item) => item.on_air) ? ' serta tayangan TV' : ''}.` : ''} File dihapus permanen dari server.`))) return;
+		busy = true; libraryProblem = ''; libraryMessage = '';
+		let done = 0;
+		try { for (const item of items) { await deleteOne(item); done++; } libraryMessage = `${done} konten dihapus dari pustaka.`; }
+		catch { libraryProblem = `${done} dari ${items.length} konten terhapus; sisanya belum dapat dipastikan. Muat ulang untuk memeriksa.`; }
+		finally { await load(used.length > 0).catch(() => {}); busy = false; }
 	}
 	onMount(() => {
 		try {
@@ -281,8 +361,8 @@
 		void load();
 	});
 </script>
-{#snippet diagram(id: TemplateId)}
-	<span class="mini" aria-hidden="true">{#each template(id).zones as box, index (index)}<span style={`left:${box.x}%;top:${box.y}%;width:${box.w}%;height:${box.h}%`}></span>{/each}</span>
+{#snippet diagram(layout: { template: LayoutKind; areas?: Zone[] | null; orientation?: Orientation })}
+	<span class="mini" class:portrait={layout.orientation === 'portrait'} aria-hidden="true">{#each areasOf(layout) as box, index (index)}<span style={`left:${box.x}%;top:${box.y}%;width:${box.w}%;height:${box.h}%`}></span>{/each}</span>
 {/snippet}
 {#snippet thumb(item: { id: string; kind: ItemKind; source: 'file' | 'link'; url: string | null }, className: string)}
 	{#if item.source === 'link'}
@@ -293,9 +373,9 @@
 	{:else}<!-- svelte-ignore a11y_media_has_caption: A silent thumbnail; the library holds the playable preview. -->
 	<video class={className} preload="metadata" muted poster={logo} src={`/api/portrait-video/${item.id}#t=0.5`}></video>{/if}
 {/snippet}
-<svelte:head><title>Video TV | Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
+<svelte:head><title>Konten TV | Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main data-unsaved={Boolean(selected || pending || changed)}><section class="admin-workspace">
-	<h1>Video TV</h1><p>Unggah video MP4 (maksimal 50 MB) atau gambar JPG, PNG, WebP (maksimal 10 MB), atau tambahkan link YouTube, Vimeo dan link langsung ke pustaka, susun tata letak untuk TV mendatar, lalu terbitkan. Setiap zona memutar kontennya bergantian: video sampai selesai, gambar dan YouTube/Vimeo sesuai durasinya.</p>
+	<h1>Konten TV</h1><p>Unggah video MP4 (maksimal 50 MB) atau gambar JPG, PNG, WebP (maksimal 10 MB), atau tambahkan link YouTube, Vimeo dan link langsung ke pustaka, susun tata letak untuk TV mendatar atau tegak dengan templat atau zona buatan sendiri, lalu terbitkan. Setiap zona memutar kontennya bergantian: video sampai selesai, gambar dan YouTube/Vimeo sesuai durasinya.</p>
 	<div class="page-grid">
 		<div class="page-panel upload-panel"><h2>Unggah konten</h2>{#if pending}<p class="notice">Unggahan {pending.name} belum dipastikan. Pilih file yang sama untuk mencoba ulang, atau periksa dan hentikan permintaan.</p>{/if}
 			<div class="picker">
@@ -323,8 +403,8 @@
 				<div class="on-air" class:paused={publication.paused} class:idle={!publication.version}>
 					<div><span class="live">{publication.paused ? 'Tayangan dijeda' : publication.version ? 'Sedang tayang di TV' : 'Belum pernah diterbitkan'}</span>
 					{#if publication.version}
-						<span class="current">{@render diagram(publication.template)}<strong>{publication.paused ? 'TV menampilkan logo Safar Gold' : publication.layout_name ?? 'Tata letak terbit'}</strong></span>
-						<span>{template(publication.template).label}{#if publication.published_at}, diubah {moment(publication.published_at)}{/if}</span>
+						<span class="current">{@render diagram(publication)}<strong>{publication.paused ? 'TV menampilkan logo Safar Gold' : publication.layout_name ?? 'Tata letak terbit'}</strong></span>
+						<span>{layoutLabel(publication)}{#if publication.published_at}, diubah {moment(publication.published_at)}{/if}</span>
 					{:else}<span>Simpan tata letak, lalu terbitkan ke TV.</span>{/if}</div>
 					{#if publication.version}<button class="secondary" onclick={togglePause} disabled={busy || !ready}>{publication.paused ? 'Lanjutkan tayangan' : 'Jeda tayangan'}</button>{/if}
 				</div>
@@ -334,16 +414,16 @@
 	</div>
 
 	<div class="page-panel layouts-panel">
-		<div class="panel-heading"><div><h2>Tata letak</h2><p>Simpan hingga {maxLayouts} tata letak; satu yang terbit tampil di TV. Setiap zona maksimal {maxItemsPerZone} konten, dan video hanya di {maxVideoZones} zona agar TV tetap lancar.</p></div>
+		<div class="panel-heading"><div><h2>Tata letak</h2><p>Simpan hingga {maxLayouts} tata letak; satu yang terbit tampil di TV. Pilih templat lalu ubah zonanya sesuai kebutuhan, hingga {maxZones} zona. Setiap zona maksimal {maxItemsPerZone} konten, dan video hanya di {maxVideoZones} zona agar TV tetap lancar.</p></div>
 			<button class="secondary" onclick={create} disabled={busy || !ready || layouts.length >= maxLayouts}>Tata letak baru</button></div>
 		{#if editorProblem}<p role="alert" class="error">{editorProblem}</p>{/if}{#if editorMessage}<p role="status" class="success">{editorMessage}</p>{/if}
 		{#if loading && !ready}<p>Memuat tata letak…</p>{:else if ready}
 			{#if layouts.length || (draft && !saved)}
 			<ul class="layout-list">
 				{#each layouts as layout (layout.id)}<li><button class="secondary layout-card" aria-pressed={draft?.id === layout.id} onclick={() => open(layout)}>
-					{@render diagram(layout.template)}<span class="layout-text"><strong>{layout.name}</strong><span>{template(layout.template).label}</span></span>
+					{@render diagram(layout)}<span class="layout-text"><strong>{layout.name}</strong><span>{layoutLabel(layout)}</span></span>
 					{#if publication?.layout_id === layout.id}<span class="pill" class:muted={publication.paused}>{publication.paused ? 'Dijeda' : 'Tayang'}</span>{/if}</button></li>{/each}
-				{#if draft && !saved}<li><button class="secondary layout-card" aria-pressed="true">{@render diagram(draft.template)}<span class="layout-text"><strong>{draft.name || 'Tanpa nama'}</strong><span>Baru, belum disimpan</span></span></button></li>{/if}
+				{#if draft && !saved}<li><button class="secondary layout-card" aria-pressed="true">{@render diagram(draft)}<span class="layout-text"><strong>{draft.name || 'Tanpa nama'}</strong><span>Baru, belum disimpan</span></span></button></li>{/if}
 			</ul>
 			{/if}
 			{#if layouts.length >= maxLayouts}<p class="hint">Sudah ada {maxLayouts} tata letak, batas maksimal. Hapus salah satu untuk membuat yang baru.</p>{/if}
@@ -351,24 +431,42 @@
 			<div class="editor">
 				<div class="settings">
 					<label class="name">Nama tata letak<input maxlength="60" bind:value={draft.name} aria-invalid={!draft.name.trim()} /></label>
+					<fieldset class="orientation"><legend>Orientasi layar</legend>
+						{#each orientations as entry (entry.id)}<label><input type="radio" name="orientation" value={entry.id} checked={draft.orientation === entry.id} onchange={() => { if (draft) draft.orientation = entry.id; }} />{entry.label}</label>{/each}
+					</fieldset>
 					<fieldset class="templates"><legend>Templat</legend>
-						{#each templates as entry (entry.id)}<label class="template-option"><input type="radio" name="template" value={entry.id} checked={draft.template === entry.id} onchange={() => pick(entry.id)} />{@render diagram(entry.id)}<span>{entry.label}<small>{entry.zones.length} zona</small></span></label>{/each}
+						{#each templates as entry (entry.id)}<label class="template-option"><input type="radio" name="template" value={entry.id} checked={draft.template === entry.id} onchange={() => pick(entry.id)} />{@render diagram({ template: entry.id, orientation: draft.orientation })}<span>{entry.label}<small>{entry.zones.length} zona</small></span></label>{/each}
+						{#if draft.template === 'custom'}<p class="custom-note">Kustom: {draft.areas.length} zona diatur sendiri. Memilih templat mengganti susunan zona.</p>{/if}
 					</fieldset>
 				</div>
 				<div class="preview-wrap">
-					<p class="preview-title">Pratinjau layar TV <span>pilih zona untuk menambah konten dari pustaka</span></p>
-					<div class="preview">
+					<p class="preview-title">Pratinjau layar TV <span>pilih zona sebagai tujuan pustaka; seret untuk menggeser, tarik sudutnya untuk mengubah ukuran</span></p>
+					<div class="preview" class:portrait={draft.orientation === 'portrait'} bind:this={previewBox}>
 						{#each boxes as box, zone (zone)}<button class="secondary preview-zone" class:target={goal === zone} style={`left:${box.x}%;top:${box.y}%;width:${box.w}%;height:${box.h}%`} aria-pressed={goal === zone} onclick={() => { target = zone; }}
+							onpointerdown={(event) => startGesture(event, zone, 'move')} onpointermove={moveGesture} onpointerup={endGesture} onpointercancel={endGesture}
 							aria-label={`Zona ${zone + 1}, ${draft.zones[zone].length} konten${goal === zone ? ', zona tujuan' : ''}`}>
 							{#if draft.zones[zone][0]}{@render thumb(draft.zones[zone][0], 'zone-thumb')}{/if}
-							<span class="zone-label"><strong>Zona {zone + 1}</strong><span>{draft.zones[zone].length} konten</span></span></button>{/each}
+							<span class="zone-label"><strong>Zona {zone + 1}</strong><span>{draft.zones[zone].length} konten</span></span>
+							{#if goal === zone}<span class="resize" aria-hidden="true" onpointerdown={(event) => startGesture(event, zone, 'resize')} onpointermove={moveGesture} onpointerup={endGesture} onpointercancel={endGesture}></span>{/if}</button>{/each}
 					</div>
+					{#if boxes[goal]}
+					<fieldset class="zone-tools"><legend>Atur zona {goal + 1}</legend>
+						<div class="zone-fields">{#each [['x', 'Kiri'], ['y', 'Atas'], ['w', 'Lebar'], ['h', 'Tinggi']] as [key, label] (key)}<label>{label}<span><input type="number" min={key === 'w' || key === 'h' ? minZone : 0} max={key === 'w' || key === 'h' ? 100 : 100 - minZone} step="1" inputmode="numeric" value={boxes[goal][key as keyof Zone]}
+							onchange={(event) => setArea(goal, key as keyof Zone, Number(event.currentTarget.value))} aria-label={`${label} zona ${goal + 1} dalam persen`} />%</span></label>{/each}</div>
+						<div class="zone-buttons">
+							<button class="secondary small" onclick={() => split(goal, true)} disabled={busy || boxes.length >= maxZones}>Bagi kiri-kanan</button>
+							<button class="secondary small" onclick={() => split(goal, false)} disabled={busy || boxes.length >= maxZones}>Bagi atas-bawah</button>
+							<button class="secondary small danger" onclick={() => removeZone(goal)} disabled={busy || boxes.length <= 1}>Hapus zona</button>
+						</div>
+						<p class="zone-size">{zonePixels(boxes[goal], draft.orientation)} di layar {draft.orientation === 'portrait' ? 'tegak' : 'mendatar'}. {boxes.length}/{maxZones} zona.</p>
+					</fieldset>
+					{/if}
 				</div>
 			</div>
 			<div class="zones">
 				{#each draft.zones as items, zone (zone)}
 				<section class="zone" class:target={goal === zone} aria-labelledby={`zone-${zone}`}>
-					<div class="zone-head"><h3 id={`zone-${zone}`}>Zona {zone + 1}</h3><span>{zonePixels(boxes[zone])}, {items.length}/{maxItemsPerZone} konten</span>
+					<div class="zone-head"><h3 id={`zone-${zone}`}>Zona {zone + 1}</h3><span>{zonePixels(boxes[zone], draft.orientation)}, {items.length}/{maxItemsPerZone} konten</span>
 						{#if goal !== zone}<button class="secondary small" onclick={() => { target = zone; }}>Jadikan tujuan</button>{:else}<span class="pill">Tujuan pustaka</span>{/if}</div>
 					<ol class="playlist" ondragover={(event) => dragOver(event, zone, items.length)} ondrop={(event) => { event.preventDefault(); drop(zone, over?.zone === zone ? over.index : items.length); }}>
 						{#each items as item, index (`${item.id}:${index}`)}
@@ -411,24 +509,32 @@
 	</div>
 
 	<div class="page-panel library-panel">
-		<div class="panel-heading"><div><h2>Pustaka</h2><p>Seret kartu ke zona, atau tekan "Tambah ke zona". Konten yang tayang atau dipakai tata letak tidak dapat dihapus.</p></div></div>
+		<div class="panel-heading"><div><h2>Pustaka</h2><p>Seret kartu ke zona, atau tekan "Tambah ke zona". Konten yang masih dipakai tetap dapat dihapus; konten itu dikeluarkan dulu dari tata letak dan tayangan.</p></div></div>
 		{#if libraryProblem}<p role="alert" class="error">{libraryProblem}</p>{/if}{#if libraryMessage}<p role="status" class="success">{libraryMessage}</p>{/if}
 		{#if loading && !ready}<p>Memuat pustaka…</p>{:else if ready && !media.length}<p class="empty">Pustaka masih kosong. Unggah video atau gambar di atas.</p>{:else if ready}
-		<ul class="media">{#each media as item (item.id)}<li class:active={item.on_air} draggable={Boolean(draft)} ondragstart={(event) => { dragging = { media: item.id }; event.dataTransfer?.setData('text/plain', item.id); }} ondragend={() => { dragging = null; over = null; }}>
+		<div class="library-tools">
+			<label>Jenis<select bind:value={libraryKind}><option value="">Semua</option><option value="video">Video</option><option value="image">Gambar</option><option value="link">Link</option></select></label>
+			<label>Cari nama<input type="search" bind:value={librarySearch} placeholder="Nama konten" /></label>
+			<label class="toggle"><input type="checkbox" bind:checked={unusedOnly} />Hanya yang tidak terpakai</label>
+			<span class="bulk">{#if chosen.length}<span>{chosen.length} dipilih</span><button class="secondary small" onclick={() => { chosen = []; }} disabled={busy}>Batal pilih</button>{/if}
+				<button class="secondary small danger" onclick={removeChosen} disabled={busy || !chosen.length}>Hapus terpilih</button></span>
+		</div>
+		{#if !shownMedia.length}<p class="empty">Tidak ada konten yang cocok dengan filter.</p>{/if}
+		<ul class="media">{#each shownMedia as item (item.id)}<li class:active={item.on_air} draggable={Boolean(draft)} ondragstart={(event) => { dragging = { media: item.id }; event.dataTransfer?.setData('text/plain', item.id); }} ondragend={() => { dragging = null; over = null; }}>
 			{#if item.source === 'link' && item.kind === 'video'}<!-- svelte-ignore a11y_media_has_caption: Captions are provided in the linked content when available. -->
 			<video controls preload="metadata" poster={logo} src={item.url} aria-label={`Pratinjau ${item.filename}`}></video>
 			{:else if item.source === 'link'}{@render thumb(item, 'preview')}
 			{:else if item.kind === 'image'}<img src={`/api/portrait-video/${item.id}`} alt={`Pratinjau ${item.filename}`} loading="lazy" />
 			{:else}<!-- svelte-ignore a11y_media_has_caption: Captions are provided in the uploaded content when available. -->
 			<video controls preload="metadata" poster={logo} src={`/api/portrait-video/${item.id}`} aria-label={`Pratinjau ${item.filename}`}></video>{/if}
-			<h3 title={item.filename}>{item.filename}</h3>
+			<label class="pick-item"><input type="checkbox" checked={chosen.includes(item.id)} onchange={(event) => { chosen = event.currentTarget.checked ? [...chosen, item.id] : chosen.filter((id) => id !== item.id); }} aria-label={`Pilih ${item.filename}`} /><h3 title={item.filename}>{item.filename}</h3></label>
 			<p class="meta">{kindLabel(item)}, {item.source === 'link' ? host(item.url) : size(item.size_bytes ?? 0)}{#if day(item.uploaded_at)}, {day(item.uploaded_at)}{/if}</p>
 			{#if item.source === 'link' && item.url}<a class="source" href={item.url} target="_blank" rel="noopener noreferrer">Buka link<span class="visually-hidden"> {item.filename} di tab baru</span></a>{/if}
 			{#if item.on_air}<span class="pill">Sedang tayang</span>{/if}
 			{#if item.layouts.length}<p class="used" title={item.layouts.join(', ')}>Dipakai di {item.layouts.join(', ')}</p>{/if}
 			<div class="card-actions">
 				{#if draft}<button onclick={() => add(item)} disabled={busy || draft.zones[goal].length >= maxItemsPerZone} aria-label={`Tambahkan ${item.filename} ke zona ${goal + 1}`}>Tambah ke zona {goal + 1}</button>{/if}
-				{#if !item.on_air && !item.layouts.length}<button class="secondary danger" onclick={() => remove(item)} disabled={busy} aria-label={`Hapus ${item.filename} dari pustaka`}>Hapus</button>{/if}
+				<button class="secondary danger" onclick={() => remove(item)} disabled={busy} aria-label={`Hapus ${item.filename} dari pustaka`}>Hapus</button>
 			</div>
 		</li>{/each}</ul>
 		{/if}
@@ -459,6 +565,7 @@
 	/* Template diagrams: the screen in 16:9 with its zones, drawn the same everywhere they appear. */
 	.mini { position: relative; flex: none; display: block; width: 56px; aspect-ratio: 16 / 9; border-radius: 4px; background: #2a241c; overflow: hidden; }
 	.mini span { position: absolute; box-sizing: border-box; border: 1.5px solid #2a241c; border-radius: 3px; background: #d9b65a; }
+	.mini.portrait { width: 32px; aspect-ratio: 9 / 16; }
 	/* Status of the screen: green while on air, amber while paused, neutral before the first publish. */
 	.on-air { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 16px; margin-bottom: 16px; padding: 14px 16px; border: 1px solid #a9c5ab; border-radius: 12px; background: #f4fbf4; }
 	.on-air > div { display: grid; gap: 4px; min-width: 0; }
@@ -498,7 +605,31 @@
 	.template-option small { color: var(--video-muted); font-size: .75rem; font-weight: 500; }
 	.preview-title { margin: 0 0 8px; color: var(--video-ink); font-weight: 650; }
 	.preview-title span { display: block; color: var(--video-muted); font-size: .8125rem; font-weight: 500; }
-	.preview { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; background: var(--video-dark); overflow: hidden; }
+	.preview { position: relative; aspect-ratio: 16 / 9; border-radius: 10px; background: var(--video-dark); overflow: hidden; touch-action: none; user-select: none; }
+	.preview.portrait { aspect-ratio: 9 / 16; max-height: 560px; margin-inline: auto; }
+	.preview-zone .resize { position: absolute; right: 0; bottom: 0; width: 18px; height: 18px; background: #e2b84a; border-top-left-radius: 6px; cursor: nwse-resize; }
+	.preview-zone { cursor: move; }
+	/* Zone tools: the target zone by number, split or remove. */
+	.zone-tools { margin: 12px 0 0; padding: 12px; border: 1px solid var(--video-border); border-radius: 8px; }
+	.zone-tools legend { padding: 0 4px; font-weight: 650; }
+	.zone-fields { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+	.zone-fields label { display: grid; gap: 4px; font-size: .8125rem; font-weight: 650; }
+	.zone-fields span { display: flex; align-items: center; gap: 4px; }
+	.zone-fields input { width: 100%; min-width: 0; min-height: 40px; box-sizing: border-box; padding: 6px 8px; border: 1px solid var(--video-border); border-radius: 6px; font: inherit; }
+	.zone-buttons { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+	.zone-size, .custom-note { margin: 8px 0 0; font-size: .8125rem; }
+	.orientation { display: flex; flex-wrap: wrap; gap: 8px 16px; margin: 0 0 16px; padding: 0; border: 0; }
+	.orientation legend { margin-bottom: 6px; padding: 0; font-weight: 650; }
+	.orientation label { display: flex; align-items: center; gap: 8px; min-height: 44px; }
+	/* Library tools: filters and the selection for deleting several at once. */
+	.library-tools { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 16px; margin: 0 0 16px; }
+	.library-tools > label:not(.toggle) { display: grid; gap: 4px; font-size: .8125rem; font-weight: 650; }
+	.library-tools select, .library-tools input[type="search"] { min-height: 44px; padding: 8px 10px; border: 1px solid var(--video-border); border-radius: 8px; background: var(--video-surface); font: inherit; }
+	.library-tools .toggle { min-height: 44px; }
+	.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-left: auto; }
+	.pick-item { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+	.pick-item h3 { min-width: 0; }
+	.pick-item input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; }
 	/* Zones stay dark like the screen itself (the workspace styles every button light or gold, hence the stronger selector). */
 	.preview .preview-zone.secondary, .preview .preview-zone.secondary:hover:not(:disabled) { border: 2px solid var(--video-dark); background: #2a241c; color: #f8f6f0; }
 	.preview .preview-zone.secondary.target { border-color: #e2b84a; }

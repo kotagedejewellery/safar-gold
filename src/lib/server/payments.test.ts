@@ -16,7 +16,7 @@ import { getServiceStage } from './service-stage';
 import { actions } from '../../routes/pelanggan/+page.server';
 import { inflateSync } from 'node:zlib';
 import { PDFDocument } from 'pdf-lib';
-import { agreementPdf, handoverPdf, invoicePdf, reportPdf } from './documents';
+import { agreementPdf, handoverPdf, invoicePdf, needsStamp, reportPdf } from './documents';
 import { createDocumentLink, documentSharing, openSharedDocument } from './document-links';
 import { GET as openLink } from '../../routes/dokumen/[token]/+server';
 
@@ -31,7 +31,7 @@ function pdfContent(bytes: Uint8Array) {
 	return parts.join(' ');
 }
 const hex = (text: string) => Buffer.from(text, 'latin1').toString('hex').toUpperCase();
-import { cancelPaymentConfirmation, cashDay, closeCashDay, confirmPayment, financeDashboard, getPayment, listCashClosings, listPayments, paymentSummary, sessionPayment, submitPayment } from './payments';
+import { cancelPaymentConfirmation, cashDay, closeCashDay, confirmPayment, financeDashboard, getPayment, listCashClosings, listPayments, paidUnfinished, paymentSummary, sessionPayment, submitPayment } from './payments';
 
 // A customer buys from stock: each product is a stock item with a balance, sold one at a time.
 const stocks: string[] = [];
@@ -110,6 +110,10 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect(results.map((result) => result.status).sort()).toEqual(['confirmed', 'paid']);
 			expect(await confirmPayment(authPool, requestId, finance.id, confirmation, { method: 'cash' })).toEqual({ status: 'confirmed' });
 			await expect(confirmPayment(authPool, requestId, finance.id, confirmation, { method: 'transfer', reference: 'X' })).rejects.toThrow('Request identifier already used');
+			// The invoice of a purchase lists the stock item with its quantity and price per unit, not weight and price per gram.
+			const buyInvoice = pdfContent((await invoicePdf(authPool, requestId, owner.id))!.bytes);
+			for (const text of ['Jumlah', 'Harga satuan', 'LM 1 gram', '1 keping', 'Rp 2.813.000']) expect(buyInvoice, text).toContain(hex(text));
+			for (const text of ['Harga per gram', 'Berat bersih', 'LM 1 gram, 1 keping']) expect(buyInvoice, text).not.toContain(hex(text));
 
 			// While paid: no new amounts, no new submission, no session cancellation.
 			expect(await saveTransactionVersion(authPool, buys, owner.id, randomUUID(), 1, [{ itemId: items[0], amount: '1' }])).toEqual({ status: 'paid', version: 1 });
@@ -135,6 +139,11 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			await fromStock(owner.id, buys, items[1], 'LM 2 gram');
 			expect((await getPayment(authPool, requestId, 'finance'))!.status).toBe('outdated');
 			expect(await confirmPayment(authPool, requestId, finance.id, randomUUID(), { method: 'cash' })).toEqual({ status: 'outdated' });
+			// A cancelled service shows as such to Finance, with the CS's reason, and cannot be confirmed.
+			await authPool.query("UPDATE service_sessions SET cancelled_at = now(), cancelled_by = $2, cancel_reason = 'Harga kurang sesuai' WHERE ticket_id = $1", [buys, owner.id]);
+			expect(await getPayment(authPool, requestId, 'finance')).toMatchObject({ status: 'service_cancelled', cancel_reason: 'Harga kurang sesuai' });
+			expect(await confirmPayment(authPool, requestId, finance.id, randomUUID(), { method: 'cash' })).toEqual({ status: 'service_cancelled' });
+			await authPool.query('UPDATE service_sessions SET cancelled_at = NULL, cancelled_by = NULL, cancel_reason = NULL WHERE ticket_id = $1', [buys]);
 			expect(await saveTransactionVersion(authPool, buys, owner.id, randomUUID(), 1, [{ itemId: items[0], amount: '2813000' }, { itemId: items[1], amount: '5600000' }])).toEqual({ status: 'saved', version: 2 });
 			const v2 = await version(buys);
 			// The customer's agreement to version 1 does not carry over to version 2.
@@ -150,7 +159,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			await openDraftOrder(authPool, sells, owner.id);
 			await addServiceItem(authPool, sells, owner.id, items[2], 'Cincin uji');
 			await addInspectionNote(authPool, sells, owner.id, { id: randomUUID(), itemId: items[2], phase: 'validation', kind: 'magnet', status: 'recorded', note: 'Dicatat' });
-			expect(await saveTransactionVersion(authPool, sells, owner.id, randomUUID(), 0, [{ itemId: items[2], amount: '1500000' }])).toEqual({ status: 'saved', version: 1 });
+			expect(await saveTransactionVersion(authPool, sells, owner.id, randomUUID(), 0, [{ itemId: items[2], amount: '1500000', note: 'Disepakati dengan pelanggan' }])).toEqual({ status: 'saved', version: 1 });
 			await agree(sells, (await version(sells)).id);
 			const payout = await submitPayment(authPool, sells, owner.id, randomUUID(), (await version(sells)).id);
 			expect(payout.invoice_number).toMatch(/^BB-\d{8}-\d{3,}$/);
@@ -159,6 +168,8 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			await authPool.query("UPDATE service_sessions SET customer_name = 'Pelanggan Uji', payout_bank = 'Bank Uji', payout_account_number = '1234567890', payout_account_name = 'Pelanggan Uji', payout_version = payout_version + 1 WHERE ticket_id = $1", [sells]);
 			const seen = (await getPayment(authPool, payout.request_id!, 'finance'))!;
 			expect(seen).toMatchObject({ direction: 'pay', customer_name: 'Pelanggan Uji', payout_bank: 'Bank Uji', payout_account_number: '1234567890' });
+			// Finance sees the CS's reason for an amount other than the Harga acuan price.
+			expect(seen.items[0]).toMatchObject({ amount_rupiah: '1500000', price_note: 'Disepakati dengan pelanggan' });
 			expect(await getPayment(authPool, payout.request_id!, 'admin')).toMatchObject({ customer_name: null, payout_bank: null, payout_account_number: null });
 			expect(await confirmPayment(authPool, payout.request_id!, finance.id, randomUUID(), { method: 'transfer', reference: 'TRF-002', expectedPayoutVersion: (seen.payout_version as number) - 1 })).toEqual({ status: 'account_changed' });
 			expect(await confirmPayment(authPool, payout.request_id!, finance.id, randomUUID(), { method: 'transfer', reference: 'TRF-002', expectedPayoutVersion: seen.payout_version as number })).toEqual({ status: 'confirmed' });
@@ -190,9 +201,13 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 
 			// Cash closing of a past day: the payout confirmed that day, recorded once; afterwards it cannot be cancelled.
 			await authPool.query(`UPDATE payment_events SET created_at = ($2::date + time '10:00') AT TIME ZONE 'Asia/Jakarta' WHERE request_id = $1`, [payout.request_id, pastDay]);
+			// The Dibayar list goes by confirmation date, like the summary and the cash closing.
+			expect((await listPayments(authPool, { status: 'paid', date: pastDay }, 'finance')).requests.map((request) => request.id)).toContain(payout.request_id);
+			expect((await listPayments(authPool, { status: 'paid' }, 'finance')).requests.map((request) => request.id)).not.toContain(payout.request_id);
 			const before = await cashDay(authPool, pastDay);
 			expect(before).toMatchObject({ date: pastDay, closed: false, closable: true, pay_count: 1, pay_transfer: '1500000', receive_cash: '0' });
 			expect(before.lines.map((line: { invoice_number: string }) => line.invoice_number)).toEqual([payout.invoice_number]);
+			expect(before.lines[0]).toMatchObject({ reference: 'TRF-002', note: null });
 			expect(JSON.stringify(before.lines)).not.toContain('Pelanggan Uji');
 			const closingId = randomUUID();
 			expect(await closeCashDay(authPool, finance.id, closingId, pastDay, 'Kas cocok')).toEqual({ status: 'closed', date: pastDay });
@@ -204,6 +219,13 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect((await listCashClosings(authPool)).some((closing: { id: string }) => closing.id === closingId)).toBe(true);
 			expect(await cancelPaymentConfirmation(authPool, payout.request_id!, finance.id, randomUUID(), 'Salah rekening')).toEqual({ status: 'day_closed' });
 
+			// A paid service the CS has not completed is listed for admin and Finance, without customer data for the admin.
+			const unfinished = await paidUnfinished(authPool, 'admin');
+			expect(unfinished.map((request) => request.id)).toContain(payout.request_id);
+			expect(unfinished.map((request) => request.id)).not.toContain(second.request_id);
+			expect(unfinished.every((request) => request.customer_name === null)).toBe(true);
+			expect((await graphql('{ paidUnfinishedServices { id } }', {}, owner.cookie)).errors).toBeDefined();
+
 			// Once today is closed, no confirmation is recorded today.
 			await saveTransactionIntent(authPool, late, owner.id, 'customer_buys', 0);
 			await openDraftOrder(authPool, late, owner.id);
@@ -212,6 +234,11 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			await agree(late, (await version(late)).id);
 			const lateRequest = await submitPayment(authPool, late, owner.id, randomUUID(), (await version(late)).id);
 			const today = (await cashDay(authPool)).date;
+			// An earlier day counts only requests submitted by then; without confirmations it has nothing to close.
+			const emptyDay = `18${String(10 + Math.floor(Math.random() * 80))}-0${1 + Math.floor(Math.random() * 9)}-1${Math.floor(Math.random() * 9)}`;
+			expect(await cashDay(authPool, emptyDay)).toMatchObject({ closed: false, closable: false, pending_count: 0 });
+			expect(await closeCashDay(authPool, finance.id, randomUUID(), emptyDay)).toEqual({ status: 'nothing_to_close', date: emptyDay });
+			expect((await cashDay(authPool)).pending_count).toBeGreaterThanOrEqual(1);
 			expect((await closeCashDay(authPool, finance.id, randomUUID(), today)).status).toMatch(/^(closed|already_closed)$/);
 			expect(await confirmPayment(authPool, lateRequest.request_id!, finance.id, randomUUID(), { method: 'cash' })).toEqual({ status: 'day_closed' });
 			expect((await graphql('mutation($id: ID!, $d: String!) { closeCashDay(id: $id, date: $d) { status } }', { id: randomUUID(), d: '1901-01-01' }, admin.cookie)).errors).toBeDefined();
@@ -232,6 +259,10 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			const yesterday = (await authPool.query(`SELECT ((now() AT TIME ZONE 'Asia/Jakarta')::date - 1)::text AS day`)).rows[0].day;
 			board = await financeDashboard(authPool, 'finance');
 			expect(board.unclosed_days).toContain(yesterday);
+			// Every earlier unclosed day is listed, not only the last two weeks.
+			await authPool.query(`UPDATE payment_events SET created_at = created_at - interval '29 days' WHERE request_id = $1`, [second.request_id]);
+			const monthAgo = (await authPool.query(`SELECT ((now() AT TIME ZONE 'Asia/Jakarta')::date - 30)::text AS day`)).rows[0].day;
+			expect((await financeDashboard(authPool, 'finance')).unclosed_days).toContain(monthAgo);
 			const adminBoard = await graphql('{ financeDashboard { waiting { id customer_name } unclosed_days today { closed } activity { invoice_number } } }', {}, admin.cookie);
 			expect(adminBoard.data.financeDashboard.waiting.every((request: { customer_name: string | null }) => request.customer_name === null)).toBe(true);
 			expect((await graphql('{ financeDashboard { unclosed_days } }', {}, owner.cookie)).errors).toBeDefined();
@@ -276,12 +307,13 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 		const accounts: string[] = [];
 		const tickets = [randomUUID(), randomUUID()], items = [randomUUID(), randomUUID(), randomUUID()], desks = [randomUUID(), randomUUID()];
 		const drafts: string[] = [], publications: string[] = [], requests: string[] = [];
+		const safarAccounts: string[] = [];
 		const signature = JSON.stringify([[[100, 200], [300, 220], [500, 180]]]);
 		try {
 			const owner = await account('cs', accounts), other = await account('cs', accounts), admin = await account('admin', accounts), finance = await account('finance', accounts);
 			const tablet = await account('customer_tablet', accounts), otherTablet = await account('customer_tablet', accounts);
 			// Each kind of text has its own drafts and its own publication chain.
-			const publish = async (kind: 'akad' | 'declaration', body: string) => {
+			const publish = async (kind: 'akad' | 'akad_buy' | 'declaration', body: string) => {
 				const draft = randomUUID(), id = randomUUID(); drafts.push(draft);
 				await saveInspectionConsentDraft(authPool, admin.id, draft, body, kind);
 				const current = await currentInspectionConsentPublication(authPool, kind);
@@ -293,6 +325,10 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			const inspection = await currentInspectionConsentPublication(authPool);
 			const akad = await publish('akad', 'Akad uji: bukan redaksi resmi.');
 			const declaration = await publish('declaration', 'Pernyataan uji: bukan redaksi resmi.');
+			// Buying from Safar has its own akad.
+			const purchase = await publish('akad_buy', 'Akad pembelian uji: {sapaan} membeli {barang} seharga {harga}, dibayar lunas {pembayaran}.');
+			expect((await currentInspectionConsentPublication(authPool, 'akad_buy')).id).toBe(purchase);
+			expect((await currentInspectionConsentPublication(authPool, 'akad')).id).toBe(akad);
 			expect((await currentInspectionConsentPublication(authPool))?.id ?? null).toBe(inspection?.id ?? null);
 			expect((await currentInspectionConsentPublication(authPool, 'akad')).id).toBe(akad);
 			expect((await listInspectionConsentDrafts(authPool, 'declaration')).map((d: { id: string }) => d.id)).toContain(drafts[1]);
@@ -320,7 +356,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 
 			// The customer confirms the identity saved now on the tablet at the session's desk (answering No to WhatsApp).
 			const confirmIdentity = async (ticket: string, deviceToken: string, deviceId: string) => {
-				await authPool.query("UPDATE service_sessions SET customer_name = COALESCE(customer_name, 'Pelanggan Uji'), customer_phone = COALESCE(customer_phone, '081200000099') WHERE ticket_id = $1", [ticket]);
+				await authPool.query("UPDATE service_sessions SET customer_name = COALESCE(customer_name, 'Pelanggan Uji'), customer_phone = COALESCE(customer_phone, '081200000099'), customer_address = COALESCE(customer_address, 'Jl. Uji Nomor 2, Bantul') WHERE ticket_id = $1", [ticket]);
 				const id = randomUUID(), { identity_version } = (await authPool.query('SELECT identity_version FROM service_sessions WHERE ticket_id = $1', [ticket])).rows[0];
 				await requestCustomerConfirmation(authPool, owner.id, { id, ticketId: ticket, version: identity_version });
 				await answerCustomerConfirmation(authPool, deviceToken, deviceId, id, 'correct', 'no');
@@ -353,11 +389,15 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect((await customerView(authPool, token)).agreed).toBe(false);
 			await expect(createSaleAgreementRequest(authPool, owner.id, { ...input, versionId: b1.id })).rejects.toThrow('Request unavailable');
 			await expect(createSaleAgreementRequest(authPool, owner.id, { ...input, paymentMethod: 'cash' })).rejects.toThrow('Request unavailable');
+			// The salutation is part of what was sent (default Bapak/Ibu); only the three choices are accepted.
+			await expect(createSaleAgreementRequest(authPool, owner.id, { ...input, salutation: 'Ibu' })).rejects.toThrow('Request unavailable');
+			await expect(createSaleAgreementRequest(authPool, owner.id, { ...input, id: randomUUID(), salutation: 'Tuan' })).rejects.toThrow('Invalid request');
+			expect((await saleAgreementState(authPool, sells, owner.id))!.request).toMatchObject({ salutation: 'Bapak/Ibu' });
 
 			// The tablet shows the version's lines, total, akad and declaration.
 			expect((await customerView(authPool, token)).sale_agreement).toMatchObject({ id: input.id, intent: 'customer_sells', version: 1, total_rupiah: '1500000',
-				items: [{ description: 'Cincin uji', amount_rupiah: '1500000' }], akad: 'Akad uji: bukan redaksi resmi.', declaration: 'Pernyataan uji: bukan redaksi resmi.', decision: null,
-				payout: { bank: 'BCA', account: '•••• 7890', name: 'Pelanggan Uji' }, payment_method: 'transfer' });
+				items: [{ description: 'Cincin uji', amount_rupiah: '1500000', formula_rupiah: null }], akad: 'Akad uji: bukan redaksi resmi.', declaration: 'Pernyataan uji: bukan redaksi resmi.', decision: null,
+				payout: { bank: 'BCA', account: '•••• 7890', name: 'Pelanggan Uji' }, payment_method: 'transfer', akad_parts: null });
 			expect(await customerView(authPool, otherToken)).toBeNull();
 
 			// Agreeing needs this tablet, a real signature and the declaration ticked.
@@ -392,6 +432,13 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect(await getServiceStage(authPool, sells, owner.id)).toMatchObject({ agreed: true });
 			const sale = await submitPayment(authPool, sells, owner.id, randomUUID(), v.id);
 			expect(sale).toMatchObject({ status: 'submitted' });
+			// An account changed after the request went to Finance holds it: Finance cannot pay an account the customer did not sign.
+			await authPool.query("UPDATE service_sessions SET payout_account_number = '9999999999', payout_version = payout_version + 1 WHERE ticket_id = $1", [sells]);
+			const held = (await getPayment(authPool, sale.request_id!, 'finance'))!;
+			expect(held.status).toBe('payout_changed');
+			expect(await confirmPayment(authPool, sale.request_id!, finance.id, randomUUID(), { method: 'transfer', reference: 'TRF-UJI-0', expectedPayoutVersion: held.payout_version as number })).toEqual({ status: 'payout_changed' });
+			await authPool.query("UPDATE service_sessions SET payout_account_number = '1234567890', payout_version = payout_version + 1 WHERE ticket_id = $1", [sells]);
+			expect((await getPayment(authPool, sale.request_id!, 'finance'))!.status).toBe('pending');
 
 			// PDFs: the signed agreement for the session's CS; the customer invoice only once Finance confirmed it.
 			await authPool.query("UPDATE service_sessions SET customer_name = 'Pelanggan Uji 🙂' WHERE ticket_id = $1", [sells]);
@@ -399,7 +446,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect(agreementDoc!.filename).toBe(`persetujuan-P-${String(number).padStart(3, '0')}-versi-1.pdf`);
 			expect((await PDFDocument.load(agreementDoc!.bytes)).getPageCount()).toBeGreaterThanOrEqual(1);
 			const agreementText = pdfContent(agreementDoc!.bytes);
-			for (const phrase of ['Persetujuan transaksi', 'Cincin uji', 'Rp 1.500.000', 'Cara pembayaran', 'Transfer ke rekening pelanggan', 'Rekening tujuan pembayaran', 'BCA 1234567890', 'Atas nama Pelanggan Uji', 'Akad uji: bukan redaksi resmi.', 'Pelanggan mencentang pernyataan ini.', 'Pelanggan Uji ?', 'Dokumen ini belum dibubuhi e-Meterai.'])
+			for (const phrase of ['Persetujuan transaksi', 'Cincin uji', 'Rp 1.500.000', 'Cara pembayaran', 'Transfer ke rekening pelanggan', 'Rekening tujuan pembayaran', 'BCA 1234567890', 'Atas nama Pelanggan Uji', 'Akad uji: bukan redaksi resmi.', 'Pelanggan mencentang pernyataan ini.', 'Pelanggan Uji ?'])
 				expect(agreementText, phrase).toContain(hex(phrase));
 			expect(await agreementPdf(authPool, input.id, other.id)).toBeNull();
 			expect(await agreementPdf(authPool, randomUUID(), owner.id)).toBeNull();
@@ -416,8 +463,16 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			const invoiceDoc = await invoicePdf(authPool, sale.request_id!, owner.id);
 			expect(invoiceDoc!.filename).toBe(`invoice-${sale.invoice_number}.pdf`);
 			const invoiceText = pdfContent(invoiceDoc!.bytes);
-			for (const phrase of ['Invoice pelanggan', sale.invoice_number!, 'Total dibayarkan Safar kepada pelanggan', 'Rp 1.500.000', 'Lunas', 'Transfer, ref. TRF-UJI-1']) expect(invoiceText, phrase).toContain(hex(phrase));
+			for (const phrase of ['Invoice pelanggan', sale.invoice_number!, 'Total dibayarkan Safar kepada pelanggan', 'Rp 1.500.000', 'Lunas', 'Transfer, ref. TRF-UJI-1', 'Barang dan golongan', 'Cincin uji', 'Alamat', 'Jl. Uji Nomor 2, Bantul', 'Rekening tujuan', 'BCA 1234567890', 'Pernyataan asal barang', 'Pelanggan mencentang pernyataan ini pada persetujuan transaksi.', 'Disetujui oleh (pelanggan)', 'Dibayar oleh (Safar Gold)', 'Diperiksa oleh']) expect(invoiceText, phrase).toContain(hex(phrase));
 			expect(await invoicePdf(authPool, sale.request_id!, other.id)).toBeNull();
+			// An amount agreed apart from the Harga acuan price is named under the table; an amount equal to it is not.
+			expect(invoiceText).not.toContain(hex('disesuaikan menjadi'));
+			await authPool.query("UPDATE transaction_version_items SET formula_rupiah = 1500500, per_gram_rupiah = 1260000, price_key = 'buyback:perhiasan_k18', price_label = 'Buyback perhiasan K18', price_note = 'Disepakati' WHERE version_id = $1", [v.id]);
+			const adjustedText = pdfContent((await invoicePdf(authPool, sale.request_id!, owner.id))!.bytes);
+			for (const phrase of ['Harga acuan Rp 1.500.500', 'disesuaikan menjadi Rp 1.500.000']) expect(adjustedText, phrase).toContain(hex(phrase));
+			// No e-Meterai text any more; a physical meterai place only above Rp5.000.000 (Safar bears its cost).
+			for (const phrase of ['e-Meterai', 'Tempelkan meterai']) expect(invoiceText, phrase).not.toContain(hex(phrase));
+			expect([needsStamp('5000000'), needsStamp('5000001'), needsStamp('1500000')]).toEqual([false, true, false]);
 			// The handover record (BAST) of the paid sale: the customer hands over, Safar receives; boxes to sign by hand.
 			const handoverDoc = await handoverPdf(authPool, sale.request_id!, owner.id);
 			expect(handoverDoc!.filename).toBe(`bast-P-${String(number).padStart(3, '0')}-${sale.invoice_number}.pdf`);
@@ -465,10 +520,12 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect(detailShare.data.transactionDetail.sharing).toEqual({ whatsapp_ready: true, links: [{ kind: 'invoice', expired: false }, { kind: 'agreement', expired: true }] });
 
 			// The check report: the session's items and the results meant for the customer, never the CS's internal note.
+			// The final purity set on the checklist is part of the report (it is kept apart from the notes).
+			await authPool.query("INSERT INTO item_purity_assessments (id, item_id, actor_id, phase, purity_percent) VALUES ($1, $2, $3, 'validation', 75.5)", [randomUUID(), items[0], owner.id]);
 			const report = await reportPdf(authPool, sells, owner.id);
 			expect(report!.filename).toBe(`laporan-hasil-uji-P-${String(number).padStart(3, '0')}.pdf`);
 			const reportText = pdfContent(report!.bytes);
-			for (const phrase of ['Laporan hasil uji', 'Cincin uji', 'Validasi ulang: Magnet', 'Tidak menempel']) expect(reportText, phrase).toContain(hex(phrase));
+			for (const phrase of ['Laporan hasil uji', 'Cincin uji', 'Validasi ulang: Magnet', 'Tidak menempel', 'Validasi ulang: Kadar final', '75,50% · 18 karat']) expect(reportText, phrase).toContain(hex(phrase));
 			expect(reportText).not.toContain(hex('Catatan internal uji'));
 			expect(await reportPdf(authPool, sells, other.id)).toBeNull();
 			expect(await reportPdf(authPool, randomUUID(), owner.id)).toBeNull();
@@ -481,10 +538,39 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			// Buying needs no declaration. A version that changes before the answer drops off the tablet and cannot be signed.
 			await connectTablet(authPool, desks[1], otherToken, owner.id);
 			await confirmIdentity(buys, otherToken, otherTablet.id);
-			const buy = { id: randomUUID(), ticketId: buys, versionId: b1.id, akadPublicationId: akad, declarationPublicationId: declaration, paymentMethod: 'cash' };
+			// A purchase is signed on the purchase akad, never on the akad for selling; its payment reads for a purchase.
+			expect(await saleAgreementState(authPool, buys, owner.id)).toMatchObject({ akad: { id: purchase } });
+			expect(await createSaleAgreementRequest(authPool, owner.id, { id: randomUUID(), ticketId: buys, versionId: b1.id, akadPublicationId: akad, paymentMethod: 'cash' })).toEqual({ status: 'text_changed' });
+			// A purchase by transfer needs the Safar account an admin set; only an admin sets it.
+			const byTransfer = { id: randomUUID(), ticketId: buys, versionId: b1.id, akadPublicationId: purchase, paymentMethod: 'transfer' };
+			requests.push(byTransfer.id);
+			expect(await createSaleAgreementRequest(authPool, owner.id, byTransfer)).toEqual({ status: 'safar_account_missing' });
+			const saveAccount = 'mutation($id: ID!, $expectedId: ID, $bank: String!, $number: String!, $name: String!) { saveSafarAccount(id: $id, expectedId: $expectedId, bank: $bank, accountNumber: $number, accountName: $name) { status account { id bank account_number account_name } } }';
+			const firstAccount = randomUUID(); safarAccounts.push(firstAccount);
+			expect((await graphql(saveAccount, { id: firstAccount, expectedId: null, bank: 'BCA', number: '123 456-7890', name: 'PT Safar Uji' }, owner.cookie)).errors).toBeDefined();
+			expect((await graphql(saveAccount, { id: randomUUID(), expectedId: null, bank: 'BCA', number: '12a4', name: 'PT Safar Uji' }, admin.cookie)).errors).toBeDefined();
+			expect((await graphql(saveAccount, { id: firstAccount, expectedId: null, bank: 'BCA', number: '123 456-7890', name: 'PT Safar Uji' }, admin.cookie)).data.saveSafarAccount)
+				.toEqual({ status: 'saved', account: { id: firstAccount, bank: 'BCA', account_number: '1234567890', account_name: 'PT Safar Uji' } });
+			expect((await graphql(saveAccount, { id: randomUUID(), expectedId: null, bank: 'BRI', number: '999999', name: 'Lain' }, admin.cookie)).data.saveSafarAccount).toMatchObject({ status: 'conflict', account: { id: firstAccount } });
+			expect((await graphql('{ safarAccount { bank account_number account_name } }', {}, owner.cookie)).data.safarAccount).toEqual({ bank: 'BCA', account_number: '1234567890', account_name: 'PT Safar Uji' });
+			// The request keeps the account in force when sent; the tablet shows it in full and the akad names it.
+			expect(await createSaleAgreementRequest(authPool, owner.id, byTransfer)).toEqual({ status: 'sent' });
+			const secondAccount = randomUUID(); safarAccounts.push(secondAccount);
+			expect((await graphql(saveAccount, { id: secondAccount, expectedId: firstAccount, bank: 'Mandiri', number: '5550001111', name: 'PT Safar Baru' }, admin.cookie)).data.saveSafarAccount).toMatchObject({ status: 'saved' });
+			expect((await customerView(authPool, otherToken)).sale_agreement).toMatchObject({ id: byTransfer.id, safar_account: { bank: 'BCA', account: '1234567890', name: 'PT Safar Uji' },
+				akad: expect.stringMatching(/dibayar lunas melalui transfer ke rekening Safar Gold BCA atas nama PT Safar Uji\.$/) });
+			expect(await saleAgreementState(authPool, buys, owner.id)).toMatchObject({ request: { id: byTransfer.id, safar_bank: 'BCA', safar_account_number: '1234567890', safar_account_name: 'PT Safar Uji' } });
+			await decideSaleAgreement(authPool, otherToken, byTransfer.id, 'agree', false, signature);
+			const transferPdf = pdfContent((await agreementPdf(authPool, byTransfer.id, owner.id))!.bytes);
+			for (const text of ['Rekening tujuan pembayaran', 'BCA 1234567890', 'Atas nama PT Safar Uji']) expect(transferPdf).toContain(hex(text));
+			// Finance sees the Safar account the customer signed to transfer to, not the one in force now.
+			const viaTransfer = await submitPayment(authPool, buys, owner.id, randomUUID(), b1.id);
+			expect(viaTransfer).toMatchObject({ status: 'submitted' });
+			expect((await getPayment(authPool, viaTransfer.request_id!, 'finance'))!.safar_account).toEqual({ bank: 'BCA', account_number: '1234567890', account_name: 'PT Safar Uji' });
+			const buy = { id: randomUUID(), ticketId: buys, versionId: b1.id, akadPublicationId: purchase, declarationPublicationId: declaration, paymentMethod: 'cash' };
 			requests.push(buy.id);
 			expect(await createSaleAgreementRequest(authPool, owner.id, buy)).toEqual({ status: 'sent' });
-			expect((await customerView(authPool, otherToken)).sale_agreement).toMatchObject({ id: buy.id, intent: 'customer_buys', declaration: null });
+			expect((await customerView(authPool, otherToken)).sale_agreement).toMatchObject({ id: buy.id, intent: 'customer_buys', declaration: null, akad: expect.stringMatching(/^Akad pembelian uji: Bapak\/Ibu membeli .+ seharga Rp [0-9.]+, dibayar lunas secara tunai\.$/) });
 			await fromStock(owner.id, buys, items[2], 'LM 2 gram');
 			expect((await customerView(authPool, otherToken)).sale_agreement).toBeNull();
 			await expect(decideSaleAgreement(authPool, otherToken, buy.id, 'agree', false, signature)).rejects.toThrow('Version changed');
@@ -502,11 +588,11 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 
 			// GraphQL: the session's CS reads the state and sends; other roles cannot.
 			const detail = await graphql('query($t: ID!) { transactionDetail(ticketId: $t) { agreement { akad { id } request { id decision } } } }', { t: buys }, owner.cookie);
-			expect(detail.data.transactionDetail.agreement).toEqual({ akad: { id: akad }, request: { id: next.id, decision: 'decline' } });
+			expect(detail.data.transactionDetail.agreement).toEqual({ akad: { id: purchase }, request: { id: next.id, decision: 'decline' } });
 			const send = 'mutation($id: ID!, $t: ID!, $v: ID!, $a: ID!) { createSaleAgreementRequest(id: $id, ticketId: $t, versionId: $v, akadPublicationId: $a, paymentMethod: "cash") { status } }';
-			for (const cookie of [admin.cookie, tablet.cookie, '']) expect((await graphql(send, { id: randomUUID(), t: buys, v: b2.id, a: akad }, cookie)).errors).toBeDefined();
+			for (const cookie of [admin.cookie, tablet.cookie, '']) expect((await graphql(send, { id: randomUUID(), t: buys, v: b2.id, a: purchase }, cookie)).errors).toBeDefined();
 			const again = randomUUID(); requests.push(again);
-			expect((await graphql(send, { id: again, t: buys, v: b2.id, a: akad }, owner.cookie)).data.createSaleAgreementRequest).toEqual({ status: 'sent' });
+			expect((await graphql(send, { id: again, t: buys, v: b2.id, a: purchase }, owner.cookie)).data.createSaleAgreementRequest).toEqual({ status: 'sent' });
 			// Persetujuan holds while the signed version is current and drops back when the items change.
 			await decideSaleAgreement(authPool, otherToken, again, 'agree', false, signature);
 			expect((await graphql('query($t: ID!) { serviceStage(ticketId: $t) { agreed completed } }', { t: buys }, owner.cookie)).data.serviceStage).toEqual({ agreed: true, completed: false });
@@ -530,12 +616,14 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			await authPool.query('DELETE FROM transaction_versions WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM order_drafts WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM inspection_notes WHERE item_id = ANY($1::uuid[])', [items]);
+			await authPool.query('DELETE FROM item_purity_assessments WHERE item_id = ANY($1::uuid[])', [items]);
 			await authPool.query('DELETE FROM service_items WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM stock_movements WHERE item_id = ANY($1::uuid[])', [stocks]);
 			await authPool.query('DELETE FROM stock_items WHERE id = ANY($1::uuid[])', [stocks]);
 			await authPool.query('DELETE FROM service_stage_events WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM service_sessions WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM queue_tickets WHERE id = ANY($1::uuid[])', [tickets]);
+			await authPool.query('DELETE FROM safar_bank_accounts WHERE id = ANY($1::uuid[])', [safarAccounts]);
 			for (const id of publications) await authPool.query('DELETE FROM inspection_consent_publications WHERE id = $1', [id]);
 			for (const id of drafts) await authPool.query('DELETE FROM inspection_consent_drafts WHERE id = $1', [id]);
 			for (const id of accounts) { await authPool.query('DELETE FROM session WHERE "userId" = $1', [id]); await authPool.query('DELETE FROM account WHERE "userId" = $1', [id]); await authPool.query('DELETE FROM "user" WHERE id = $1', [id]); }

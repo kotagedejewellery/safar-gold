@@ -79,10 +79,10 @@ describe.skipIf(!local)('stock following Harga acuan', () => {
 		expect(offered.slice(0, sizesOffered.length)).toEqual(sizesOffered);
 		expect(sizesOffered.map((item) => Number(item.catalog_key!.slice(3)))).toEqual(sizesOffered.map((item) => Number(item.catalog_key!.slice(3))).sort((a, b) => a - b));
 		expect(sizesOffered.find((item) => item.catalog_key === 'lm:1')).toMatchObject({ name: 'Logam mulia 1 gram', unit: 'keping', balance: '7', price: prices.byWeight.get('1') ?? null });
-		// A processing result goes into fine gold or another item, never a size counted in keping.
+		// A processing result goes into fine gold or another item in gram, never a size counted in keping nor an item in pcs.
 		const destinations = await resultStockItems(authPool);
 		expect(destinations.some((item: { catalog_key: string | null }) => item.catalog_key?.startsWith('lm:'))).toBe(false);
-		expect(destinations.map((item: { id: string }) => item.id)).toContain(other);
+		expect(destinations.map((item: { id: string }) => item.id)).not.toContain(other);
 	}, 30000);
 
 	// The pages' own queries, through GraphQL: the CS buying form, the stock page and the result form.

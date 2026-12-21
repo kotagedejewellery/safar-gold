@@ -4,6 +4,7 @@
 	import { formatAmount } from '../../tv/price-format';
 	import StockTabs from './StockTabs.svelte';
 	import StockCatalog from './StockCatalog.svelte';
+	import { otherQuantity, plainQuantity, quantityPatternFor } from '../../../lib/stock-quantity';
 	type Item = { id: string; name: string; unit: string; balance: string; catalog_key?: string | null };
 	type Movement = { id: string; direction: string; quantity: string; reason: string; balance: string; actor_name: string; created_at: string; kind: string; corrected: boolean; correction_original_id: string | null };
 	type Pending = { kind: 'create'; id: string; name: string; unit: string } | { kind: 'movement'; id: string; itemId: string; direction: string; quantity: string; reason: string; expectedVersion?: string } | { kind: 'correction'; id: string; itemId: string; originalId: string; reversalId: string; replacementId: string; quantity: string; reason: string; expectedVersion: string };
@@ -25,7 +26,11 @@
 	// A sale leaves the stock when the CS completes a paid service; it is corrected through that session, not here.
 	// A processing result enters with its handover (Serah terima) and is not corrected here either.
 	const kinds: Record<string, string> = { reversal: 'Pembalik koreksi', replacement: 'Pengganti koreksi', sale: 'Penjualan', processing: 'Hasil pengolahan', stock_in: 'Stok masuk', count: 'Opname', stock_out: 'Keluar' };
-	const kindLabel = (movement: Movement) => kinds[movement.kind] ?? (movement.direction === 'in' ? 'Tambah' : 'Kurangi');
+	// Fine gold is weighed again, not counted: its count rows read "Timbang ulang".
+	const kindLabel = (movement: Movement) => movement.kind === 'count' && selected?.catalog_key === 'pure' ? 'Timbang ulang' : kinds[movement.kind] ?? (movement.direction === 'in' ? 'Tambah' : 'Kurangi');
+	const change = (movement: Movement) => `${movement.direction === 'in' ? '+' : '−'}${qty(movement.quantity)} ${selected?.unit ?? ''}`;
+	// What a correction must be, by item: whole keping for logam mulia, gram up to 4 decimals for fine gold.
+	const correctionRule = (item: Item) => item.catalog_key?.startsWith('lm:') ? 'dalam keping utuh, maks. 999.999' : item.catalog_key === 'pure' ? 'maks. 999.999 gram dengan 4 desimal' : 'maks. 7 digit dengan 6 desimal';
 	// The history drawer: filters fit the item (logam mulia, fine gold, or another item).
 	let drawer: HTMLDialogElement;
 	let historyKind = $state(''), adjustOpen = $state(false), adding = $state(false), addHeading = $state<HTMLElement>();
@@ -58,7 +63,8 @@
 	async function graphql(query: string, variables: Record<string, unknown> = {}) {
 		const response = await fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, variables }) });
 		const result = await response.json();
-		if (!response.ok || result.errors || !result.data) throw new Error('Unavailable');
+		// The error's code (ITEM_NAME_EXISTS, ...) is kept so a refusal can be explained.
+		if (!response.ok || result.errors || !result.data) throw new Error(result?.errors?.[0]?.extensions?.code ?? 'Unavailable');
 		return result.data;
 	}
 	async function loadItems(target: (string | null)[]) {
@@ -92,7 +98,11 @@
 			correcting = null; preview = null; adjustmentPreview = null;
 			await loadItems([null]); void catalog?.reload(); if (selected) await loadHistory(selected, [null]);
 			if (at === 'create') { adding = false; say(done, 'list', true); } else say(done, at, true);
-		} catch { say('Hasil belum dapat dipastikan. Coba lagi atau periksa permintaan pergerakan pada tab ini.', at); }
+		} catch (cause) {
+			// The name is taken: the request is refused for good, so the admin can pick another name.
+			if (at === 'create' && cause instanceof Error && cause.message === 'ITEM_NAME_EXISTS') { sessionStorage.removeItem(key); pending = null; say('Nama barang ini sudah dipakai. Gunakan nama lain atau pakai barang yang ada.', 'create'); }
+			else say('Hasil belum dapat dipastikan. Coba lagi atau periksa permintaan pergerakan pada tab ini.', at);
+		}
 		finally { busy = false; }
 	}
 	async function resolve() {
@@ -107,7 +117,7 @@
 	}
 	async function prepareAdjustment() {
 		if (!selected || busy || pending) return;
-		if (!/^\d+(?:[.,]\d+)?$/.test(quantity) || !/[1-9]/.test(quantity) || !reason.trim()) { say('Isi jumlah positif dan alasan pergerakan.', 'item'); return; }
+		if (!otherQuantity.test(quantity) || !/[1-9]/.test(quantity) || !reason.trim()) { say('Isi jumlah lebih dari 0 (maks. 7 digit dengan 6 desimal) dan alasan pergerakan.', 'item'); return; }
 		busy = true; message = ''; adjustmentPreview = null;
 		try { const result = (await graphql('query($itemId: ID!, $direction: String!, $quantity: String!) { adminStockAdjustmentPreview(itemId: $itemId, direction: $direction, quantity: $quantity) { current_balance resulting_balance version allowed } }', { itemId: selected.id, direction, quantity })).adminStockAdjustmentPreview; if (!result) throw new Error(); adjustmentPreview = { ...result, itemId: selected.id, direction, quantity, reason: reason.trim() }; }
 		catch { say('Pratinjau tidak tersedia. Muat ulang stok dan coba lagi.', 'item'); }
@@ -115,7 +125,7 @@
 	}
 	async function prepareCorrection() {
 		if (!selected || !correcting || busy || pending) return;
-		if (!/^\d+(?:[.,]\d+)?$/.test(correctionQuantity) || !/[1-9]/.test(correctionQuantity) || !correctionReason.trim()) { say('Isi jumlah pengganti positif dan alasan koreksi.', 'correct'); return; }
+		if (!quantityPatternFor(selected.catalog_key).test(correctionQuantity) || !/[1-9]/.test(correctionQuantity) || !correctionReason.trim()) { say(`Isi jumlah pengganti lebih dari 0 (${correctionRule(selected)}) dan alasan koreksi.`, 'correct'); return; }
 		busy = true; message = ''; preview = null;
 		try { const result = (await graphql('query($itemId: ID!, $originalId: ID!, $quantity: String!) { adminStockCorrectionPreview(itemId: $itemId, originalId: $originalId, quantity: $quantity) { current_balance resulting_balance original_quantity version allowed } }', { itemId: selected.id, originalId: correcting.id, quantity: correctionQuantity })).adminStockCorrectionPreview; if (!result) throw new Error(); preview = { ...result, quantity: correctionQuantity, reason: correctionReason.trim() }; }
 		catch { say('Pratinjau tidak tersedia. Muat ulang riwayat dan coba lagi.', 'correct'); }
@@ -183,12 +193,12 @@
 					<td class="num" data-label="Perubahan"><span class="dir {movement.direction}">{movement.direction === 'in' ? '+' : '−'}{qty(movement.quantity)} {selected.unit}</span></td>
 					<td class="num" data-label="Saldo">{qty(movement.balance)} {selected.unit}</td>
 					<td class="note" data-label="Keterangan"><span>{movement.reason}</span><span class="by">oleh {movement.actor_name}{#if movement.correction_original_id} · {corrects(movement.correction_original_id)}{/if}</span></td>
-					<td class="act">{#if movement.kind !== 'reversal' && movement.kind !== 'sale' && movement.kind !== 'processing' && !movement.corrected && correcting?.id !== movement.id}<button type="button" class="secondary small" disabled={busy || !!pending || storageError} aria-label={`Koreksi pergerakan ${when(movement.created_at)}`} onclick={() => { correcting = movement; correctionQuantity = movement.quantity; correctionReason = ''; preview = null; if (messageAt === 'correct') message = ''; }}>Koreksi</button>{/if}</td>
+					<td class="act">{#if movement.kind !== 'reversal' && movement.kind !== 'sale' && movement.kind !== 'processing' && !movement.corrected && correcting?.id !== movement.id}<button type="button" class="secondary small" disabled={busy || !!pending || storageError} aria-label={`Koreksi ${kindLabel(movement)} ${change(movement)}, ${when(movement.created_at)}`} onclick={() => { correcting = movement; correctionQuantity = movement.quantity; correctionReason = ''; preview = null; if (messageAt === 'correct') message = ''; }}>Koreksi</button>{/if}</td>
 				</tr>
 				{#if correcting?.id === movement.id}<tr class="correct-row"><td colspan="6">
-					<form class="correct" onsubmit={(event) => { event.preventDefault(); void prepareCorrection(); }}><h4>Koreksi pergerakan ini</h4><p class="quiet">Jumlah awal {qty(correcting.quantity)} {selected.unit}; riwayat lama tetap tersimpan.</p>{@render note('correct')}<label>Jumlah pengganti<input bind:value={correctionQuantity} required maxlength="30" inputmode="decimal" disabled={busy || !!pending} /></label><label>Alasan koreksi<input bind:value={correctionReason} required maxlength="500" disabled={busy || !!pending} /></label><div class="actions"><button class:secondary={correctionReady} disabled={busy || !!pending}>Tinjau koreksi</button><button type="button" class="secondary" disabled={busy || !!pending} onclick={() => { correcting = null; preview = null; }}>Batalkan</button></div></form>
+					<form class="correct" onsubmit={(event) => { event.preventDefault(); void prepareCorrection(); }}><h4>Koreksi pergerakan ini</h4><p class="quiet">Jumlah awal {qty(correcting.quantity)} {selected.unit}; riwayat lama tetap tersimpan.</p>{#if correcting.kind === 'count'}<p class="quiet">Baris {kindLabel(correcting).toLowerCase()} mencatat selisih terhadap saldo sebelumnya. Bila hasil {selected.catalog_key === 'pure' ? 'timbangan' : 'hitungan'} fisiknya yang salah, lakukan {kindLabel(correcting).toLowerCase()} lagi dengan hasil yang benar.</p>{/if}{@render note('correct')}<label>Jumlah pengganti<input bind:value={correctionQuantity} required maxlength="30" inputmode="decimal" disabled={busy || !!pending} /></label><label>Alasan koreksi<input bind:value={correctionReason} required maxlength="500" disabled={busy || !!pending} /></label><div class="actions"><button class:secondary={correctionReady} disabled={busy || !!pending}>Tinjau koreksi</button><button type="button" class="secondary" disabled={busy || !!pending} onclick={() => { correcting = null; preview = null; }}>Batalkan</button></div></form>
 					{#if correctionReady && preview}
-						{@render review(preview.current_balance, preview.resulting_balance, null, preview.allowed, 'Koreksi tidak tersedia: jumlah sama atau saldo akan negatif.')}
+						{@render review(preview.current_balance, preview.resulting_balance, null, preview.allowed, plainQuantity(preview.quantity) === preview.original_quantity ? 'Jumlah pengganti sama dengan jumlah awal; tidak ada yang dikoreksi.' : 'Koreksi tidak tersedia karena saldo akan negatif. Periksa jumlah pengganti.')}
 						<div class="actions review-actions"><button disabled={busy || !!pending || !preview.allowed || storageError} onclick={() => selected && correcting && preview && submit({ kind: 'correction', id: crypto.randomUUID(), itemId: selected.id, originalId: correcting.id, reversalId: crypto.randomUUID(), replacementId: crypto.randomUUID(), quantity: preview.quantity, reason: preview.reason, expectedVersion: preview.version })}>Simpan koreksi</button></div>
 					{/if}
 				</td></tr>{/if}

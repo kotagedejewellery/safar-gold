@@ -1,6 +1,10 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import '#lib/dashboard-controls.css';
+	import { akadPlaceholderHelp, akadPlaceholders, purchaseAkadPlaceholderHelp, purchaseAkadPlaceholders } from '../../lib/akad';
+	// The recommended wording of each text (owner decision 2026-12-18) fills an empty draft; an administrator still
+	// reviews it and publishes it.
+	import { recommendedTexts } from '../../lib/recommended-texts';
 	type Draft = { id: string; body: string; created_at: string; author: string };
 	type Pending = { id: string; body: string };
 	type Publication = { id: string; draft_id: string; body: string; published_at: string; publisher: string };
@@ -11,10 +15,11 @@
 	let current = $state<Publication | null>(null), currentReady = $state(false), review = $state<{ draft: Draft; expectedId: string | null } | null>(null);
 	let pendingPublication = $state<PendingPublication | null>(null), publicationStorageError = $state(false);
 	// One component per kind of text; the inspection text keeps its original storage keys.
-	let { kind = 'inspection', onStatus }: { kind?: 'inspection' | 'akad' | 'declaration'; onStatus?: (status: ConsentStatus) => void } = $props();
+	let { kind = 'inspection', onStatus }: { kind?: 'inspection' | 'akad' | 'akad_buy' | 'declaration'; onStatus?: (status: ConsentStatus) => void } = $props();
 	const copy = $derived({
 		inspection: { intro: 'Siapkan dan tinjau redaksi Safar. Penetapan naskah tidak mencatat persetujuan pelanggan atau memberi izin memotong barang.', published: 'Naskah ditetapkan. CS dapat menyiapkan penjelasan pemeriksaan pada sesi yang memenuhi syarat.' },
-		akad: { intro: 'Redaksi akad jual beli yang dibacakan CS dan tampil di tablet pelanggan bersama rincian transaksi. Penetapan naskah tidak mencatat persetujuan pelanggan.', published: 'Naskah ditetapkan. Permintaan tanda tangan berikutnya memakai naskah ini; persetujuan yang sudah ada tetap merujuk naskah lamanya.' },
+		akad: { intro: 'Redaksi akad saat pelanggan menjual emasnya kepada Safar, dibacakan CS dan tampil di tablet pelanggan bersama rincian transaksi. Penetapan naskah tidak mencatat persetujuan pelanggan.', published: 'Naskah ditetapkan. Permintaan tanda tangan berikutnya memakai naskah ini; persetujuan yang sudah ada tetap merujuk naskah lamanya.' },
+		akad_buy: { intro: 'Redaksi akad saat pelanggan membeli barang dari Safar, dibacakan CS dan tampil di tablet pelanggan bersama rincian transaksi. Penetapan naskah tidak mencatat persetujuan pelanggan.', published: 'Naskah ditetapkan. Permintaan tanda tangan pembelian berikutnya memakai naskah ini; persetujuan yang sudah ada tetap merujuk naskah lamanya.' },
 		declaration: { intro: 'Pernyataan asal barang yang wajib dicentang pelanggan sebelum menandatangani penjualan barangnya kepada Safar. Penetapan naskah tidak mencatat pernyataan pelanggan.', published: 'Naskah ditetapkan. Permintaan tanda tangan penjualan berikutnya memakai pernyataan ini.' }
 	}[kind]);
 	const key = $derived(kind === 'inspection' ? 'safar-inspection-consent-draft-pending' : `safar-consent-${kind}-draft-pending`);
@@ -139,6 +144,16 @@
 		<label for="consent-draft-{kind}">Naskah draf</label>
 		<textarea id="consent-draft-{kind}" bind:value={body} maxlength="6000" required disabled={busy || !!pending || storageError} rows="8" aria-describedby="consent-count-{kind}"></textarea>
 		<p class="count" id="consent-count-{kind}">{body.length.toLocaleString('id-ID')} / 6.000 karakter</p>
+		{#if kind === 'akad' || kind === 'akad_buy'}
+			{@const keys = kind === 'akad' ? akadPlaceholders : purchaseAkadPlaceholders}
+			{@const help = (kind === 'akad' ? akadPlaceholderHelp : purchaseAkadPlaceholderHelp) as Record<string, string>}
+			<details class="placeholders">
+				<summary>Isian otomatis dari transaksi</summary>
+				<p>Tulis penanda berikut di naskah; sistem mengisinya dari rincian yang dikirim ke tablet, sehingga yang dibacakan CS, tampil di tablet dan tercetak di PDF selalu sama. Basmalah tampil otomatis di tablet. Pisahkan paragraf dengan baris kosong.</p>
+				<dl>{#each keys as key (key)}<div><dt><code>{`{${key}}`}</code></dt><dd>{help[key]}</dd></div>{/each}</dl>
+			</details>
+		{/if}
+		{#if !body.trim() && !pending}<div class="recommend"><button type="button" class="secondary" disabled={busy || storageError} onclick={() => body = recommendedTexts[kind]}>Pakai teks rekomendasi</button><p class="hint">Mengisi draf dengan redaksi yang disarankan. Baca dan sesuaikan, lalu simpan dan tetapkan seperti biasa.</p></div>{/if}
 		{#if pending}<p>Hasil sebelumnya belum dipastikan. Coba simpan kembali pada tab ini.</p>{/if}
 		<button type="submit" disabled={busy || storageError}>{pending ? 'Coba simpan lagi' : 'Simpan draf'}</button>
 		{@render note('draft')}
@@ -189,6 +204,11 @@
 	.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 12px; }
 	article { padding: 14px 0; border-top: 1px solid #e8e4d8; }
 	.count { margin: 0; font-size: .82rem; font-variant-numeric: tabular-nums; }
+	.recommend { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; } .recommend .hint { margin: 0; color: #526070; font-size: .9rem; }
+	.placeholders { margin: 8px 0; padding: 12px 14px; border: 1px solid #e8e4d8; border-radius: 10px; background: #fffcf5; }
+	.placeholders summary { font-weight: 700; cursor: pointer; } .placeholders p { margin: 8px 0; }
+	.placeholders dl { display: grid; gap: 4px; margin: 0 0 8px; } .placeholders dl div { display: grid; grid-template-columns: 130px 1fr; gap: 8px; }
+	.placeholders dt code { font-weight: 700; } .placeholders dd { margin: 0; }
 	.empty { padding: 12px 14px; border: 1px dashed #d8cbb0; border-radius: 8px; }
 	.error { color: #8e1e1e; }
 	.ok { margin: 4px 0 0; padding: 10px 12px; border: 1px solid #b9d9c2; border-radius: 8px; background: #eef7f0; color: #22543a; font-weight: 650; }

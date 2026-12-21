@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { getContext, onMount } from 'svelte';
+	import { getContext, onMount, untrack } from 'svelte';
 	import { sessionReadonly } from '../../../lib/session-readonly';
 	const readonly = sessionReadonly();
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
@@ -53,6 +53,8 @@
 		finally { busy = false; await refresh(); }
 	}
 
+	// Completing or cancelling the service releases the desk; show that at once instead of at the next poll.
+	$effect(() => { if (readonly()) untrack(() => { if (loaded) void refresh(); }); });
 	// Desk and tablet status follow changes made elsewhere (another tab, the dashboard, a transfer).
 	onMount(() => {
 		void refresh();
@@ -68,17 +70,19 @@
 		{#if assignment}
 			<span class="status"><strong>{assignment.desk_label}</strong>
 				<span class="chip" class:ok={assignment.tablet_connected} class:warn={!assignment.tablet_connected}>{assignment.tablet_connected ? 'Tablet pelanggan menampilkan sesi ini' : 'Tidak ada tablet pelanggan di meja ini'}</span></span>
+		{:else if readonly()}
+			<span class="chip">Sesi ditutup; tidak tampil di tablet</span>
 		{:else if mine}
 			<span class="chip warn">Belum tampil di tablet {mine.label}</span>
 		{:else}
 			<span class="chip warn">Belum tampil di tablet pelanggan</span>
 		{/if}
 		<span class="actions">
-			{#if mine && (!atMyDesk || (mine.has_tablet && !assignment?.tablet_connected))}<button disabled={busy || readonly()} onclick={place}>{busy ? 'Menempatkan…' : `Tampilkan di ${mine.label}`}</button>{/if}
+			{#if mine && !readonly() && (!atMyDesk || (mine.has_tablet && !assignment?.tablet_connected))}<button disabled={busy} onclick={place}>{busy ? 'Menempatkan…' : `Tampilkan di ${mine.label}`}</button>{/if}
 			{#if assignment}<button class="secondary" disabled={busy} onclick={release}>Selesai di meja</button>{/if}
 			{#if message}<button class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang meja</button>{/if}
 		</span>
-		{#if !mine}<span class="note">Pilih meja Anda di <a href="/admin">dashboard</a> agar pelayanan tampil di tablet pelanggan.</span>{/if}
+		{#if !mine && !readonly()}<span class="note">Pilih meja Anda di <a href="/admin">dashboard</a> agar pelayanan tampil di tablet pelanggan.</span>{/if}
 	{:else}
 		<button class="secondary" disabled={loading} onclick={refresh}>Muat ulang meja</button>
 	{/if}

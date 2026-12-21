@@ -86,12 +86,19 @@ dijalankan sebagai layanan, misalnya dengan Penjadwal Tugas saat komputer menyal
 - Perbarui firmware kamera sebelum dipasang.
 - Atur interval I-frame (GOP) kamera sekitar 1 detik, misalnya 25 bila kamera 25 fps. Penonton baru menunggu I-frame
   berikutnya sebelum gambar pertama tampil; interval panjang membuat pemeriksaan kamera saat CS memesan alat gagal.
-- Setiap kamera alat ditulis di `streams` dan di `preload` pada `go2rtc.yaml`.
+- Setiap kamera alat ditulis di `streams` dan di `preload` pada `go2rtc.yaml`. Nama yang dipakai: `xrf1`, `xrf2`,
+  `air1`, `air2` (dan `timbangan` untuk kamera uji coba). Tempel label nama itu pada kamera dan alatnya.
+- Atur pencahayaan gambar **di kamera** (halaman web kamera), bukan di aplikasi: eksposur manual atau terkunci, matikan
+  mode malam/IR dan WDR otomatis bila angka layar alat jadi pudar, lalu sesuaikan kecerahan dan kontras sampai angka
+  terbaca pada jam toko paling terang dan paling redup. Pengaturan di kamera berlaku sama untuk tayangan dan foto bukti.
+- Empat kamera 1080p pada 2–4 Mbps memakai sekitar 16 Mbps di jaringan kamera; mini PC hanya meneruskan video
+  (tanpa mengubah format), sehingga mini PC uji coba cukup untuk keempatnya.
 
 ## Memeriksa hasil pemasangan
 
-1. Dari perangkat CS di jaringan toko, buka `https://kamera.safargold.com/api/frame.jpeg?src=timbangan`. Hasilnya
-   harus foto dari kamera tanpa peringatan sertifikat.
+1. Dari perangkat CS di jaringan toko, buka `https://kamera.safargold.com/api/frame.jpeg?src=xrf1`, lalu ulangi untuk
+   `xrf2`, `air1` dan `air2` (masih memakai `Caddyfile.uji-coba`). Hasilnya harus foto dari kamera yang benar tanpa
+   peringatan sertifikat.
 2. Buka `https://safargold.com/uji-kamera` (masuk sebagai CS, admin, atau akun tablet meja), isi alamat
    `https://kamera.safargold.com` dan nama kamera `timbangan`, lalu pilih **Sambungkan**.
 3. Bila Chrome menanyakan izin mengakses perangkat di jaringan lokal, pilih **Izinkan**. Ini dilakukan sekali per
@@ -101,8 +108,18 @@ dijalankan sebagai layanan, misalnya dengan Penjadwal Tugas saat komputer menyal
 ## Mendaftarkan alat di aplikasi
 
 Admin membuka **Meja & tablet → Alat uji**, lalu menambah setiap alat (nama, jenis pemeriksaan). Untuk alat berkamera,
-isi alamat server kamera `https://kamera.safargold.com` dan nama kamera sesuai `streams` di `go2rtc.yaml` (misalnya
-`timbangan`). Alat tanpa kamera tetap dapat dipesan CS; pemeriksaannya dicatat tanpa siaran langsung.
+isi alamat server kamera `https://kamera.safargold.com` dan nama kamera sesuai `streams` di `go2rtc.yaml`. Alat tanpa
+kamera tetap dapat dipesan CS; pemeriksaannya dicatat tanpa siaran langsung.
+
+| Nama alat | Jenis | Nama kamera |
+|---|---|---|
+| XRF 1 | XRF | `xrf1` |
+| XRF 2 | XRF | `xrf2` |
+| Timbangan air 1 | Timbangan air | `air1` |
+| Timbangan air 2 | Timbangan air | `air2` |
+
+Isi juga **Area layar angka** setiap alat (lihat `docs/uji-coba-kamera-alat.md`, bagian Area layar dan pencahayaan),
+agar tablet memperbesar layar alat.
 
 ## Kendala yang mungkin muncul
 

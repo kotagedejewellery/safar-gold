@@ -33,6 +33,7 @@ export type IntakeItem = {
 // The items of the paid version of each completed session where Safar paid the customer, with their latest fix.
 // A session has at most one confirmed request; DISTINCT keeps one row per item regardless.
 const paidItemsSql = `SELECT DISTINCT ON (vi.item_id) vi.item_id, vi.description, vi.inspections, vi.amount_rupiah::text AS amount_rupiah,
+	vi.weight_grams::text AS basis_weight, vi.purity_percent::text AS basis_purity,
 	t.id AS ticket_id, t.lane, t.number, t.service_date::text AS service_date, s.completed_at::text AS completed_at, u.name AS cs_name,
 	f.weight_grams::text AS fix_weight, f.purity_percent::text AS fix_purity, f.reason AS fix_reason, f.created_at::text AS fix_at, fa.name AS fix_actor,
 	COALESCE(fc.buyback_key, si.buyback_key) AS buyback_key, CASE WHEN fc.buyback_key IS NOT NULL THEN fc.buyback_label ELSE si.buyback_label END AS buyback_label
@@ -49,9 +50,9 @@ const paidItemsSql = `SELECT DISTINCT ON (vi.item_id) vi.item_id, vi.description
 const handedOverSql = (item: string) => `EXISTS (SELECT 1 FROM processing_handover_items hi WHERE hi.item_id = ${item}
 	AND NOT EXISTS (SELECT 1 FROM processing_handover_cancellations c WHERE c.handover_id = hi.handover_id))`;
 
-type PaidRow = { item_id: string; description: string; inspections: { phase: string; kind: string; status: string; weight_grams: string | null; purity_percent: string | null }[]; amount_rupiah: string; ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; completed_at: string; cs_name: string; fix_weight: string | null; fix_purity: string | null; fix_reason: string | null; fix_at: string | null; fix_actor: string | null; buyback_key: string | null; buyback_label: string | null };
+type PaidRow = { item_id: string; description: string; basis_weight: string | null; basis_purity: string | null; inspections: { phase: string; kind: string; status: string; weight_grams: string | null; purity_percent: string | null }[]; amount_rupiah: string; ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; completed_at: string; cs_name: string; fix_weight: string | null; fix_purity: string | null; fix_reason: string | null; fix_at: string | null; fix_actor: string | null; buyback_key: string | null; buyback_label: string | null };
 function intakeItem(row: PaidRow): IntakeItem {
-	const recorded = inspectionBasis(row.inspections ?? []);
+	const recorded = inspectionBasis(row.inspections ?? [], { weight: row.basis_weight, purity: row.basis_purity });
 	const weight = row.fix_weight ?? recorded.weight, purity = row.fix_purity ?? recorded.purity;
 	return {
 		item_id: row.item_id, source_label: `${ticketLabel(row.lane, row.number)}, ${shortDate(row.service_date)}`, lane: row.lane, ticket_id: row.ticket_id,
@@ -189,12 +190,15 @@ export async function getProcessingHandover(pool: Pool | PoolClient, id: string)
 	return { ...handover, items };
 }
 
+// A result is fine gold in gram: it goes only into fine gold or another item counted in gram (unit g, gr or gram).
+const gramItem = `lower(btrim(unit)) IN ('g', 'gr', 'gram')`;
+
 /**
- * Stock items a result may go into (any balance): fine gold first, then the other items by name. Logam mulia sizes,
- * counted in keping, are not offered. Before fine gold has an item, the page offers it by its key ("pure").
+ * Stock items a result may go into (any balance): fine gold first, then the other items in gram by name. Logam mulia
+ * sizes, counted in keping, and items in other units are not offered. Before fine gold has an item, the page offers it by its key ("pure").
  */
 export async function resultStockItems(pool: Pool) {
-	return (await pool.query(`SELECT id, name, unit, balance::text AS balance, catalog_key FROM stock_items WHERE catalog_key IS NULL OR catalog_key = 'pure'
+	return (await pool.query(`SELECT id, name, unit, trim_scale(balance)::text AS balance, catalog_key FROM stock_items WHERE catalog_key = 'pure' OR (catalog_key IS NULL AND ${gramItem})
 		ORDER BY catalog_key IS NULL, lower(name), id LIMIT 500`)).rows;
 }
 
@@ -229,7 +233,8 @@ export async function recordProcessingResult(pool: Pool, actor: string, input: R
 		if (handover.cancelled) throw new Error('Handover cancelled');
 		if (input.finishedOn < handover.created_on || input.finishedOn > await jakartaToday(client)) throw new Error('Invalid finish date');
 		if (stock) {
-			const updated = (await client.query(`UPDATE stock_items SET balance = balance + $2::numeric, version = version + 1 WHERE id = $1 RETURNING balance::text AS balance, version::text AS version`, [stock, weight])).rows[0];
+			const updated = (await client.query(`UPDATE stock_items SET balance = trim_scale(balance + $2::numeric), version = version + 1
+				WHERE id = $1 AND (catalog_key = 'pure' OR (catalog_key IS NULL AND ${gramItem})) RETURNING balance::text AS balance, version::text AS version`, [stock, weight])).rows[0];
 			if (!updated) throw new Error('Stock unavailable');
 			await client.query(`INSERT INTO stock_movements (id, item_id, actor_id, direction, quantity, reason, resulting_balance, sequence, handover_id)
 				VALUES ($1, $2, $3, 'in', $4::numeric, $5, $6::numeric, $7::bigint, $8)`, [movement, stock, actor, weight, `Hasil pengolahan ${handover.number}`, updated.balance, updated.version, input.handoverId]);

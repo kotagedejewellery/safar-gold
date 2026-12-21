@@ -11,7 +11,8 @@ Allow administrators to correct an incorrect manual stock movement without editi
 - Only authenticated administrators can read or mutate stock administration endpoints.
 - A manual adjustment and its movement record are committed atomically.
 - Stock can never become negative.
-- Quantity must be a positive integer.
+- Quantity must be positive and fit its item: logam mulia in whole keping (at most 999.999), fine gold in gram with at most 4 decimals, any other item with at most 7 digits and 6 decimals. Balances and quantities are stored without trailing zeros ("1,0" is kept as 1).
+- Two items may not share a name (case and outer spaces ignored).
 - Only an active manual movement can be corrected from the Stock menu.
 - Order movements must be corrected by editing or cancelling the originating order.
 - A correction requires a replacement quantity and a reason.
@@ -23,7 +24,8 @@ Allow administrators to correct an incorrect manual stock movement without editi
 - Movement history displays source, actor, state, and correction action.
 - Corrected movements remain visible and are marked `Dikoreksi`.
 - The correction dialog previews current and resulting stock before confirmation.
-- Correction is disabled when the replacement quantity is unchanged or would make stock negative.
+- Correction is disabled when the replacement quantity is unchanged or would make stock negative; the review says which of the two applies.
+- Correcting a count row (Opname, or Timbang ulang for fine gold) explains that it records the difference from the previous balance; a wrong physical count is fixed by counting again.
 
 ## Acceptance
 

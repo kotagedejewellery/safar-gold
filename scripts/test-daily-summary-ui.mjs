@@ -46,7 +46,7 @@ const summary = {
 		{ id: 'cs-rina', name: 'Rina Kusuma', sales_count: 1, sales_total: '3813000', buyback_count: 1, buyback_total: '4500000' }
 	],
 	trend,
-	services: { completed: 3, cancelled: 1 },
+	services: { completed: 3, cancelled: 1, cancel_reasons: [{ reason: 'Harga kurang sesuai', count: 1 }] },
 	closing: { closed: false, closed_at: null, closed_by_name: null },
 	pending_payments: 2,
 	transactions: [
@@ -66,8 +66,8 @@ try {
 	const login = run('snapshot', '-i');
 	run('fill', ref(login, 'textbox "Email"'), email); run('fill', ref(login, 'textbox "Kata sandi"'), password);
 	run('click', ref(login, 'button "Masuk"')); run('wait', '--url', '**/admin');
-	// The rail offers the page to the admin.
-	check(`[...document.querySelectorAll('a')].some((a) => a.getAttribute('href') === '/admin/ringkasan-harian')`, 'Rail link missing for admin');
+	// The rail offers the page to the admin, under the Laporan group.
+	check(`[...document.querySelectorAll('aside button.rail-control')].some((b) => b.getAttribute('aria-label') === 'Laporan')`, 'Laporan group missing for admin');
 	run('network', 'route', '**/admin/ringkasan-harian/__data.json*', '--body', body);
 	run('eval', `{ const link = document.createElement('a'); link.href = '/admin/ringkasan-harian?tanggal=${day}'; document.body.append(link); link.click(); }`);
 	run('wait', '--text', 'Budi Santoso');
@@ -117,6 +117,12 @@ try {
 	has('.gp-form .history', 'Berlaku');
 	has('.gp-form .history', 'Koreksi modal');
 	has('.gp-form .history', 'Rp 150.000');
+	// A valid save is no longer "unsaved" when the page is sent, so leaving to save asks nothing (the send is stopped here).
+	run('fill', '#gp-input-11111111-1111-4111-8111-111111111111', '130.000');
+	check(`document.querySelector('.gp-form').dataset.unsaved === 'true'`, 'Changed GP not marked unsaved');
+	run('eval', `document.addEventListener('submit', (event) => { event.preventDefault(); setTimeout(() => { window.__unsavedAtSend = document.querySelector('.gp-form').dataset.unsaved; }); }, { once: true }); document.querySelector('.gp-form').requestSubmit(); 1`);
+	run('wait', '--fn', `window.__unsavedAtSend !== undefined`);
+	check(`window.__unsavedAtSend === 'false' && !document.querySelector('[data-unsaved="true"]')`, 'Valid GP save still marked unsaved when sent');
 	check(`document.querySelector('.day-form a[href="?tanggal=2026-12-09"]') && document.querySelector('.day-form a[href="?tanggal=2026-12-11"]')`, 'Day links missing');
 
 	// Chart: 30 links, the selected one marked and labelled, the tallest full height.
@@ -141,5 +147,5 @@ try {
 		if (process.env.SAFAR_UI_SCREENSHOT_DIR) run('screenshot', '--full', `${process.env.SAFAR_UI_SCREENSHOT_DIR}/daily-summary-${width}.png`);
 	}
 	check(`getComputedStyle(document.querySelector('table.by-cs tr')).display === 'block'`, 'Per-CS rows are not cards at 390px');
-	console.log('Daily summary UI passed: figures, change, weights, per gram, buyback, cash, services, closing pill, GP figures, GP editor, chart, tooltip, table view, per CS, day links, no sideways scrolling, cards.');
+	console.log('Daily summary UI passed: GP save not blocked, Escape keeps focus, change, weights, per gram, buyback, cash, services, closing pill, GP figures, GP editor, chart, tooltip, table view, per CS, day links, no sideways scrolling, cards.');
 } finally { try { run('close'); } catch {} }

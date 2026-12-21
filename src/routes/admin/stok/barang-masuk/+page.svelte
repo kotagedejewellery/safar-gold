@@ -286,6 +286,8 @@
 	.link-like { min-height: 0; padding: 0; border-color: transparent !important; background: none !important; color: #71520b !important; font: inherit; text-align: left; text-decoration: underline; text-underline-offset: 3px; }
 	.karat-table .link-like { min-height: 32px; font-weight: 700; }
 	.karat-table .empty-row th, .karat-table .empty-row td { color: #8a94a0; font-weight: 500; }
+	/* On a narrow screen the figures scroll sideways under the karat or category, which stays in view. */
+	.karat-table :is(thead th, tbody th):first-child { position: sticky; left: 0; z-index: 1; background: #fff; box-shadow: inset -1px 0 0 #eeeae2; }
 	.panel-heading .check-line { display: flex; align-items: center; gap: 8px; min-height: 44px; font-size: .9rem; font-weight: 600; cursor: pointer; } .panel-heading .check-line input { width: 18px; height: 18px; accent-color: #9b7110; }
 	.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 	.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

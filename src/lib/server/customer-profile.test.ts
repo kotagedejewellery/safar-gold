@@ -119,7 +119,7 @@ describe.skipIf(!local)('customer profile queries', () => {
 			await client.query(`CREATE TEMP TABLE service_sessions (ticket_id uuid, owner_id text, started_at timestamptz, customer_name text, customer_phone text, customer_nik text,
 				transaction_intent text, whatsapp_consent bool, whatsapp_consent_at timestamptz, cancelled_at timestamptz, completed_at timestamptz, discovery_source text, gold_ownership text,
 				payout_bank text, payout_account_number text, payout_account_name text, completed_by text, cancel_reason text) ON COMMIT DROP`);
-			await client.query('CREATE TEMP TABLE service_items (id uuid, ticket_id uuid, description text, created_at timestamptz) ON COMMIT DROP');
+			await client.query('CREATE TEMP TABLE service_items (id uuid, ticket_id uuid, description text, created_at timestamptz, removed_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE transaction_versions (ticket_id uuid, version int, total_rupiah bigint) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE payment_requests (id uuid, ticket_id uuid, invoice_number text, direction text, total_rupiah bigint, submitted_at timestamptz) ON COMMIT DROP');
 			await client.query('CREATE TEMP TABLE payment_events (request_id uuid, sequence int, action text) ON COMMIT DROP');
@@ -235,8 +235,15 @@ describe.skipIf(!local)('customer profile queries', () => {
 			version = (await (await save({ ...base, whatsapp_consent: false, version })).json()).version;
 			expect(await read()).toMatchObject({ whatsapp_consent: false });
 			expect((await (await list(cs.cookie, {})).json()).customers.find((customer: { nik_ticket_id: string }) => customer.nik_ticket_id).whatsapp_consent).toBe(false);
-			await save({ ...base, whatsapp_consent: null, version });
-			expect(await read()).toMatchObject({ whatsapp_consent: null, whatsapp_consent_at: null });
+			version = (await (await save({ ...base, whatsapp_consent: null, version })).json()).version;
+			expect(await read()).toMatchObject({ whatsapp_consent: null, whatsapp_consent_at: null, address: null });
+			// The address (for the invoice) is optional; a save changing only the address keeps the identity version.
+			await expect(save({ ...base, address: 'x'.repeat(301), version })).rejects.toMatchObject({ status: 400 });
+			expect((await (await save({ ...base, address: '  Jl. Uji No. 1, Bantul  ', version })).json()).version).toBe(version);
+			expect(await read()).toMatchObject({ address: 'Jl. Uji No. 1, Bantul', version });
+			version = (await (await save({ ...base, name: 'Profil Uji 2', version })).json()).version;
+			expect(await read()).toMatchObject({ address: 'Jl. Uji No. 1, Bantul' });
+			version = (await (await save({ ...base, version })).json()).version;
 			// History: true, false, then reset; unchanged answers and identity-only saves add nothing.
 			const consentEvents = await authPool.query('SELECT consent, recorded_by, wording_version FROM whatsapp_consent_events WHERE ticket_id = $1 ORDER BY id', [tickets[0]]);
 			expect(consentEvents.rows).toEqual([{ consent: true, recorded_by: cs.id, wording_version: '2026-12-v1' }, { consent: false, recorded_by: cs.id, wording_version: '2026-12-v1' }, { consent: null, recorded_by: cs.id, wording_version: null }]);
@@ -263,10 +270,10 @@ describe.skipIf(!local)('customer profile queries', () => {
 			await expect(erase(cs.cookie, tickets[0], 'Permintaan pelanggan')).rejects.toMatchObject({ status: 409 });
 			await authPool.query("UPDATE service_sessions SET cancelled_at = now(), cancelled_by = $2, cancel_reason = 'Uji' WHERE ticket_id = $1", [tickets[1], cs.id]);
 			expect(await (await erase(cs.cookie, tickets[0], 'Permintaan pelanggan')).json()).toEqual({ erased: 2 });
-			const after = await authPool.query('SELECT ticket_id, customer_name, customer_phone, customer_nik, whatsapp_consent FROM service_sessions WHERE ticket_id = ANY($1::uuid[]) ORDER BY ticket_id', [tickets]);
+			const after = await authPool.query('SELECT ticket_id, customer_name, customer_phone, customer_nik, customer_address, whatsapp_consent FROM service_sessions WHERE ticket_id = ANY($1::uuid[]) ORDER BY ticket_id', [tickets]);
 			for (const row of after.rows) {
 				if (row.ticket_id === tickets[2]) expect(row).toMatchObject({ customer_name: 'Profil Uji', customer_nik: '9876543210123456' });
-				else expect(row).toMatchObject({ customer_name: null, customer_phone: null, customer_nik: null, whatsapp_consent: null });
+				else expect(row).toMatchObject({ customer_name: null, customer_phone: null, customer_nik: null, customer_address: null, whatsapp_consent: null });
 			}
 			// The kiosk call name goes with the identity; the other customer's ticket keeps its own.
 			expect((await authPool.query('SELECT id, call_name FROM queue_tickets WHERE id = ANY($1::uuid[])', [tickets])).rows.map((row) => [row.id, row.call_name]).sort()).toEqual(tickets.map((id) => [id, id === tickets[2] ? 'Bu Profil' : null]).sort());

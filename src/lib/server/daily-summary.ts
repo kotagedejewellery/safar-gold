@@ -1,5 +1,6 @@
 import type { Pool } from 'pg';
 import { cashDay, requestSql } from './payments';
+import { cancelReasons, other } from '../intake-options';
 
 const date = /^\d{4}-\d{2}-\d{2}$/;
 const jakartaDate = `(now() AT TIME ZONE 'Asia/Jakarta')::date`;
@@ -8,9 +9,12 @@ const jakartaDate = `(now() AT TIME ZONE 'Asia/Jakarta')::date`;
 // so the day's figures always agree with Tutup kas.
 const paidOnSql = (day: string) => `SELECT p.* FROM (${requestSql}) p WHERE p.status = 'paid' AND (p.last_event_at AT TIME ZONE 'Asia/Jakarta')::date = ${day}`;
 
-// An item's weight as its documents state it: the validated weight, otherwise the first check's.
-const itemGramsSql = (inspections: string) => `(SELECT (e->>'weight_grams')::numeric FROM jsonb_array_elements(${inspections}) e
-	WHERE e->>'kind' = 'weight' AND e->>'status' = 'recorded' AND e->>'weight_grams' IS NOT NULL ORDER BY e->>'phase' = 'validation' DESC LIMIT 1)`;
+// An item's weight as its documents state it: the validated weight, otherwise the first check's. An item sold from the
+// stock catalog without a weighing takes its weight from the catalog: logam mulia "lm:W" weighs W gram a keping, and
+// Emas murni is counted in gram.
+const itemGramsSql = (inspections: string) => `COALESCE((SELECT (e->>'weight_grams')::numeric FROM jsonb_array_elements(${inspections}) e
+	WHERE e->>'kind' = 'weight' AND e->>'status' = 'recorded' AND e->>'weight_grams' IS NOT NULL ORDER BY e->>'phase' = 'validation' DESC LIMIT 1),
+	CASE WHEN st.catalog_key LIKE 'lm:%' THEN substr(st.catalog_key, 4)::numeric * si.quantity WHEN st.catalog_key = 'pure' THEN si.quantity END)`;
 
 type Transaction = { id: string; invoice_number: string; direction: 'receive' | 'pay'; total: string; method: 'cash' | 'transfer'; lane: 'lm' | 'perhiasan'; number: number;
 	confirmed_at: string; cs_name: string; gp: string | null; gp_sequence: number; gp_history: { gp: string; note: string | null; actor_name: string; created_at: string }[] };
@@ -39,7 +43,8 @@ export async function dailySummary(pool: Pool, day?: string | null) {
 	if (day && (!date.test(day) || Number.isNaN(parsed) || new Date(parsed).toISOString().slice(0, 10) !== day)) throw new Error('Invalid date');
 	const target = (await pool.query(`SELECT COALESCE($1::date, ${jakartaDate})::text AS day`, [day || null])).rows[0].day as string;
 	const sides = await pool.query(`WITH paid AS (${paidOnSql('$1::date')}),
-		items AS (SELECT paid.direction, t.amount_rupiah, ${itemGramsSql('t.inspections')} AS grams FROM paid JOIN transaction_version_items t ON t.version_id = paid.version_id)
+		items AS (SELECT paid.direction, t.amount_rupiah, ${itemGramsSql('t.inspections')} AS grams FROM paid JOIN transaction_version_items t ON t.version_id = paid.version_id
+			LEFT JOIN service_items si ON si.id = t.item_id LEFT JOIN stock_items st ON st.id = si.stock_item_id)
 		SELECT d.direction,
 			(SELECT count(*)::int FROM paid WHERE direction = d.direction) AS count,
 			(SELECT COALESCE(sum(total_rupiah::bigint), 0)::text FROM paid WHERE direction = d.direction) AS total,
@@ -72,6 +77,14 @@ export async function dailySummary(pool: Pool, day?: string | null) {
 			count(*) FILTER (WHERE (completed_at AT TIME ZONE 'Asia/Jakarta')::date = $1::date)::int AS completed,
 			count(*) FILTER (WHERE (cancelled_at AT TIME ZONE 'Asia/Jakarta')::date = $1::date)::int AS cancelled
 		FROM service_sessions WHERE (completed_at AT TIME ZONE 'Asia/Jakarta')::date = $1::date OR (cancelled_at AT TIME ZONE 'Asia/Jakarta')::date = $1::date`, [target]);
+	// Why the day's services were cancelled (specs/modul-cs-pelanggan.md, bagian 7, P10): each listed reason, "Lainnya"
+	// with or without its detail, and the free text of cancellations from before the list (counted as one group).
+	const reasonCounts = (await pool.query(`SELECT CASE WHEN cancel_reason = ANY($2::text[]) THEN cancel_reason
+			WHEN cancel_reason = $3 OR cancel_reason LIKE $3 || ': %' THEN $3 ELSE 'free' END AS reason, count(*)::int AS count
+		FROM service_sessions WHERE (cancelled_at AT TIME ZONE 'Asia/Jakarta')::date = $1::date GROUP BY 1`, [target, cancelReasons, other])).rows as { reason: string; count: number }[];
+	const cancelOrder = [...cancelReasons, other, 'free'];
+	const cancel_reasons = reasonCounts.sort((a, b) => cancelOrder.indexOf(a.reason) - cancelOrder.indexOf(b.reason))
+		.map((row) => ({ reason: row.reason === 'free' ? 'Alasan tertulis bebas' : row.reason, count: row.count }));
 	// The cash closing's state, and the payments waiting for Finance now (whatever their date), as Tutup kas shows them.
 	const cash = await cashDay(pool, target);
 	// The day's paid transactions with the GP an admin recorded (newest entry) and its history; no customer data.
@@ -85,7 +98,7 @@ export async function dailySummary(pool: Pool, day?: string | null) {
 	return {
 		date: target, sales, buyback, net_cash: (BigInt(sales.cash) - BigInt(buyback.cash)).toString(), by_cs: byCs.rows, trend: trend.rows,
 		transactions, gp: gpTotals(transactions),
-		services: services.rows[0] as { completed: number; cancelled: number },
+		services: { ...(services.rows[0] as { completed: number; cancelled: number }), cancel_reasons },
 		closing: { closed: cash.closed, closed_at: cash.closed_at as string | null, closed_by_name: cash.closed_by_name as string | null },
 		pending_payments: cash.pending_count as number
 	};

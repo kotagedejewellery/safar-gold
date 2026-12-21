@@ -6,7 +6,9 @@
 	import ItemPhotos from './ItemPhotos.svelte';
 	import InspectionConsentRequest from './InspectionConsentRequest.svelte';
 	import TemporarySignedNotes from './TemporarySignedNotes.svelte';
-	let { ticketId, graphql, onItemsChanged, onInspectionChanged, intent = null, lane = null }: { ticketId: string; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>; onItemsChanged: () => void; onInspectionChanged: () => void; intent?: 'customer_buys' | 'customer_sells' | null; lane?: 'lm' | 'perhiasan' | null } = $props();
+	import { joinChoice, maxDetailLength, other, removalReasons } from '../../../lib/intake-options';
+	let { ticketId, graphql, onItemsChanged, onInspectionChanged, onCloseSession, intent = null, lane = null, stage = 'initial' }: { ticketId: string; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>; onItemsChanged: () => void; onInspectionChanged: () => void; onCloseSession?: (reason: string | null) => void; intent?: 'customer_buys' | 'customer_sells' | null; lane?: 'lm' | 'perhiasan' | null; stage?: 'initial' | 'validation' } = $props();
+	// The Validasi tab shows the same items for the repeat check only: items are added, photographed and agreed to be cut under Cek emas.
 	// When the customer buys, the CS picks products from stock with a quantity, and nothing is checked.
 	const buys = $derived(intent === 'customer_buys');
 	type Pending = { id: string; description: string; stockItemId?: string; quantity?: string; buybackKey?: string | null };
@@ -23,7 +25,7 @@
 	}
 	$effect(() => { if (sellsLm) void loadCategories(); });
 	type Stock = { id: string; name: string; unit: string; balance: string; catalog_key: string | null; price: string | null };
-	let items = $state<{ id: string; description: string; buyback_label: string | null }[]>([]);
+	let items = $state<{ id: string; description: string; buyback_label: string | null; stock_item_id?: string | null; quantity?: string | null }[]>([]);
 	let description = $state('');
 	let stock = $state<Stock[]>([]), stockItemId = $state(''), quantity = $state('1'), stockError = $state('');
 	const chosen = $derived(stock.find((entry) => entry.id === stockItemId));
@@ -31,8 +33,15 @@
 	const sizes = $derived(stock.filter((entry) => entry.catalog_key?.startsWith('lm:'))), others = $derived(stock.filter((entry) => !entry.catalog_key?.startsWith('lm:')));
 	const rupiah = (value: bigint | string) => `Rp ${BigInt(value).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.')}`;
 	const amount = (value: string) => Number(value.replace(',', '.'));
-	const quantityValid = $derived(/^\d{1,7}(?:[.,]\d{1,6})?$/.test(quantity.trim()) && amount(quantity) > 0);
-	const overBalance = $derived(Boolean(chosen && quantityValid && amount(quantity) > Number(chosen.balance)));
+	// Logam mulia is sold in whole keping; other items may carry decimals.
+	const wholeKeping = $derived(Boolean(chosen?.catalog_key?.startsWith('lm:')));
+	const quantityValid = $derived((wholeKeping ? /^\d{1,6}$/ : /^\d{1,7}(?:[.,]\d{1,6})?$/).test(quantity.trim()) && amount(quantity) > 0);
+	// What is still free to add: the balance other open sessions of today do not hold (from the server), less what this
+	// session already took of the same stock (the server counts the same).
+	const taken = (id: string) => items.filter((item) => item.stock_item_id === id).reduce((sum, item) => sum + Number(item.quantity ?? 0), 0);
+	const free = (entry: Stock) => { const value = Number(entry.balance) - taken(entry.id); return Math.max(0, Math.round(value * 1e6) / 1e6); };
+	const freeText = (entry: Stock) => String(free(entry)).replace('.', ',');
+	const overBalance = $derived(Boolean(chosen && quantityValid && amount(quantity) > free(chosen)));
 	let pending = $state<Pending | null>(null);
 	let storageError = $state(false);
 	let busy = $state(false);
@@ -40,11 +49,40 @@
 	let error = $state('');
 	let listError = $state('');
 	let notice = $state('');
+	// Cek emas and Validasi share this panel: a message from one tab does not carry over to the other.
+	$effect(() => { void stage; notice = ''; });
 	let key = $derived(`safar-item-pending-${ticketId}`);
+
+	// The customer's pick from the tablet calculator (logam mulia at Harga acuan prices); the CS puts the newest one
+	// into the purchase at once. It refreshes while the session is open so a new pick shows up by itself.
+	type Pick = { id: string; created_at: string; applied: boolean; total: string; lines: { key: string; label: string; quantity: number; per_unit: string | null; amount: string | null }[] };
+	let pick = $state<Pick | null>(null), applying = $state(false), pickError = $state('');
+	const time = (value: string) => new Date(value).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }) + ' WIB';
+	async function loadPick() {
+		try { pick = (await graphql('query($ticketId: ID!) { purchasePick(ticketId: $ticketId) { id created_at applied total lines { key label quantity per_unit amount } } }', { ticketId })).purchasePick; }
+		catch { /* the next refresh tries again */ }
+	}
+	$effect(() => {
+		if (!buys || stage !== 'initial') return;
+		void loadPick();
+		const timer = setInterval(() => { void loadPick(); }, 5000);
+		return () => clearInterval(timer);
+	});
+	async function applyPick() {
+		if (!pick || applying || readonly()) return;
+		applying = true; pickError = ''; notice = '';
+		try {
+			const result = (await graphql('mutation($ticketId: ID!, $pickId: ID!) { applyPurchasePick(ticketId: $ticketId, pickId: $pickId) { status } }', { ticketId, pickId: pick.id })).applyPurchasePick as { status: string };
+			if (result.status === 'applied') notice = 'Pilihan pelanggan dimasukkan ke pembelian.';
+			else pickError = result.status === 'stock_short' ? 'Stok salah satu ukuran tidak cukup lagi. Minta pelanggan menyesuaikan pilihannya di tablet.' : 'Pelanggan baru saja mengirim pilihan lain. Periksa pilihan terbaru.';
+			await Promise.all([refresh(), loadStock(), loadPick()]);
+		} catch { pickError = 'Pilihan belum dapat dimasukkan. Coba lagi; barang tidak akan tercatat ganda.'; }
+		finally { applying = false; }
+	}
 
 	async function loadStock() {
 		stockError = '';
-		try { stock = (await graphql('{ saleStockItems { id name unit balance catalog_key price } }')).saleStockItems; }
+		try { stock = (await graphql('query($ticketId: ID) { saleStockItems(ticketId: $ticketId) { id name unit balance catalog_key price } }', { ticketId })).saleStockItems; }
 		catch { stockError = 'Daftar stok tidak dapat dimuat. Periksa koneksi, lalu muat ulang.'; }
 	}
 	$effect(() => { if (buys) void loadStock(); });
@@ -53,11 +91,48 @@
 		loading = true;
 		listError = '';
 		try {
-			const result = await graphql('query($ticketId: ID!) { serviceItems(ticketId: $ticketId) { id description buyback_label } }', { ticketId });
+			const result = await graphql('query($ticketId: ID!) { serviceItems(ticketId: $ticketId) { id description buyback_label stock_item_id quantity } }', { ticketId });
 			items = result.serviceItems;
 			onItemsChanged();
 		} catch { listError = 'Daftar barang tidak dapat dimuat. Periksa koneksi, lalu muat ulang.'; }
 		finally { loading = false; }
+	}
+
+	// Before the customer agrees, an item can be taken out of the session after a second click. Its checks and photos
+	// stay recorded as history; the lists, prices and stock stop counting it. When the customer sells, the CS names why
+	// (Bukan emas, …) and the items taken out stay listed below, read-only.
+	let confirming = $state<string | null>(null), removing = $state(false), reasonChoice = $state(''), reasonDetail = $state('');
+	type Removed = { id: string; description: string; removal_reason: string | null; removed_at: string; removed_by_name: string };
+	let removed = $state<Removed[]>([]);
+	async function loadRemoved() {
+		try { removed = (await graphql('query($ticketId: ID!) { removedServiceItems(ticketId: $ticketId) { id description removal_reason removed_at removed_by_name } }', { ticketId })).removedServiceItems; }
+		catch { /* the list shows again with the next refresh */ }
+	}
+	$effect(() => { if (!buys) void loadRemoved(); });
+	// A closed session (cancelled or completed) adds nothing more; its own items no longer hold stock, so no balance is shown.
+	const stockLabel = (entry: { name: string; unit: string }) => readonly() ? entry.name : `${entry.name} (sisa ${freeText(entry as never)} ${entry.unit})`;
+	function startRemoval(itemId: string) { confirming = itemId; reasonChoice = ''; reasonDetail = ''; error = ''; }
+	const removalRefusals: Record<string, string> = {
+		agreed: 'Pelanggan sudah menyetujui transaksi ini, jadi barang tidak dapat dihapus lagi.',
+		paid: 'Pembayaran sudah dikonfirmasi Finance, jadi barang tidak dapat dihapus.',
+		busy: 'Barang ini masih memakai alat uji atau menunggu keputusan pelanggan atas persetujuan potong. Selesaikan dulu, lalu hapus lagi.',
+		reason_required: 'Pilih alasan barang dikeluarkan.'
+	};
+	async function remove(itemId: string) {
+		if (removing || readonly()) return;
+		const reason = buys ? null : joinChoice(reasonChoice, reasonDetail);
+		if (!buys && (!reason || reason === other)) { error = reasonChoice === other ? 'Tulis alasan lainnya.' : 'Pilih alasan barang dikeluarkan.'; return; }
+		removing = true; error = ''; notice = '';
+		try {
+			const { status } = (await graphql('mutation($ticketId: ID!, $itemId: ID!, $reason: String) { removeServiceItem(ticketId: $ticketId, itemId: $itemId, reason: $reason) { status } }', { ticketId, itemId, reason })).removeServiceItem as { status: string };
+			if (status === 'removed') notice = buys ? 'Barang dihapus dari pembelian.' : `Barang dikeluarkan dari transaksi. Catatan pemeriksaan dan fotonya tetap tersimpan sebagai riwayat.${reason === 'Salah catat' ? ' Barang salah catat tidak dihitung dalam jumlah barang yang dibawa.' : ' Barang ini tetap dihitung dalam jumlah barang yang dibawa.'}`;
+			else error = removalRefusals[status] ?? 'Barang belum dapat dihapus. Coba lagi.';
+			confirming = null;
+			await refresh();
+			if (buys) await Promise.all([loadStock(), loadPick()]);
+			else { await loadRemoved(); onInspectionChanged(); }
+		} catch { error = 'Barang belum dapat dihapus. Periksa koneksi, lalu coba lagi.'; }
+		finally { removing = false; }
 	}
 
 	async function add() {
@@ -86,7 +161,7 @@
 			// A refusal is final for this request: the CS adjusts the choice and adds it as a new request.
 			if (code === 'STOCK_INSUFFICIENT' || code === 'STOCK_REQUIRED') {
 				sessionStorage.removeItem(key); pending = null;
-				error = code === 'STOCK_INSUFFICIENT' ? 'Stok tidak cukup untuk jumlah ini, termasuk barang yang sama di sesi ini. Daftar stok dimuat ulang; periksa sisanya.' : 'Keperluan pelanggan berubah menjadi membeli. Pilih barang dari stok.';
+				error = code === 'STOCK_INSUFFICIENT' ? 'Stok tidak cukup untuk jumlah ini, termasuk barang yang sama di sesi ini dan sesi lain yang masih terbuka hari ini. Daftar stok dimuat ulang; periksa sisanya.' : 'Keperluan pelanggan berubah menjadi membeli. Pilih barang dari stok.';
 				await loadStock();
 			} else error = 'Hasil belum dapat dipastikan. Gunakan Coba lagi untuk barang yang sama pada tab ini.';
 		}
@@ -112,20 +187,50 @@
 
 <div class="items" data-unsaved={Boolean(description || pending || (buys && stockItemId) || (sellsLm && buybackKey))}>
 	<h3>{buys ? 'Barang yang dibeli' : 'Barang dalam sesi'}</h3>
-	<p>{buys ? 'Pilih barang dari stok beserta jumlahnya. Stok berkurang saat pelayanan diselesaikan setelah pembayaran dikonfirmasi Finance.' : 'Jumlah pada data awal adalah keterangan pelanggan; catat setiap barang secara terpisah di sini.'}</p>
+	<p>{stage === 'validation' ? (sellsLm ? 'Ulangi pemeriksaan setiap logam mulia, lalu catat kadar XRF validasi. Barang ditambah di tab Cek emas.' : 'Ulangi pemeriksaan setiap barang (setelah dipotong bila pelanggan menyetujuinya), lalu catat kadar final. Barang ditambah di tab Cek emas.') : buys ? 'Pilih barang dari stok beserta jumlahnya. Stok berkurang saat pelayanan diselesaikan setelah pembayaran dikonfirmasi Finance.' : 'Jumlah pada data awal adalah keterangan pelanggan; catat setiap barang secara terpisah di sini.'}</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if listError}<p class="error" role="alert">{listError}</p>{/if}
 	{#if notice}<p role="status">{notice}</p>{/if}
-	{#if loading}<p>Memuat barang…</p>{:else if !listError && items.length === 0}<p>{buys ? 'Belum ada barang yang dipilih.' : 'Belum ada barang yang dicatat.'}</p>{:else if !listError}<ul>{#each items as item (item.id)}<li>{item.description}{#if item.buyback_label}<span class="category"> · {item.buyback_label}</span>{/if}</li>{/each}</ul>{/if}
-	<form onsubmit={(event) => { event.preventDefault(); void add(); }}>
+	{#if loading}<p>Memuat barang…</p>{:else if !listError && items.length === 0}<p>{buys ? 'Belum ada barang yang dipilih.' : 'Belum ada barang yang dicatat.'}</p>{:else if !listError}<ul class="item-list">{#each items as item (item.id)}<li><div class="item-row"><span>{item.description}{#if item.buyback_label}<span class="category"> · {item.buyback_label}</span>{/if}</span>{#if stage === 'initial' && !readonly() && confirming !== item.id}<button type="button" class="secondary small" disabled={removing} onclick={() => startRemoval(item.id)} aria-label="Hapus {item.description}">Hapus</button>{/if}</div>
+		{#if stage === 'initial' && !readonly() && confirming === item.id}<div class="remove-confirm">
+			{#if buys}<span>Hapus barang ini?</span>
+			{:else}<fieldset class="remove-reasons" disabled={removing}><legend>Alasan barang dikeluarkan</legend>{#each removalReasons as reason (reason)}<label><input type="radio" name="remove-reason-{item.id}" value={reason} bind:group={reasonChoice} />{reason}</label>{/each}<label><input type="radio" name="remove-reason-{item.id}" value={other} bind:group={reasonChoice} />{other}</label></fieldset>
+				{#if reasonChoice === other}<label class="detail">Alasan lainnya<input bind:value={reasonDetail} maxlength={maxDetailLength} required disabled={removing} /></label>{/if}{/if}
+			<div class="actions"><button type="button" class="danger" disabled={removing} onclick={() => remove(item.id)}>{removing ? 'Menghapus…' : buys ? 'Ya, hapus' : 'Keluarkan barang'}</button><button type="button" class="secondary small" disabled={removing} onclick={() => { confirming = null; }}>Batal</button></div>
+		</div>{/if}</li>{/each}</ul>{#if stage === 'initial' && !readonly()}<p class="hint">Barang dapat dihapus selama pelanggan belum menyetujui transaksi.</p>{/if}{/if}
+	{#if !buys && !loading && !listError && items.length === 0 && removed.length && !readonly() && onCloseSession}
+		<div class="close-all"><p><strong>Semua barang dikeluarkan dari transaksi.</strong> Bila pelanggan tidak membawa barang lain, tutup pelayanan dengan alasannya.</p>
+			<button type="button" class="secondary" onclick={() => onCloseSession?.(removed.every((row) => row.removal_reason === 'Bukan emas') ? 'Barang bukan emas' : null)}>Tutup pelayanan</button></div>
+	{/if}
+	{#if !buys && removed.length}
+		<section class="removed" aria-labelledby="removed-title-{ticketId}">
+			<h4 id="removed-title-{ticketId}">Barang dikeluarkan dari transaksi</h4>
+			<ul>{#each removed as row (row.id)}<li><strong>{row.description}</strong><span>{row.removal_reason ?? 'Tanpa alasan'} · {row.removed_by_name}, {time(row.removed_at)}</span></li>{/each}</ul>
+			<p class="hint">Catatan pemeriksaan dan fotonya tetap tersimpan. Barang ini tidak masuk akad maupun invoice; tablet pelanggan menampilkannya sebagai barang yang dikeluarkan, kecuali salah catat.</p>
+		</section>
+	{/if}
+	{#if buys && stage === 'initial'}
+		<section class="customer-pick" aria-labelledby="pick-title-{ticketId}">
+			<h4 id="pick-title-{ticketId}">Pilihan pelanggan dari tablet</h4>
+			{#if pickError}<p class="error" role="alert">{pickError}</p>{/if}
+			{#if !pick}<p class="hint">Pelanggan dapat memilih logam mulia dan melihat harganya di tablet. Pilihan yang dikirim tampil di sini.</p>
+			{:else}
+				<p class="hint">{pick.applied ? (items.length ? `Pilihan pukul ${time(pick.created_at)} sudah dimasukkan ke pembelian.` : `Pilihan pukul ${time(pick.created_at)} sudah dimasukkan, lalu barangnya dihapus. Pelanggan dapat mengirim pilihan baru dari tablet.`) : `Dikirim pukul ${time(pick.created_at)}. Periksa bersama pelanggan, lalu masukkan ke pembelian.`}</p>
+				<ul class="pick-lines">{#each pick.lines as line (line.key)}<li><span>LM {line.label} × {line.quantity} keping</span><span class="num">{line.amount ? rupiah(line.amount) : 'Harga belum ada'}</span></li>{/each}</ul>
+				<p class="pick-total"><span>Perkiraan total</span><strong class="num">{rupiah(pick.total)}</strong></p>
+				{#if !pick.applied}<div class="actions"><button type="button" disabled={applying || readonly()} onclick={applyPick}>{applying ? 'Memasukkan…' : 'Masukkan ke pembelian'}</button></div>{/if}
+			{/if}
+		</section>
+	{/if}
+	{#if stage === 'initial'}<form onsubmit={(event) => { event.preventDefault(); void add(); }}>
 		{#if buys}
 			{#if stockError}<p class="error" role="alert">{stockError}</p>{/if}
 			<div class="pick">
-				<label>Barang dari stok<select bind:value={stockItemId} required disabled={busy || storageError || pending !== null || readonly()}><option value="">{stock.length ? 'Pilih barang' : 'Tidak ada stok tersedia'}</option>{#if sizes.length}<optgroup label="Logam mulia">{#each sizes as entry (entry.id)}<option value={entry.id}>{entry.name} (sisa {entry.balance} {entry.unit})</option>{/each}</optgroup>{/if}{#if others.length}{#if sizes.length}<optgroup label="Barang lain">{#each others as entry (entry.id)}<option value={entry.id}>{entry.name} (sisa {entry.balance} {entry.unit})</option>{/each}</optgroup>{:else}{#each others as entry (entry.id)}<option value={entry.id}>{entry.name} (sisa {entry.balance} {entry.unit})</option>{/each}{/if}{/if}</select></label>
+				<label>Barang dari stok<select bind:value={stockItemId} required disabled={busy || storageError || pending !== null || readonly()}><option value="">{stock.length ? 'Pilih barang' : 'Tidak ada stok tersedia'}</option>{#if sizes.length}<optgroup label="Logam mulia">{#each sizes as entry (entry.id)}<option value={entry.id}>{stockLabel(entry)}</option>{/each}</optgroup>{/if}{#if others.length}{#if sizes.length}<optgroup label="Barang lain">{#each others as entry (entry.id)}<option value={entry.id}>{stockLabel(entry)}</option>{/each}</optgroup>{:else}{#each others as entry (entry.id)}<option value={entry.id}>{stockLabel(entry)}</option>{/each}{/if}{/if}</select></label>
 				<label>Jumlah{#if chosen} <span class="unit">({chosen.unit})</span>{/if}<input bind:value={quantity} inputmode="decimal" maxlength="15" required disabled={busy || storageError || pending !== null || readonly()} aria-invalid={(!quantityValid && quantity !== '') || overBalance ? 'true' : undefined} aria-describedby="quantity-help-{ticketId}" /></label>
 			</div>
-			<p id="quantity-help-{ticketId}" class:invalid={overBalance || (!quantityValid && quantity !== '')}>{overBalance && chosen ? `Melebihi sisa stok (${chosen.balance} ${chosen.unit}).` : !quantityValid && quantity !== '' ? 'Isi jumlah lebih dari 0, contoh 1 atau 2,5.' : 'Stok yang sudah dipilih di sesi ini ikut diperhitungkan saat menambah.'}</p>
-			{#if chosen?.price}<p class="price-ref">Harga acuan {rupiah(chosen.price)} per {chosen.unit}{#if quantityValid && /^\d+$/.test(quantity.trim())} · {quantity.trim()} {chosen.unit} = <strong>{rupiah(BigInt(chosen.price) * BigInt(quantity.trim()))}</strong>{/if}. Hanya rujukan; harga transaksi tetap diisi seperti biasa.</p>{/if}
+			<p id="quantity-help-{ticketId}" class:invalid={overBalance || (!quantityValid && quantity !== '')}>{overBalance && chosen ? `Melebihi sisa stok (${freeText(chosen)} ${chosen.unit}), termasuk yang sudah dipilih di sesi ini dan sesi lain yang masih terbuka hari ini.` : !quantityValid && quantity !== '' ? (wholeKeping ? 'Isi jumlah keping utuh lebih dari 0, contoh 1 atau 2.' : 'Isi jumlah lebih dari 0, contoh 1 atau 2,5.') : 'Sisa sudah dikurangi barang yang dipilih di sesi ini dan sesi lain yang masih terbuka hari ini.'}</p>
+			{#if chosen?.price}<p class="price-ref">Harga acuan {rupiah(chosen.price)} per {chosen.unit}{#if quantityValid && /^\d+$/.test(quantity.trim())} · {quantity.trim()} {chosen.unit} = <strong>{rupiah(BigInt(chosen.price) * BigInt(quantity.trim()))}</strong>{/if}. Nominal logam mulia mengikuti harga ini.</p>{/if}
 			{#if !stock.length && !stockError}<p class="hint">Belum ada stok dengan sisa. Admin dapat menambah stok di menu Stok.</p>{/if}
 		{:else}
 			<label>Nama atau keterangan barang<input required maxlength="200" bind:value={description} disabled={busy || storageError || pending !== null || readonly()} /></label>
@@ -136,12 +241,15 @@
 			{/if}
 		{/if}
 		<div class="actions"><button disabled={busy || storageError || readonly() || (buys && !pending && (!stockItemId || !quantityValid || overBalance)) || (sellsLm && !pending && categories.length > 0 && !buybackKey)}>{pending ? 'Coba lagi' : buys ? 'Tambah ke pembelian' : 'Tambah barang'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={() => { void refresh(); if (buys) void loadStock(); }}>Muat ulang barang</button></div>
-	</form>
+	</form>{/if}
+	<!-- In the order of the work: photo, the checklist, then the cut consent before validation; the nota copy is rarely needed. -->
 	{#if !buys}
-		<ItemPhotos {ticketId} {items} />
-		<InspectionConsentRequest {ticketId} {items} {graphql} />
-		<TemporarySignedNotes {ticketId} />
-		<InspectionNotes {ticketId} {items} {graphql} {onInspectionChanged} />
+		{#if stage === 'initial'}<ItemPhotos {ticketId} {items} />{/if}
+		<InspectionNotes {ticketId} {items} {graphql} {onInspectionChanged} {stage} />
+		{#if stage === 'initial'}
+			<InspectionConsentRequest {ticketId} {items} {graphql} />
+			<TemporarySignedNotes {ticketId} />
+		{/if}
 	{/if}
 </div>
 
@@ -162,6 +270,23 @@
 	button { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }
 	button:disabled { opacity: .55; cursor: not-allowed; }
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }
+	.close-all { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; margin-top: 16px; padding: 14px 16px; border: 1px solid #e2c9a0; border-radius: 10px; background: #fdf6e8; }
+	.close-all p { margin: 0; flex: 1 1 320px; color: #3a3326; }
+	.item-list { display: grid; gap: 8px; padding-left: 1.2rem; } .item-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+	.remove-confirm { display: grid; gap: 10px; margin-top: 8px; padding: 12px; border: 1px solid #dca8a8; border-radius: 8px; background: #fff7f7; color: #8e1e1e; font-weight: 600; }
+	.remove-reasons { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; } .remove-reasons legend { margin-bottom: 6px; color: #1a1a1a; }
+	.remove-reasons label { display: flex; align-items: center; gap: 8px; min-height: 36px; color: #1a1a1a; font-weight: 500; } .remove-reasons input { width: 20px; min-height: 20px; }
+	.detail { color: #1a1a1a; }
+	.removed { display: grid; gap: 8px; margin: 16px 0; padding: 14px 16px; border: 1px solid #e8e4d8; border-radius: 10px; background: #faf8f3; }
+	.removed h4 { margin: 0; color: #182332; font-size: 1rem; } .removed ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; } .removed li { display: grid; gap: 2px; }
+	.removed li strong { color: #1a1a1a; font-weight: 600; } .removed li span { font-size: .9rem; } .removed p { margin: 0; }
+	.small { min-height: 44px; padding: 8px 14px; }
+	.items .item-list button.danger { min-height: 44px; padding: 8px 14px; border-color: #a32020; background: #a32020; color: #fff; } .items .item-list button.danger:hover:not(:disabled) { border-color: #8a1a1a; background: #8a1a1a; }
 	button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	.customer-pick { display: grid; gap: 10px; margin: 16px 0; padding: 16px; border: 1px solid #e3d3a6; border-radius: 10px; background: #fffaf0; }
+	.customer-pick h4 { margin: 0; color: #182332; font-size: 1rem; } .customer-pick p { margin: 0; }
+	.pick-lines { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; } .pick-lines li { display: flex; justify-content: space-between; gap: 12px; color: #1a1a1a; }
+	.pick-total { display: flex; justify-content: space-between; gap: 12px; padding-top: 8px; border-top: 1px solid #e8e4d8; } .pick-total strong { color: #182332; }
+	.num { font-variant-numeric: tabular-nums; }
 	.error { padding: 12px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }
 </style>

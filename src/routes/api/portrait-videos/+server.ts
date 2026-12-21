@@ -51,7 +51,7 @@ export const POST: RequestHandler = async ({ request, url }) => {
 	}
 	if (url.searchParams.get('delete') === '1') {
 		const body = await input(request);
-		try { return json(await deleteMedia(authPool, body?.id), { headers }); }
+		try { return json(await deleteMedia(authPool, body?.id, actor, body?.force === true), { headers }); }
 		catch { error(400, 'Konten tidak dapat dihapus.'); }
 	}
 	const type = request.headers.get('content-type') ?? '';

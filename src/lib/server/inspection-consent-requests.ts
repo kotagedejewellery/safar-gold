@@ -49,7 +49,7 @@ export async function createInspectionConsentRequest(pool: Pool, actor: string, 
 		await client.query("SELECT pg_advisory_xact_lock(hashtextextended('safar-inspection-consent-publication', 0))");
 		const current = await client.query("SELECT id FROM inspection_consent_publications WHERE kind = 'inspection' ORDER BY sequence DESC LIMIT 1");
 		if (current.rows[0]?.id !== publicationId) throw new Error('Publication changed');
-		const item = await client.query('SELECT description FROM service_items WHERE id = $1 AND ticket_id = $2', [itemId, ticketId]);
+		const item = await client.query('SELECT description FROM service_items WHERE id = $1 AND ticket_id = $2 AND removed_at IS NULL', [itemId, ticketId]);
 		if (!item.rowCount) throw new Error('Item unavailable');
 		const device = await client.query(`SELECT d.id, p.device_hash FROM service_desk_assignments d JOIN customer_pairings p ON p.desk_assignment_id = d.id
 			WHERE d.ticket_id = $1 AND ${placedToday('d')} AND p.device_hash IS NOT NULL AND p.device_expires_at > now() FOR SHARE OF d, p`, [ticketId]);

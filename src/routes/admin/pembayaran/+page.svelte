@@ -8,22 +8,24 @@
 	let { data } = $props();
 	type Lane = 'lm' | 'perhiasan';
 	type Event = { id?: string; action: 'confirmed' | 'cancelled'; method: 'cash' | 'transfer' | null; reference: string | null; note: string | null; reason: string | null; actor_name: string; created_at: string };
-	type Payment = { id: string; invoice_number: string; direction: 'receive' | 'pay'; total_rupiah: string; submitted_at: string; lane: Lane; number: number; service_date: string; version: number;
-		owner_name: string; submitter_name: string; status: 'pending' | 'paid' | 'outdated' | 'replaced'; completed_at: string | null; customer_name: string | null; last_event: Event | null };
-	type Detail = Payment & { agreed_method: 'cash' | 'transfer' | null; payout_bank: string | null; payout_account_number: string | null; payout_account_name: string | null; payout_version: number | null;
-		items: { item_id: string; description: string; amount_rupiah: string }[]; events: Event[] };
+	type Payment = { agreed_method?: 'cash' | 'transfer' | null; id: string; invoice_number: string; direction: 'receive' | 'pay'; total_rupiah: string; submitted_at: string; lane: Lane; number: number; service_date: string; version: number;
+		owner_name: string; submitter_name: string; status: 'pending' | 'paid' | 'outdated' | 'replaced' | 'service_cancelled' | 'payout_changed'; completed_at: string | null; cancel_reason?: string | null; customer_name: string | null; last_event: Event | null };
+	type Detail = Payment & { agreed_method: 'cash' | 'transfer' | null; payout_bank: string | null; payout_account_number: string | null; payout_account_name: string | null; payout_version: number | null; safar_account: { bank: string; account_number: string; account_name: string } | null;
+		items: { item_id: string; description: string; amount_rupiah: string; formula_rupiah: string | null; price_note: string | null }[]; events: Event[] };
 	type Summary = { date: string; pending: number; paid: number; receive_cash: string; receive_transfer: string; pay_cash: string; pay_transfer: string };
 
 	const finance = $derived(data.user.role === 'finance');
-	const fields = 'id invoice_number direction total_rupiah submitted_at lane number service_date version owner_name submitter_name status completed_at customer_name last_event { action method reference note reason actor_name created_at }';
+	const fields = 'id invoice_number direction total_rupiah submitted_at lane number service_date version owner_name submitter_name status completed_at customer_name agreed_method last_event { action method reference note reason actor_name created_at }';
 	const listQuery = `query($status: String, $date: String, $after: ID, $q: String) { financePayments(status: $status, date: $date, after: $after, q: $q) { requests { ${fields} } nextCursor } }`;
-	const detailQuery = `query($id: ID!) { financePayment(id: $id) { ${fields} agreed_method payout_bank payout_account_number payout_account_name payout_version items { item_id description amount_rupiah } events { id action method reference note reason actor_name created_at } } }`;
-	const summaryQuery = 'query($date: String) { financeSummary(date: $date) { date pending paid receive_cash receive_transfer pay_cash pay_transfer } }';
-	const statusName = { pending: 'Menunggu', paid: 'Dibayar', outdated: 'Rincian berubah', replaced: 'Diganti' } as const;
+	const detailQuery = `query($id: ID!) { financePayment(id: $id) { ${fields} cancel_reason agreed_method payout_bank payout_account_number payout_account_name payout_version safar_account { bank account_number account_name } items { item_id description amount_rupiah formula_rupiah price_note } events { id action method reference note reason actor_name created_at } } }`;
+	const summaryQuery = 'query($date: String) { financeSummary(date: $date) { date pending paid receive_cash receive_transfer pay_cash pay_transfer } financeCashDay { closed } }';
+	const statusName = { pending: 'Menunggu', paid: 'Dibayar', outdated: 'Rincian berubah', replaced: 'Diganti', service_cancelled: 'Pelayanan dibatalkan', payout_changed: 'Rekening berubah' } as const;
 	const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
 	const rupiah = (digits: string) => `Rp ${BigInt(digits).toLocaleString('id-ID')}`;
 	const when = (value: string) => new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }) + ' WIB';
 	const time = (value: string) => new Date(value).toLocaleTimeString('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
+	// A request from an earlier day shows its date too, so an old request is not mistaken for today's.
+	const stamp = (value: string) => new Date(value).toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' }) === today ? time(value) : `${new Date(value).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric' })}, ${time(value)}`;
 	const number = (payment: { lane: Lane; number: number }) => `${payment.lane === 'lm' ? 'LM' : 'P'}-${String(payment.number).padStart(3, '0')}`;
 	const methodName = (method: string | null) => method === 'transfer' ? 'Transfer' : 'Tunai';
 
@@ -34,6 +36,8 @@
 	let cursors = $state<(string | null)[]>([null]);
 	let nextCursor = $state<string | null>(null);
 	let summary = $state<Summary | null>(null);
+	// Today's cash closed: no confirmation can be recorded until tomorrow, so the form is not offered.
+	let todayClosed = $state(false);
 	let loading = $state(true), listError = $state('');
 	let sheet: HTMLDialogElement;
 	let detail = $state<Detail | null>(null), detailError = $state(''), detailLoading = $state(false);
@@ -53,7 +57,7 @@
 		try {
 			const [list, totals] = await Promise.all([graphql(listQuery, { status, date, after: next[next.length - 1], q: q || null }), graphql(summaryQuery, { date })]);
 			if (version !== loadVersion) return;
-			payments = list.financePayments.requests; nextCursor = list.financePayments.nextCursor; cursors = next; summary = totals.financeSummary;
+			payments = list.financePayments.requests; nextCursor = list.financePayments.nextCursor; cursors = next; summary = totals.financeSummary; todayClosed = totals.financeCashDay.closed;
 		} catch { if (version === loadVersion) listError = 'Daftar pembayaran tidak dapat dimuat. Periksa koneksi, lalu muat ulang.'; }
 		finally { if (version === loadVersion) loading = false; }
 	}
@@ -81,6 +85,8 @@
 		paid: 'Pembayaran ini sudah dikonfirmasi petugas lain.',
 		outdated: 'Rincian berubah setelah diajukan. Pengajuan menunggu CS mengajukan ulang.',
 		replaced: 'CS sudah mengajukan rincian yang lebih baru. Buka pengajuan terbaru.',
+		service_cancelled: 'CS membatalkan pelayanan ini, jadi pengajuan tidak dapat dikonfirmasi.',
+		payout_changed: 'Rekening pelanggan berubah setelah pelanggan menandatangani. Tunggu pelanggan menandatangani rekening terbaru.',
 		reference_required: 'Isi nomor referensi atau keterangan transfer.',
 		method_mismatch: 'Metode berbeda dari yang disetujui pelanggan. Konfirmasi dengan metode pada persetujuan, atau minta CS mengirim ulang persetujuan dengan metode lain.',
 		account_missing: 'Rekening pelanggan belum dicatat CS. Gunakan tunai atau minta CS mencatat rekening.',
@@ -146,6 +152,7 @@
 		<h1>Pembayaran</h1>
 		<p>{finance ? 'Konfirmasi pembayaran yang diajukan CS. Satu konfirmasi selalu mencakup seluruh total; transfer memerlukan nomor referensi atau keterangan.' : 'Pantau pengajuan dan konfirmasi pembayaran. Hanya Finance yang dapat mengonfirmasi; nama dan rekening pelanggan tidak ditampilkan untuk admin.'}</p>
 
+		{#if finance && todayClosed}<p class="closed-note" role="status">Kas hari ini sudah ditutup. Pembayaran yang menunggu baru dapat dikonfirmasi besok.</p>{/if}
 		<div class="summary-head">
 			<h2>Ringkasan {date === today ? 'hari ini' : serviceDate(date)}</h2>
 			<label class="date">Tanggal<input type="date" max={today} bind:value={date} onchange={() => { payments = []; void load([null]); }} /></label>
@@ -169,20 +176,20 @@
 				</form>
 				<button type="button" class="secondary reload" disabled={loading} onclick={() => load()}>Muat ulang</button>
 			</div>
-			<p class="filter-note">{q ? `Hasil pencarian "${q}" dari semua tanggal.` : status === 'pending' ? 'Semua pengajuan yang belum dikonfirmasi, dari tanggal mana pun.' : `Pengajuan tanggal ${serviceDate(date)}. Ubah tanggal di ringkasan.`}</p>
+			<p class="filter-note">{q ? `Hasil pencarian "${q}" dari semua tanggal.` : status === 'pending' ? 'Semua pengajuan yang belum dikonfirmasi, dari tanggal mana pun.' : status === 'paid' ? `Pembayaran yang dikonfirmasi tanggal ${serviceDate(date)}, sama dengan ringkasan dan Tutup kas. Ubah tanggal di ringkasan.` : `Pengajuan tanggal ${serviceDate(date)}. Ubah tanggal di ringkasan.`}</p>
 			{#if listError}<p class="error" role="alert">{listError}</p>{/if}
 			{#if loading}<p>Memuat pembayaran…</p>
-			{:else if payments.length === 0}<p class="empty">{q ? 'Tidak ada pembayaran yang cocok dengan pencarian.' : status === 'pending' ? 'Tidak ada pembayaran yang menunggu konfirmasi.' : 'Tidak ada pembayaran pada tanggal ini.'}</p>
+			{:else if payments.length === 0}<p class="empty">{q ? 'Tidak ada pembayaran yang cocok dengan pencarian.' : status === 'pending' ? 'Tidak ada pembayaran yang menunggu konfirmasi.' : status === 'paid' ? 'Tidak ada pembayaran yang dikonfirmasi pada tanggal ini.' : 'Tidak ada pembayaran pada tanggal ini.'}</p>
 			{:else}
 				<div class="table-wrap"><table class="pay-table"><thead><tr><th>Invoice</th><th>Antrean</th><th>CS</th><th>Arah</th><th class="amount">Total</th><th>Status</th><th class="actions-head">Tindakan</th></tr></thead><tbody>
 					{#each payments as payment (payment.id)}<tr>
-						<td><strong>{payment.invoice_number}</strong><small>{time(payment.submitted_at)}</small></td>
+						<td><strong>{payment.invoice_number}</strong><small>{stamp(payment.submitted_at)}</small></td>
 						<td>{number(payment)}{#if payment.customer_name}<small>{payment.customer_name}</small>{/if}</td>
 						<td>{payment.owner_name}</td>
-						<td><span class="direction {payment.direction}">{payment.direction === 'receive' ? 'Diterima' : 'Dibayarkan'}</span></td>
+						<td><span class="direction {payment.direction}">{payment.direction === 'receive' ? 'Diterima' : 'Dibayarkan'}</span>{#if payment.status === 'pending' && payment.agreed_method}<small>{methodName(payment.agreed_method)}, disetujui pelanggan</small>{/if}</td>
 						<td class="amount">{rupiah(payment.total_rupiah)}</td>
-						<td><span class="status status-{payment.status}">{statusName[payment.status]}</span>{#if payment.status === 'paid' && payment.last_event}<small>{methodName(payment.last_event.method)}</small>{/if}</td>
-						<td><div class="row-actions"><button type="button" class:secondary={!(finance && payment.status === 'pending')} aria-label={`${finance && payment.status === 'pending' ? 'Konfirmasi' : 'Lihat'} ${payment.invoice_number}`} onclick={() => open(payment)}>{finance && payment.status === 'pending' ? 'Konfirmasi' : 'Lihat'}</button></div></td>
+						<td><span class="status status-{payment.status}">{statusName[payment.status]}</span>{#if payment.status === 'paid' && payment.last_event}<small>{methodName(payment.last_event.method)}, {stamp(payment.last_event.created_at)}</small>{/if}</td>
+						<td><div class="row-actions"><button type="button" class:secondary={!(finance && !todayClosed && payment.status === 'pending')} aria-label={`${finance && !todayClosed && payment.status === 'pending' ? 'Konfirmasi' : 'Lihat'} ${payment.invoice_number}`} onclick={() => open(payment)}>{finance && !todayClosed && payment.status === 'pending' ? 'Konfirmasi' : 'Lihat'}</button></div></td>
 					</tr>{/each}
 				</tbody></table></div>
 			{/if}
@@ -206,17 +213,23 @@
 					<div><dt>Diajukan</dt><dd>{when(detail.submitted_at)}<span class="sub">Rincian versi {detail.version}</span></dd></div>
 					{#if finance}<div><dt>Pelanggan</dt><dd>{detail.customer_name ?? 'Nama belum dicatat'}</dd></div>{/if}
 				</dl>
-				<ul class="lines">{#each detail.items as line (line.item_id)}<li><span>{line.description}</span><span>{rupiah(line.amount_rupiah)}</span></li>{/each}</ul>
+				<ul class="lines">{#each detail.items as line (line.item_id)}<li><span>{line.description}{#if line.price_note}<small class="price-note">Harga acuan {line.formula_rupiah ? rupiah(line.formula_rupiah) : '—'}; alasan CS: {line.price_note}</small>{/if}</span><span>{rupiah(line.amount_rupiah)}</span></li>{/each}</ul>
 				<p class="total"><span>Total</span><strong>{rupiah(detail.total_rupiah)}</strong></p>
-				<p class="manual">Nominal manual dari CS; rumus resmi belum ditetapkan.</p>
-				{#if finance && detail.direction === 'pay'}
+				<p class="manual">Nominal sesuai rincian versi {detail.version} yang disetujui dan ditandatangani pelanggan.</p>
+				<!-- A payout the customer agreed to take in cash needs no account. -->
+				{#if finance && detail.direction === 'pay' && detail.agreed_method !== 'cash'}
 					<div class="account"><h3>Rekening tujuan transfer</h3>{#if detail.payout_account_number}<dl class="account-card"><div><dt>Bank</dt><dd>{detail.payout_bank}</dd></div><div><dt>Nomor rekening</dt><dd class="account-number">{detail.payout_account_number}</dd></div><div><dt>Atas nama</dt><dd>{detail.payout_account_name}</dd></div></dl>{:else}<p>Belum dicatat CS. Transfer tidak dapat dikonfirmasi sebelum rekening dicatat.</p>{/if}</div>
+				{/if}
+				{#if detail.direction === 'receive' && detail.safar_account}
+					<div class="account"><h3>Rekening Safar tujuan transfer pelanggan</h3><dl class="account-card"><div><dt>Bank</dt><dd>{detail.safar_account.bank}</dd></div><div><dt>Nomor rekening</dt><dd class="account-number">{detail.safar_account.account_number}</dd></div><div><dt>Atas nama</dt><dd>{detail.safar_account.account_name}</dd></div></dl><p class="hint">Rekening pada persetujuan yang ditandatangani pelanggan. Cocokkan transfer masuk di mutasi rekening ini.</p></div>
 				{/if}
 
 				{#if message}<p class="success" role="status">{message}</p>{/if}
 				{#if actionError}<p class="error" role="alert">{actionError}</p>{/if}
 
-				{#if finance && detail.status === 'pending'}
+				{#if finance && detail.status === 'pending' && todayClosed}
+					<p class="hint">Kas hari ini sudah ditutup, jadi pembayaran ini belum dapat dikonfirmasi. Konfirmasi dapat dicatat besok dan masuk ke kas tanggal itu.</p>
+				{:else if finance && detail.status === 'pending'}
 					<form class="confirm" onsubmit={(event) => { event.preventDefault(); void confirm(); }}>
 						<h3>Konfirmasi pembayaran</h3>
 						<fieldset><legend>Metode</legend>
@@ -240,7 +253,9 @@
 						{:else}<button type="button" class="secondary quiet-danger" onclick={async () => { cancelling = true; await tick(); sheet.querySelector('textarea')?.focus(); }}>Batalkan konfirmasi…</button>{/if}
 					{/if}
 				{:else if detail.status === 'outdated'}<p class="hint">Rincian di sesi berubah setelah diajukan. Finance menunggu CS menyimpan dan mengajukan rincian terbaru.</p>
-				{:else if detail.status === 'replaced'}<p class="hint">Pengajuan ini digantikan oleh pengajuan yang lebih baru dari CS.</p>{/if}
+				{:else if detail.status === 'payout_changed'}<p class="hint">CS mengubah rekening pelanggan setelah pelanggan menandatangani rekening sebelumnya. Pengajuan dapat dikonfirmasi lagi setelah pelanggan menandatangani rekening terbaru.</p>
+				{:else if detail.status === 'replaced'}<p class="hint">Pengajuan ini digantikan oleh pengajuan yang lebih baru dari CS.</p>
+				{:else if detail.status === 'service_cancelled'}<p class="hint">CS membatalkan pelayanan ini{detail.cancel_reason ? ` dengan alasan: ${detail.cancel_reason}` : ''}. Pengajuan tidak perlu dikonfirmasi.</p>{/if}
 
 				<p><a href={`/admin/pembayaran/${detail.id}/invoice`} target="_blank" rel="noopener">Cetak invoice internal</a></p>
 				{#if detail.events.length}
@@ -272,6 +287,7 @@
 	.admin-workspace .filters button.secondary[aria-pressed='true'] { border-color: #182332; background: #182332; color: #fffcf5; }
 	.date { display: grid; gap: 4px; color: #202b3a; font-size: .85rem; font-weight: 650; }
 	.date input { min-height: 44px; padding: 8px 10px; font: inherit; }
+	.closed-note { margin: 0 0 16px; padding: 12px 14px; border: 1px solid #e2c873; border-radius: 8px; background: #f6ecd0; color: #4d3808; }
 	.filter-note { margin: 10px 0 16px; font-size: .85rem; }
 	.search { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; flex: 1 1 420px; }
 	.toolbar .reload { margin-left: auto; }
@@ -287,7 +303,7 @@
 	.status, .direction { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: .8rem; font-weight: 700; white-space: nowrap; }
 	.status-pending { background: #f6ecd0; color: #6b4e0c; }
 	.status-paid { background: #dcefe2; color: #1f5f3a; }
-	.status-outdated, .status-replaced { background: #ece9e2; color: #4c4a45; }
+	.status-outdated, .status-replaced, .status-service_cancelled, .status-payout_changed { background: #ece9e2; color: #4c4a45; }
 	.direction.receive { background: #dfe7f4; color: #24406f; }
 	.direction.pay { background: #f3e3d3; color: #6a3b12; }
 	.pages { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
@@ -307,6 +323,7 @@
 	.lines { margin: 0; padding: 0; list-style: none; border-top: 1px solid #ece4d3; }
 	.lines li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #ece4d3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 	.lines li span:last-child { flex: none; white-space: nowrap; }
+	.price-note { display: block; margin-top: 2px; color: #6b5a33; font-size: 0.85rem; }
 	.total { display: flex; justify-content: space-between; margin: 8px 0 0; color: #182332; }
 	.total strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
 	.manual { margin: 4px 0 0; font-size: .8rem; }

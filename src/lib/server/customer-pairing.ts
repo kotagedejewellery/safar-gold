@@ -1,10 +1,14 @@
+import { tabletPurchase } from './purchase';
+import { priceItems } from './item-pricing';
+import type { ItemPrice } from '../item-price';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { placedToday } from './desk-day';
 import { confirmationViewSql, tabletConfirmation } from './customer-confirmations';
-import { agreedSql, saleAgreementViewSql } from './sale-agreements';
+import { agreedSql, filledAkad, saleAgreementViewSql } from './sale-agreements';
 import { parseSignature } from '../signature';
 import { tabletDevice } from './inspection-devices';
+import { tabletQueue } from './device-queue';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const digest = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -44,6 +48,8 @@ export async function customerView(pool: Pool, token: string) {
 	if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
 	const result = await pool.query(
 		`SELECT d.ticket_id, d.desk_label, t.lane, t.number, t.service_date::text AS service_date, s.service_stage, ${agreedSql('s')} AS agreed, s.transaction_intent, s.item_count,
+		 -- The name the customer gave at the kiosk (for the greeting) and the intake answers the CS recorded, which the tablet shows.
+		 t.call_name, s.discovery_source, s.gold_ownership, s.gold_origin, s.purchase_place, s.purchase_year,
 		 -- The CS responsible for the service, named as on the review screen and the signed documents.
 		 (SELECT u.name FROM "user" u WHERE u.id = s.owner_id) AS cs_name,
 		 (SELECT jsonb_build_object('id', r.id, 'item_description', r.item_description, 'action_description', r.action_description, 'body', pub.body, 'decision', decision.decision)
@@ -59,16 +65,27 @@ export async function customerView(pool: Pool, token: string) {
 		  FROM payment_requests q WHERE q.ticket_id = d.ticket_id ORDER BY q.submitted_at DESC, q.id DESC LIMIT 1) AS payment,
 		 CASE WHEN EXISTS (SELECT 1 FROM order_drafts o WHERE o.ticket_id = d.ticket_id)
 		 THEN jsonb_build_object('intent', s.transaction_intent) ELSE NULL END AS draft_order,
-		 COALESCE((SELECT jsonb_agg(jsonb_build_object('description', i.description,
+		 COALESCE((SELECT jsonb_agg(jsonb_build_object('description', i.description, 'category', i.buyback_label,
+		   -- The latest moment the CS worked on the item (added, checked or photographed): the tablet shows that item.
+		   'active_at', extract(epoch FROM GREATEST(i.created_at, (SELECT max(n.created_at) FROM inspection_notes n WHERE n.item_id = i.id),
+		     (SELECT max(ph.created_at) FROM item_photos ph WHERE ph.item_id = i.id)))::float8,
 		   'photos', COALESCE((SELECT jsonb_agg(ph.id ORDER BY ph.created_at, ph.id) FROM item_photos ph WHERE ph.item_id = i.id AND ph.note_id IS NULL), '[]'::jsonb),
 		   'inspections',
 		   COALESCE((SELECT jsonb_agg(jsonb_build_object('phase', n.phase, 'kind', n.kind,
 		     'status', n.status, 'weight_grams', n.weight_grams::text, 'customer_result', n.customer_result, 'purity_percent', n.purity_percent::text,
 		     'photo_id', (SELECT ph.id FROM item_photos ph WHERE ph.note_id = n.id ORDER BY ph.created_at DESC, ph.id DESC LIMIT 1),
-		     'photo_source', (SELECT ph.source FROM item_photos ph WHERE ph.note_id = n.id ORDER BY ph.created_at DESC, ph.id DESC LIMIT 1)) ORDER BY n.phase, n.kind)
+		     'photo_source', (SELECT ph.source FROM item_photos ph WHERE ph.note_id = n.id ORDER BY ph.created_at DESC, ph.id DESC LIMIT 1),
+		     'photo_area', (SELECT to_jsonb(ph.screen_area) FROM item_photos ph WHERE ph.note_id = n.id ORDER BY ph.created_at DESC, ph.id DESC LIMIT 1)) ORDER BY n.phase, n.kind)
 		     FROM (SELECT DISTINCT ON (phase, kind) id, phase, kind, status, weight_grams, customer_result, purity_percent
 		       FROM inspection_notes WHERE item_id = i.id ORDER BY phase, kind, created_at DESC, id DESC) n), '[]'::jsonb))
-		   ORDER BY i.created_at, i.id) FROM service_items i WHERE i.ticket_id = d.ticket_id), '[]'::jsonb) AS items
+		   ORDER BY i.created_at, i.id) FROM service_items i WHERE i.ticket_id = d.ticket_id AND i.removed_at IS NULL), '[]'::jsonb) AS items,
+		 -- Items the customer sells that were taken out (Bukan emas, …) with the results shown to the customer; a wrong entry
+		 -- (Salah catat) was never the customer's item and stays off the tablet.
+		 CASE WHEN s.transaction_intent = 'customer_sells' THEN COALESCE((SELECT jsonb_agg(jsonb_build_object('description', i.description, 'reason', i.removal_reason,
+		   'results', COALESCE((SELECT jsonb_agg(n.customer_result ORDER BY n.created_at) FROM (SELECT DISTINCT ON (phase, kind) customer_result, created_at
+		     FROM inspection_notes WHERE item_id = i.id ORDER BY phase, kind, created_at DESC, id DESC) n WHERE n.customer_result IS NOT NULL), '[]'::jsonb))
+		   ORDER BY i.removed_at, i.id) FROM service_items i WHERE i.ticket_id = d.ticket_id AND i.removed_at IS NOT NULL
+		   AND i.removal_reason IS DISTINCT FROM 'Salah catat'), '[]'::jsonb) ELSE '[]'::jsonb END AS removed
 		 FROM customer_pairings p JOIN service_desk_assignments d ON d.id = p.desk_assignment_id
 		 JOIN queue_tickets t ON t.id = d.ticket_id
 		 JOIN service_sessions s ON s.ticket_id = d.ticket_id
@@ -78,7 +95,21 @@ export async function customerView(pool: Pool, token: string) {
 	const { ticket_id: ticketId, ...row } = result.rows[0];
 	// Identity leaves the server only as the tablet may show it (masked NIK, and only while the request is open).
 	// The shared device in use for this session, with its live camera only while the camera is ready.
-	return { ...row, customer_confirmation: tabletConfirmation(row.customer_confirmation), device: await tabletDevice(pool, ticketId) };
+	// The akad as read aloud: the admin's text filled from the version sent (parts mark the filled values).
+	if (row.sale_agreement?.akad) { const akad = filledAkad(row.sale_agreement.akad, row.sale_agreement); row.sale_agreement = { ...row.sale_agreement, akad: akad.text, akad_parts: akad.parts }; }
+	// The CS's own wording (Lainnya: …) stays internal; the tablet names only why the item left the sale.
+	row.removed = (row.removed as { description: string; reason: string | null; results: string[] }[]).map((item) => ({ ...item,
+		reason: item.reason === 'Bukan emas' ? 'Bukan emas' : item.reason === 'Pelanggan batal menjual barang ini' ? 'Tidak jadi dijual' : 'Dikeluarkan dari transaksi' }));
+	return { ...row, customer_confirmation: tabletConfirmation(row.customer_confirmation), device: await tabletDevice(pool, ticketId), device_queue: await tabletQueue(pool, ticketId), estimates: await tabletEstimates(pool, ticketId, row.transaction_intent), purchase: await tabletPurchase(pool, ticketId, row.transaction_intent) };
+}
+
+// When the customer sells: per item, in the order of items, the purity the CS typed for each phase with its karat and
+// the price Harga acuan gives (the preview before cutting, the final price after validation). Null otherwise.
+async function tabletEstimates(pool: Pool, ticketId: string, intent: string | null) {
+	if (intent !== 'customer_sells') return null;
+	const { items } = await priceItems(pool, ticketId);
+	const phase = (entry: { purity: string | null; price: ItemPrice }) => ({ purity: entry.purity, karat: entry.price.ok ? entry.price.karat : null, amount: entry.price.ok ? entry.price.amount : null });
+	return items.map((item) => ({ initial: phase(item.initial), validation: phase(item.validation) }));
 }
 
 // A photo of an item of the service placed at this tablet's desk today: the item's own photos and the evidence of
@@ -87,7 +118,7 @@ export async function tabletPhoto(pool: Pool, token: string, photoId: string) {
 	if (!/^[A-Za-z0-9_-]{43}$/.test(token) || !uuid.test(photoId)) return null;
 	const result = await pool.query(`SELECT ph.content_type, ph.content FROM item_photos ph JOIN service_items i ON i.id = ph.item_id
 		JOIN service_desk_assignments d ON d.ticket_id = i.ticket_id JOIN customer_pairings p ON p.desk_assignment_id = d.id
-		WHERE ph.id = $1 AND p.device_hash = $2 AND p.device_expires_at > now() AND ${placedToday('d')}`, [photoId, digest(token)]);
+		WHERE ph.id = $1 AND i.removed_at IS NULL AND p.device_hash = $2 AND p.device_expires_at > now() AND ${placedToday('d')}`, [photoId, digest(token)]);
 	return result.rows[0] ?? null;
 }
 

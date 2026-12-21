@@ -188,7 +188,7 @@ export function computePriceTable(inputs: FormulaInputs, p: FormulaParameters): 
 	return { jewelry, sell, buyback, other };
 }
 
-const lmName = (label: string) => (/^lm\b/i.test(label) ? label : `LM ${label}`);
+export const lmName = (label: string) => (/^lm\b/i.test(label) ? label : `LM ${label}`);
 
 /** Name of a price for its key, e.g. "Jual LM 1 gr" or "Buyback LM Retro". */
 export function priceName(key: string, p: FormulaParameters) {
@@ -228,7 +228,7 @@ export const publicEntries = (table: PriceTable, p: FormulaParameters): PriceEnt
  * unit is set only where rows of one list differ (Lainnya: per gram, per tes). change is the difference from the previous
  * publication's price of the same key ("20000", "-15000", "0"), set only when the website's list is given one to compare.
  */
-export type PublicRow = { label: string; amount: string; unit?: string; change?: string };
+export type PublicRow = { label: string; amount: string; unit?: string; change?: string; updated_at?: string };
 export type PublicGroups = { sell: PublicRow[]; buyback: PublicRow[]; jewelry: PublicRow[]; other?: PublicRow[] };
 
 /**

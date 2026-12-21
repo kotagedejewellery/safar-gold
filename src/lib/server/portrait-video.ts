@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, open, rename, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type { Pool, PoolClient } from 'pg';
-import { durationRange, maxItemsPerZone, maxLayouts, maxVideoZones, playsVideo, template, templateIds, type ItemKind, type TemplateId } from '../tv-layouts';
+import { areasOf, durationRange, layoutKinds, maxItemsPerZone, maxLayouts, maxVideoZones, playsVideo, roundZone, template, zonesProblem, type ItemKind, type LayoutKind, type Orientation, type Zone } from '../tv-layouts';
 import { linkSource, parseLink } from '../tv-links';
 
 // The TV library: MP4 videos and JPEG/PNG/WebP images, played in the order of one published playlist.
@@ -112,7 +112,7 @@ export async function listMedia(pool: Pool) {
 			EXISTS (SELECT 1 FROM tv_playlist_items i WHERE i.link_id = l.id),
 			COALESCE((SELECT array_agg(DISTINCT t.name ORDER BY t.name) FROM tv_layout_items li JOIN tv_layouts t ON t.id = li.layout_id WHERE li.link_id = l.id), '{}')
 		FROM tv_links l) m
-		ORDER BY m.on_air DESC, cardinality(m.layouts) > 0 DESC, m.uploaded_at DESC, m.id DESC LIMIT 100`);
+		ORDER BY m.on_air DESC, cardinality(m.layouts) > 0 DESC, m.uploaded_at DESC, m.id DESC LIMIT 500`);
 	return result.rows;
 }
 
@@ -137,31 +137,32 @@ export type Item = { id: string; source: 'file' | 'link'; kind: ItemKind; filena
 const itemColumns = `COALESCE(v.id, k.id) AS id, CASE WHEN v.id IS NULL THEN 'link' ELSE 'file' END AS source, COALESCE(v.kind, k.kind) AS kind,
 	COALESCE(v.filename, k.title) AS filename, k.url, i.duration_seconds AS duration, i.enabled`;
 const itemJoins = 'LEFT JOIN portrait_videos v ON v.id = i.media_id LEFT JOIN tv_links k ON k.id = i.link_id';
-// Groups rows that carry a zone number into one list per zone of the template, in order.
-function zonesOf(templateId: string, rows: (Item & { zone: number })[]) {
-	const zones: Item[][] = template(templateId).zones.map(() => []);
+// Groups rows that carry a zone number into one list per zone of the layout, in order.
+function zonesOf(count: number, rows: (Item & { zone: number })[]) {
+	const zones: Item[][] = Array.from({ length: count }, () => []);
 	for (const { zone, ...item } of rows) zones[zone - 1]?.push(item);
 	return zones;
 }
 
 export async function currentPublication(pool: Queryable) {
-	const publication = await pool.query('SELECT paused, version, published_at::text, template, layout_id, layout_name, layout_version FROM tv_playlist_publication WHERE singleton');
-	if (!publication.rowCount) return { version: 0, paused: false, published_at: null as string | null, template: 'full' as TemplateId, layout_id: null as string | null, layout_name: null as string | null, layout_version: null as number | null, zones: [[]] as Item[][] };
+	const publication = await pool.query('SELECT paused, version, published_at::text, template, orientation, areas, layout_id, layout_name, layout_version FROM tv_playlist_publication WHERE singleton');
+	if (!publication.rowCount) return { version: 0, paused: false, published_at: null as string | null, template: 'full' as LayoutKind, orientation: 'landscape' as Orientation, areas: template('full').zones, layout_id: null as string | null, layout_name: null as string | null, layout_version: null as number | null, zones: [[]] as Item[][] };
 	const row = publication.rows[0];
+	const areas = areasOf(row);
 	const items = await pool.query(`SELECT i.zone, ${itemColumns} FROM tv_playlist_items i ${itemJoins} ORDER BY i.zone, i.position`);
-	return { version: row.version as number, paused: row.paused as boolean, published_at: row.published_at as string | null, template: row.template as TemplateId,
-		layout_id: row.layout_id as string | null, layout_name: row.layout_name as string | null, layout_version: row.layout_version as number | null, zones: zonesOf(row.template, items.rows) };
+	return { version: row.version as number, paused: row.paused as boolean, published_at: row.published_at as string | null, template: row.template as LayoutKind, orientation: row.orientation as Orientation, areas,
+		layout_id: row.layout_id as string | null, layout_name: row.layout_name as string | null, layout_version: row.layout_version as number | null, zones: zonesOf(areas.length, items.rows) };
 }
 
 // What the screen plays: enabled items per zone, nothing while paused. `items` repeats the first zone for screens
 // still running the single-list page until they reload.
 export async function publicPlaylist(pool: Pool) {
-	const { version, paused, template: templateId, zones } = await currentPublication(pool);
+	const { version, paused, template: templateId, orientation, areas, zones } = await currentPublication(pool);
 	// Each item carries what the screen loads: the file, the YouTube/Vimeo player, or the direct link.
 	const shown = zones.map((items) => paused ? [] : items.filter((item) => item.enabled)
 		.map(({ id, source, kind, url, duration }) => ({ id, kind, duration, src: source === 'file' ? `/api/portrait-video/${id}` : linkSource(kind as never, url ?? '') }))
 		.filter((item): item is { id: string; kind: ItemKind; duration: number | null; src: string } => Boolean(item.src)));
-	return { version, paused, template: templateId, zones: shown.map((items) => ({ items })), items: shown[0] ?? [] };
+	return { version, paused, template: templateId, orientation, areas, zones: shown.map((items) => ({ items })), items: shown[0] ?? [] };
 }
 
 // Screens still running the single-video page before a reload get the first enabled video.
@@ -175,11 +176,11 @@ export async function isOnAir(pool: Pool, id: string) {
 	return (await publicPlaylist(pool)).zones.some((zone) => zone.items.some((item) => item.id === id));
 }
 
-export type SavedLayout = { id: string; name: string; template: TemplateId; version: number; updated_at: string; zones: Item[][] };
+export type SavedLayout = { id: string; name: string; template: LayoutKind; orientation: Orientation; areas: Zone[]; version: number; updated_at: string; zones: Item[][] };
 export async function listLayouts(pool: Queryable): Promise<SavedLayout[]> {
-	const layouts = await pool.query('SELECT id, name, template, version, updated_at::text FROM tv_layouts ORDER BY created_at, id');
+	const layouts = await pool.query('SELECT id, name, template, orientation, areas, version, updated_at::text FROM tv_layouts ORDER BY created_at, id');
 	const items = await pool.query(`SELECT i.layout_id, i.zone, ${itemColumns} FROM tv_layout_items i ${itemJoins} ORDER BY i.layout_id, i.zone, i.position`);
-	return layouts.rows.map((layout) => ({ ...layout, zones: zonesOf(layout.template, items.rows.filter((row) => row.layout_id === layout.id).map(({ layout_id: _, ...row }) => row)) }));
+	return layouts.rows.map((layout) => { const areas = areasOf(layout); return { ...layout, areas, zones: zonesOf(areas.length, items.rows.filter((row) => row.layout_id === layout.id).map(({ layout_id: _, ...row }) => row)) }; });
 }
 
 async function locked<T>(pool: Pool, run: (client: PoolClient) => Promise<T>) {
@@ -195,15 +196,21 @@ async function locked<T>(pool: Pool, run: (client: PoolClient) => Promise<T>) {
 }
 const validVersion = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 export type ItemInput = { id: string; duration: number | null; enabled: boolean };
-export type LayoutInput = { name: string; template: string; zones: ItemInput[][] };
-export type Invalid = 'name' | 'template' | 'zones' | 'missing' | 'duration' | 'video_zones';
+// areas: the zones' rectangles; left out, the template's. orientation: landscape when left out.
+export type LayoutInput = { name: string; template: string; orientation?: string; areas?: Zone[] | null; zones: ItemInput[][] };
+export type Invalid = 'name' | 'template' | 'orientation' | 'areas' | 'overlap' | 'zones' | 'missing' | 'duration' | 'video_zones';
+// The rectangles a layout input stands for: its own, or its template's.
+const inputAreas = (input: LayoutInput) => input.areas ?? (input.template === 'custom' ? null : template(input.template).zones);
 
 // Checks a layout against the template and the library. Returns the first problem, or null when it can be saved.
 async function problem(client: PoolClient, input: LayoutInput): Promise<Invalid | null> {
 	if (typeof input?.name !== 'string' || !input.name.trim() || input.name.trim().length > 60) return 'name';
-	if (!templateIds.includes(input.template as TemplateId)) return 'template';
+	if (!layoutKinds.includes(input.template as LayoutKind)) return 'template';
+	if (input.orientation !== undefined && input.orientation !== 'landscape' && input.orientation !== 'portrait') return 'orientation';
+	const areas = inputAreas(input), shape = zonesProblem(areas);
+	if (shape) return shape === 'overlap' ? 'overlap' : 'areas';
 	const zones = input.zones;
-	if (!Array.isArray(zones) || zones.length !== template(input.template).zones.length || zones.some((items) => !Array.isArray(items) || items.length > maxItemsPerZone)) return 'zones';
+	if (!Array.isArray(zones) || zones.length !== areas!.length || zones.some((items) => !Array.isArray(items) || items.length > maxItemsPerZone)) return 'zones';
 	const items = zones.flat();
 	if (items.some((item) => !item || typeof item.id !== 'string' || !uuid.test(item.id) || typeof item.enabled !== 'boolean')) return 'zones';
 	const ids = [...new Set(items.map((item) => item.id.toLowerCase()))];
@@ -246,12 +253,13 @@ export async function saveLayout(pool: Pool, actor: string, id: string, input: L
 		if (current !== expectedVersion) return { status: 'conflict' as const, version: current as number };
 		const reason = await problem(client, input);
 		if (reason) return { status: 'invalid' as const, reason };
-		const name = input.name.trim();
+		const name = input.name.trim(), orientation = input.orientation ?? 'landscape';
+		const areas = JSON.stringify(inputAreas(input)!.map(roundZone));
 		if (!current) {
 			if ((await client.query('SELECT count(*)::int AS count FROM tv_layouts')).rows[0].count >= maxLayouts) return { status: 'limit' as const };
-			await client.query('INSERT INTO tv_layouts (id, name, template, version, created_by, updated_by) VALUES ($1, $2, $3, 1, $4, $4)', [id, name, input.template, actor]);
+			await client.query('INSERT INTO tv_layouts (id, name, template, orientation, areas, version, created_by, updated_by) VALUES ($1, $2, $3, $5, $6::jsonb, 1, $4, $4)', [id, name, input.template, actor, orientation, areas]);
 		} else {
-			await client.query('UPDATE tv_layouts SET name = $2, template = $3, version = version + 1, updated_by = $4, updated_at = now() WHERE id = $1', [id, name, input.template, actor]);
+			await client.query('UPDATE tv_layouts SET name = $2, template = $3, orientation = $5, areas = $6::jsonb, version = version + 1, updated_by = $4, updated_at = now() WHERE id = $1', [id, name, input.template, actor, orientation, areas]);
 			await client.query('DELETE FROM tv_layout_items WHERE layout_id = $1', [id]);
 		}
 		await writeItems(client, 'tv_layout_items', input.zones, id);
@@ -282,10 +290,10 @@ export async function publishLayout(pool: Pool, actor: string, id: string, layou
 		const zones = layout.zones.map((items) => items.map(({ id: media, duration, enabled }) => ({ id: media, duration, enabled })));
 		if (!(await filesPresent(client, layout.zones.flat().filter((item) => item.source === 'file').map((item) => item.id)))) return { status: 'invalid' as const, reason: 'missing' as Invalid };
 		const version = current.version + 1;
-		await client.query(`INSERT INTO tv_playlist_publication (singleton, paused, published_by, version, template, layout_id, layout_name, layout_version)
-			VALUES (true, false, $1, $2, $3, $4, $5, $6)
-			ON CONFLICT (singleton) DO UPDATE SET published_by = $1, published_at = now(), version = $2, template = $3, layout_id = $4, layout_name = $5, layout_version = $6`,
-			[actor, version, layout.template, layout.id, layout.name, layout.version]);
+		await client.query(`INSERT INTO tv_playlist_publication (singleton, paused, published_by, version, template, layout_id, layout_name, layout_version, orientation, areas)
+			VALUES (true, false, $1, $2, $3, $4, $5, $6, $7, $8::jsonb)
+			ON CONFLICT (singleton) DO UPDATE SET published_by = $1, published_at = now(), version = $2, template = $3, layout_id = $4, layout_name = $5, layout_version = $6, orientation = $7, areas = $8::jsonb`,
+			[actor, version, layout.template, layout.id, layout.name, layout.version, layout.orientation, JSON.stringify(layout.areas)]);
 		await client.query('DELETE FROM tv_playlist_items');
 		await writeItems(client, 'tv_playlist_items', zones);
 		return { status: 'published' as const, version };
@@ -304,19 +312,30 @@ export async function setPaused(pool: Pool, actor: string, paused: boolean, expe
 	});
 }
 
-// Removes a library item: an uploaded file (with the file itself) or a link. Items on air or in a saved layout stay
-// until they are taken out. The single-video publication from before the playlist is no longer read; a pointer to a
-// deleted file is cleared.
-export async function deleteMedia(pool: Pool, id: string) {
-	if (!uuid.test(id)) throw new Error('Invalid request');
+// Removes a library item: an uploaded file (with the file itself) or a link. An item on air or in a saved layout is
+// refused with where it is used, unless the admin confirmed taking it out everywhere (force): it then leaves every saved
+// layout (each a new version) and the screen (a new publication version; a screen in step with its layout stays in step).
+// The single-video publication from before the playlist is no longer read; a pointer to a deleted file is cleared.
+export async function deleteMedia(pool: Pool, id: string, actor: string | null = null, force = false) {
+	if (!uuid.test(id) || typeof force !== 'boolean' || (force && !actor)) throw new Error('Invalid request');
 	const removed = await locked(pool, async (client) => {
 		const file = await client.query('SELECT kind FROM portrait_videos WHERE id = $1 FOR UPDATE', [id]);
 		const link = file.rowCount ? null : await client.query('SELECT 1 FROM tv_links WHERE id = $1 FOR UPDATE', [id]);
 		if (!file.rowCount && !link?.rowCount) return { status: 'missing' as const };
 		const column = file.rowCount ? 'media_id' : 'link_id';
 		const onAir = Boolean((await client.query(`SELECT 1 FROM tv_playlist_items WHERE ${column} = $1`, [id])).rowCount);
-		const layouts = (await client.query(`SELECT DISTINCT l.name FROM tv_layout_items li JOIN tv_layouts l ON l.id = li.layout_id WHERE li.${column} = $1 ORDER BY l.name`, [id])).rows.map((entry) => entry.name as string);
-		if (onAir || layouts.length) return { status: 'in_use' as const, on_air: onAir, layouts };
+		const used = (await client.query(`SELECT DISTINCT l.id, l.name, l.version FROM tv_layout_items li JOIN tv_layouts l ON l.id = li.layout_id WHERE li.${column} = $1 ORDER BY l.name`, [id])).rows;
+		if ((onAir || used.length) && !force) return { status: 'in_use' as const, on_air: onAir, layouts: used.map((entry) => entry.name as string) };
+		for (const layout of used) {
+			await client.query(`DELETE FROM tv_layout_items WHERE layout_id = $1 AND ${column} = $2`, [layout.id, id]);
+			await client.query('UPDATE tv_layouts SET version = version + 1, updated_by = $2, updated_at = now() WHERE id = $1', [layout.id, actor]);
+		}
+		if (onAir) {
+			await client.query(`DELETE FROM tv_playlist_items WHERE ${column} = $1`, [id]);
+			await client.query(`UPDATE tv_playlist_publication SET version = version + 1, published_by = $1, published_at = now(),
+				layout_version = CASE WHEN layout_version = (SELECT version - 1 FROM tv_layouts WHERE id = layout_id AND id = ANY($2::uuid[])) THEN layout_version + 1 ELSE layout_version END
+				WHERE singleton`, [actor, used.map((entry) => entry.id)]);
+		}
 		if (!file.rowCount) { await client.query('DELETE FROM tv_links WHERE id = $1', [id]); return { status: 'deleted' as const, kind: null }; }
 		await client.query('DELETE FROM portrait_video_publication WHERE video_id = $1', [id]);
 		await client.query('DELETE FROM portrait_videos WHERE id = $1', [id]);

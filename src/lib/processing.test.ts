@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { estimateGrams, karatLabel, readDecimal, subtractDecimals, sumDecimals } from './processing';
+import { estimateGrams, karatLabel, karatWithPercent, readDecimal, subtractDecimals, sumDecimals } from './processing';
 
 describe('processing figures', () => {
 	it('estimates fine gold as weight × purity, rounded half up to two decimals', () => {
@@ -22,5 +22,7 @@ describe('processing figures', () => {
 		expect(['75', '41.7', '99.99', '58.5'].map(karatLabel)).toEqual(['K18', 'K10', 'K24 99,99%', 'K14']);
 		// The ranges of Harga acuan, not rounding: 74% and 74,999% are K17 (70,83%–74,99%), though they round to K18.
 		expect(['74', '74.999', '75.00', '99.98', '99.9', '99.89', '25', '24.999', '100'].map(karatLabel)).toEqual(['K17', 'K17', 'K18', 'K24', 'K24', 'K23', 'K6', 'Di bawah K6', 'K24 99,99%']);
+		// Fine gold at 99,99% reads once; any other percentage follows its karat.
+		expect([karatWithPercent('99.99', '99,99'), karatWithPercent('99.995', '99,995'), karatWithPercent('41.7', '41,7')]).toEqual(['K24 99,99%', 'K24 99,99% · 99,995%', 'K10 · 41,7%']);
 	});
 });

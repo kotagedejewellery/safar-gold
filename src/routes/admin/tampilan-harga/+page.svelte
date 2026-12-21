@@ -33,11 +33,11 @@
 	const wib = (value: string) => `${new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' })} WIB`;
 	const marketAmount = (key: keyof MarketChoice) => (key === 'gold' ? market?.gold?.idr_per_gram : key === 'antamBuy' ? market?.antam?.idr_per_gram : market?.antam?.buyback_idr_per_gram) ?? null;
 	const marketCount = (channel: Channel) => (draft ? marketItems.filter((item) => draft![channel].market[item.key]).length : 0);
-	// The TV's price slides from the chosen rows (and the market list when any of it is on), and one full turn.
+	// The TV's price slides from the chosen rows, and one full turn. Market data sits on the queue slide, not a slide.
 	const tvSlides = $derived.by(() => {
 		if (!draft) return 0;
 		const chosen = new Set(draft.tv.prices), pick = (id: Group['id']) => groups.find((group) => group.id === id)?.rows.filter((row) => chosen.has(row.key)).map((row) => ({ label: row.label, amount: '0' })) ?? [];
-		return priceSlides({ sell: pick('sell'), buyback: pick('buyback'), jewelry: pick('jewelry'), other: pick('other') }, [], Array.from({ length: marketCount('tv') }, () => ({ label: '', amount: '0' }))).length;
+		return priceSlides({ sell: pick('sell'), buyback: pick('buyback'), jewelry: pick('jewelry'), other: pick('other') }, []).length;
 	});
 	const cycleSeconds = $derived(draft ? tvSlides * (draft.tv.queueSeconds + draft.tv.priceSeconds) : 0);
 	// What the draft changes, worded for the review card: names in the sheet's order, market rows, slide seconds.
@@ -185,7 +185,7 @@
 
 			<div class="page-panel">
 				<div class="panel-heading"><div><h2>Data pasar</h2>
-				<p>Nilai terakhir yang berhasil diambil di Harga acuan, tampil terpisah sebagai harga pasar. Data yang lebih lama dari tiga hari tidak ditampilkan.</p></div></div>
+				<p>Nilai terakhir yang berhasil diambil di Harga acuan, tampil terpisah sebagai harga pasar. Di TV, data pasar tampil sebagai pita di slide antrean beserta naik atau turunnya, bukan slide tersendiri. Data yang lebih lama dari tiga hari tidak ditampilkan.</p></div></div>
 				<div class="table-wrap">
 					<table class="choice-table">
 						<thead><tr><th scope="col">Data</th><th scope="col" class="num">Nilai terakhir</th>{#each channels as channel (channel.id)}<th scope="col" class="check-col">{channel.title}</th>{/each}</tr></thead>

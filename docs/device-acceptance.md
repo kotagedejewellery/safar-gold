@@ -25,6 +25,8 @@ Untuk halaman login pada tablet dan perangkat petugas, catat model dan browser l
 | Dua meja dengan tablet CS dan pelanggan | Setiap tablet pelanggan hanya menampilkan nomor dan hasil untuk meja yang dipasangkan; pelepasan meja mengakhiri akses. | Belum diuji |
 | Tablet pelanggan kehilangan koneksi, tertidur, lalu aktif kembali | Informasi disembunyikan ketika keadaan sesi tidak dapat dipastikan dan diperiksa ulang saat perangkat aktif; catat perilaku model dan browser aktual. | Belum diuji |
 | Pemeriksaan barang dan langkah tertunda | CS dapat mencatat dan melanjutkan hasil untuk barang yang benar; tablet menampilkan hasil yang ditujukan kepada pelanggan tanpa catatan internal. | Belum diuji |
+| Kamera 2 XRF dan 2 timbangan air: area layar dan pencahayaan | Langkah C2 di `docs/uji-coba-kamera-alat.md`: angka setiap alat terbaca diperbesar di tablet dan di foto bukti pada jam terang dan redup. | Belum diuji |
+| Antrean alat dengan 4 meja bersamaan | Langkah C3 di `docs/uji-coba-kamera-alat.md`: unit tidak pernah dipakai dua meja, tawaran sesuai urutan paling lambat 10 detik, tawaran 60 detik berpindah, tablet menampilkan urutan yang sama. | Belum diuji |
 | Timbangan, timbangan air dan XRF | Catat pembacaan dan ketelitian alat, lalu cocokkan dengan input manual dan tampilan tanpa pembulatan. Integrasi otomatis hanya diuji jika sudah disepakati dan dibuat. | Belum diuji |
 
 Syarat kelulusan dan tindakan untuk setiap kegagalan ditetapkan bersama pengelola toko setelah model perangkat, browser, jaringan dan SOP dipilih. Jangan menggunakan hasil simulasi browser sebagai bukti perangkat fisik lulus.

@@ -8,22 +8,28 @@ import { randomUUID } from 'node:crypto';
 import { activeDesk, myDesk, placeSessionAtMyDesk, releaseDesk, selectMyDesk } from './service-desks';
 import { getDraftOrder, listDraftItems, openDraftOrder, reviewDraftOrder } from './order-drafts';
 import { currentPriceDisplay, savePriceDisplay } from './price-display';
+import { currentSafarAccount, saveSafarAccount } from './safar-account';
 import type { PriceDisplay } from '../price-display';
 import { currentReferenceFormula, currentReferencePrices, publishFormulaPrices, publishReferencePrices, referencePriceHistory, saveReferenceFormula } from './reference-prices';
 import type { FormulaInputs, FormulaParameters } from '../reference-price-formula';
 import { marketPrices, refreshMarketSource } from './market-prices';
 import { getServiceStage, saveServiceStage } from './service-stage';
 import { listTransactionVersions, saveTransactionVersion, type TransactionAmount } from './transaction-versions';
+import { applyPurchasePick, purchasePricing, sessionPurchasePick } from './purchase';
+import { listRemovedItems, removeServiceItem } from './item-removal';
+import { saveItemPurity, sessionPricing, useLatestPrices, type PurityInput } from './item-pricing';
 import { createDocumentLink, documentSharing } from './document-links';
 import { createSaleAgreementRequest, saleAgreementState, type SaleAgreementInput } from './sale-agreements';
-import { cancelPaymentConfirmation, cashDay, closeCashDay, confirmPayment, financeDashboard, getPayment, listCashClosings, listPayments, paymentSummary, sessionPayment, submitPayment, type PaymentFilter } from './payments';
+import { cancelPaymentConfirmation, cashDay, closeCashDay, confirmPayment, financeDashboard, getPayment, listCashClosings, listPayments, paidUnfinished, paymentSummary, sessionPayment, submitPayment, type PaymentFilter } from './payments';
 import { inspectionConsentContext, inspectionConsentHistory, createInspectionConsentRequest, resolveInspectionConsentRequest } from './inspection-consent-requests';
 import { findTransferSession, findTransferRecipient, listTransferRecipients, transferHistory, transferSession, resolveTransfer } from './session-transfer';
 import { currentInspectionConsentPublication, listInspectionConsentDrafts, publishInspectionConsentDraft, saveInspectionConsentDraft } from './inspection-consent-drafts';
+import { claimDeviceOffer, deviceQueueState, leaveDeviceQueue, requestInspectionDevice, settleDeviceQueues, touchDeviceQueue, type DeviceRequest } from './device-queue';
 import { adminReleaseInspectionDevice, listInspectionDevices, releaseInspectionDevice, reserveInspectionDevice, setInspectionDeviceCamera, touchInspectionDevice } from './inspection-devices';
 import { cancelProcessingHandover, createProcessingHandover, fixStockIntake, getProcessingHandover, listProcessingHandovers, recordProcessingResult, resultStockItems, stockIntake, stockTabCounts, type HandoverInput, type ResultInput } from './processing-handovers';
 import { buybackCategories, recentStockBatches, saveStockBatch, stockCatalog, type BatchInput } from './stock-catalog';
 import { createStockItem, listStockItems, getStockItem, adjustStock, resolveStockMovement, previewStockAdjustment, previewStockCorrection, correctStockMovement, resolveStockCorrection, stockHistory } from './manual-stock';
+import { paymentHistory, serviceHistory, stockMovementHistory, transferHistoryLog, type PaymentHistoryFilter, type ServiceHistoryFilter, type StockHistoryFilter } from './history';
 
 async function queueAccess(request: Request) {
 	const { auth, authPool } = await import('./auth');
@@ -52,8 +58,14 @@ const buyingCodes: Record<string, string> = { 'Items recorded': 'ITEMS_RECORDED'
 const sessionError = (error: unknown) => error instanceof Error && buyingCodes[error.message]
 	? new GraphQLError(error.message, { extensions: { code: buyingCodes[error.message] } }) : paidError(error);
 
+// A CS calls one customer at a time; the queue pages explain these codes.
+const callRefusals: Record<string, { code: string; message: string }> = {
+	'Caller awaiting customer': { code: 'CALLER_AWAITING_CUSTOMER', message: 'Nomor yang Anda panggil sebelumnya belum dimulai.' },
+	'Caller serving at desk': { code: 'CALLER_SERVING', message: 'Anda masih melayani pelanggan di meja.' }
+};
+
 // Refusals an admin can act on in Barang masuk and Serah terima, as codes the pages explain.
-const processingCodes: Record<string, string> = { 'Items unavailable': 'ITEMS_UNAVAILABLE', 'Items incomplete': 'ITEMS_INCOMPLETE', 'Item unavailable': 'ITEM_UNAVAILABLE', 'Result recorded': 'RESULT_RECORDED', 'Handover cancelled': 'HANDOVER_CANCELLED', 'Invalid finish date': 'INVALID_FINISH_DATE', 'Stock unavailable': 'STOCK_UNAVAILABLE', 'Stock changed': 'STOCK_CHANGED', 'Batch unavailable': 'BATCH_UNAVAILABLE', 'Stock insufficient': 'STOCK_INSUFFICIENT' };
+const processingCodes: Record<string, string> = { 'Items unavailable': 'ITEMS_UNAVAILABLE', 'Items incomplete': 'ITEMS_INCOMPLETE', 'Item unavailable': 'ITEM_UNAVAILABLE', 'Result recorded': 'RESULT_RECORDED', 'Handover cancelled': 'HANDOVER_CANCELLED', 'Invalid finish date': 'INVALID_FINISH_DATE', 'Stock unavailable': 'STOCK_UNAVAILABLE', 'Stock changed': 'STOCK_CHANGED', 'Batch unavailable': 'BATCH_UNAVAILABLE', 'Stock insufficient': 'STOCK_INSUFFICIENT', 'Item name exists': 'ITEM_NAME_EXISTS' };
 const processing = async <T>(work: () => Promise<T>) => {
 	try { return await work(); }
 	catch (error) { throw error instanceof Error && processingCodes[error.message] ? new GraphQLError(error.message, { extensions: { code: processingCodes[error.message] } }) : error; }
@@ -76,6 +88,16 @@ async function adminAccess(request: Request) {
 	return { pool: authPool, actorId: session.user.id };
 }
 
+// The Riwayat pelayanan page: admins see every queue number, a CS only the sessions they hold.
+async function historyAccess(request: Request) {
+	const { auth, authPool } = await import('./auth');
+	const session = await auth.api.getSession({ headers: request.headers, query: { disableCookieCache: true } });
+	if (!session) throw new GraphQLError('Silakan masuk.', { extensions: { code: 'UNAUTHENTICATED' } });
+	const role = session.user.role;
+	if (role !== 'admin' && role !== 'cs') throw new GraphQLError('Akses tidak tersedia.', { extensions: { code: 'FORBIDDEN' } });
+	return { pool: authPool, viewer: { id: session.user.id, role: role as 'admin' | 'cs' } };
+}
+
 export const yoga = createYoga({
 	graphqlEndpoint: '/api/graphql',
 	graphiql: false,
@@ -95,6 +117,37 @@ export const yoga = createYoga({
 			type InspectionDevice { id: ID!, label: String!, kind: String!, camera: Boolean!, camera_url: String, camera_stream: String, active: Boolean!, reservation: DeviceReservation }
 			type DeviceReserveResult { status: String!, holder: DeviceHolder, reservation: DeviceReservation }
 			extend type Query { inspectionDevices: [InspectionDevice!]! }
+			type DeviceQueueKind { kind: String!, waiting: Int!, units: Int!, held_by: [String!]! }
+			type DeviceQueueEntry { id: ID!, kind: String!, ticket_id: ID!, item_id: ID!, phase: String!, offered_device_id: ID, offered_label: String, offer_seconds: Int, position: Int! }
+			type DeviceQueueState { kinds: [DeviceQueueKind!]!, mine: DeviceQueueEntry }
+			type DeviceRequestResult { status: String!, reservation: DeviceReservation, queue: DeviceQueueEntry }
+			extend type Query { inspectionDeviceQueue: DeviceQueueState! }
+			extend type Mutation { requestInspectionDevice(id: ID!, kind: String!, ticketId: ID!, itemId: ID!, phase: String!): DeviceRequestResult!, claimDeviceOffer(entryId: ID!, reservationId: ID!): DeviceRequestResult!, touchDeviceQueue(id: ID!): Boolean!, leaveDeviceQueue(id: ID!): Boolean! }
+			type PriceView { ok: Boolean!, key: String, label: String, karat: Int, per_gram: String, amount: String, problem: String }
+			type ItemPhasePrice { weight: String, purity: String, checklist_complete: Boolean, price: PriceView! }
+			type ItemPricing { item_id: ID!, description: String!, buyback_key: String, initial: ItemPhasePrice!, validation: ItemPhasePrice!, basis: ItemPhasePrice! }
+			type PricePublicationRef { id: ID!, published_at: String! }
+			type SessionPricing { publication: PricePublicationRef, fixed: Boolean!, newer: Boolean!, items: [ItemPricing!]! }
+			input ItemPurityInput { id: ID!, itemId: ID!, phase: InspectionPhase!, purity: String! }
+			type ItemPurityResult { status: String!, id: ID!, item_id: ID!, phase: InspectionPhase!, purity_percent: String, created_at: String }
+			extend type Query { sessionPricing(ticketId: ID!): SessionPricing }
+			type LmPrice { key: String!, label: String!, per_unit: String!, per_gram: String! }
+			type PurchaseLine { item_id: ID!, locked: Boolean!, quantity: String, price: LmPrice, amount: String }
+			type PurchasePricing { publication: PricePublicationRef, items: [PurchaseLine!]! }
+			type PurchasePickLine { key: String!, label: String!, quantity: Int!, per_unit: String, amount: String }
+			type PurchasePick { id: ID!, created_at: String!, applied: Boolean!, lines: [PurchasePickLine!]!, total: String! }
+			type PurchasePickResult { status: String! }
+			extend type Query { purchasePricing(ticketId: ID!): PurchasePricing, purchasePick(ticketId: ID!): PurchasePick }
+			type SafarAccount { id: ID!, bank: String!, account_number: String!, account_name: String!, saved_at: String!, saved_by_name: String! }
+			type SaveSafarAccountResult { status: String!, account: SafarAccount }
+			extend type Query { safarAccount: SafarAccount }
+			extend type Mutation { saveSafarAccount(id: ID!, expectedId: ID, bank: String!, accountNumber: String!, accountName: String!): SaveSafarAccountResult! }
+			extend type Mutation { applyPurchasePick(ticketId: ID!, pickId: ID!): PurchasePickResult! }
+			type RemoveServiceItemResult { status: String! }
+			extend type Mutation { removeServiceItem(ticketId: ID!, itemId: ID!, reason: String): RemoveServiceItemResult! }
+			type RemovedServiceItem { id: ID!, description: String!, removal_reason: String, removed_at: String!, removed_by_name: String! }
+			extend type Query { removedServiceItems(ticketId: ID!): [RemovedServiceItem!]! }
+			extend type Mutation { saveItemPurity(ticketId: ID!, input: ItemPurityInput!): ItemPurityResult!, useLatestPrices(ticketId: ID!): Boolean! }
 			extend type Mutation { reserveInspectionDevice(id: ID!, deviceId: ID!, ticketId: ID!, itemId: ID!, phase: String!): DeviceReserveResult!, touchInspectionDevice(id: ID!): Boolean!, setInspectionDeviceCamera(id: ID!, ready: Boolean!, reason: String, note: String): Boolean!, releaseInspectionDevice(id: ID!): Boolean!, adminReleaseInspectionDevice(id: ID!, note: String!): Boolean! }
 			type ServiceSessionPage { sessions: [ServiceSessionEntry!]!, nextCursor: ID }
 			enum ServiceStage { welcome inspection validation review }
@@ -111,31 +164,43 @@ export const yoga = createYoga({
 			type DraftOrderReviewInspection { phase: InspectionPhase!, kind: InspectionKind!, status: InspectionStatus!, weight_grams: String, purity_percent: String, customer_result: String }
 			type DraftOrderReviewItem { id: ID!, description: String!, inspections: [DraftOrderReviewInspection!]! }
 			type DraftOrderReview { id: ID!, intent: TransactionIntent, items: [DraftOrderReviewItem!]! }
-			type TransactionVersionItem { item_id: ID!, description: String!, inspections: [DraftOrderReviewInspection!]!, amount_rupiah: String! }
-			type TransactionVersion { id: ID!, version: Int!, intent: TransactionIntent!, amount_source: String!, total_rupiah: String!, created_at: String!, author: String!, status: String!, items: [TransactionVersionItem!]! }
+			type TransactionVersionItem { item_id: ID!, description: String!, inspections: [DraftOrderReviewInspection!]!, amount_rupiah: String!, weight_grams: String, purity_percent: String, price_label: String, per_gram_rupiah: String, formula_rupiah: String, price_note: String }
+			type TransactionVersion { id: ID!, version: Int!, intent: TransactionIntent!, amount_source: String!, price_published_at: String, total_rupiah: String!, created_at: String!, author: String!, status: String!, items: [TransactionVersionItem!]! }
 			type AgreementText { id: ID!, body: String! }
-			type SaleAgreementRequest { id: ID!, version_id: ID!, version: Int!, created_at: String!, with_declaration: Boolean!, decision: String, declared: Boolean, decided_at: String, signature: String, connected: Boolean!, payout_bank: String, payout_account_number: String, payout_account_name: String, payout_current: Boolean!, payment_method: String }
-			type SaleAgreementState { akad: AgreementText, declaration: AgreementText, identity_confirmed: Boolean!, has_payout_account: Boolean!, request: SaleAgreementRequest }
+			type SaleAgreementRequest { id: ID!, version_id: ID!, version: Int!, created_at: String!, with_declaration: Boolean!, decision: String, declared: Boolean, decided_at: String, signature: String, connected: Boolean!, payout_bank: String, payout_account_number: String, payout_account_name: String, payout_current: Boolean!, payment_method: String, salutation: String, safar_bank: String, safar_account_number: String, safar_account_name: String }
+			type SaleAgreementState { akad: AgreementText, declaration: AgreementText, identity_confirmed: Boolean!, has_payout_account: Boolean!, payout_bank: String, payout_account_name: String, request: SaleAgreementRequest }
 			type SaleAgreementResult { status: String! }
 			type DocumentShareLink { id: ID!, kind: String!, document_id: ID!, created_at: String!, expires_at: String!, expired: Boolean!, access_count: Int!, last_accessed_at: String, created_by_name: String! }
 			type DocumentSharing { whatsapp_ready: Boolean!, links: [DocumentShareLink!]! }
 			type DocumentLinkResult { status: String!, whatsapp_url: String, expires_at: String }
 			type TransactionDetail { ready: Boolean!, latest_version: Int!, versions: [TransactionVersion!]!, payment: PaymentRequest, agreement: SaleAgreementState, sharing: DocumentSharing }
 			type PaymentEvent { id: ID, action: String!, method: String, reference: String, note: String, reason: String, actor_name: String!, created_at: String! }
-			type PaymentRequest { id: ID!, ticket_id: ID!, invoice_number: String!, direction: String!, total_rupiah: String!, submitted_at: String!, lane: QueueLane!, number: Int!, service_date: String!, version: Int!, submitter_name: String!, owner_name: String!, status: String!, completed_at: String, agreed_method: String, customer_name: String, payout_bank: String, payout_account_number: String, payout_account_name: String, payout_version: Int, last_event: PaymentEvent, earlier: Boolean, waiting_minutes: Int, items: [TransactionVersionItem!], events: [PaymentEvent!] }
+			type PaymentSafarAccount { bank: String!, account_number: String!, account_name: String! }
+			type PaymentRequest { id: ID!, ticket_id: ID!, invoice_number: String!, direction: String!, total_rupiah: String!, submitted_at: String!, lane: QueueLane!, number: Int!, service_date: String!, version: Int!, submitter_name: String!, owner_name: String!, status: String!, completed_at: String, cancel_reason: String, agreed_method: String, customer_name: String, payout_bank: String, payout_account_number: String, payout_account_name: String, payout_version: Int, safar_account: PaymentSafarAccount, last_event: PaymentEvent, earlier: Boolean, waiting_minutes: Int, items: [TransactionVersionItem!], events: [PaymentEvent!] }
 			type PaymentPage { requests: [PaymentRequest!]!, nextCursor: ID }
 			type PaymentSummary { date: String!, pending: Int!, paid: Int!, receive_cash: String!, receive_transfer: String!, pay_cash: String!, pay_transfer: String! }
 			type PaymentSubmitResult { status: String!, request_id: ID, invoice_number: String }
 			type PaymentActionResult { status: String! }
-			type CashClosingLine { invoice_number: String!, direction: String!, method: String!, total_rupiah: String!, lane: QueueLane!, number: Int!, reference: String, actor_name: String!, confirmed_at: String! }
+			type CashClosingLine { invoice_number: String!, direction: String!, method: String!, total_rupiah: String!, lane: QueueLane!, number: Int!, reference: String, note: String, actor_name: String!, confirmed_at: String! }
 			type CashDay { id: ID, date: String!, closed: Boolean!, closable: Boolean!, receive_count: Int!, pay_count: Int!, receive_cash: String!, receive_transfer: String!, pay_cash: String!, pay_transfer: String!, pending_count: Int!, lines: [CashClosingLine!], note: String, closed_at: String, closed_by_name: String }
 			type FinanceActivity { id: ID!, action: String!, method: String, created_at: String!, actor_name: String!, invoice_number: String!, direction: String!, total_rupiah: String! }
 			type FinanceDashboard { waiting: [PaymentRequest!]!, unclosed_days: [String!]!, activity: [FinanceActivity!]!, today: CashDay! }
 			type CashClosingResult { status: String!, date: String! }
 			type ServiceCompletionResult { status: String!, completed_at: String, short_items: [String!] }
-			extend type Query { financePayments(status: String, date: String, after: ID, q: String): PaymentPage!, financePayment(id: ID!): PaymentRequest, financeSummary(date: String): PaymentSummary!, financeCashDay(date: String): CashDay!, financeCashClosings: [CashDay!]!, financeDashboard: FinanceDashboard! }
-			extend type Mutation { createDocumentLink(ticketId: ID!, kind: String!, documentId: ID!): DocumentLinkResult!, createSaleAgreementRequest(id: ID!, ticketId: ID!, versionId: ID!, akadPublicationId: ID!, declarationPublicationId: ID, paymentMethod: String!): SaleAgreementResult!, submitPayment(ticketId: ID!, id: ID!, versionId: ID!): PaymentSubmitResult!, confirmPayment(requestId: ID!, id: ID!, method: String!, reference: String, note: String, expectedPayoutVersion: Int): PaymentActionResult!, cancelPaymentConfirmation(requestId: ID!, id: ID!, reason: String!): PaymentActionResult!, closeCashDay(id: ID!, date: String!, note: String): CashClosingResult!, completeServiceSession(ticketId: ID!): ServiceCompletionResult! }
-			input TransactionAmountInput { itemId: ID!, amount: String! }
+			type ServiceHistoryEntry { ticket_id: ID!, service_date: String!, lane: QueueLane!, number: Int!, status: String!, started_at: String, completed_at: String, cancelled_at: String, cancel_reason: String, intent: TransactionIntent, owner_name: String, call_name: String, payment_id: ID, invoice_number: String, total_rupiah: String, direction: String, paid: Boolean! }
+			type ServiceHistorySummary { total: Int!, completed: Int!, cancelled: Int!, open: Int!, not_served: Int! }
+			type HistoryOwner { id: ID!, name: String! }
+			type ServiceHistoryPage { entries: [ServiceHistoryEntry!]!, nextCursor: ID, summary: ServiceHistorySummary!, owners: [HistoryOwner!]!, from: String!, to: String! }
+			type PaymentHistorySummary { count: Int!, paid: Int!, receive_rupiah: String!, pay_rupiah: String! }
+			type PaymentHistoryPage { requests: [PaymentRequest!]!, nextCursor: ID, summary: PaymentHistorySummary!, from: String!, to: String! }
+			type StockMovementEntry { id: ID!, created_at: String!, kind: String!, direction: String!, quantity: String!, balance: String!, reason: String!, item_id: ID!, item_name: String!, unit: String!, actor_name: String!, lane: QueueLane, number: Int, service_date: String }
+			type StockMovementHistoryPage { movements: [StockMovementEntry!]!, nextCursor: ID, from: String!, to: String! }
+			type TransferHistoryEntry { id: ID!, created_at: String!, actor_name: String!, previous_owner_name: String!, new_owner_name: String!, service_date: String!, lane: QueueLane!, number: Int! }
+			type TransferHistoryPage { events: [TransferHistoryEntry!]!, nextCursor: ID, from: String!, to: String! }
+			extend type Query { serviceHistory(from: String, to: String, status: String, lane: String, owner: ID, after: ID): ServiceHistoryPage!, paymentHistory(from: String, to: String, status: String, direction: String, method: String, after: ID): PaymentHistoryPage!, stockMovementHistory(from: String, to: String, kind: String, q: String, after: ID): StockMovementHistoryPage!, transferHistoryLog(from: String, to: String, after: ID): TransferHistoryPage! }
+			extend type Query { financePayments(status: String, date: String, after: ID, q: String): PaymentPage!, financePayment(id: ID!): PaymentRequest, financeSummary(date: String): PaymentSummary!, financeCashDay(date: String): CashDay!, financeCashClosings: [CashDay!]!, financeDashboard: FinanceDashboard!, paidUnfinishedServices: [PaymentRequest!]! }
+			extend type Mutation { createDocumentLink(ticketId: ID!, kind: String!, documentId: ID!): DocumentLinkResult!, createSaleAgreementRequest(id: ID!, ticketId: ID!, versionId: ID!, akadPublicationId: ID!, declarationPublicationId: ID, paymentMethod: String!, salutation: String): SaleAgreementResult!, submitPayment(ticketId: ID!, id: ID!, versionId: ID!): PaymentSubmitResult!, confirmPayment(requestId: ID!, id: ID!, method: String!, reference: String, note: String, expectedPayoutVersion: Int): PaymentActionResult!, cancelPaymentConfirmation(requestId: ID!, id: ID!, reason: String!): PaymentActionResult!, closeCashDay(id: ID!, date: String!, note: String): CashClosingResult!, completeServiceSession(ticketId: ID!): ServiceCompletionResult! }
+			input TransactionAmountInput { itemId: ID!, amount: String!, note: String }
 			type TransactionVersionResult { status: String!, version: Int! }
 			type ReferencePriceEntry { name: String!, unit: String!, amount: String! }
 			input ReferencePriceInput { name: String!, unit: String!, amount: String! }
@@ -175,19 +240,19 @@ export const yoga = createYoga({
 			type MarketPrices { gold: MarketGold, antam: MarketAntam, goldStatus: MarketSourceStatus!, antamStatus: MarketSourceStatus! }
 			type MarketRefreshResult { status: String!, error_type: String, prices: MarketPrices! }
 			enum TransactionIntent { customer_buys customer_sells }
-			type ServiceIntake { ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, call_name: String, discovery_source: String, gold_ownership: String, item_count: Int, intake_version: Int!, transaction_intent: TransactionIntent, cancelled_at: String, cancel_reason: String, completed_at: String }
+			type ServiceIntake { ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, call_name: String, discovery_source: String, gold_ownership: String, gold_origin: String, purchase_place: String, purchase_year: Int, item_count: Int, intake_version: Int!, transaction_intent: TransactionIntent, cancelled_at: String, cancel_reason: String, completed_at: String }
 			type SavedTransactionIntent { transaction_intent: TransactionIntent, intake_version: Int! }
-			type SavedIntake { ticket_id: ID!, discovery_source: String, gold_ownership: String, item_count: Int, intake_version: Int! }
+			type SavedIntake { ticket_id: ID!, discovery_source: String, gold_ownership: String, gold_origin: String, purchase_place: String, purchase_year: Int, item_count: Int, intake_version: Int! }
 			type ServiceItem { id: ID!, description: String!, stock_item_id: ID, quantity: String, unit: String, buyback_key: String, buyback_label: String }
 			type SaleStockItem { id: ID!, name: String!, unit: String!, balance: String!, catalog_key: String, price: String }
 			enum InspectionPhase { initial validation }
 			enum InspectionKind { magnet weight water xrf }
 			enum InspectionStatus { pending recorded }
-			type InspectionNote { id: ID!, item_id: ID!, phase: InspectionPhase!, kind: InspectionKind!, status: InspectionStatus!, note: String!, weight_grams: String, customer_result: String, purity_percent: String, created_at: String! }
+			type InspectionNote { id: ID!, item_id: ID!, phase: InspectionPhase!, kind: InspectionKind!, status: InspectionStatus!, note: String!, weight_grams: String, customer_result: String, purity_percent: String, created_at: String!, item_description: String }
 			type PendingInspection { id: ID!, ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, description: String!, phase: InspectionPhase!, kind: InspectionKind!, created_at: String! }
 			type PendingInspectionPage { inspections: [PendingInspection!]!, nextCursor: ID }
 			input InspectionInput { id: ID!, itemId: ID!, phase: InspectionPhase!, kind: InspectionKind!, status: InspectionStatus!, note: String!, weight_grams: String, customer_result: String, purity_percent: String }
-			input ServiceIntakeInput { discovery_source: String, gold_ownership: String, item_count: Int, intake_version: Int! }
+			input ServiceIntakeInput { discovery_source: String, gold_ownership: String, gold_origin: String, purchase_place: String, purchase_year: Int, item_count: Int, intake_version: Int! }
 			type QueueTicketPage { tickets: [QueueTicket!]!, nextCursor: ID }
 			type QueueLaneSummary { lane: QueueLane!, total: Int!, waiting: Int!, called: Int!, absent: Int!, cancelled: Int!, sessions_opened: Int!, sessions_cancelled: Int! }
 			type QueueSummary { service_date: String!, captured_at: String!, lanes: [QueueLaneSummary!]! }
@@ -242,24 +307,35 @@ export const yoga = createYoga({
 			extend type Mutation { fixStockIntake(input: IntakeFixInput!): IntakeItem, createProcessingHandover(input: ProcessingHandoverInput!): ProcessingHandoverCreated!, recordProcessingResult(input: ProcessingResultInput!): ProcessingHandover, cancelProcessingHandover(id: ID!, reason: String!): ProcessingHandover }
 			type AdminActiveService { ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, cs_name: String, session_started: Boolean!, desk_label: String, tablet_connected: Boolean!, service_stage: ServiceStage, agreed: Boolean!, transaction_intent: TransactionIntent, since: String }
 			type AdminActiveServicePage { services: [AdminActiveService!]!, truncated: Boolean! }
-			type Query { myDesk: MyDesk!, adminActiveServices: AdminActiveServicePage!, inspectionConsentHistory(ticketId: ID!, after: ID): InspectionConsentHistoryPage!, inspectionConsentContext(ticketId: ID!): InspectionConsentContext, adminInspectionConsentPublication(kind: String): InspectionConsentPublication, adminInspectionConsentDrafts(kind: String): [InspectionConsentDraft!]!, adminPendingInspectionSummary: PendingInspectionSummary!, adminTransferSession(date: String!, lane: QueueLane!, number: Int!): TransferSession, adminTransferRecipient(email: String!): TransferRecipient, adminTransferRecipients: [TransferRecipient!]!, adminTransferHistory(ticketId: ID!): [TransferEvent!]!, service: String!, todayTickets: [QueueTicket!]!, todayTicketPage(after: ID): QueueTicketPage!, queueHistory(ticketId: ID!, after: ID): QueueHistoryPage!, myServiceSessions(after: ID): ServiceSessionPage!, myServiceSessionByTicket(date: String!, lane: QueueLane!, number: Int!): ServiceSessionEntry, myPendingInspections(after: ID): PendingInspectionPage!, myQueueDesk: QueueDesk!, serviceIntake(ticketId: ID!): ServiceIntake, serviceStage(ticketId: ID!): ServiceStageState, serviceItems(ticketId: ID!): [ServiceItem!]!, saleStockItems: [SaleStockItem!]!, inspectionNotes(ticketId: ID!): [InspectionNote!]!, activeDesk(ticketId: ID!): DeskAssignment, draftOrder(ticketId: ID!): DraftOrder, draftOrderItems(ticketId: ID!): [ServiceItem!]!, adminReferencePrices: ReferencePrices, adminReferenceFormula: ReferenceFormula!, adminPriceDisplay: PriceDisplay!, staffReferencePrices: ReferencePrices, adminMarketPrices: MarketPrices!, adminReferencePriceHistory(after: ID): ReferencePriceHistoryPage!, adminTodayQueueSummary: QueueSummary!, adminQueueSummary(serviceDate: String!): QueueSummary! }
+			type Query { myDesk: MyDesk!, adminActiveServices: AdminActiveServicePage!, inspectionConsentHistory(ticketId: ID!, after: ID): InspectionConsentHistoryPage!, inspectionConsentContext(ticketId: ID!): InspectionConsentContext, adminInspectionConsentPublication(kind: String): InspectionConsentPublication, adminInspectionConsentDrafts(kind: String): [InspectionConsentDraft!]!, adminPendingInspectionSummary: PendingInspectionSummary!, adminTransferSession(date: String!, lane: QueueLane!, number: Int!): TransferSession, adminTransferRecipient(email: String!): TransferRecipient, adminTransferRecipients: [TransferRecipient!]!, adminTransferHistory(ticketId: ID!): [TransferEvent!]!, service: String!, todayTickets: [QueueTicket!]!, todayTicketPage(after: ID): QueueTicketPage!, queueHistory(ticketId: ID!, after: ID): QueueHistoryPage!, myServiceSessions(after: ID): ServiceSessionPage!, myServiceSessionByTicket(date: String!, lane: QueueLane!, number: Int!): ServiceSessionEntry, myPendingInspections(after: ID): PendingInspectionPage!, myQueueDesk: QueueDesk!, serviceIntake(ticketId: ID!): ServiceIntake, serviceStage(ticketId: ID!): ServiceStageState, serviceItems(ticketId: ID!): [ServiceItem!]!, saleStockItems(ticketId: ID): [SaleStockItem!]!, inspectionNotes(ticketId: ID!): [InspectionNote!]!, activeDesk(ticketId: ID!): DeskAssignment, draftOrder(ticketId: ID!): DraftOrder, draftOrderItems(ticketId: ID!): [ServiceItem!]!, adminReferencePrices: ReferencePrices, adminReferenceFormula: ReferenceFormula!, adminPriceDisplay: PriceDisplay!, staffReferencePrices: ReferencePrices, adminMarketPrices: MarketPrices!, adminReferencePriceHistory(after: ID): ReferencePriceHistoryPage!, adminTodayQueueSummary: QueueSummary!, adminQueueSummary(serviceDate: String!): QueueSummary! }
 			type Mutation { resolveInspectionConsentRequest(id: ID!, ticketId: ID!): String!, createInspectionConsentRequest(id: ID!, ticketId: ID!, itemId: ID!, publicationId: ID!, action: String!): InspectionConsentRequestCreated!, publishInspectionConsentDraft(id: ID!, draftId: ID!, expectedId: ID, kind: String): String!, saveInspectionConsentDraft(id: ID!, body: String!, kind: String): InspectionConsentDraft!, resolveSessionTransfer(id: ID!, ticketId: ID!, previousOwnerId: ID!, newOwnerId: ID!, expectedVersion: Int!): String!, transferServiceSession(id: ID!, ticketId: ID!, previousOwnerId: ID!, newOwnerId: ID!, expectedVersion: Int!): TransferResult!, issueTicket(id: ID!, lane: QueueLane!): QueueTicket!, issueKioskTicket(id: ID!, lane: QueueLane!, callName: String): QueueTicket!, callTicket(id: ID!): QueueTicket!, recallTicket(ticketId: ID!, requestId: ID!): QueueTicket!, setAbsence(ticketId: ID!, requestId: ID!, action: AbsenceAction!): QueueTicket!, setCancellation(ticketId: ID!, requestId: ID!, action: CancellationAction!): QueueTicket!, openServiceSession(ticketId: ID!): ServiceSession!, cancelServiceSession(ticketId: ID!, reason: String!): CancelledSession!, saveServiceIntake(ticketId: ID!, input: ServiceIntakeInput!): SavedIntake!, saveTransactionIntent(ticketId: ID!, intent: TransactionIntent, version: Int!): SavedTransactionIntent!, saveServiceStage(ticketId: ID!, id: ID!, stage: ServiceStage!, version: Int!, reason: String!): ServiceStageResult!, openDraftOrder(ticketId: ID!): DraftOrder!, addServiceItem(ticketId: ID!, id: ID!, description: String!, stockItemId: ID, quantity: String, buybackKey: String): ServiceItem!, addInspectionNote(ticketId: ID!, input: InspectionInput!): InspectionNote!, releaseDesk(ticketId: ID!, id: ID!): DeskAssignment!, selectMyDesk(deskId: ID): MyDesk!, placeSessionAtMyDesk(ticketId: ID!, id: ID!): DeskAssignment, publishReferencePrices(id: ID!, expectedId: ID, entries: [ReferencePriceInput!]!): PublishReferencePricesResult!, saveReferenceFormula(id: ID!, expectedId: ID, parameters: ReferenceFormulaInput!): SaveReferenceFormulaResult!, savePriceDisplay(id: ID!, expectedId: ID, settings: PriceDisplayInput!): SavePriceDisplayResult!, publishFormulaPrices(id: ID!, expectedId: ID, formulaId: ID, inputs: ReferencePriceInputsInput!): PublishReferencePricesResult!, refreshMarketPrices(source: MarketSource!): MarketRefreshResult! }
 		`,
 		resolvers: {
 			Query: {
 				inspectionDevices: async (_: unknown, _args: unknown, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return listInspectionDevices(pool, actorId); },
+				inspectionDeviceQueue: async (_: unknown, _args: unknown, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); await settleDeviceQueues(pool).catch(() => undefined); return deviceQueueState(pool, actorId); },
+				sessionPricing: async (_: unknown, args: { ticketId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return sessionPricing(pool, args.ticketId, actorId); },
+				safarAccount: async (_: unknown, _args: unknown, { request }: { request: Request }) => currentSafarAccount((await queueAccess(request)).pool),
+				purchasePricing: async (_: unknown, args: { ticketId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return purchasePricing(pool, args.ticketId, actorId); },
+				removedServiceItems: async (_: unknown, args: { ticketId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return listRemovedItems(pool, args.ticketId, actorId); },
+				purchasePick: async (_: unknown, args: { ticketId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return sessionPurchasePick(pool, args.ticketId, actorId); },
 				draftOrderReview: async (_: unknown, args: { ticketId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return reviewDraftOrder(pool, args.ticketId, actorId); },
 				transactionDetail: async (_: unknown, args: { ticketId: string }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);
 					const detail = await listTransactionVersions(pool, args.ticketId, actorId);
 					return detail && { ...detail, payment: await sessionPayment(pool, args.ticketId), agreement: await saleAgreementState(pool, args.ticketId, actorId), sharing: await documentSharing(pool, args.ticketId, actorId) };
 				},
+				serviceHistory: async (_: unknown, args: ServiceHistoryFilter, { request }: { request: Request }) => { const { pool, viewer } = await historyAccess(request); return serviceHistory(pool, viewer, args); },
+				paymentHistory: async (_: unknown, args: PaymentHistoryFilter, { request }: { request: Request }) => { const { pool, viewer } = await financeAccess(request); return paymentHistory(pool, viewer, args); },
+				stockMovementHistory: async (_: unknown, args: StockHistoryFilter, { request }: { request: Request }) => stockMovementHistory((await adminAccess(request)).pool, args),
+				transferHistoryLog: async (_: unknown, args: { from?: string | null; to?: string | null; after?: string | null }, { request }: { request: Request }) => transferHistoryLog((await adminAccess(request)).pool, args),
 				financePayments: async (_: unknown, args: PaymentFilter, { request }: { request: Request }) => { const { pool, viewer } = await financeAccess(request); return listPayments(pool, args, viewer); },
 				financePayment: async (_: unknown, args: { id: string }, { request }: { request: Request }) => { const { pool, viewer } = await financeAccess(request); return getPayment(pool, args.id, viewer); },
 				financeSummary: async (_: unknown, args: { date?: string | null }, { request }: { request: Request }) => paymentSummary((await financeAccess(request)).pool, args.date),
 				financeCashDay: async (_: unknown, args: { date?: string | null }, { request }: { request: Request }) => cashDay((await financeAccess(request)).pool, args.date),
 				financeDashboard: async (_: unknown, _args: unknown, { request }: { request: Request }) => { const { pool, viewer } = await financeAccess(request); return financeDashboard(pool, viewer); },
 				financeCashClosings: async (_: unknown, _args: unknown, { request }: { request: Request }) => listCashClosings((await financeAccess(request)).pool),
+				paidUnfinishedServices: async (_: unknown, _args: unknown, { request }: { request: Request }) => { const { pool, viewer } = await financeAccess(request); return paidUnfinished(pool, viewer); },
 				adminStockIntake: async (_: unknown, _args: unknown, { request }: { request: Request }) => stockIntake((await adminAccess(request)).pool),
 				adminProcessingHandovers: async (_: unknown, args: { after?: string | null }, { request }: { request: Request }) => listProcessingHandovers((await adminAccess(request)).pool, args.after ?? null),
 				adminProcessingHandover: async (_: unknown, args: { id: string }, { request }: { request: Request }) => getProcessingHandover((await adminAccess(request)).pool, args.id),
@@ -325,9 +401,9 @@ export const yoga = createYoga({
 					const { pool, actorId } = await queueAccess(request);
 					return listServiceItems(pool, ticketId, actorId);
 				},
-				saleStockItems: async (_parent: unknown, _args: unknown, { request }: { request: Request }) => {
+				saleStockItems: async (_parent: unknown, args: { ticketId?: string | null }, { request }: { request: Request }) => {
 					const { pool } = await queueAccess(request);
-					return saleStockItems(pool);
+					return saleStockItems(pool, args.ticketId ?? null);
 				},
 				inspectionNotes: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);
@@ -344,11 +420,15 @@ export const yoga = createYoga({
 			},
 			Mutation: {
 				reserveInspectionDevice: async (_: unknown, args: { id: string; deviceId: string; ticketId: string; itemId: string; phase: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return reserveInspectionDevice(pool, actorId, args); },
+				requestInspectionDevice: async (_: unknown, args: DeviceRequest, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return requestInspectionDevice(pool, actorId, args); },
+				claimDeviceOffer: async (_: unknown, args: { entryId: string; reservationId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return claimDeviceOffer(pool, actorId, args.entryId, args.reservationId); },
+				touchDeviceQueue: async (_: unknown, args: { id: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return touchDeviceQueue(pool, actorId, args.id); },
+				leaveDeviceQueue: async (_: unknown, args: { id: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return leaveDeviceQueue(pool, actorId, args.id); },
 				touchInspectionDevice: async (_: unknown, args: { id: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return touchInspectionDevice(pool, actorId, args.id); },
 				setInspectionDeviceCamera: async (_: unknown, args: { id: string; ready: boolean; reason?: string | null; note?: string | null }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return setInspectionDeviceCamera(pool, actorId, args.id, args.ready, args.reason ?? null, args.note ?? null); },
 				releaseInspectionDevice: async (_: unknown, args: { id: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return releaseInspectionDevice(pool, actorId, args.id); },
 				adminReleaseInspectionDevice: async (_: unknown, args: { id: string; note: string }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return adminReleaseInspectionDevice(pool, actorId, args.id, args.note); },
-				createStockItem: async (_: unknown, args: { id: string; name: string; unit: string }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return createStockItem(pool, actorId, args.id, args.name, args.unit); },
+				createStockItem: async (_: unknown, args: { id: string; name: string; unit: string }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return processing(() => createStockItem(pool, actorId, args.id, args.name, args.unit)); },
 				fixStockIntake: async (_: unknown, args: { input: { id: string; itemId: string; weight: string; purity: string; reason: string } }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return processing(() => fixStockIntake(pool, actorId, args.input)); },
 				createProcessingHandover: async (_: unknown, args: { input: HandoverInput }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return processing(() => createProcessingHandover(pool, actorId, args.input)); },
 				saveStockBatch: async (_: unknown, args: { input: BatchInput }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return processing(() => saveStockBatch(pool, actorId, args.input)); },
@@ -424,7 +504,10 @@ export const yoga = createYoga({
 				},
 				callTicket: async (_parent: unknown, { id }: { id: string }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);
-					return callTicket(pool, id, actorId);
+					return callTicket(pool, id, actorId).catch((error) => {
+						const refusal = error instanceof Error ? callRefusals[error.message] : undefined;
+						throw refusal ? new GraphQLError(refusal.message, { extensions: { code: refusal.code } }) : error;
+					});
 				},
 				recallTicket: async (_parent: unknown, { ticketId, requestId }: { ticketId: string; requestId: string }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);
@@ -451,14 +534,28 @@ export const yoga = createYoga({
 					}
 					return session;
 				},
-				saveServiceIntake: async (_parent: unknown, { ticketId, input }: { ticketId: string; input: { discovery_source?: string | null; gold_ownership?: string | null; item_count?: number | null; intake_version: number } }, { request }: { request: Request }) => {
+				saveServiceIntake: async (_parent: unknown, { ticketId, input }: { ticketId: string; input: { discovery_source?: string | null; gold_ownership?: string | null; gold_origin?: string | null; purchase_place?: string | null; purchase_year?: number | null; item_count?: number | null; intake_version: number } }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);
-					return saveServiceIntake(pool, ticketId, actorId, { discovery_source: input.discovery_source ?? null, gold_ownership: input.gold_ownership ?? null, item_count: input.item_count ?? null, intake_version: input.intake_version });
+					return saveServiceIntake(pool, ticketId, actorId, { discovery_source: input.discovery_source ?? null, gold_ownership: input.gold_ownership ?? null, gold_origin: input.gold_origin ?? null, purchase_place: input.purchase_place ?? null, purchase_year: input.purchase_year ?? null, item_count: input.item_count ?? null, intake_version: input.intake_version });
 				},
+				saveSafarAccount: async (_parent: unknown, args: { id: string; expectedId?: string | null; bank: string; accountNumber: string; accountName: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await adminAccess(request);
+					return saveSafarAccount(pool, actorId, { id: args.id, expectedId: args.expectedId ?? null, bank: args.bank, accountNumber: args.accountNumber, accountName: args.accountName });
+				},
+				applyPurchasePick: async (_parent: unknown, { ticketId, pickId }: { ticketId: string; pickId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return applyPurchasePick(pool, ticketId, actorId, pickId); },
+				removeServiceItem: async (_parent: unknown, { ticketId, itemId, reason }: { ticketId: string; itemId: string; reason?: string | null }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return removeServiceItem(pool, ticketId, actorId, itemId, reason ?? null).catch((error) => { throw sessionError(error); }); },
 				addServiceItem: async (_parent: unknown, { ticketId, id, description, stockItemId, quantity, buybackKey }: { ticketId: string; id: string; description: string; stockItemId?: string | null; quantity?: string | null; buybackKey?: string | null }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);
 					const stock = stockItemId || quantity ? { itemId: stockItemId ?? '', quantity: quantity ?? '' } : null;
 					return addServiceItem(pool, ticketId, actorId, id, description, stock, buybackKey ?? null).catch((error) => { throw sessionError(error); });
+				},
+				saveItemPurity: async (_parent: unknown, { ticketId, input }: { ticketId: string; input: PurityInput }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return saveItemPurity(pool, ticketId, actorId, input).catch((error) => { throw paidError(error); });
+				},
+				useLatestPrices: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => {
+					const { pool, actorId } = await queueAccess(request);
+					return useLatestPrices(pool, ticketId, actorId).catch((error) => { throw paidError(error); });
 				},
 				addInspectionNote: async (_parent: unknown, { ticketId, input }: { ticketId: string; input: InspectionInput }, { request }: { request: Request }) => {
 					const { pool, actorId } = await queueAccess(request);

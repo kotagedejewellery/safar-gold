@@ -20,7 +20,7 @@ export async function reviewDraftOrder(pool: Pool, ticketId: string, ownerId: st
 				'weight_grams', n.weight_grams::text, 'purity_percent', n.purity_percent::text, 'customer_result', n.customer_result) ORDER BY n.phase, n.kind)
 				FROM (SELECT DISTINCT ON (phase, kind) phase, kind, status, weight_grams, purity_percent, customer_result
 					FROM inspection_notes WHERE item_id = i.id ORDER BY phase, kind, created_at DESC, id DESC) n), '[]'::jsonb)) ORDER BY i.created_at, i.id)
-			FROM service_items i WHERE i.ticket_id = o.ticket_id), '[]'::jsonb) AS items
+			FROM service_items i WHERE i.ticket_id = o.ticket_id AND i.removed_at IS NULL), '[]'::jsonb) AS items
 		FROM order_drafts o JOIN service_sessions s ON s.ticket_id = o.ticket_id
 		WHERE o.ticket_id = $1 AND s.owner_id = $2`, [ticketId, ownerId]);
 	return result.rows[0] ?? null;
@@ -30,7 +30,7 @@ export async function listDraftItems(pool: Pool, ticketId: string, ownerId: stri
 	if (!uuid.test(ticketId)) throw new Error('Invalid session');
 	const result = await pool.query(`SELECT i.id, i.description FROM order_drafts o
 		JOIN service_sessions s ON s.ticket_id = o.ticket_id
-		JOIN service_items i ON i.ticket_id = o.ticket_id
+		JOIN service_items i ON i.ticket_id = o.ticket_id AND i.removed_at IS NULL
 		WHERE o.ticket_id = $1 AND s.owner_id = $2 ORDER BY i.created_at, i.id`, [ticketId, ownerId]);
 	return result.rows;
 }

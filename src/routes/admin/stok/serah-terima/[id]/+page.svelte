@@ -3,7 +3,7 @@
 	import { onMount, tick } from 'svelte';
 	import { page } from '$app/state';
 	import StockTabs from '../../StockTabs.svelte';
-	import { graphql, grams, grams2, purity, rupiah, wib, day, jakartaToday, statusLabel, RequestError } from '../../processing-client';
+	import { graphql, grams, grams2, purity, rupiah, wib, day, jakartaToday, statusLabel, RequestError, refreshStockCounts } from '../../processing-client';
 	import { readDecimal, subtractDecimals } from '../../../../../lib/processing';
 
 	type Item = { position: number; source_label: string; description: string; weight_grams: string; purity_percent: string; amount_rupiah: string; estimate_grams: string };
@@ -18,7 +18,8 @@
 	let handover = $state<Handover | null>(null), loading = $state(true), loadError = $state(''), missing = $state(false);
 	let notice = $state(page.url.searchParams.get('baru') === '1' ? 'published' : '');
 	let stocks = $state<Stock[]>([]);
-	let finishedOn = $state(jakartaToday()), fineWeight = $state(''), resultNote = $state(''), stockId = $state('');
+	// The result goes into fine gold unless the admin chooses otherwise (another item in gram, or no stock).
+	let finishedOn = $state(jakartaToday()), fineWeight = $state(''), resultNote = $state(''), stockId = $state('key:pure');
 	let reviewing = $state(false), resultError = $state(''), saving = $state(false), movementId: string | null = null;
 	let cancelling = $state(false), cancelReason = $state(''), cancelError = $state(''), cancelBusy = $state(false);
 	let reviewHeading = $state<HTMLElement | null>(null), cancelInput = $state<HTMLInputElement | null>(null);
@@ -30,8 +31,9 @@
 	// Fine gold is always offered first; before it has a stock item it is chosen by its key and made on saving.
 	const pureKeyValue = 'key:pure';
 	const choices = $derived(stocks.some((stock) => stock.catalog_key === 'pure') ? stocks : [{ id: pureKeyValue, name: 'Emas murni', unit: 'gram', balance: '0', catalog_key: 'pure' }, ...stocks]);
+	const defaultStock = $derived(stocks.find((stock) => stock.catalog_key === 'pure')?.id ?? pureKeyValue);
 	const chosenStock = $derived(choices.find((stock) => stock.id === stockId) ?? null);
-	const unsaved = $derived(Boolean(fineWeight.trim() || resultNote.trim() || stockId || cancelReason.trim()));
+	const unsaved = $derived(Boolean(fineWeight.trim() || resultNote.trim() || stockId !== defaultStock || cancelReason.trim()));
 	const signed = (value: string) => (value.startsWith('-') ? `−${grams(value.slice(1))}` : `+${grams(value)}`);
 
 	async function load() {
@@ -42,7 +44,11 @@
 		} catch { loadError = 'Serah terima tidak dapat dimuat. Periksa koneksi dan muat ulang.'; }
 		finally { loading = false; }
 	}
-	async function loadStocks() { try { stocks = (await graphql('query { adminResultStockItems { id name unit balance catalog_key } }')).adminResultStockItems; } catch { stocks = []; } }
+	async function loadStocks() {
+		const wasDefault = stockId === defaultStock;
+		try { stocks = (await graphql('query { adminResultStockItems { id name unit balance catalog_key } }')).adminResultStockItems; } catch { stocks = []; }
+		if (wasDefault || !choices.some((stock) => stock.id === stockId) && stockId !== '') stockId = defaultStock;
+	}
 
 	async function openReview() {
 		resultError = '';
@@ -58,12 +64,12 @@
 		try {
 			handover = (await graphql(`mutation($input: ProcessingResultInput!) { recordProcessingResult(input: $input) { ${fields} } }`, { input: {
 				handoverId: handover.id, finishedOn, fineWeight: weight, note: resultNote.trim() || null, stockItemId: stockId && stockId !== pureKeyValue ? stockId : null, stockKey: stockId === pureKeyValue ? 'pure' : null, movementId: stockId ? movementId : null } })).recordProcessingResult;
-			reviewing = false; fineWeight = ''; resultNote = ''; stockId = ''; movementId = null; notice = 'result';
+			reviewing = false; fineWeight = ''; resultNote = ''; stockId = defaultStock; movementId = null; notice = 'result'; refreshStockCounts();
 		} catch (error) {
 			const code = error instanceof RequestError ? error.code : null;
-			if (code === 'RESULT_RECORDED' || code === 'HANDOVER_CANCELLED') { reviewing = false; await load(); notice = code === 'RESULT_RECORDED' ? 'already-done' : 'already-cancelled'; fineWeight = ''; resultNote = ''; stockId = ''; }
+			if (code === 'RESULT_RECORDED' || code === 'HANDOVER_CANCELLED') { reviewing = false; await load(); notice = code === 'RESULT_RECORDED' ? 'already-done' : 'already-cancelled'; fineWeight = ''; resultNote = ''; stockId = defaultStock; refreshStockCounts(); }
 			else if (code === 'INVALID_FINISH_DATE') { reviewing = false; resultError = `Tanggal selesai harus dari ${day(createdOn)} sampai hari ini.`; }
-			else if (code === 'STOCK_UNAVAILABLE') { reviewing = false; stockId = ''; movementId = null; await loadStocks(); resultError = 'Barang stok yang dipilih sudah tidak ada. Pilih lagi.'; }
+			else if (code === 'STOCK_UNAVAILABLE') { reviewing = false; stockId = ''; movementId = null; await loadStocks(); resultError = 'Barang stok yang dipilih tidak tersedia (sudah tidak ada atau bukan dalam gram). Pilih lagi.'; }
 			else resultError = 'Hasil belum dapat dipastikan tersimpan. Coba lagi; menyimpan lagi tidak mencatat hasil atau stok dua kali.';
 		} finally { saving = false; }
 	}
@@ -74,9 +80,9 @@
 		cancelBusy = true; cancelError = '';
 		try {
 			handover = (await graphql(`mutation($id: ID!, $reason: String!) { cancelProcessingHandover(id: $id, reason: $reason) { ${fields} } }`, { id: handover.id, reason: cancelReason.trim() })).cancelProcessingHandover;
-			cancelling = false; cancelReason = ''; notice = 'cancelled';
+			cancelling = false; cancelReason = ''; notice = 'cancelled'; refreshStockCounts();
 		} catch (error) {
-			if (error instanceof RequestError && error.code === 'RESULT_RECORDED') { cancelling = false; cancelReason = ''; await load(); notice = 'already-done'; }
+			if (error instanceof RequestError && error.code === 'RESULT_RECORDED') { cancelling = false; cancelReason = ''; await load(); notice = 'already-done'; refreshStockCounts(); }
 			else cancelError = 'Pembatalan belum dapat dipastikan. Coba lagi; membatalkan lagi tidak mengubah apa pun.';
 		} finally { cancelBusy = false; }
 	}

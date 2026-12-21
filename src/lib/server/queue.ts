@@ -131,16 +131,21 @@ export async function publicQueueDisplay(pool: Pool) {
 		 FROM queue_tickets t LEFT JOIN queue_call_events e ON e.ticket_id = t.id
 		 LEFT JOIN LATERAL (SELECT called_at FROM queue_recall_events WHERE ticket_id = t.id ORDER BY called_at DESC LIMIT 1) r ON true
 		 WHERE t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+		 -- A number whose session was cancelled is no call any more: the lane shows the call before it.
+		 AND NOT (t.status = 'called' AND EXISTS (SELECT 1 FROM service_sessions c WHERE c.ticket_id = t.id AND c.cancelled_at IS NOT NULL))
 		 ) SELECT lane, number, status,
 		 CASE WHEN status = 'called' THEN ${announcedDesk('ranked.id')} END AS desk,
 		 CASE WHEN status = 'called' THEN (SELECT count(*) FROM queue_recall_events WHERE ticket_id = ranked.id)::int ELSE 0 END AS recalls,
 		 CASE WHEN status = 'waiting' THEN total::int END AS waiting_total,
 		 status = 'called' AND EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = ranked.id) AS in_service
 		 FROM ranked
-		 WHERE (status = 'called' AND position = 1) OR (status = 'waiting' AND position <= 5)
+		 -- The latest call, and the earlier calls still on their way to a desk (session not started; one per desk).
+		 WHERE (status = 'called' AND (position = 1 OR (position <= 8 AND NOT EXISTS (SELECT 1 FROM service_sessions WHERE ticket_id = ranked.id))))
+		 OR (status = 'waiting' AND position <= 5)
 		 ORDER BY lane, status, position`
 	);
-	// Only the active desk of the last called number is public; other rows keep the lane/number/status shape.
+	// Called rows come latest first: the first is the lane's latest call, the others are earlier calls whose customer is
+	// still on the way. Only active desks are public; other rows keep the lane/number/status shape.
 	// A recalled number carries how often it was recalled, so the TV can mark each recall as a fresh call.
 	// Waiting rows carry the lane's full waiting count, since only the first five waiting numbers are listed.
 	// A called number whose CS session has started carries in_service, so the TV can leave the queue slide.
@@ -285,6 +290,20 @@ export async function callTicket(pool: Pool, id: string, actorId: string) {
 	const client = await pool.connect();
 	try {
 		await client.query('BEGIN');
+		// One customer at a time per CS: a new number is called only when no number this CS called is still on its way
+		// and no session of this CS is still placed at a desk. The lock per CS keeps two tabs from calling at once.
+		await client.query("SELECT pg_advisory_xact_lock(hashtextextended('safar-queue-call:' || $1, 0))", [actorId]);
+		const target = await client.query(`SELECT 1 FROM queue_tickets WHERE id = $1 AND status = 'waiting' AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date`, [id]);
+		if (target.rowCount) {
+			const awaiting = await client.query(
+				`SELECT 1 FROM queue_tickets t WHERE t.called_by = $1 AND t.status = 'called' AND t.id <> $2
+				 AND t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date AND NOT EXISTS (SELECT 1 FROM service_sessions s WHERE s.ticket_id = t.id) LIMIT 1`, [actorId, id]);
+			if (awaiting.rowCount) throw new Error('Caller awaiting customer');
+			const serving = await client.query(
+				`SELECT 1 FROM service_sessions s JOIN service_desk_assignments d ON d.ticket_id = s.ticket_id AND ${placedToday('d')}
+				 WHERE s.owner_id = $1 AND s.cancelled_at IS NULL AND s.completed_at IS NULL LIMIT 1`, [actorId]);
+			if (serving.rowCount) throw new Error('Caller serving at desk');
+		}
 		const result = await client.query(
 			`UPDATE queue_tickets SET status = 'called', called_by = $2
 			 WHERE id = $1 AND status = 'waiting' AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date

@@ -2,9 +2,9 @@ import type { Pool, PoolClient } from 'pg';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Admin-managed texts: the inspection consent, the sale agreement (akad) and the customer's declaration of
-// lawful ownership. Each kind has its own drafts and its own publication chain.
-export const consentKinds = ['inspection', 'akad', 'declaration'] as const;
+// Admin-managed texts: the inspection consent, the akad when the customer sells (akad) or buys (akad_buy), and the
+// customer's declaration of lawful ownership. Each kind has its own drafts and its own publication chain.
+export const consentKinds = ['inspection', 'akad', 'akad_buy', 'declaration'] as const;
 export type ConsentKind = (typeof consentKinds)[number];
 function kindOf(value: unknown): ConsentKind {
 	if (value === undefined || value === null) return 'inspection';

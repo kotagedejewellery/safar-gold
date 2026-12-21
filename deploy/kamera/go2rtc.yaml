@@ -1,5 +1,6 @@
-# go2rtc untuk uji coba kamera alat Safar (satu kamera di timbangan digital).
-# Salin ke /etc/go2rtc/go2rtc.yaml di mini PC, lalu ganti tiga nilai bertanda GANTI.
+# go2rtc untuk kamera alat Safar: 2 XRF dan 2 timbangan air yang dipakai bergantian oleh 4 meja, ditambah kamera
+# uji coba (bila dipakai). Timbangan digital tidak dipakai lagi: berat dibaca dari timbangan air (P13).
+# Salin ke /etc/go2rtc/go2rtc.yaml di mini PC, lalu ganti nilai bertanda GANTI.
 # Video tidak direkam: go2rtc hanya meneruskan tayangan ke browser dan mengambil foto sesaat bila diminta.
 
 api:
@@ -18,15 +19,29 @@ webrtc:
     - 192.168.1.50:8555 # GANTI: alamat IP tetap mini PC di jaringan tablet dan perangkat CS
 
 streams:
-  # Nama "timbangan" diisi di kolom Nama kamera pada halaman /uji-kamera.
+  # Nama di kiri (xrf1, air1, ...) diisi di kolom Nama kamera pada Meja & tablet → Alat uji dan di halaman /uji-kamera.
   # GANTI: alamat RTSP kamera. Jalur (/Streaming/Channels/101 dan sebagainya) berbeda tiap merek; lihat manual kamera.
   # Pakai aliran utama 1080p H.264. Kata sandi kamera hanya ditulis di file ini, tidak di aplikasi.
+  # Beri setiap kamera IP tetap; contoh di bawah memakai 192.168.2.21–24.
+  xrf1:
+    - rtsp://safar:GANTI_KATA_SANDI@192.168.2.21:554/Streaming/Channels/101
+  xrf2:
+    - rtsp://safar:GANTI_KATA_SANDI@192.168.2.22:554/Streaming/Channels/101
+  air1:
+    - rtsp://safar:GANTI_KATA_SANDI@192.168.2.23:554/Streaming/Channels/101
+  air2:
+    - rtsp://safar:GANTI_KATA_SANDI@192.168.2.24:554/Streaming/Channels/101
+  # Kamera uji coba. Hapus baris ini dan baris preload-nya bila kamera uji coba tidak dipakai lagi.
   timbangan:
     - rtsp://safar:GANTI_KATA_SANDI@192.168.2.11:554/Streaming/Channels/101
 
 preload:
   # Menjaga aliran kamera tetap tersambung, sehingga pemeriksaan kamera saat CS memesan alat (batas 3 detik) dan
-  # foto bukti tidak menunggu kamera dinyalakan. Tambahkan setiap kamera alat di sini.
+  # foto bukti tidak menunggu kamera dinyalakan. Setiap kamera di streams juga ditulis di sini.
+  xrf1: "video"
+  xrf2: "video"
+  air1: "video"
+  air2: "video"
   timbangan: "video"
 
 log:

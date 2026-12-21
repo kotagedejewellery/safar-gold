@@ -1,12 +1,12 @@
 ﻿<script lang="ts">
 	import '#lib/admin-workspace.css';
-	import { getContext } from 'svelte';
+	import { getContext, setContext } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { onMount, tick } from 'svelte';
-	import { REMIND_SECONDS, callSummary, waitedSeconds } from '../../../lib/queue-call';
+	import { REMIND_SECONDS, callRefusalText, callSummary, waitedSeconds } from '../../../lib/queue-call';
 	import { goto } from '$app/navigation';
 	const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-	import { discoverySources, goldOwnerships, joinChoice, maxDetailLength, other, splitChoice } from '../../../lib/intake-options';
+	import { cancelReasons, discoverySources, goldOrigins, goldOwnerships, joinChoice, legacyDiscoverySources, maxDetailLength, other, splitChoice, storedDiscoverySources } from '../../../lib/intake-options';
 	import ServiceItems from './ServiceItems.svelte';
 	import DeskAssignment from './DeskAssignment.svelte';
 	import QueueHistory from './QueueHistory.svelte';
@@ -24,7 +24,7 @@
 	// A cancelled or completed service is over: no recall, no ticket print, the session opens read-only.
 	const ended = (ticket: Ticket) => Boolean(ticket.service_cancelled || ticket.service_completed);
 	type ServiceSession = { ticket_id: string; lane: Lane; number: number; service_date: string; cancelled?: boolean; completed?: boolean };
-	type Intake = ServiceSession & { call_name: string | null; discovery_source: string | null; gold_ownership: string | null; item_count: number | null; intake_version: number; transaction_intent: string | null; cancelled_at: string | null; cancel_reason: string | null; completed_at: string | null };
+	type Intake = ServiceSession & { call_name: string | null; discovery_source: string | null; gold_ownership: string | null; gold_origin: string | null; purchase_place: string | null; purchase_year: number | null; item_count: number | null; intake_version: number; transaction_intent: string | null; cancelled_at: string | null; cancel_reason: string | null; completed_at: string | null };
 	type PendingInspection = ServiceSession & { id: string; description: string; phase: string; kind: string; created_at: string };
 	let tickets = $state<Ticket[]>([]);
 	let historyTicket = $state<Ticket | null>(null);
@@ -95,29 +95,45 @@
 	let stageRevision = $state(0);
 	// Intake uses fixed options with an optional "Lainnya" detail; the stored value is the joined text.
 	let sourceChoice = $state(''), sourceDetail = $state(''), ownershipChoice = $state(''), ownershipDetail = $state('');
+	let originChoice = $state(''), originDetail = $state(''), purchasePlace = $state(''), purchaseYear = $state<number | undefined>(undefined);
 	let source = $derived(joinChoice(sourceChoice, sourceDetail) ?? '');
 	let ownership = $derived(joinChoice(ownershipChoice, ownershipDetail) ?? '');
+	let origin = $derived(joinChoice(originChoice, originDetail) ?? '');
+	// A source from the earlier list (P8) stays selectable, as itself, only on the session that holds it.
+	const legacySource = $derived((legacyDiscoverySources as readonly string[]).includes(selected?.discovery_source ?? '') ? selected!.discovery_source! : null);
 	// Legacy free text reads as "Lainnya: …"; compare against that so an untouched session is not marked unsaved.
 	const normalized = (value: string | null, options: readonly string[]) => { const parts = splitChoice(value, options); return joinChoice(parts.choice, parts.detail) ?? ''; };
 	let itemCount = $state<number | undefined>(undefined);
 	let intent = $state('');
 	let intentError = $state('');
-	const intakeDirty = $derived(Boolean(selected && (source !== normalized(selected.discovery_source, discoverySources) || ownership !== normalized(selected.gold_ownership, goldOwnerships) || (itemCount ?? null) !== selected.item_count)));
+	const intakeDirty = $derived(Boolean(selected && (source !== normalized(selected.discovery_source, storedDiscoverySources) || ownership !== normalized(selected.gold_ownership, goldOwnerships) || (itemCount ?? null) !== selected.item_count
+		|| origin !== normalized(selected.gold_origin, goldOrigins) || purchasePlace.trim() !== (selected.purchase_place ?? '') || (purchaseYear ?? null) !== selected.purchase_year)));
 	const intentDirty = $derived(Boolean(selected && intent !== (selected.transaction_intent ?? '')));
 	let intakeBusy = $state(false);
 	let intakeSaveError = $state('');
 	let intakeError = $state('');
 	// Cancelling a session the customer will not continue: reason required, the session then becomes read-only.
-	// The open session is its own workspace: three steps as tabs, with stage, desk and prices beside them.
-	type SessionTab = 'customer' | 'items' | 'draft';
-	// A buying session has no inspection, so its items tab is named after what it holds.
-	const itemsLabel = $derived(selected?.transaction_intent === 'customer_buys' ? 'Barang' : 'Barang & pemeriksaan');
-	const sessionTabs: { id: SessionTab; label: string }[] = $derived([{ id: 'customer', label: 'Pelanggan' }, { id: 'items', label: itemsLabel }, { id: 'draft', label: 'Draf order' }]);
+	// The open session is its own workspace: its steps as tabs, with stage, desk and prices beside them.
+	// Cek emas and Validasi share one panel (items and inspection), which shows the phase of the tab.
+	type SessionTab = 'customer' | 'items' | 'validation' | 'draft';
+	// A buying session has no inspection, so its items tab is named after what it holds and has no validation.
+	const buying = $derived(selected?.transaction_intent === 'customer_buys');
+	const itemsLabel = $derived(buying ? 'Barang' : 'Cek emas');
+	const sessionTabs: { id: SessionTab; label: string }[] = $derived([{ id: 'customer', label: 'Pelanggan' }, { id: 'items', label: itemsLabel }, ...(buying ? [] : [{ id: 'validation' as const, label: 'Validasi' }]), { id: 'draft', label: 'Tinjau & akad' }]);
 	let tab = $state<SessionTab>('customer');
+	$effect(() => { if (buying && tab === 'validation') tab = 'items'; });
 	// Height of the session title bar; the tab row sticks right below it.
 	let barHeight = $state(0);
 	let customerName = $state('');
-	let payoutDirty = $state(false), cancelOpen = $state(false), cancelReason = $state(''), cancelError = $state('');
+	let payoutDirty = $state(false), cancelOpen = $state(false), cancelChoice = $state(''), cancelDetail = $state(''), cancelError = $state('');
+	// The reason is one of the fixed choices or "Lainnya: <detail>" (specs/modul-cs-pelanggan.md, bagian 7).
+	// From the item list once every item was taken out: open the cancel form at the top, with the reason when it is clear.
+	async function openCancel(reason: string | null) {
+		cancelOpen = true; cancelError = ''; cancelChoice = reason ?? '';
+		await tick(); const field = document.querySelector<HTMLInputElement>('.cancel-reasons input:checked') ?? document.querySelector<HTMLInputElement>('.cancel-reasons input');
+		field?.focus({ preventScroll: true }); field?.closest('.cancel-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+	}
+	const cancelReason = $derived(cancelChoice === other ? (cancelDetail.trim() ? `${other}: ${cancelDetail.trim()}` : '') : cancelChoice);
 	const customerDirty = $derived(identityDirty || payoutDirty || intakeDirty || intentDirty);
 	provideSessionReadonly(() => Boolean(selected?.cancelled_at || selected?.completed_at));
 	provideSessionCompleted((completedAt) => {
@@ -165,14 +181,16 @@
 		intakeBusy = true;
 		intakeError = ''; intakeSaveError = ''; intentError = '';
 		try {
-			const result = await graphql('query($ticketId: ID!) { serviceIntake(ticketId: $ticketId) { ticket_id lane number service_date call_name discovery_source gold_ownership item_count intake_version transaction_intent cancelled_at cancel_reason completed_at } }', { ticketId });
+			const result = await graphql('query($ticketId: ID!) { serviceIntake(ticketId: $ticketId) { ticket_id lane number service_date call_name discovery_source gold_ownership gold_origin purchase_place purchase_year item_count intake_version transaction_intent cancelled_at cancel_reason completed_at } }', { ticketId });
 			if (!result.serviceIntake) throw new Error('Session unavailable');
 			const changed = selected?.ticket_id !== ticketId;
-			if (changed) { identityDirty = false; payoutDirty = false; cancelOpen = false; cancelReason = ''; cancelError = ''; tab = openTab; customerName = ''; }
+			if (changed) { identityDirty = false; payoutDirty = false; cancelOpen = false; cancelChoice = ''; cancelDetail = ''; cancelError = ''; tab = openTab; customerName = ''; }
 			selected = result.serviceIntake;
 			if (changed) { if (linkedSession() !== ticketId) void goto(`/admin/antrean?sesi=${ticketId}`, { shallow: true, state: {} }).catch(() => { /* the address stays as it was */ }); window.scrollTo({ top: 0 }); }
-			({ choice: sourceChoice, detail: sourceDetail } = splitChoice(selected!.discovery_source, discoverySources));
+			({ choice: sourceChoice, detail: sourceDetail } = splitChoice(selected!.discovery_source, storedDiscoverySources));
 			({ choice: ownershipChoice, detail: ownershipDetail } = splitChoice(selected!.gold_ownership, goldOwnerships));
+			({ choice: originChoice, detail: originDetail } = splitChoice(selected!.gold_origin, goldOrigins));
+			purchasePlace = selected!.purchase_place ?? ''; purchaseYear = selected!.purchase_year ?? undefined;
 			itemCount = selected!.item_count ?? undefined;
 			intent = selected!.transaction_intent ?? '';
 		} catch {
@@ -181,7 +199,7 @@
 	}
 
 	function leaveSession() {
-		selected = null; identityDirty = false; payoutDirty = false; cancelOpen = false; cancelReason = ''; cancelError = ''; intakeError = ''; customerName = '';
+		selected = null; identityDirty = false; payoutDirty = false; cancelOpen = false; cancelChoice = ''; cancelDetail = ''; cancelError = ''; intakeError = ''; customerName = '';
 	}
 
 	// Browser Back and Forward move between the list and opened sessions; unsaved changes are confirmed first.
@@ -228,13 +246,13 @@
 
 	async function cancelSession() {
 		if (!selected || intakeBusy) return;
-		if (cancelReason.trim().length < 3) { cancelError = 'Tulis alasan pembatalan, minimal 3 karakter.'; return; }
+		if (!cancelReason) { cancelError = cancelChoice === other ? 'Tulis alasan lainnya.' : 'Pilih alasan pembatalan.'; return; }
 		if (!(await confirmAction(`Batalkan pelayanan ${number(selected)}? Meja dilepas, tablet pelanggan terputus, dan data sesi tidak dapat diubah lagi.`))) return;
 		intakeBusy = true; cancelError = '';
 		try {
 			const result = await graphql('mutation($ticketId: ID!, $reason: String!) { cancelServiceSession(ticketId: $ticketId, reason: $reason) { cancelled_at cancel_reason } }', { ticketId: selected.ticket_id, reason: cancelReason });
 			selected = { ...selected, ...result.cancelServiceSession };
-			cancelOpen = false; cancelReason = ''; identityDirty = false; payoutDirty = false;
+			cancelOpen = false; cancelChoice = ''; cancelDetail = ''; identityDirty = false; payoutDirty = false;
 			void loadSessions(sessionCursors); void loadPendingInspections([null]); void refresh();
 		} catch (cause) { cancelError = cause instanceof Error && cause.message === 'PAYMENT_CONFIRMED' ? 'Pelayanan tidak dapat dibatalkan karena pembayarannya sudah dikonfirmasi Finance. Minta Finance membatalkan konfirmasi terlebih dahulu.' : 'Pembatalan belum dapat dipastikan. Muat ulang sesi dan periksa statusnya sebelum mencoba lagi.'; }
 		finally { intakeBusy = false; }
@@ -258,8 +276,8 @@
 		if (sourceDetail.trim().length > maxDetailLength || ownershipDetail.trim().length > maxDetailLength) { intakeSaveError = `Keterangan "Lainnya" maksimal ${maxDetailLength} karakter. Persingkat keterangan sebelum menyimpan.`; return 'failed'; }
 		intakeSaveError = '';
 		try {
-			const result = await graphql('mutation($ticketId: ID!, $input: ServiceIntakeInput!) { saveServiceIntake(ticketId: $ticketId, input: $input) { discovery_source gold_ownership item_count intake_version } }', {
-				ticketId: selected.ticket_id, input: { discovery_source: source || null, gold_ownership: ownership || null, item_count: itemCount ?? null, intake_version: selected.intake_version }
+			const result = await graphql('mutation($ticketId: ID!, $input: ServiceIntakeInput!) { saveServiceIntake(ticketId: $ticketId, input: $input) { discovery_source gold_ownership gold_origin purchase_place purchase_year item_count intake_version } }', {
+				ticketId: selected.ticket_id, input: { discovery_source: source || null, gold_ownership: ownership || null, gold_origin: origin || null, purchase_place: purchasePlace.trim() || null, purchase_year: purchaseYear ?? null, item_count: itemCount ?? null, intake_version: selected.intake_version }
 			});
 			selected = { ...selected, ...result.saveServiceIntake };
 			stageRevision++; itemRevision++; // "Barang dibawa" decides when Tinjau informasi and the transaction detail are ready.
@@ -274,7 +292,9 @@
 	// account section follows it), then the profile, the intake and the account. Each section keeps its own endpoint and
 	// checks; a failed section shows its reason in place, the others are still saved, and the tab only moves on when
 	// everything is saved.
-	let identityPanel = $state<{ save: () => Promise<'saved' | 'skipped' | 'failed'>; load: (confirmDiscard?: boolean) => Promise<void>; problem: () => string } | undefined>();
+	let identityPanel = $state<{ save: () => Promise<'saved' | 'skipped' | 'failed'>; load: (confirmDiscard?: boolean) => Promise<void>; problem: () => string; requestConfirmation: () => Promise<{ sent: boolean; message: string }> } | undefined>();
+	// Tinjau & akad asks the customer to confirm their data through the profile panel, without leaving the tab.
+	setContext('safar-request-confirmation', () => identityPanel?.requestConfirmation() ?? Promise.resolve({ sent: false, message: 'Profil pelanggan belum dimuat. Buka tab Pelanggan.' }));
 	let payoutPanel = $state<{ save: () => Promise<'saved' | 'skipped' | 'failed'>; load: (confirmDiscard?: boolean) => Promise<void> } | undefined>();
 	let saveSummary = $state(''), saveFailed = $state(false);
 	async function saveCustomerTab(next: boolean) {
@@ -383,6 +403,16 @@
 		callingId = id;
 		message = ''; serviceMessage = '';
 		try {
+			// Numbers are called in order; calling another one is a deliberate choice the CS confirms.
+			const ticket = tickets.find((entry) => entry.id === id);
+			const next = ticket && tickets.find((entry) => entry.lane === ticket.lane && entry.is_next);
+			if (ticket && !ticket.is_next && !(await confirmAction(`${number(ticket)} bukan nomor berikutnya${next ? ` (berikutnya ${number(next)})` : ''}. Tetap panggil di luar urutan?`))) return;
+			// Without a desk the TV calls the customer to no desk: ask first, so the CS can choose one on the dashboard.
+			const mine = await graphql('{ myDesk { desk { id } desks { id } } }').then((data) => data.myDesk).catch(() => null);
+			if (mine && !mine.desk && mine.desks.length && !(await confirmAction('Anda belum memilih meja, sehingga panggilan di TV tidak menyebut meja. Tetap panggil? Pilih Batal untuk memilih meja di dashboard terlebih dahulu.'))) {
+				serviceMessage = 'Nomor belum dipanggil. Pilih meja Anda di dashboard, lalu panggil lagi.';
+				return;
+			}
 			const result = await graphql('mutation($id: ID!) { callTicket(id: $id) { id lane number status desk_label } }', { id });
 			const desk: string | null = result.callTicket.desk_label;
 			// Same notice as the dashboard: where the TV sends the customer, and a reminder when no desk is selected.
@@ -393,9 +423,16 @@
 			}
 			serviceMessage = notice;
 			await refresh();
-		} catch {
+		} catch (error) {
 			await refresh();
-			message = 'Pemanggilan belum dapat dipastikan atau nomor sudah dipanggil CS lain. Periksa daftar dan coba lagi jika masih menunggu.';
+			const refusal = callRefusalText[error instanceof Error ? error.message : ''];
+			const ticket = tickets.find((entry) => entry.id === id);
+			const next = ticket && tickets.find((entry) => entry.lane === ticket.lane && entry.is_next);
+			// The answer may have been lost after the call went through: the refreshed list shows it as this CS's call.
+			if (!refusal && ticket?.status === 'called' && ticket.can_start_service) { serviceMessage = `${number(ticket)} dipanggil dan tampil di TV. Mulai sesi saat pelanggan tiba di meja.`; return; }
+			message = refusal ?? (ticket && ticket.status !== 'waiting'
+				? `${number(ticket)} sudah dipanggil CS lain. Daftar diperbarui${next ? `; nomor berikutnya ${number(next)}` : ''}.`
+				: 'Pemanggilan belum dapat dipastikan. Periksa koneksi dan daftar, lalu coba lagi jika nomor masih menunggu.');
 		} finally {
 			callingId = null;
 		}
@@ -617,11 +654,11 @@
 			<button class="secondary more-button" aria-haspopup="menu" aria-expanded={moreFor?.id === ticket.id} aria-label={`Tindakan lain ${number(ticket)}`} onclick={(event) => toggleMore(ticket, event)}>Lainnya<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="m3 4.5 3 3 3-3" /></svg></button>
 		</div></td></tr>{/each}</tbody></table></div>{/if}
 		{#if moreFor}{@const ticket = moreFor}{@const busy = callingId !== null || storageError}<div class="more-menu" role="menu" tabindex="-1" aria-label={`Tindakan lain ${number(ticket)}`} bind:this={moreMenu} style:top={morePosition.top} style:bottom={morePosition.bottom} style:right={morePosition.right} onkeydown={menuKeys}>
-			{#if ticket.status === 'called' && ticket.can_open_service && ticket.session_started && !ended(ticket)}<button role="menuitem" disabled={busy || pendingRecall !== null} onclick={() => { closeMore(); void recall(ticket.id); }}>Panggil ulang</button>{/if}
-			{#if ticket.status === 'called' && ticket.can_open_service && !ended(ticket) && ticket.can_change_absence}<button role="menuitem" disabled={busy || pendingAbsence !== null} onclick={() => { closeMore(); void changeAbsence(ticket.id, 'absent'); }}>Tandai tidak hadir</button>{/if}
+			{#if ticket.status === 'called' && ticket.can_open_service && ticket.session_started && !ended(ticket)}<button role="menuitem" disabled={busy || pendingRecall !== null} onclick={() => { const id = ticket.id; closeMore(); void recall(id); }}>Panggil ulang</button>{/if}
+			{#if ticket.status === 'called' && ticket.can_open_service && !ended(ticket) && ticket.can_change_absence}<button role="menuitem" disabled={busy || pendingAbsence !== null} onclick={() => { const id = ticket.id; closeMore(); void changeAbsence(id, 'absent'); }}>Tandai tidak hadir</button>{/if}
 			{#if (ticket.status === 'waiting' || ticket.status === 'called') && !ended(ticket)}<a role="menuitem" href={`/admin/antrean/tiket/${ticket.id}`}>Cetak tiket</a>{/if}
 			<button role="menuitem" onclick={() => showHistory(ticket)}>Riwayat</button>
-			{#if ticket.status === 'waiting'}<button role="menuitem" class="danger-item" disabled={busy || pendingCancellation !== null} onclick={() => { closeMore(); void changeCancellation(ticket.id, 'cancel'); }}>Batalkan nomor</button>{/if}
+			{#if ticket.status === 'waiting'}<button role="menuitem" class="danger-item" disabled={busy || pendingCancellation !== null} onclick={() => { const id = ticket.id; closeMore(); void changeCancellation(id, 'cancel'); }}>Batalkan nomor</button>{/if}
 		</div>{/if}
 		<dialog class="history-sheet" bind:this={historyDialog} aria-labelledby="queue-history-title" onclose={() => historyTicket = null}>
 			<button class="secondary sheet-close" onclick={() => historyDialog.close()}>Tutup</button>
@@ -636,7 +673,7 @@
 		</div>
 		<div class="queue-lists">
 		<div class="page-grid queue-grid"><div class="page-panel"><div class="panel-heading" id="pemeriksaan-tertunda"><div><h2>Pemeriksaan tertunda saya</h2><p>Catatan terakhir yang berstatus tertunda, termasuk sesi dari hari sebelumnya. Langkah yang belum dicatat tidak ditampilkan.</p></div><button class="secondary" disabled={inspectionsLoading} onclick={() => loadPendingInspections([null])}>Muat ulang pemeriksaan tertunda</button></div>
-		{#if inspectionsError}<p class="message" role="alert">{inspectionsError}</p>{:else if inspectionsLoading}<p>Memuat pemeriksaan tertunda…</p>{:else if inspections.length === 0}<p class="empty">Tidak ada catatan pemeriksaan tertunda.</p>{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Tanggal antrean</th><th>Barang</th><th>Tahap dan pemeriksaan</th><th>Tindakan</th></tr></thead><tbody>{#each inspections as inspection (inspection.id)}<tr><td>{number(inspection)}</td><td class="nowrap">{shortDay(inspection.service_date)}</td><td>{inspection.description}</td><td>{inspectionKinds[inspection.kind]}, {inspection.phase === 'initial' ? 'pemeriksaan awal' : 'validasi ulang'}</td><td><button class="secondary nowrap" disabled={intakeBusy} onclick={() => selectSession(inspection.ticket_id, 'items')} aria-label={`Buka sesi ${number(inspection)} tanggal ${inspection.service_date}`}>Buka sesi</button></td></tr>{/each}</tbody></table></div>{/if}
+		{#if inspectionsError}<p class="message" role="alert">{inspectionsError}</p>{:else if inspectionsLoading}<p>Memuat pemeriksaan tertunda…</p>{:else if inspections.length === 0}<p class="empty">Tidak ada catatan pemeriksaan tertunda.</p>{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Tanggal antrean</th><th>Barang</th><th>Tahap dan pemeriksaan</th><th>Tindakan</th></tr></thead><tbody>{#each inspections as inspection (inspection.id)}<tr><td>{number(inspection)}</td><td class="nowrap">{shortDay(inspection.service_date)}</td><td>{inspection.description}</td><td>{inspectionKinds[inspection.kind]}, {inspection.phase === 'initial' ? 'pemeriksaan awal' : 'validasi ulang'}</td><td><button class="secondary nowrap" disabled={intakeBusy} onclick={() => selectSession(inspection.ticket_id, inspection.phase === 'validation' ? 'validation' : 'items')} aria-label={`Buka sesi ${number(inspection)} tanggal ${inspection.service_date}`}>Buka sesi</button></td></tr>{/each}</tbody></table></div>{/if}
 		{#if inspectionCursors.length > 1 || nextInspectionCursor}<nav class="pagination" aria-label="Halaman pemeriksaan tertunda"><button class="secondary" disabled={inspectionsLoading || inspectionCursors.length === 1} onclick={() => loadPendingInspections(inspectionCursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {inspectionCursors.length}</span><button class="secondary" disabled={inspectionsLoading || !nextInspectionCursor} onclick={() => nextInspectionCursor && loadPendingInspections([...inspectionCursors, nextInspectionCursor])}>Berikutnya</button></nav>{/if}
 		</div><div class="page-panel"><div class="panel-heading" id="sesi-saya"><div><h2>Sesi saya</h2><p>Daftar sesi yang Anda mulai, termasuk dari hari sebelumnya.</p></div><button class="secondary" disabled={sessionsLoading} onclick={() => loadSessions(sessionCursors)}>Muat ulang sesi</button></div>
 		<!-- Both searches fold away so the session list follows the heading. -->
@@ -673,7 +710,7 @@
 				</div>
 				{#key selected.ticket_id}<div class="strips"><DeskAssignment ticketId={selected.ticket_id} onPlaced={() => stageRevision++} /><ServiceStage ticketId={selected.ticket_id} {graphql} revision={stageRevision} /></div>{/key}
 				<div class="tabs" role="tablist" aria-label="Langkah pelayanan">
-					{#each sessionTabs as item (item.id)}<button type="button" class="secondary tab" role="tab" id="tab-{item.id}" aria-selected={tab === item.id} aria-controls="panel-{item.id}" tabindex={tab === item.id ? 0 : -1} onclick={() => openTab(item.id)} onkeydown={tabKey}>{item.label}{#if item.id === 'customer' && customerDirty}<span class="unsaved" title="Ada perubahan belum disimpan"><span class="visually-hidden">, ada perubahan belum disimpan</span></span>{/if}</button>{/each}
+					{#each sessionTabs as item (item.id)}<button type="button" class="secondary tab" role="tab" id="tab-{item.id}" aria-selected={tab === item.id} aria-controls="panel-{item.id === 'validation' ? 'items' : item.id}" tabindex={tab === item.id ? 0 : -1} onclick={() => openTab(item.id)} onkeydown={tabKey}>{item.label}{#if item.id === 'customer' && customerDirty}<span class="unsaved" title="Ada perubahan belum disimpan"><span class="visually-hidden">, ada perubahan belum disimpan</span></span>{/if}</button>{/each}
 				</div>
 			</header>
 			{#if selected.cancelled_at}<div class="cancelled-banner" role="status"><strong>Pelayanan dibatalkan</strong>, {cancelledAt(selected.cancelled_at)}<br />Alasan: {selected.cancel_reason}. Data sesi tetap dapat dilihat, tetapi tidak dapat diubah.</div>{/if}
@@ -682,36 +719,43 @@
 			{#if !selected.cancelled_at && cancelOpen}<div class="cancel-session"><form class="cancel-panel" onsubmit={(event) => { event.preventDefault(); void cancelSession(); }}>
 				<h2>Batalkan pelayanan {number(selected)}</h2>
 				<p>Gunakan bila pelanggan tidak melanjutkan pelayanan. Meja dilepas, tablet pelanggan terputus, dan data sesi menjadi hanya-baca. Pembatalan tidak dapat diurungkan.</p>
-				<label>Alasan pembatalan<input bind:value={cancelReason} maxlength="200" required placeholder="Contoh: pelanggan tidak jadi menjual" disabled={intakeBusy} /></label>
+				<fieldset class="cancel-reasons" disabled={intakeBusy}><legend>Alasan pembatalan</legend>
+					{#each cancelReasons.filter((reason) => selected?.lane !== 'lm' || reason !== 'Tidak berkenan perhiasan dipotong') as reason (reason)}<label><input type="radio" name="cancel-reason" value={reason} bind:group={cancelChoice} />{reason}</label>{/each}
+					<label><input type="radio" name="cancel-reason" value={other} bind:group={cancelChoice} />Lainnya</label>
+				</fieldset>
+				{#if cancelChoice === other}<label>Alasan lainnya<input bind:value={cancelDetail} maxlength={maxDetailLength} required placeholder="Contoh: pelanggan tidak jadi menjual" disabled={intakeBusy} /></label>{/if}
 				{#if cancelError}<p class="message" role="alert">{cancelError}</p>{/if}
 				<div class="actions"><button class="danger" disabled={intakeBusy}>Batalkan pelayanan</button><button type="button" class="secondary" disabled={intakeBusy} onclick={() => { cancelOpen = false; cancelError = ''; }}>Kembali</button></div>
 			</form></div>{/if}
 			<div class="session-layout">
 			<div class="session-main">
 			<div class="tab-panel" class:active={tab === 'customer'} role="tabpanel" id="panel-customer" aria-labelledby="tab-customer">
-			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerIdentity bind:this={identityPanel} ticketId={selected.ticket_id} onDirtyChange={(dirty) => identityDirty = dirty} onNameChange={(name) => customerName = name} open={selectSession} onConfirmationRequested={() => stageRevision++} />{/key}{/if}
-			<div class="intake-pair">
+			<!-- The first decision of the service, above the profile: the rest of the session follows it. -->
+			<form class="intake purpose" onsubmit={(event) => event.preventDefault()}>
+				<h2>Jenis transaksi</h2>
+				<p>Tentukan lebih dulu: langkah berikutnya mengikuti keperluan ini. Sesi {label(selected.lane)}; pilihan belum mencatat pembayaran atau harga.</p>
+				<label>Keperluan pelanggan<select bind:value={intent} disabled={intakeBusy || Boolean(selected.cancelled_at || selected.completed_at)}><option value="">Belum ditentukan</option>{#if selected.lane !== 'perhiasan' || intent === 'customer_buys'}<option value="customer_buys">Pelanggan membeli</option>{/if}<option value="customer_sells">Pelanggan menjual</option></select></label>
+				{#if intentError}<p class="message" role="alert">{intentError}</p>{/if}
+			</form>
+			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerIdentity bind:this={identityPanel} ticketId={selected.ticket_id} onDirtyChange={(dirty) => identityDirty = dirty} onNameChange={(name) => customerName = name} open={selectSession} onConfirmationRequested={() => stageRevision++} onConfirmationChanged={() => { itemRevision++; stageRevision++; }} />{/key}{/if}
 			<form class="intake" onsubmit={(event) => event.preventDefault()}>
 				<h2>Data awal</h2>
 				<p>{intent === 'customer_buys' ? 'Saat pelanggan membeli, barang dipilih dari stok di tab Barang. Isian ini boleh dikosongkan.' : 'Semua isian boleh dikosongkan jika belum diketahui.'}</p>
 				<fieldset disabled={intakeBusy}>
 					<fieldset disabled={Boolean(selected.cancelled_at || selected.completed_at)}>
-					<label>Sumber mengenal Safar<select bind:value={sourceChoice}><option value="">Belum diketahui</option>{#each discoverySources as option (option)}<option value={option}>{option}</option>{/each}<option value={other}>Lainnya</option></select></label>
+					<label>Sumber mengenal Safar<select bind:value={sourceChoice}><option value="">Belum diketahui</option>{#each discoverySources as option (option)}<option value={option}>{option}</option>{/each}{#if legacySource}<option value={legacySource}>{legacySource} (daftar lama)</option>{/if}<option value={other}>Lainnya</option></select></label>
 					{#if sourceChoice === other}<label>Sumber lainnya<input maxlength={maxDetailLength} bind:value={sourceDetail} placeholder="Contoh: pameran, brosur" /></label>{/if}
 					{#if intent !== 'customer_buys'}<label>Kepemilikan emas<select bind:value={ownershipChoice}><option value="">Belum diketahui</option>{#each goldOwnerships as option (option)}<option value={option}>{option}</option>{/each}<option value={other}>Lainnya</option></select></label>
 					{#if ownershipChoice === other}<label>Kepemilikan lainnya<input maxlength={maxDetailLength} bind:value={ownershipDetail} /></label>{/if}
+					<label>Asal usul perolehan<select bind:value={originChoice}><option value="">Belum diketahui</option>{#each goldOrigins as option (option)}<option value={option}>{option}</option>{/each}<option value={other}>Lainnya</option></select></label>
+					{#if originChoice === other}<label>Asal usul lainnya<input maxlength={maxDetailLength} bind:value={originDetail} placeholder="Contoh: hadiah pernikahan" /></label>{/if}
+					{#if originChoice === 'Beli'}<label>Tempat pembelian<input maxlength="100" bind:value={purchasePlace} placeholder="Contoh: toko emas di Kotagede" /></label>
+					<label>Tahun pembelian<input type="number" min="1900" max={new Date().getFullYear()} step="1" bind:value={purchaseYear} /></label>{/if}
 					<label>Jumlah barang yang dibawa<input type="number" min="0" max="10000" step="1" bind:value={itemCount} /></label>{/if}
 					</fieldset>
 				</fieldset>
 				{#if intakeSaveError}<p class="message" role="alert">{intakeSaveError}</p>{/if}
 			</form>
-			<form class="intake" onsubmit={(event) => event.preventDefault()}>
-				<h2>Jenis transaksi</h2>
-				<p>Catatan sementara untuk sesi {label(selected.lane)}. Pilihan dapat diperbarui dan belum mencatat pembayaran atau harga.</p>
-				<label>Keperluan pelanggan<select bind:value={intent} disabled={intakeBusy || Boolean(selected.cancelled_at || selected.completed_at)}><option value="">Belum ditentukan</option><option value="customer_buys">Pelanggan membeli</option><option value="customer_sells">Pelanggan menjual</option></select></label>
-				{#if intentError}<p class="message" role="alert">{intentError}</p>{/if}
-			</form>
-			</div>
 			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerPayout bind:this={payoutPanel} ticketId={selected.ticket_id} sells={intent === 'customer_sells'} onDirtyChange={(dirty) => payoutDirty = dirty} />{/key}{/if}
 			<div class="save-bar" class:dirty={customerDirty}>
 				<p role="status" class:failed={saveFailed}>{saveSummary || (selected.cancelled_at || selected.completed_at ? 'Sesi ini hanya dapat dilihat.' : customerDirty ? 'Ada perubahan yang belum disimpan.' : 'Semua isian di tab ini sudah tersimpan.')}</p>
@@ -726,12 +770,12 @@
 				</div>
 			</div>
 			</div>
-			{#key selected.ticket_id}<div class="tab-panel" class:active={tab === 'items'} role="tabpanel" id="panel-items" aria-labelledby="tab-items"><ServiceItems ticketId={selected.ticket_id} lane={selected.lane} intent={selected.transaction_intent as 'customer_buys' | 'customer_sells' | null} {graphql} onItemsChanged={() => { itemRevision++; stageRevision++; }} onInspectionChanged={() => { itemRevision++; stageRevision++; void loadPendingInspections([null]); }} /></div>
+			{#key selected.ticket_id}<div class="tab-panel" class:active={tab === 'items' || tab === 'validation'} role="tabpanel" id="panel-items" aria-labelledby={tab === 'validation' ? 'tab-validation' : 'tab-items'}><ServiceItems onCloseSession={openCancel} stage={tab === 'validation' ? 'validation' : 'initial'} ticketId={selected.ticket_id} lane={selected.lane} intent={selected.transaction_intent as 'customer_buys' | 'customer_sells' | null} {graphql} onItemsChanged={() => { itemRevision++; stageRevision++; }} onInspectionChanged={() => { itemRevision++; stageRevision++; void loadPendingInspections([null]); }} /></div>
 			<div class="tab-panel" class:active={tab === 'draft'} role="tabpanel" id="panel-draft" aria-labelledby="tab-draft"><OrderDraft ticketId={selected.ticket_id} intent={selected.transaction_intent} revision={itemRevision} {graphql} /></div>{/key}
 			</div>
 			<aside class="session-side" aria-label="Ringkasan pelayanan">
 				<dl class="summary"><div><dt>Keperluan</dt><dd>{selected.transaction_intent === 'customer_buys' ? 'Pelanggan membeli' : selected.transaction_intent === 'customer_sells' ? 'Pelanggan menjual' : 'Belum ditentukan'}</dd></div>{#if selected.transaction_intent !== 'customer_buys'}<div><dt>Barang dibawa</dt><dd>{selected.item_count ?? 'Belum dicatat'}</dd></div>{/if}</dl>
-				<ReferencePrices />
+				<ReferencePrices lane={selected.lane} intent={selected.transaction_intent} />
 			</aside>
 			</div>
 			</div>
@@ -791,6 +835,8 @@
 	.admin-workspace .session-bar button.link, .admin-workspace .session-bar button.link:hover:not(:disabled) { min-height: 44px; padding: 6px 4px; border: 0; background: none; color: #8e1e1e; font-weight: 650; text-decoration: underline; text-underline-offset: 4px; }
 	.cancel-panel { display: grid; gap: 12px; padding: 22px; border: 1px solid #dca8a8; border-radius: 16px; background: #fff7f7; }
 	.cancel-panel p { margin: 0; }
+	.cancel-reasons { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; } .cancel-reasons legend { margin-bottom: 6px; font-weight: 700; }
+	.cancel-reasons label { display: flex; align-items: center; gap: 10px; min-height: 40px; } .cancel-reasons input { width: 20px; height: 20px; margin: 0; }
 	.admin-workspace .cancel-panel button.danger { border-color: #a32020; background: #a32020; color: #fff; } .admin-workspace .cancel-panel button.danger:hover:not(:disabled) { border-color: #8a1a1a; background: #8a1a1a; }
 	#nomor-hari-ini { scroll-margin-top: 100px; }
 	/* Nomor hari ini: one contextual action per row, the rest behind "Lainnya". */
@@ -885,8 +931,7 @@
 	.session-layout { display: grid; gap: 24px; align-items: start; }
 	.session-main, .session-side { min-width: 0; }
 	.tab-panel { display: none; } .tab-panel.active { display: block; }
-	.tab-panel > :global(:first-child), .tab-panel > .intake-pair:first-child > .intake:first-child, .session-side > :global(:first-child) { margin-top: 0; }
-	.intake-pair { display: grid; gap: 0 24px; align-items: start; }
+	.tab-panel > :global(:first-child), .session-side > :global(:first-child) { margin-top: 0; }
 	/* One save for the Pelanggan tab, kept in view at the bottom while the CS fills the sections. */
 	.save-bar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-top: 24px; padding: 14px 18px; border: 1px solid #e9e1d2; border-radius: 14px; background: #fffcf6; box-shadow: 0 -6px 18px rgb(32 43 58 / .08); }
 	.save-bar.dirty { border-color: #c7a65d; }
@@ -903,7 +948,6 @@
 		/* The summary and reference prices stay in view beside long tabs, below the sticky title bar and tabs. */
 		.session-side { position: sticky; top: calc(var(--head-top) + var(--bar-h, 0px) + 84px); }
 	}
-	@container admin-content (min-width: 860px) { .intake-pair { grid-template-columns: 1fr 1fr; } }
 	/* Covers the few pixels between the sticky top bar and the sticky session header. */
 	.session-bar::before { content: ''; position: absolute; top: -9px; left: -1px; right: -1px; height: 8px; background: #f8f6f0; pointer-events: none; }
 	@media (max-width: 900px) { .session { --head-top: 88px; } }

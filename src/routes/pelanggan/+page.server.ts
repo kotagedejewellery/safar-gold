@@ -39,6 +39,22 @@ export const actions: Actions = {
 		}
 		redirect(303, '/pelanggan');
 	},
+	pick: async ({ request }) => {
+		const form = await request.formData();
+		const [{ tabletState }, { sendPurchasePick }, { authPool }] = await Promise.all([import('../../lib/server/customer-tablet'), import('../../lib/server/purchase'), import('../../lib/server/auth')]);
+		const state = await tabletState(request.headers);
+		if (state.status !== 'ready') return fail(400, { pickMessage: 'Tablet belum terhubung. Minta bantuan CS.' });
+		let result: { status: string };
+		// The lines come back with a refusal so the customer keeps their quantities.
+		let pickLines: { key: string; quantity: number }[] | null = null;
+		try { const parsed = JSON.parse(String(form.get('lines') ?? '')); if (Array.isArray(parsed) && parsed.length <= 20 && parsed.every((line) => typeof line?.key === 'string' && line.key.length <= 20 && Number.isInteger(line.quantity))) pickLines = parsed.map((line) => ({ key: line.key, quantity: line.quantity })); } catch { pickLines = null; }
+		try { result = await sendPurchasePick(authPool, state.token, { id: String(form.get('id') ?? ''), publicationId: String(form.get('publicationId') ?? ''), lines: String(form.get('lines') ?? '') }); }
+		catch { return fail(400, { pickLines, pickMessage: 'Pilihan belum dapat dikirim. Minta bantuan CS.' }); }
+		if (result.status === 'prices_changed') return fail(409, { pickLines, pickMessage: 'Harga acuan baru saja diperbarui. Periksa kembali harga di layar, lalu kirim lagi.' });
+		if (result.status === 'stock_short') return fail(409, { pickLines, pickMessage: 'Stok salah satu ukuran tidak mencukupi lagi. Sesuaikan jumlahnya, lalu kirim lagi.' });
+		if (result.status === 'paid') return fail(409, { pickLines, pickMessage: 'Pembayaran sudah dikonfirmasi; pilihan tidak dapat diubah lagi.' });
+		redirect(303, '/pelanggan');
+	},
 	review: async ({ request }) => {
 		const form = await request.formData();
 		const [{ tabletState }, { submitServiceReview }, { authPool }] = await Promise.all([import('../../lib/server/customer-tablet'), import('../../lib/server/service-reviews'), import('../../lib/server/auth')]);

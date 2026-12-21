@@ -36,7 +36,7 @@ export async function sellPrices(pool: Pool | PoolClient) {
 export async function stockCatalog(pool: Pool) {
 	const weights = (await currentReferenceFormula(pool)).parameters.weights;
 	const prices = await sellPrices(pool);
-	const items = (await pool.query(`SELECT id, catalog_key, name, unit, balance::text AS balance, version::text AS version FROM stock_items WHERE catalog_key IS NOT NULL`)).rows as { id: string; catalog_key: string; name: string; unit: string; balance: string; version: string }[];
+	const items = (await pool.query(`SELECT id, catalog_key, name, unit, trim_scale(balance)::text AS balance, version::text AS version FROM stock_items WHERE catalog_key IS NOT NULL`)).rows as { id: string; catalog_key: string; name: string; unit: string; balance: string; version: string }[];
 	const byKey = new Map(items.map((item) => [item.catalog_key, item]));
 	const sizes = [...new Set([...weights, ...items.filter((item) => item.catalog_key.startsWith('lm:')).map((item) => keyWeight(item.catalog_key))])].sort((a, b) => Number(a) - Number(b));
 	const row = (key: string, weight: string | null): CatalogRow => {
@@ -121,7 +121,7 @@ export async function saveStockBatch(pool: Pool, actor: string, input: BatchInpu
 		await client.query('INSERT INTO stock_batches (id, mode, reason, lines, actor_id) VALUES ($1, $2, $3, $4::jsonb, $5)', [input.id, mode, reason, JSON.stringify(lines), actor]);
 		let changed = 0;
 		for (const line of lines) {
-			const target = mode === 'in' ? 's.balance + $2::numeric' : mode === 'out' ? 's.balance - $2::numeric' : '$2::numeric';
+			const target = mode === 'in' ? 'trim_scale(s.balance + $2::numeric)' : mode === 'out' ? 'trim_scale(s.balance - $2::numeric)' : 'trim_scale($2::numeric)';
 			const updated = (await client.query(`WITH before AS (SELECT balance AS old FROM stock_items WHERE id = $1)
 				UPDATE stock_items s SET balance = ${target}, version = s.version + 1 FROM before WHERE s.id = $1 AND ${target} <> before.old
 				RETURNING s.balance::text AS balance, s.version::text AS version, (s.balance - before.old)::text AS change`, [byKey.get(line.key)!.id, line.quantity])).rows[0];

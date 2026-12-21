@@ -1,24 +1,43 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
+	import '#lib/tablet/tablet.css';
 	import logo from '#lib/assets/safar-logo.webp';
 	import QueueIcon from '#lib/QueueIcon.svelte';
-	import { laneNames } from '../../lib/lanes';
 	import PasswordInput from '#lib/PasswordInput.svelte';
 	import SignaturePad from '#lib/SignaturePad.svelte';
 	import CameraStream from '#lib/CameraStream.svelte';
-	import { checkKinds, checkStatus, inspectionComparison, inspectionValue, type CheckStatus, type CustomerInspection } from '../../lib/customer-inspection';
-	import { displayStage, stageName, stageTrack, type ServiceStage } from '../../lib/service-stage';
+	import TabletHeader from '#lib/tablet/TabletHeader.svelte';
+	import ItemResults, { type ResultRow } from '#lib/tablet/ItemResults.svelte';
+	import CheckStrip, { type StripCheck } from '#lib/tablet/CheckStrip.svelte';
+	import DevicePanel, { type DeviceState } from '#lib/tablet/DevicePanel.svelte';
+	import TotalCard from '#lib/tablet/TotalCard.svelte';
+	import AkadView from '#lib/tablet/AkadView.svelte';
+	import ChoicePanel, { type ChoiceQuestion } from '#lib/tablet/ChoicePanel.svelte';
+	import PurchaseCalculator, { type Purchase } from '#lib/tablet/PurchaseCalculator.svelte';
+	import { checkKinds, inspectionValue, type CustomerInspection } from '../../lib/customer-inspection';
+	import { displayStage, type ServiceStage } from '../../lib/service-stage';
+	import { tabletStep, tabletSteps } from '../../lib/tablet/tablet-steps';
+	import { discoverySources, goldOrigins, goldOwnerships, legacyDiscoverySources, other, splitChoice, storedDiscoverySources } from '../../lib/intake-options';
 	import { watchCustomerSession } from '../../lib/customer-session-refresh';
 	import { customerNow } from '../../lib/customer-now';
 	import { paymentMethodForCustomer } from '../../lib/payment-method';
+	import { karatOf } from '../../lib/karat';
 	import type { ActionData, PageData } from './$types';
 	let { data, form }: { data: PageData; form: ActionData } = $props();
-	type Item = { description: string; photos: string[]; inspections: CustomerInspection[] };
-	type View = { desk_label: string; cs_name: string | null; lane: string; number: number; service_date: string; service_stage: ServiceStage | null; agreed: boolean; transaction_intent: 'customer_buys' | 'customer_sells' | null; item_count: number | null; items: Item[]; draft_order: { intent: 'customer_buys' | 'customer_sells' | null } | null; inspection_consent_request: { id: string; item_description: string; action_description: string; body: string; decision: 'agree' | 'decline' | null } | null; customer_confirmation: Confirmation; sale_agreement: Agreement | null; device: Device | null;
-		payment: { direction: 'receive' | 'pay'; total_rupiah: string; paid: boolean } | null };
+	type Item = { description: string; category?: string | null; active_at?: number; photos: string[]; inspections: CustomerInspection[] };
+	type Removed = { description: string; reason: string; results: string[] };
+	type View = { desk_label: string; cs_name: string | null; lane: string; number: number; service_date: string; service_stage: ServiceStage | null; agreed: boolean; transaction_intent: 'customer_buys' | 'customer_sells' | null; item_count: number | null;
+		call_name?: string | null; discovery_source?: string | null; gold_ownership?: string | null; gold_origin?: string | null; purchase_place?: string | null; purchase_year?: number | null; items: Item[]; removed?: Removed[]; draft_order: { intent: 'customer_buys' | 'customer_sells' | null } | null; purchase?: Purchase | null;
+		inspection_consent_request: { id: string; item_description: string; action_description: string; body: string; decision: 'agree' | 'decline' | null } | null; customer_confirmation: Confirmation; sale_agreement: Agreement | null; device: Device | null;
+		// The desk's place in line for a shared device while all units of that kind are in use.
+		device_queue?: { kind: 'weight' | 'water' | 'xrf'; offered: boolean; position: number; item_index: number } | null;
+		payment: { direction: 'receive' | 'pay'; total_rupiah: string; paid: boolean } | null;
+		// Selling: per item (same order) the purity the CS typed for each phase, its karat and the Harga acuan price.
+		estimates?: { initial: Estimate; validation: Estimate }[] | null };
+	type Estimate = { purity: string | null; karat: number | null; amount: string | null };
 	// The shared device in use for this service: which item and check, and its live camera while the camera is ready.
-	type Device = { item_index: number; phase: string; kind: 'weight' | 'water' | 'xrf'; label: string; camera: 'off' | 'checking' | 'ready' | 'none'; stream: { url: string; name: string; token: string } | null };
-	type Agreement = { id: string; intent: 'customer_buys' | 'customer_sells'; version: number; total_rupiah: string; items: { description: string; amount_rupiah: string; inspections: CustomerInspection[] }[]; akad: string; declaration: string | null; decision: 'agree' | 'decline' | null; payout: { bank: string; account: string; name: string } | null; payment_method: 'cash' | 'transfer' | null };
+	type Device = { item_index: number; phase: string; kind: 'weight' | 'water' | 'xrf'; label: string; camera: 'off' | 'checking' | 'ready' | 'none'; stream: { url: string; name: string; token: string; area?: number[] | null } | null };
+	type Agreement = { id: string; intent: 'customer_buys' | 'customer_sells'; version: number; total_rupiah: string; items: { description: string; amount_rupiah: string; inspections: CustomerInspection[]; weight_grams?: string | null; purity_percent?: string | null; price_key?: string | null; price_label?: string | null; per_gram_rupiah?: string | null; formula_rupiah?: string | null }[]; akad: string; akad_parts?: import('../../lib/akad').AkadPart[][] | null; declaration: string | null; decision: 'agree' | 'decline' | null; payout: { bank: string; account: string; name: string } | null; safar_account?: { bank: string; account: string; name: string } | null; payment_method: 'cash' | 'transfer' | null; customer_name?: string | null };
 	type Confirmation = { id: string; status: 'open'; name: string; phone: string; nik_masked: string | null; wording: string } | { id: string; status: 'answered'; identity_correct: boolean; whatsapp_consent: boolean | null; fix_fields: string[] | null } | null;
 	type Review = { ticket_id: string; lane: string; number: number; cs_name: string; reviewed: boolean; whatsapp: boolean };
 	// The tablet shows the service placed at its desk; with none, the review request for the service just completed there.
@@ -32,10 +51,10 @@
 	let verifying = $state(false);
 	let reconnecting = $state(false);
 	// How the customer gets the invoice and handover record (BAST): the CS sends them by WhatsApp only with consent.
-	const documentsNote = (whatsapp: boolean) => whatsapp ? 'Invoice dan berita acara serah terima dikirim CS ke WhatsApp Anda.' : 'Minta salinan cetak invoice dan berita acara serah terima kepada CS.';
+	// Only the invoice is shared by WhatsApp; the handover form is printed and signed at the desk.
+	const documentsNote = (whatsapp: boolean) => whatsapp ? 'Invoice dikirim CS ke WhatsApp Anda. Berita acara serah terima ditandatangani di meja.' : 'Minta salinan cetak invoice kepada CS. Berita acara serah terima ditandatangani di meja.';
 	function ticketNumber(lane: string, number: number) { return `${lane === 'lm' ? 'LM' : 'P'}-${String(number).padStart(3, '0')}`; }
 	const kind = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
-
 	const dateFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 	function longDate(value: string) {
 		const date = new Date(`${String(value).slice(0, 10)}T00:00:00Z`);
@@ -45,75 +64,145 @@
 	let identityChoice = $state(''), whatsappChoice = $state(''), fixChoice = $state<string[]>([]), choiceFor = $state('');
 	$effect(() => { const id = view?.customer_confirmation?.id ?? ''; if (id !== choiceFor) { choiceFor = id; identityChoice = ''; whatsappChoice = ''; fixChoice = []; } });
 	const fieldNames: Record<string, string> = { name: 'Nama', phone: 'Nomor HP', nik: 'NIK' };
-	const fieldList = (fields: string[] | null) => (fields ?? []).map((field) => fieldNames[field] ?? field).join(', ');
 	// A refusal is final once sent, so on a touch screen it asks once more; agreeing is already guarded by the signature.
 	let declining = $state<'consent' | 'agreement' | null>(null);
-	// The tablet shows an active service only, so Selesai never lights here: completing it opens the review screen.
-	// When the customer buys, the steps skip Validasi ulang and the item step reads "Pilih barang".
-	const stageKeys = $derived(stageTrack(view?.transaction_intent ?? null));
-	const stage = $derived(view ? displayStage(view.service_stage, view.agreed, false) : null);
-	const stageIndex = $derived(stage ? stageKeys.indexOf(stage) : -1);
-	const centered = $derived(verifying || offline || !view);
-	// Only what still waits for the customer sits at the top; answers already given become one compact line further down.
+	// Only one question has the screen at a time: the identity check, then a consent, then the transaction.
+	// The customer said their data needs fixing: say which part until the CS asks them to check again.
+	const fixAsked = $derived(view?.customer_confirmation?.status === 'answered' && !view.customer_confirmation.identity_correct
+		? (view.customer_confirmation.fix_fields ?? []).map((field) => fieldNames[field] ?? field).join(', ') || 'Data Anda' : null);
 	const openConfirmation = $derived(view?.customer_confirmation?.status === 'open' ? view.customer_confirmation : null);
+	// The customer refused the last action asked for an item still in the sale: say so until the CS asks again.
+	const declinedCut = $derived(view?.inspection_consent_request?.decision === 'decline' && view.items.some((item) => item.description === view?.inspection_consent_request?.item_description) ? view.inspection_consent_request.item_description : null);
+	// The customer refused the last rincian sent: say so until the CS sends one again.
+	const declinedAgreement = $derived(view?.sale_agreement?.decision === 'decline' ? view.sale_agreement : null);
 	const openConsent = $derived(view?.inspection_consent_request && !view.inspection_consent_request.decision ? view.inspection_consent_request : null);
-	const answeredConfirmation = $derived(view?.customer_confirmation?.status === 'answered' ? view.customer_confirmation : null);
-	const decidedConsent = $derived(view?.inspection_consent_request?.decision ? view.inspection_consent_request : null);
 	const openAgreement = $derived(view?.sale_agreement && !view.sale_agreement.decision ? view.sale_agreement : null);
 	const decidedAgreement = $derived(view?.sale_agreement?.decision ? view.sale_agreement : null);
-	// The customer's signature and declaration reset when the CS sends a new request.
-	let signature = $state(''), declared = $state(false), agreementFor = $state('');
-	$effect(() => { const id = openAgreement?.id ?? ''; if (id !== agreementFor) { agreementFor = id; signature = ''; declared = false; if (declining === 'agreement') declining = null; } });
-	// Agreeing to an inspection action is signed too; the signature resets with each new request.
+	// The transaction is read in three steps (details and declaration, the akad, the signature) and sent once.
+	let signature = $state(''), declared = $state(false), agreementFor = $state(''), agreementStep = $state<'details' | 'akad' | 'sign'>('details');
+	$effect(() => { const id = openAgreement?.id ?? ''; if (id !== agreementFor) { agreementFor = id; signature = ''; declared = false; agreementStep = 'details'; if (declining === 'agreement') declining = null; } });
 	let consentSignature = $state(''), consentFor = $state('');
 	$effect(() => { const id = openConsent?.id ?? ''; if (id !== consentFor) { consentFor = id; consentSignature = ''; if (declining === 'consent') declining = null; } });
 	const rupiah = (digits: string) => `Rp ${BigInt(digits).toLocaleString('id-ID')}`;
+	const decimal = (value: string) => value.replace('.', ',');
+	// The values of one phase of an item's checks, recorded only.
+	const recorded = (inspections: CustomerInspection[], phase: 'initial' | 'validation', k: CustomerInspection['kind']) => inspections.find((entry) => entry.phase === phase && entry.kind === k && entry.status === 'recorded');
 	// What an amount rests on: the latest validated weight and purity, otherwise the first check's.
-	function basisOf(inspections: CustomerInspection[]) {
-		const pick = (kind: string, field: 'weight_grams' | 'purity_percent') => (['validation', 'initial'] as const)
-			.map((phase) => inspections.find((entry) => entry.phase === phase && entry.kind === kind && entry.status === 'recorded')?.[field]).find((value) => value != null);
-		const weight = pick('weight', 'weight_grams'), purity = pick('xrf', 'purity_percent');
-		return [weight && `${weight.replace('.', ',')} gram`, purity && `kadar ${purity.replace('.', ',')}%`].filter(Boolean).join(', ');
+	// A version priced from Harga acuan carries the weight and purity it rests on; older ones read their checks.
+	function basisOf(inspections: CustomerInspection[], saved?: { weight_grams?: string | null; purity_percent?: string | null }) {
+		const weight = saved?.weight_grams ?? (recorded(inspections, 'validation', 'weight') ?? recorded(inspections, 'initial', 'weight'))?.weight_grams;
+		const purity = saved?.purity_percent ?? (recorded(inspections, 'validation', 'xrf') ?? recorded(inspections, 'initial', 'xrf'))?.purity_percent;
+		const karat = karatOf(purity);
+		return { weight: weight ?? null, purity: purity ?? null, karat, text: [weight && `${decimal(weight)} gram`, purity && `kadar ${decimal(purity)}%`, karat && `${karat}K`].filter(Boolean).join(' · ') };
+	}
+	// A logam mulia line rests on its weight and the per-gram price of its buyback category, as on the invoice.
+	function lineBasis(line: Agreement['items'][number]) {
+		const basis = basisOf(line.inspections, line);
+		if (!line.price_key?.startsWith('buyback:') || !basis.weight || !line.per_gram_rupiah) return basis.text;
+		const category = line.price_label?.replace(/^Buyback\s+/i, '');
+		return `${decimal(basis.weight)} gram × ${rupiah(line.per_gram_rupiah)}/gram${category ? ` · ${category}` : ''}`;
 	}
 	// Questions carry personal data and need the server: they wait while the tablet reconnects.
-	const waiting = $derived(Boolean(openConfirmation || openConsent || openAgreement) && !reconnecting);
-	// Buying from stock has no inspection; the tablet names the chosen items instead.
+	const asking = $derived(reconnecting ? null : openConfirmation ? 'identity' : openConsent ? 'consent' : openAgreement ? 'agreement' : null);
 	const buying = $derived(view?.transaction_intent === 'customer_buys');
+	const sells = $derived(view?.transaction_intent === 'customer_sells');
 	// After the signature: the agreed amount and method, and whether Finance has confirmed the money.
 	const agreedDeal = $derived(view?.agreed && decidedAgreement?.decision === 'agree' ? decidedAgreement : null);
-	const money = $derived(agreedDeal ? { intent: agreedDeal.intent, total: agreedDeal.total_rupiah, method: agreedDeal.payment_method, paid: view?.payment?.paid === true && view.payment.total_rupiah === agreedDeal.total_rupiah } : null);
-	const now = $derived(view ? customerNow(stage, view.items.length, Boolean(openConfirmation || openConsent || openAgreement), view.lane, { intent: view.transaction_intent, ...money }) : null);
+	const money = $derived(agreedDeal ? { intent: agreedDeal.intent, total: agreedDeal.total_rupiah, method: agreedDeal.payment_method, account: agreedDeal.safar_account ?? null, paid: view?.payment?.paid === true && view.payment.total_rupiah === agreedDeal.total_rupiah } : null);
+	const stage = $derived(view ? displayStage(view.service_stage, view.agreed, false) : null);
+	const steps = $derived(tabletSteps(view?.transaction_intent ?? null, view?.lane ?? null));
+	// A logam mulia customer whose purpose is not recorded yet: the welcome names no buying or selling steps.
+	const undecided = $derived(Boolean(view && view.lane === 'lm' && !view.transaction_intent));
+	// Logam mulia is never cut and is priced by its buyback category, not by a karat group.
+	const lm = $derived(view?.lane === 'lm');
+	// While a buying customer picks on the calculator, the tablet is at "Pilih barang" (the stored stage is still welcome).
+	const picking = $derived(Boolean(buying && view?.purchase && view.items.length === 0 && (stage === 'welcome' || stage === 'inspection' || !stage)));
+	const step = $derived(picking ? 1 : tabletStep(stage, view?.transaction_intent ?? null, { consent: view?.inspection_consent_request ? (view.inspection_consent_request.decision ?? 'open') : null, paid: money?.paid, lane: view?.lane ?? null }));
+	const now = $derived(view ? customerNow(stage, view.items.length, Boolean(asking), view.lane, { intent: view.transaction_intent, ...money }) : null);
 	const showService = $derived(!verifying && !offline && Boolean(view));
-	function countNote(recorded: number, declared: number) { return recorded === 0 ? 'Belum ada yang dicatat CS' : recorded === declared ? 'Semua sudah dicatat CS' : `${recorded} sudah dicatat CS`; }
-	// A result reads as one line: the first check, then the re-check when there is one.
-	function phaseText(inspection: CustomerInspection | undefined) {
-		if (!inspection) return '';
-		if (inspection.status === 'pending') return 'sedang diperiksa';
-		const value = inspectionValue(inspection);
-		return value === 'Dicatat' ? (inspection.customer_result ?? value) : value;
-	}
-	const statusText: Record<CheckStatus, string> = { none: 'Belum', active: 'Sedang diperiksa', recorded: 'Tercatat', validated: 'Divalidasi' };
-	// A check is under way while a pending note is open or the CS holds a shared device for it.
+	const greetingName = $derived(view?.call_name?.trim() || null);
+
+	// The items as the results table: first check, the re-check once there is one, and what is under way.
 	const device = $derived(view?.device ?? null);
-	const deviceItem = $derived(device ? view?.items[device.item_index] ?? null : null);
-	function statusOf(item: Item, index: number, k: CustomerInspection['kind']): CheckStatus {
-		return device && device.item_index === index && device.kind === k ? 'active' : checkStatus(item.inspections, k);
-	}
-	// The check under way, if any, named in one line above the items.
-	const active = $derived(device && deviceItem ? `${kind[device.kind]} pada ${deviceItem.description}`
-		: view?.items.flatMap((item) => checkKinds.filter((k) => checkStatus(item.inspections, k) === 'active').map((k) => `${kind[k]} pada ${item.description}`))[0] ?? null);
-	// Selling shows all four checks with their status; buying (no checks required) shows only what was recorded.
-	const allChecks = $derived(view?.transaction_intent !== 'customer_buys');
-	// The evidence photo of a check: the re-check's when there is one, otherwise the first check's.
-	function evidenceOf(inspections: CustomerInspection[], k: CustomerInspection['kind']) {
-		const entry = (['validation', 'initial'] as const).map((phase) => inspections.find((check) => check.kind === k && check.phase === phase)).find((check) => check?.photo_id);
-		return entry?.photo_id ? { id: entry.photo_id, label: entry.photo_source === 'camera' ? 'Foto kamera alat' : 'Foto unggahan CS' } : null;
-	}
+	const waiting = $derived(device ? null : view?.device_queue ?? null);
+	// The device camera shows the enlarged display area when the administrator set one; the customer can see the whole picture.
+	let fullPicture = $state(false);
+	const validationShown = $derived(Boolean(view && (stage === 'validation' || stage === 'review' || stage === 'agreement') && view.items.some((item) => item.inspections.some((entry) => entry.phase === 'validation'))));
+	function itemActive(item: Item, index: number) { return (device?.item_index === index) || item.inspections.some((entry) => entry.status === 'pending'); }
+	const rows = $derived<ResultRow[]>((view?.items ?? []).map((item, index) => {
+		const value = (phase: 'initial' | 'validation', k: 'weight' | 'xrf') => { const entry = recorded(item.inspections, phase, k); return k === 'weight' ? entry?.weight_grams ?? null : entry?.purity_percent ?? null; };
+		// An item counts as checked (or validated) once every check of that phase is recorded, not after the first one.
+		const recordedIn = (phase: 'initial' | 'validation') => item.inspections.filter((entry) => entry.phase === phase && entry.status === 'recorded');
+		const complete = (phase: 'initial' | 'validation') => checkKinds.every((k) => recordedIn(phase).some((entry) => entry.kind === k));
+		const active = itemActive(item, index);
+		const status: ResultRow['status'] = active ? (stage === 'validation' ? 'validating' : 'checking') : complete('validation') ? 'validated' : recordedIn('validation').length ? 'validating'
+			: complete('initial') ? 'checked' : recordedIn('initial').length ? 'checking' : 'waiting';
+		// The purity the CS typed for the item comes first; older sessions show their XRF result.
+		const estimate = view?.estimates?.[index];
+		const price = estimate ? (validationShown ? estimate.validation.amount ?? estimate.initial.amount : estimate.initial.amount) : null;
+		return { description: item.description, category: item.category ?? null, status, weight: { initial: value('initial', 'weight'), validation: value('validation', 'weight') },
+			purity: { initial: estimate?.initial.purity ?? value('initial', 'xrf'), validation: estimate?.validation.purity ?? value('validation', 'xrf') }, price };
+	}));
+	// The item in focus: the one at the device, otherwise one with a check under way, otherwise the last recorded.
+	const focusIndex = $derived.by(() => {
+		const items = view?.items ?? [];
+		if (device && items[device.item_index]) return device.item_index;
+		if (waiting && items[waiting.item_index]) return waiting.item_index;
+		const active = items.findIndex((item, index) => itemActive(item, index));
+		if (active >= 0) return active;
+		// Otherwise the item the CS worked on last, so a result just recorded is the one on screen.
+		let latest = items.length - 1;
+		items.forEach((item, index) => { if ((item.active_at ?? 0) > (items[latest].active_at ?? 0)) latest = index; });
+		return latest;
+	});
+	const focus = $derived(focusIndex >= 0 ? view?.items[focusIndex] ?? null : null);
+	const focusPhase = $derived<'initial' | 'validation'>(stage === 'validation' || (device?.phase === 'validation') ? 'validation' : 'initial');
+	const strip = $derived<StripCheck[]>(focus ? checkKinds.map((k) => {
+		const entry = focus.inspections.find((check) => check.phase === focusPhase && check.kind === k);
+		const active = (device?.item_index === focusIndex && device.kind === k) || entry?.status === 'pending';
+		const state: StripCheck['state'] = active ? 'active' : entry?.status === 'recorded' ? 'done' : 'waiting';
+		// The water-scale card shows the weight read from it.
+		const weighed = k === 'water' ? focus.inspections.find((check) => check.phase === focusPhase && check.kind === 'weight' && check.status === 'recorded') : undefined;
+		const shown = entry?.status === 'recorded' ? inspectionValue(weighed ?? entry) : null;
+		return { label: kind[k], state, value: shown === 'Dicatat' ? entry?.customer_result ?? null : shown };
+	}) : []);
+	const deviceState = $derived<DeviceState>(!device && waiting?.item_index === focusIndex
+		? waiting.offered ? { kind: 'idle', text: `${kind[waiting.kind]} sudah siap; petugas segera memakainya.` } : { kind: 'queued', position: waiting.position, note: `Semua ${kind[waiting.kind]} sedang dipakai meja lain.` }
+		: !device || device.item_index !== focusIndex ? { kind: 'idle', text: 'Petugas akan memakai alat pemeriksaan untuk barang ini.' }
+		: device.camera === 'ready' && device.stream ? { kind: 'live', note: `${kind[device.kind]} · ${focus?.description ?? ''}` }
+		: device.camera === 'checking' ? { kind: 'idle', text: 'Menyiapkan kamera alat…' }
+		: { kind: 'idle', text: 'Pemeriksaan ini berjalan tanpa kamera. Hasilnya tetap dicatat petugas.' });
+	// The latest fixed result of the item in focus that has an evidence photo, shown with that photo.
+	const fixed = $derived.by(() => {
+		if (!focus) return null;
+		for (const phase of ['validation', 'initial'] as const) for (const k of ['xrf', 'water', 'weight'] as const) {
+			const entry = recorded(focus.inspections, phase, k);
+			if (entry?.photo_id) return { title: kind[k], value: inspectionValue(entry) === 'Dicatat' ? (entry.customer_result ?? 'Dicatat') : inspectionValue(entry), photo: entry.photo_id, area: entry.photo_area ?? null, phase };
+		}
+		return null;
+	});
+	const doneCount = $derived(rows.filter((row) => row.status === (validationShown ? 'validated' : 'checked') || row.status === 'validated').length);
+
+	// The intake answers the CS recorded, shown with every option so the customer sees what was asked.
+	const intake = $derived.by<ChoiceQuestion[]>(() => {
+		if (!view) return [];
+		const pick = (value: string | null | undefined, options: readonly string[]) => { const { choice, detail } = splitChoice(value, options); return { selected: choice || null, detail: detail || null }; };
+		// A source from the earlier list is shown as it is, as one more option (P8).
+		const legacy = (legacyDiscoverySources as readonly string[]).includes(view.discovery_source ?? '') ? [view.discovery_source!] : [];
+		const questions: ChoiceQuestion[] = [{ question: 'Dari mana Anda mengenal Safar Gold?', options: [...discoverySources, ...legacy, other], ...pick(view.discovery_source, storedDiscoverySources) }];
+		if (!buying && !undecided) {
+			questions.push({ question: 'Emas ini milik siapa?', options: [...goldOwnerships, other], ...pick(view.gold_ownership, goldOwnerships) });
+			const origin = pick(view.gold_origin, goldOrigins);
+			const bought = [view.purchase_place && `di ${view.purchase_place}`, view.purchase_year && `tahun ${view.purchase_year}`].filter(Boolean).join(', ');
+			questions.push({ question: 'Bagaimana emas ini diperoleh?', options: [...goldOrigins, other], selected: origin.selected, detail: origin.selected === 'Beli' ? (bought ? `Dibeli ${bought}` : null) : origin.detail });
+			questions.push({ question: 'Jumlah barang yang dibawa', options: ['1', '2', '3', '4', '5', '6 atau lebih'], selected: view.item_count == null ? null : view.item_count >= 6 ? '6 atau lebih' : String(view.item_count) });
+		}
+		return questions;
+	});
 	// Photos open large in a dialog; the tablet fetches them only for the service placed at its desk.
 	let photoDialog: HTMLDialogElement;
 	let shown = $state<{ id: string; label: string } | null>(null);
 	function openPhoto(id: string, label: string) { shown = { id, label }; photoDialog.showModal(); }
-	function notes(inspection: CustomerInspection | undefined) { return inspection?.status === 'recorded' && inspectionValue(inspection) !== 'Dicatat' ? inspection.customer_result : null; }
 	// Staff sign the tablet out on the device with the tablet account password; customers cannot by a tap.
 	let staffDialog: HTMLDialogElement;
 	let staffPassword = $state(''), staffError = $state(''), signingOut = $state(false);
@@ -132,24 +221,19 @@
 		} catch { staffPassword = ''; staffError = 'Koneksi belum dapat dipastikan. Periksa koneksi tablet, lalu coba lagi.'; }
 		finally { signingOut = false; }
 	}
-	// The offline screen names when the tablet last had an answer from the server.
+	// The header clock and the offline screen's last update, in WIB.
 	const clockTime = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' });
-	let lastUpdate = $state('');
+	let lastUpdate = $state(''), clock = $state('');
 	// The desk tablet always follows its desk: an idle screen picks up the next service by itself.
 	onMount(() => {
-		lastUpdate = clockTime.format(new Date());
-		return watchCustomerSession<View | { review: Review }>((state) => {
+		lastUpdate = clock = clockTime.format(new Date());
+		const tick = setInterval(() => { clock = clockTime.format(new Date()); }, 15000);
+		const stop = watchCustomerSession<View | { review: Review }>((state) => {
 			latest = state.view; offline = state.offline; verifying = state.verifying; reconnecting = state.reconnecting;
 			if (!state.offline && !state.verifying && !state.reconnecting) lastUpdate = clockTime.format(new Date());
 		});
+		return () => { clearInterval(tick); stop?.(); };
 	});
-	// While a question waits, the summary and items fold behind one button so the question has the screen.
-	let showContext = $state(false);
-	$effect(() => { if (!waiting) untrack(() => { showContext = false; }); });
-	// The sticky header's height, so the signing column and scrolled-to headings stop just below it.
-	let headerHeight = $state(0);
-	// A value and its unit stay on one line ("12,44 gram"); longer free text still wraps.
-	const keep = (text: string) => text.length <= 24 ? text.replace(/ /g, ' ') : text;
 	// Long texts read inside a box of limited height; a note under it asks to scroll while more text is below.
 	function readable(node: HTMLElement) {
 		const update = () => {
@@ -163,277 +247,260 @@
 		update();
 		return { destroy() { observer.disconnect(); node.removeEventListener('scroll', update); } };
 	}
-	// Once the customer scrolls, the sticky header shrinks to the number, status and segments. Hysteresis (compact past
-	// 200px, full again near the top) keeps the 140px it gives back from flipping it straight back.
-	let compact = $state(false);
-	function onScroll() { compact = compact ? window.scrollY > 8 : window.scrollY > 200; }
+	// A new screen opens at its top.
+	$effect(() => { void asking; void agreementStep; void step; untrack(() => window.scrollTo({ top: 0 })); });
 </script>
 
-<svelte:window onscroll={onScroll} />
-
 <svelte:head><title>Pelayanan pelanggan — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main class:centered style:--header-h="{headerHeight}px">
-	<img class="watermark" src={logo} alt="" aria-hidden="true" />
-	<img class="watermark watermark-top" src={logo} alt="" aria-hidden="true" />
-	<!-- Three tiers during a service: a quiet bar (brand, desk, date), the core (number, lane, CS and what happens now)
-	     and the steps, so the customer's eye lands on the number and the status line first. -->
-	<header class:in-service={showService} class:compact={showService && compact} bind:clientHeight={headerHeight}>
-		<div class="bar">
-			<div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div>
-			{#if showService && view}<p class="where"><span class="desk-name">{view.desk_label}</span><span class="date">{longDate(view.service_date)}</span></p>{/if}
-			<button type="button" class="staff-button" onclick={openStaff} aria-label="Petugas" title="Petugas"><QueueIcon name="user" /></button>
-		</div>
-		{#if showService && view && now}
-			<div class="status">
-				<div class="ticket"><strong class="number">{ticketNumber(view.lane, view.number)}</strong></div>
-				<!-- A question waiting for the customer turns the line champagne: the one moment the service waits on them. -->
-				<div class="now" class:ask={now.ask}>
-					<p role="status"><span class="visually-hidden">Saat ini: </span><strong class="now-title">{now.title}</strong>{#if now.detail}<span class="now-detail">{now.detail}</span>{/if}</p>
-					{#if reconnecting}<span class="reconnecting" role="status">Menyambung ulang…</span>{/if}
-				</div>
-				<div class="meta">
-					<span class="lane" class:lm={view.lane === 'lm'}>{laneNames[view.lane === 'lm' ? 'lm' : 'perhiasan'].full}</span>
-					{#if view.cs_name}<span class="cs">Dilayani <strong>{view.cs_name}</strong></span>{/if}
-				</div>
-			</div>
-			<h2 class="visually-hidden">Tahap pelayanan</h2>
-			<ol class="stages">
-				{#each stageKeys as key, index (key)}
-					<li class:done={index < stageIndex} class:current={index === stageIndex} aria-current={index === stageIndex ? 'step' : undefined}>
-						<span class="segment" aria-hidden="true"></span>
-						<span class="stage-label"><span class="step-no" aria-hidden="true">{#if index < stageIndex}<svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 7" /></svg>{:else}{index + 1}{/if}</span><span class="stage-name">{stageName(key, view.transaction_intent)}{#if index < stageIndex}<span class="visually-hidden"> (selesai)</span>{:else if index === stageIndex}<span class="visually-hidden"> (tahap saat ini)</span>{/if}</span></span>
-						{#if index === stageIndex}<span class="stage-now" aria-hidden="true">Sedang berlangsung</span>{/if}
-					</li>
-				{/each}
-			</ol>
-			<!-- Portrait tablets and phones: six names do not fit under the segments, so one line names the current step (the list above keeps them for screen readers). -->
-			{#if stage}<p class="stage-caption" aria-hidden="true">Tahap {stageIndex + 1} dari {stageKeys.length}: {stageName(stage, view.transaction_intent)}</p>{/if}
-		{/if}
-	</header>
-	<section>
+
+<div class="tablet-ui page" class:centered={!showService}>
+	{#if showService && view}
+		<TabletHeader desk={view.desk_label} cs={view.cs_name} {steps} current={step} customer={greetingName} ticket={ticketNumber(view.lane, view.number)} time={clock} {reconnecting} onStaff={openStaff} />
+	{:else}
+		<header class="bare"><div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><button type="button" class="staff-button" onclick={openStaff} aria-label="Petugas" title="Petugas"><QueueIcon name="user" /></button></header>
+	{/if}
+	<main>
 		{#if verifying}
 			<div class="notice">
 				<h1>Memperbarui informasi</h1>
 				<p role="status">Mohon tunggu sebentar, informasi pelayanan sedang diperbarui.</p>
 			</div>
 		{:else if offline}
-			<div class="notice state" role="alert">
+			<div class="notice" role="alert">
 				<span class="state-icon"><QueueIcon name="wifi-off" /></span>
 				<h1>Koneksi terputus</h1>
 				<p>Informasi pelayanan belum dapat diperbarui. Tablet akan mencoba lagi dengan sendirinya; bila berlanjut, beri tahu CS.</p>
 				{#if lastUpdate}<p class="state-time">Terakhir diperbarui pukul {lastUpdate} WIB</p>{/if}
 			</div>
 		{:else if view}
-			<div class="service">
-				{#if waiting}
-					<div class="asks">
-						<h2>Perlu jawaban Anda</h2>
-					{#if openConfirmation}
-						{@const confirmation = openConfirmation}
-						{@const missing = !identityChoice ? 'Pilih salah satu jawaban di atas untuk mengirim.' : identityChoice === 'correct' && !whatsappChoice ? 'Pilih Bersedia atau Tidak bersedia untuk mengirim.' : identityChoice === 'fix' && !fixChoice.length ? 'Pilih bagian yang perlu diperbaiki untuk mengirim.' : ''}
-							<article class="consent confirm">
-								<h3>Periksa data Anda</h3>
-								<p>Data ini dicatat CS untuk kunjungan hari ini. Mohon periksa sebelum melanjutkan.</p>
-								<dl class="identity">
-									<div><dt>Nama</dt><dd>{confirmation.name}</dd></div>
-									<div><dt>Nomor HP</dt><dd class="numeric">{confirmation.phone}</dd></div>
-									<div><dt>NIK</dt><dd class="numeric">{confirmation.nik_masked ?? 'Tidak dicatat'}</dd></div>
-								</dl>
-								{#if form?.confirmMessage}<p class="error" role="alert">{form.confirmMessage}</p>{/if}
-								<form method="POST" action="?/confirm"><input type="hidden" name="requestId" value={confirmation.id} />
-									<fieldset><legend>Apakah data di atas sudah benar?</legend>
-										<div class="choices"><label class:chosen={identityChoice === 'correct'}><input type="radio" name="identity" value="correct" bind:group={identityChoice} required />Data saya sudah benar</label><label class:chosen={identityChoice === 'fix'}><input type="radio" name="identity" value="fix" bind:group={identityChoice} />Perlu diperbaiki</label></div>
-									</fieldset>
-									{#if identityChoice === 'correct'}
-										<fieldset><legend>Izin dihubungi lewat WhatsApp</legend>
-											<p class="consent-text">{confirmation.wording}</p>
-											<div class="choices"><label class:chosen={whatsappChoice === 'yes'}><input type="radio" name="whatsapp" value="yes" bind:group={whatsappChoice} required />Bersedia</label><label class:chosen={whatsappChoice === 'no'}><input type="radio" name="whatsapp" value="no" bind:group={whatsappChoice} />Tidak bersedia</label></div>
-										</fieldset>
-									{:else if identityChoice === 'fix'}
-										<fieldset><legend>Bagian mana yang perlu diperbaiki?</legend>
-											<div class="choices fields">{#each ['name', 'phone', 'nik'] as field (field)}<label class:chosen={fixChoice.includes(field)}><input type="checkbox" name="fix" value={field} bind:group={fixChoice} />{fieldNames[field]}</label>{/each}</div>
-										</fieldset>
-										<p class="decision">CS akan memperbaikinya bersama Anda, lalu meminta Anda memeriksa kembali.</p>
-									{/if}
-									<button class="send" disabled={Boolean(missing)} aria-describedby={missing ? 'confirm-hint' : undefined}>Kirim jawaban</button>
-									{#if missing}<p class="why" id="confirm-hint">{missing}</p>{/if}
-								</form>
-							</article>
-					{/if}
-					{#if openConsent}
-						{@const request = openConsent}
-						<article class="consent split">
-							<div class="ask-read">
-								<h3>Mohon persetujuan Anda</h3>
-								<dl>
-									<div><dt>Barang</dt><dd>{request.item_description}</dd></div>
-									<div><dt>Tindakan</dt><dd>{request.action_description}</dd></div>
-								</dl>
-								<div class="consent-text reading" use:readable role="region" aria-label="Penjelasan tindakan">{request.body}</div>
-								<p class="read-more" aria-hidden="true">Gulir di dalam kotak untuk membaca seluruh penjelasan.</p>
-								<p>Silakan diskusikan penjelasan ini dengan CS. Bila setuju, bubuhkan tanda tangan Anda lalu pilih Saya setuju.</p>
-							</div>
-							<div class="ask-act">
-								{#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
-								<form method="POST" action="?/decide"><input type="hidden" name="requestId" value={request.id} /><input type="hidden" name="signature" value={consentSignature} />
-									<h4 class="sign-title">Tanda tangan Anda</h4>
-									<SignaturePad id="consent-signature-{request.id}" bind:value={consentSignature} />
-									{#if declining === 'consent'}
-										<div class="confirm-decline" role="group" aria-labelledby="consent-decline-title"><p id="consent-decline-title"><strong>Yakin tidak setuju?</strong> Tindakan ini tidak akan dilakukan pada barang Anda. Jawaban tidak dapat diubah setelah dikirim.</p>
-											<div class="decisions"><button class="secondary" type="button" onclick={() => { declining = null; }}>Kembali</button><button class="refuse" name="decision" value="decline">Ya, saya tidak setuju</button></div></div>
-									{:else}
-										<div class="decisions"><button name="decision" value="agree" disabled={!consentSignature} aria-describedby={consentSignature ? undefined : 'consent-hint'}>Saya setuju</button><button class="secondary" type="button" onclick={() => { declining = 'consent'; }}>Saya tidak setuju</button></div>
-										{#if !consentSignature}<p class="why" id="consent-hint">Bubuhkan tanda tangan untuk mengaktifkan Saya setuju.</p>{/if}
-									{/if}
-								</form>
-							</div>
-						</article>
-					{/if}
-					{#if openAgreement}
-						{@const agreement = openAgreement}
-						{@const sells = agreement.intent === 'customer_sells'}
-						{@const missing = [Boolean(agreement.declaration) && !declared && 'centang pernyataan', !signature && 'bubuhkan tanda tangan'].filter(Boolean).join(' dan ')}
-						<article class="consent agreement split">
-						<div class="ask-read">
-						<h3>Persetujuan transaksi</h3>
-							<p>{sells ? 'Anda menjual barang berikut kepada Safar.' : 'Anda membeli barang berikut dari Safar.'} Periksa rinciannya bersama CS.</p>
-							<ul class="lines">
-								{#each agreement.items as line}
-									{@const basis = sells ? basisOf(line.inspections) : ''}
-									<li><span class="line-name">{line.description}{#if basis}<span class="sub">{basis}</span>{/if}</span><span class="amount">{rupiah(line.amount_rupiah)}</span></li>
-								{/each}
-							</ul>
-							<p class="grand"><span>{sells ? 'Total yang Safar bayarkan kepada Anda' : 'Total yang Anda bayar'}</span><strong>{rupiah(agreement.total_rupiah)}</strong></p>
-							{#if agreement.payment_method}<p class="payout"><span>Cara pembayaran</span><strong>{paymentMethodForCustomer(agreement.payment_method, sells)}</strong></p>{/if}
-							{#if sells && agreement.payout}<p class="payout"><span>Dibayarkan ke rekening</span><strong>{agreement.payout.bank} {agreement.payout.account}</strong><span class="sub">atas nama {agreement.payout.name}</span></p>{/if}
-							<h4>Akad jual beli</h4>
-							<div class="consent-text reading" use:readable role="region" aria-label="Akad jual beli">{agreement.akad}</div>
-							<p class="read-more" aria-hidden="true">Gulir di dalam kotak untuk membaca seluruh akad.</p>
-							</div>
-							<div class="ask-act">
-							{#if form?.agreementMessage}<p class="error" role="alert">{form.agreementMessage}</p>{/if}
-							<form method="POST" action="?/agree">
-								<input type="hidden" name="requestId" value={agreement.id} />
-								<input type="hidden" name="signature" value={signature} />
-								{#if agreement.declaration}
-									<label class="declare" class:chosen={declared}><input type="checkbox" name="declared" value="yes" bind:checked={declared} /><span>{agreement.declaration}</span></label>
-								{/if}
-								<h4>Tanda tangan Anda</h4>
-								<SignaturePad id="signature-{agreement.id}" bind:value={signature} />
-								{#if declining === 'agreement'}
-									<div class="confirm-decline" role="group" aria-labelledby="agreement-decline-title"><p id="agreement-decline-title"><strong>Yakin tidak setuju?</strong> Transaksi ini tidak dilanjutkan dan CS akan membahasnya kembali bersama Anda. Jawaban tidak dapat diubah setelah dikirim.</p>
-										<div class="decisions"><button class="secondary" type="button" onclick={() => { declining = null; }}>Kembali</button><button class="refuse" name="decision" value="decline">Ya, saya tidak setuju</button></div></div>
-								{:else}
-									<div class="decisions">
-										<button name="decision" value="agree" disabled={Boolean(missing)} aria-describedby={missing ? 'agreement-hint' : undefined}>Setuju dan tanda tangani</button>
-										<button class="secondary" type="button" onclick={() => { declining = 'agreement'; }}>Tidak setuju</button>
-									</div>
-									{#if missing}<p class="why" id="agreement-hint">{missing[0].toUpperCase() + missing.slice(1)} untuk mengaktifkan Setuju dan tanda tangani.</p>{/if}
-								{/if}
-								</form>
-								</div>
-								</article>
-					{/if}
-					</div>
-				{/if}
-				{#if waiting}
-					<button type="button" class="context-toggle" aria-expanded={showContext} aria-controls="service-context" onclick={() => { showContext = !showContext; }}>
-						<span>{showContext ? 'Sembunyikan ringkasan dan barang' : 'Lihat ringkasan dan barang'}</span><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 8l5 5 5-5" /></svg>
-					</button>
-				{/if}
-				<!-- Both columns open with a heading on the same line; a value not yet recorded is quiet, real data is bold. -->
-				<div class="columns" id="service-context" hidden={waiting && !showContext}>
-				<div class="side">
-				<h2 id="summary-title">Ringkasan</h2>
-				<aside class="summary" aria-labelledby="summary-title">
-					<dl class="facts">
-						<div><dt>Keperluan</dt><dd class:unset={!view.transaction_intent}>{view.transaction_intent === 'customer_buys' ? 'Anda membeli' : view.transaction_intent === 'customer_sells' ? 'Anda menjual' : 'Belum ditentukan'}</dd></div>
-						{#if !buying}<div><dt>Barang dibawa</dt><dd class:unset={view.item_count === null}>{view.item_count === null ? 'Belum dicatat' : `${view.item_count} barang`}{#if view.item_count !== null}<span class="sub">{countNote(view.items.length, view.item_count)}</span>{/if}</dd></div>{/if}
+			{#if !asking && fixAsked}<p class="note fix-asked" role="status">Jawaban Anda tercatat: {fixAsked} perlu diperbaiki. Petugas akan memperbaikinya bersama Anda, lalu meminta Anda memeriksa kembali.</p>{/if}
+			{#if asking === 'identity' && openConfirmation}
+				{@const confirmation = openConfirmation}
+				{@const missing = !identityChoice ? 'Pilih salah satu jawaban di atas untuk mengirim.' : identityChoice === 'correct' && !whatsappChoice ? 'Pilih Bersedia atau Tidak bersedia untuk mengirim.' : identityChoice === 'fix' && !fixChoice.length ? 'Pilih bagian yang perlu diperbaiki untuk mengirim.' : ''}
+				<article class="ask narrow">
+					<h1>Periksa data Anda</h1>
+					<p class="lead">Data ini dicatat petugas untuk kunjungan hari ini. Mohon periksa sebelum melanjutkan.</p>
+					<dl class="identity">
+						<div><dt>Nama</dt><dd>{confirmation.name}</dd></div>
+						<div><dt>Nomor HP</dt><dd>{confirmation.phone}</dd></div>
+						<div><dt>NIK</dt><dd>{confirmation.nik_masked ?? 'Tidak dicatat'}</dd></div>
 					</dl>
-					{#if money}
-						<div class="progress" role="status">
-							<h3>Pembayaran {rupiah(money.total)}</h3>
-							<ol>
-								<li class="done"><QueueIcon name="check" /><span>Rincian disetujui dan ditandatangani{money.method ? ` · ${paymentMethodForCustomer(money.method, money.intent === 'customer_sells')}` : ''}</span></li>
-								<li class:done={money.paid} class:current={!money.paid}>{#if money.paid}<QueueIcon name="check" />{:else}<span class="dot" aria-hidden="true"></span>{/if}<span>{money.paid ? (money.intent === 'customer_buys' ? 'Pembayaran Anda sudah diterima' : 'Pembayaran kepada Anda sudah dilakukan') : (money.intent === 'customer_buys' ? 'Menunggu pembayaran Anda dikonfirmasi' : 'Safar sedang memproses pembayaran kepada Anda')}</span></li>
-								<li class:current={money.paid}><span class="dot" aria-hidden="true"></span><span>CS menyelesaikan pelayanan</span></li>
-							</ol>
+					{#if form?.confirmMessage}<p class="error" role="alert">{form.confirmMessage}</p>{/if}
+					<form method="POST" action="?/confirm"><input type="hidden" name="requestId" value={confirmation.id} />
+						<fieldset><legend>Apakah data di atas sudah benar?</legend>
+							<div class="choices"><label class:chosen={identityChoice === 'correct'}><input type="radio" name="identity" value="correct" bind:group={identityChoice} required />Data saya sudah benar</label><label class:chosen={identityChoice === 'fix'}><input type="radio" name="identity" value="fix" bind:group={identityChoice} />Perlu diperbaiki</label></div>
+						</fieldset>
+						{#if identityChoice === 'correct'}
+							<fieldset><legend>Izin dihubungi lewat WhatsApp</legend>
+								<p class="consent-text">{confirmation.wording}</p>
+								<div class="choices"><label class:chosen={whatsappChoice === 'yes'}><input type="radio" name="whatsapp" value="yes" bind:group={whatsappChoice} required />Bersedia</label><label class:chosen={whatsappChoice === 'no'}><input type="radio" name="whatsapp" value="no" bind:group={whatsappChoice} />Tidak bersedia</label></div>
+							</fieldset>
+						{:else if identityChoice === 'fix'}
+							<fieldset><legend>Bagian mana yang perlu diperbaiki?</legend>
+								<div class="choices fields">{#each ['name', 'phone', 'nik'] as field (field)}<label class:chosen={fixChoice.includes(field)}><input type="checkbox" name="fix" value={field} bind:group={fixChoice} />{fieldNames[field]}</label>{/each}</div>
+							</fieldset>
+							<p class="decision">Petugas akan memperbaikinya bersama Anda, lalu meminta Anda memeriksa kembali.</p>
+						{/if}
+						<button class="primary wide" disabled={Boolean(missing)} aria-describedby={missing ? 'confirm-hint' : undefined}>Kirim jawaban</button>
+						{#if missing}<p class="why" id="confirm-hint">{missing}</p>{/if}
+					</form>
+				</article>
+			{:else if asking === 'consent' && openConsent}
+				{@const request = openConsent}
+				<div class="split">
+					<div class="read">
+						<h1>{sells && !lm ? 'Persetujuan potong' : 'Mohon persetujuan Anda'}</h1>
+						<dl class="facts"><div><dt>Barang</dt><dd>{request.item_description}</dd></div><div><dt>Tindakan</dt><dd>{request.action_description}</dd></div></dl>
+						<div class="reading" use:readable role="region" aria-label="Penjelasan tindakan">{request.body}</div>
+						<p class="read-more" aria-hidden="true">Gulir di dalam kotak untuk membaca seluruh penjelasan.</p>
+						<p class="hint">Silakan diskusikan penjelasan ini dengan petugas. Bila setuju, bubuhkan tanda tangan lalu pilih Saya setuju.</p>
+					</div>
+					<div class="act card">
+						{#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
+						<form method="POST" action="?/decide"><input type="hidden" name="requestId" value={request.id} /><input type="hidden" name="signature" value={consentSignature} />
+							<h2>Tanda tangan Anda</h2>
+							<SignaturePad id="consent-signature-{request.id}" bind:value={consentSignature} />
+							{#if declining === 'consent'}
+								<div class="confirm-decline" role="group" aria-labelledby="consent-decline-title"><p id="consent-decline-title"><strong>Yakin tidak setuju?</strong> Tindakan ini tidak akan dilakukan pada barang Anda. Jawaban tidak dapat diubah setelah dikirim.</p>
+									<div class="buttons"><button class="secondary" type="button" onclick={() => { declining = null; }}>Kembali</button><button class="refuse" name="decision" value="decline">Ya, saya tidak setuju</button></div></div>
+							{:else}
+								<div class="buttons"><button class="primary" name="decision" value="agree" disabled={!consentSignature} aria-describedby={consentSignature ? undefined : 'consent-hint'}>Saya setuju</button><button class="secondary" type="button" onclick={() => { declining = 'consent'; }}>Saya tidak setuju</button></div>
+								{#if !consentSignature}<p class="why" id="consent-hint">Bubuhkan tanda tangan untuk mengaktifkan Saya setuju.</p>{/if}
+							{/if}
+						</form>
+					</div>
+				</div>
+			{:else if asking === 'agreement' && openAgreement}
+				{@const agreement = openAgreement}
+				{@const sale = agreement.intent === 'customer_sells'}
+				{@const totalLabel = sale ? 'Total dibayarkan ke Anda' : 'Total yang Anda bayar'}
+				{@const count = `${agreement.items.length}${sale ? '' : ' jenis'} barang`}
+				{@const summary = `${count}${sale ? ` · ${agreement.items.map((line) => line.description).join(', ')}` : ''}`}
+				<form class="agreement" method="POST" action="?/agree">
+					<input type="hidden" name="requestId" value={agreement.id} />
+					<input type="hidden" name="signature" value={signature} />
+					{#if declared}<input type="hidden" name="declared" value="yes" />{/if}
+					{#if form?.agreementMessage}<p class="error" role="alert">{form.agreementMessage}</p>{/if}
+					{#if agreementStep === 'details'}
+						<div class="split">
+							<section class="read card" aria-labelledby="details-title">
+								<h1 id="details-title">Rincian transaksi</h1>
+								<p class="lead">{sale ? 'Anda menjual barang berikut kepada Safar Gold.' : 'Anda membeli barang berikut dari Safar Gold.'} Periksa rinciannya bersama petugas.</p>
+								<table class="lines">
+									<thead><tr><th scope="col">Barang</th>{#if sale}<th scope="col">Dasar harga</th>{/if}<th scope="col" class="num">Harga</th></tr></thead>
+									<tbody>{#each agreement.items as line, index (index)}<tr><td class="name">{line.description}</td>{#if sale}<td class="basis">{lineBasis(line) || '—'}</td>{/if}<td class="num">{rupiah(line.amount_rupiah)}{#if sale && line.formula_rupiah && line.formula_rupiah !== line.amount_rupiah}<small class="adjusted">Disesuaikan dari Harga acuan {rupiah(line.formula_rupiah)}</small>{/if}</td></tr>{/each}</tbody>
+								</table>
+								{#if agreement.payment_method}<p class="pay-line">Cara pembayaran: <strong>{paymentMethodForCustomer(agreement.payment_method, sale)}</strong></p>{/if}
+							</section>
+							<div class="act">
+								<TotalCard label={totalLabel} amount={agreement.total_rupiah} note={summary}
+									rows={sale && agreement.payout ? [{ label: 'Bank', value: agreement.payout.bank }, { label: 'Nomor rekening', value: agreement.payout.account }, { label: 'Atas nama', value: agreement.payout.name }]
+										: !sale && agreement.safar_account ? [{ label: 'Bank Safar Gold', value: agreement.safar_account.bank }, { label: 'Nomor rekening', value: agreement.safar_account.account }, { label: 'Atas nama', value: agreement.safar_account.name }] : []} />
+								{#if sale && agreement.payout}<p class="hint">Rekening diisi petugas. Beri tahu petugas bila ada yang tidak sesuai.</p>{/if}
+								{#if !sale && agreement.safar_account}<p class="hint">Transfer ke rekening Safar Gold ini setelah Anda menandatangani. Rekening ini juga tercantum pada dokumen persetujuan.</p>{/if}
+								{#if agreement.declaration}
+									<label class="declare" class:chosen={declared}><input type="checkbox" bind:checked={declared} /><span>{agreement.declaration}</span></label>
+								{/if}
+								{@render decline('Lanjut ke akad', Boolean(agreement.declaration) && !declared, 'Centang pernyataan untuk melanjutkan.', () => { agreementStep = 'akad'; })}
+							</div>
 						</div>
-					{:else if view.draft_order}<p class="hint">Harga dan persetujuan pesanan dibahas bersama CS.</p>{/if}
-					{#if answeredConfirmation || decidedConsent || decidedAgreement}
-						<div class="answers" role="status">
-							<h3>Jawaban Anda</h3>
-							<ul>
-								{#if answeredConfirmation}<li><QueueIcon name="check" /><span>{answeredConfirmation.identity_correct ? `Data Anda sudah dikonfirmasi. WhatsApp: ${answeredConfirmation.whatsapp_consent ? 'Bersedia' : 'Tidak bersedia'}` : `Data perlu diperbaiki${answeredConfirmation.fix_fields?.length ? `: ${fieldList(answeredConfirmation.fix_fields)}` : ''}. CS akan memperbaikinya bersama Anda.`}</span></li>{/if}
-								{#if decidedAgreement}<li><QueueIcon name="check" /><span>Rincian transaksi {rupiah(decidedAgreement.total_rupiah)}: <strong>{decidedAgreement.decision === 'agree' ? 'Disetujui dan ditandatangani' : 'Tidak disetujui'}</strong></span></li>{/if}
-								{#if decidedConsent}<li><QueueIcon name="check" /><span>{decidedConsent.action_description} ({decidedConsent.item_description}): <strong>{decidedConsent.decision === 'agree' ? 'Setuju' : 'Tidak setuju'}</strong></span></li>{/if}
-							</ul>
+					{:else if agreementStep === 'akad'}
+						<div class="split">
+							<section class="read card akad" aria-label="Akad jual beli"><AkadView parts={agreement.akad_parts ?? null} text={agreement.akad} /></section>
+							<div class="act">
+								<TotalCard label={totalLabel} amount={agreement.total_rupiah} note={summary} />
+								<p class="reading-now"><span class="pulse" aria-hidden="true"></span>Petugas sedang membacakan akad</p>
+								<p class="hint">Dengarkan akad dari petugas. Bila setuju, jawab "Iya", lalu lanjutkan ke tanda tangan.</p>
+								{@render decline('Saya setuju, lanjut tanda tangan', false, '', () => { agreementStep = 'sign'; })}
+								<button type="button" class="link" onclick={() => { agreementStep = 'details'; }}>Kembali ke rincian</button>
+							</div>
+						</div>
+					{:else}
+						<div class="sign">
+							<div class="sign-head"><h1>Tanda tangan Anda</h1><p>{sale ? 'Menjual' : 'Membeli'} {count} seharga <strong>{rupiah(agreement.total_rupiah)}</strong></p></div>
+							<div class="pad card">
+								<SignaturePad id="signature-{agreement.id}" bind:value={signature} />
+								<p class="signer"><strong>{agreement.customer_name ?? openConfirmation?.name ?? greetingName ?? 'Tanda tangan pelanggan'}</strong><span>{longDate(view.service_date)}</span></p>
+							</div>
+							<div class="buttons sign-buttons">
+								<button type="button" class="secondary" onclick={() => { agreementStep = 'akad'; }}>Kembali ke akad</button>
+								<button class="primary" name="decision" value="agree" disabled={!signature || (Boolean(agreement.declaration) && !declared)} aria-describedby={signature ? undefined : 'agreement-hint'}>Setuju dan tanda tangani</button>
+							</div>
+							{#if !signature}<p class="why" id="agreement-hint">Bubuhkan tanda tangan untuk mengaktifkan Setuju dan tanda tangani.</p>{/if}
 						</div>
 					{/if}
-				</aside>
-				<p class="follow">Silakan ikuti arahan CS selama pelayanan.</p>
+				</form>
+			{:else if picking && view.purchase}
+				<!-- Buying logam mulia: the customer picks sizes and keping at Harga acuan prices and sends the pick to the CS. -->
+				<div class="title"><h1>{greetingName ? `Selamat datang, ${greetingName}` : 'Selamat datang di Safar Gold'}</h1><p>Logam mulia dari stok Safar Gold, dengan harga langsung dari Harga acuan hari ini.</p></div>
+				<PurchaseCalculator purchase={view.purchase} message={form && 'pickMessage' in form ? form.pickMessage ?? null : null} retry={form && 'pickLines' in form ? (form.pickLines as { key: string; quantity: number }[] | null) : null} />
+			{:else if stage === 'welcome' || !stage}
+				<div class="welcome">
+					<div class="hello">
+						<h1>Selamat datang{#if greetingName},<span>{greetingName}</span>{:else}<span>di Safar Gold</span>{/if}</h1>
+						<p class="lead">{undecided ? 'Petugas akan menanyakan keperluan Anda: membeli atau menjual logam mulia. Langkah dan rinciannya tampil di layar ini.' : buying ? 'Petugas akan membantu Anda memilih barang. Rincian dan harganya tampil di layar ini untuk Anda setujui.' : 'Terima kasih telah mempercayakan emas Anda kepada Safar Gold. Seluruh pemeriksaan dilakukan di hadapan Anda, dan hasilnya tampil langsung di layar ini.'}</p>
+						<h2>Yang akan kita lakukan</h2>
+						<ol class="journey">
+							{#if undecided}
+								<li><strong>Keperluan Anda</strong><span>Membeli logam mulia dari stok Safar Gold, atau menjual logam mulia Anda</span></li>
+								<li><strong>Pilih barang atau cek emas</strong><span>Mengikuti keperluan Anda</span></li>
+								<li><strong>Tinjau & akad</strong><span>Rincian, harga dan tanda tangan</span></li>
+							{:else if buying}
+								<li><strong>Pilih barang</strong><span>Barang dari stok Safar Gold</span></li>
+								<li><strong>Tinjau & akad</strong><span>Rincian, harga dan tanda tangan</span></li>
+							{:else}
+								<li><strong>Cek emas</strong><span>Magnet, timbangan air (berat dan uji air) dan XRF</span></li>
+								{#if !lm}<li><strong>Persetujuan potong</strong><span>Bila perhiasan perlu dipotong untuk diperiksa</span></li>{/if}
+								<li><strong>Validasi emas</strong><span>{lm ? 'Pemeriksaan ulang berat dan kadar XRF' : 'Pemeriksaan ulang untuk kadar final'}</span></li>
+								<li><strong>Tinjau & akad</strong><span>Harga final, dokumen dan tanda tangan</span></li>
+							{/if}
+						</ol>
+					</div>
+					<ChoicePanel questions={intake} />
 				</div>
-				<div class="items">
-					<h2>{buying ? 'Barang yang Anda beli' : 'Barang dan hasil pemeriksaan'}</h2>
-					{#if active}<p class="active-check"><span class="pulse" aria-hidden="true"></span>Sedang diperiksa: {active}</p>{/if}
-					{#if device && deviceItem && device.camera !== 'off'}
-						<section class="live" aria-label="Siaran langsung alat uji">
-							<h3>{device.camera === 'ready' ? 'Siaran langsung' : 'Kamera alat'}: {device.label} · {deviceItem.description}</h3>
-							{#if device.camera === 'ready' && device.stream}
-								<CameraStream address={{ base: device.stream.url, name: device.stream.name, token: device.stream.token }} label={`Siaran langsung ${device.label}`} />
-								<p>Anda melihat layar alat secara langsung selama CS memeriksa barang Anda.</p>
-							{:else if device.camera === 'checking'}<p>Menyiapkan kamera alat…</p>
-							{:else}<p>Pemeriksaan ini berjalan tanpa kamera. Hasilnya tetap dicatat CS dan tampil di bawah.</p>{/if}
+			{:else if money}
+				<div class="done">
+					<span class="done-mark"><QueueIcon name="check" /></span>
+					<h1>{greetingName ? `Terima kasih, ${greetingName}` : 'Terima kasih'}</h1>
+					<p role="status">{[now?.title, now?.detail].filter(Boolean).join(' ')}</p>
+					<ol class="progress">
+						<li class="ok">Rincian disetujui dan ditandatangani{money.method ? ` · ${paymentMethodForCustomer(money.method, money.intent === 'customer_sells')}` : ''}</li>
+						<li class:ok={money.paid} class:now={!money.paid}>{money.paid ? (money.intent === 'customer_buys' ? 'Pembayaran Anda sudah diterima' : 'Pembayaran kepada Anda sudah dilakukan') : (money.intent === 'customer_buys' ? 'Menunggu pembayaran Anda dikonfirmasi' : 'Safar sedang memproses pembayaran kepada Anda')}</li>
+						<li class:now={money.paid}>Petugas menyelesaikan pelayanan</li>
+					</ol>
+					{#if money.intent === 'customer_buys' && money.method === 'transfer' && money.account && !money.paid}
+						<section class="transfer-to" aria-label="Rekening tujuan transfer">
+							<h2>Transfer ke rekening Safar Gold</h2>
+							<dl><div><dt>Bank</dt><dd>{money.account.bank}</dd></div><div><dt>Nomor rekening</dt><dd class="account">{money.account.account}</dd></div><div><dt>Atas nama</dt><dd>{money.account.name}</dd></div><div><dt>Jumlah</dt><dd>{rupiah(money.total)}</dd></div></dl>
+							<p>Tunjukkan bukti transfer kepada petugas setelah mentransfer.</p>
 						</section>
 					{/if}
-					{#if view.items.length === 0}<p class="empty">{buying ? 'Belum ada barang yang dipilih. Barang pilihan Anda tampil di sini setelah dicatat CS.' : 'Belum ada barang yang dicatat. Barang Anda tampil di sini setelah dicatat CS.'}</p>{:else}
-						<ul class="item-list">
-							{#each view.items as item, index}
-								<li><h3>{item.description}</h3>
-									{#if item.photos.length}
-										<div class="thumbs">
-											{#each item.photos as id, index (id)}<button type="button" class="thumb" onclick={() => openPhoto(id, `Foto ${item.description} ${index + 1}`)} aria-label={`Perbesar foto ${item.description} ${index + 1}`}><img src="/pelanggan/foto/{id}" alt="" loading="lazy" /></button>{/each}
-										</div>
-									{/if}
-									{#if allChecks}
-										<ul class="checks">
-											{#each checkKinds as k (k)}
-												{@const status = statusOf(item, index, k)}{@const row = inspectionComparison(item.inspections).find((entry) => entry.kind === k)}{@const photo = evidenceOf(item.inspections, k)}
-												<li class="check {status}">
-													<span class="check-head"><span class="check-name">{kind[k]}</span><span class="check-status">{statusText[status]}</span></span>
-													{#if row && status !== 'active' && status !== 'none'}
-														<span class="value">{#if row.initial}{keep(phaseText(row.initial))}{#if row.validation} <span class="arrow" aria-hidden="true">→</span> <span class="recheck">{keep(`divalidasi ${phaseText(row.validation)}`)}</span>{/if}{:else}<span class="recheck">{keep(`Divalidasi ${phaseText(row.validation)}`)}</span>{/if}</span>
-														{#if notes(row.initial)}<span class="result">{notes(row.initial)}</span>{/if}{#if notes(row.validation)}<span class="result">Validasi: {notes(row.validation)}</span>{/if}
-													{/if}
-													{#if photo}<button type="button" class="evidence" onclick={() => openPhoto(photo.id, `${photo.label}: ${kind[k]}, ${item.description}`)}><img src="/pelanggan/foto/{photo.id}" alt="" loading="lazy" /><span>{photo.label}</span></button>{/if}
-												</li>
-											{/each}
-										</ul>
-									{:else if item.inspections.length === 0}{#if !buying}<p class="pending">Belum ada hasil pemeriksaan.</p>{/if}{:else}
-										<dl class="results">
-											{#each inspectionComparison(item.inspections) as row (row.kind)}
-												{@const note = notes(row.initial)}{@const recheck = notes(row.validation)}
-												<div><dt>{kind[row.kind]}</dt><dd><span class="value">{#if row.initial}{keep(phaseText(row.initial))}{#if row.validation} <span class="arrow" aria-hidden="true">→</span> <span class="recheck">{keep(`divalidasi ${phaseText(row.validation)}`)}</span>{/if}{:else}<span class="recheck">{keep(`Divalidasi ${phaseText(row.validation)}`)}</span>{/if}</span>{#if note}<span class="result">{note}</span>{/if}{#if recheck}<span class="result">Validasi: {recheck}</span>{/if}</dd></div>
-											{/each}
-										</dl>
-									{/if}
-								</li>
-							{/each}
-						</ul>
+				</div>
+			{:else if buying}
+				<div class="title"><h1>{stage === 'inspection' ? 'Barang pilihan Anda' : 'Tinjau barang pilihan Anda'}</h1>{#if now}<p role="status">{now.title}</p>{/if}</div>
+				{#if declinedAgreement}<p class="note declined" role="status">Jawaban Anda tercatat: tidak setuju atas rincian versi {declinedAgreement.version}. Transaksi belum dilanjutkan; petugas akan membahasnya kembali bersama Anda.</p>{/if}
+				{#if view.items.length === 0}<p class="empty">Belum ada barang yang dipilih. Barang pilihan Anda tampil di sini setelah dicatat petugas.</p>
+				{:else}
+					{@const amounts = view.purchase?.amounts ?? []}
+					{@const priced = view.items.length > 0 && view.items.every((_, index) => amounts[index])}
+					<div class:split={priced}>
+						<ul class="picked">{#each view.items as item, index (index)}<li><span>{index + 1}</span>{item.description}<strong class="price">{amounts[index] ? rupiah(amounts[index]!) : 'Harga dari petugas'}</strong></li>{/each}</ul>
+						{#if priced}<div class="act"><TotalCard label="Perkiraan yang Anda bayar" amount={amounts.reduce((sum, value) => sum + BigInt(value ?? '0'), 0n).toString()} note={`${view.items.length} jenis barang`} /><p class="hint">Harga mengikuti Harga acuan. Rincian final tampil di layar ini untuk Anda setujui.</p></div>{/if}
+					</div>
+				{/if}
+			{:else}
+				<div class="title">
+					<h1>{stage === 'validation' ? 'Emas Anda sedang divalidasi' : stage === 'inspection' ? 'Emas Anda sedang diperiksa' : 'Hasil pemeriksaan emas Anda'}</h1>
+					<p role="status">{view.items.length ? `${view.items.length} barang · ${doneCount} selesai ${validationShown ? 'divalidasi' : 'diperiksa'}` : view.removed?.length ? `${view.removed.length} barang dikeluarkan dari transaksi` : now?.title}</p>
+				</div>
+				{#if declinedCut && stage !== 'review'}<p class="note declined" role="status">Jawaban Anda tercatat: tidak setuju atas tindakan pada {declinedCut}. Tindakan itu tidak dilakukan; petugas akan menjelaskan pilihan berikutnya.</p>{/if}
+				{#if view.items.length === 0}
+					<p class="empty">{view.removed?.length ? 'Barang yang diperiksa tidak dapat dilanjutkan ke transaksi. Petugas akan menjelaskan langkah berikutnya.' : 'Belum ada barang yang dicatat. Barang Anda tampil di sini setelah dicatat petugas.'}</p>
+				{:else}
+					<ItemResults {rows} validation={validationShown} current={stage === 'review' ? -1 : focusIndex} />
+					{#if stage === 'review'}
+						<p class="note" role="status">{declinedAgreement ? `Jawaban Anda tercatat: tidak setuju atas rincian versi ${declinedAgreement.version}. Transaksi belum dilanjutkan; petugas akan membahasnya kembali bersama Anda.` : 'Petugas sedang menyiapkan rincian harga. Rinciannya tampil di layar ini untuk Anda setujui.'}</p>
+					{:else if focus}
+						<CheckStrip item={focus.description} checks={strip} />
+						<div class="work">
+							<section class="photo-card" aria-label="Foto barang">
+								<header><h2>Foto barang</h2><span>{focus.description}</span></header>
+								{#if focus.photos.length}
+									<button type="button" class="photo-fill" onclick={() => openPhoto(focus.photos[0], `Foto ${focus.description}`)} aria-label="Perbesar foto {focus.description}"><img src="/pelanggan/foto/{focus.photos[0]}" alt="" /></button>
+								{:else}<div class="photo-fill empty-photo"><span>Foto belum diambil</span></div>{/if}
+							</section>
+							<DevicePanel title={device && device.item_index === focusIndex ? device.label : waiting && waiting.item_index === focusIndex ? kind[waiting.kind] : 'Alat pemeriksaan'} state={deviceState}>
+								{#if device?.stream}
+									<CameraStream address={{ base: device.stream.url, name: device.stream.name, token: device.stream.token }} area={fullPicture ? null : device.stream.area ?? null} label={`Siaran langsung ${device.label}`} />
+									{#if device.stream.area}<button type="button" class="picture-toggle" aria-pressed={fullPicture} onclick={() => (fullPicture = !fullPicture)}>{fullPicture ? 'Perbesar layar alat' : 'Lihat gambar penuh'}</button>{/if}
+								{/if}
+							</DevicePanel>
+							{#if fixed}
+								<DevicePanel title={fixed.title} unit={fixed.phase === 'validation' ? 'Validasi' : 'Pemeriksaan awal'} state={{ kind: 'fixed', value: fixed.value, photo: `/pelanggan/foto/${fixed.photo}`, area: fixed.area }} onPhoto={() => openPhoto(fixed.photo, `Foto saat ditetapkan: ${fixed.title}, ${focus.description}`)} />
+							{:else}
+								<DevicePanel title="Hasil ditetapkan" state={{ kind: 'idle', text: 'Foto saat hasil ditetapkan tampil di sini.' }} />
+							{/if}
+						</div>
 					{/if}
-					</div>
-					</div>
-					</div>
-					{:else if review?.reviewed}
+				{/if}
+				{#if view.removed?.length}
+					<section class="removed" aria-labelledby="removed-title">
+						<h2 id="removed-title">Dikeluarkan dari transaksi</h2>
+						<ul>{#each view.removed as item, index (index)}<li><strong>{item.description}</strong><span class="reason">{item.reason}</span>{#if item.results.length}<span class="result">{item.results.join(' · ')}</span>{/if}</li>{/each}</ul>
+					</section>
+				{/if}
+			{/if}
+		{:else if review?.reviewed}
 			<div class="notice">
+				<span class="done-mark"><QueueIcon name="check" /></span>
 				<h1>Terima kasih</h1>
 				<p role="status">Penilaian Anda sudah kami terima. Terima kasih telah berkunjung ke Safar Gold.</p>
 				<p class="documents">{documentsNote(review.whatsapp)}</p>
 			</div>
 		{:else if review}
-			<article class="consent review">
+			<article class="ask review">
 				<h1>Bagaimana pelayanan kami hari ini?</h1>
-				<p>Pelayanan nomor {ticketNumber(review.lane, review.number)} oleh {review.cs_name} sudah selesai. Penilaian Anda membantu kami memperbaiki pelayanan.</p>
+				<p class="lead">Pelayanan nomor {ticketNumber(review.lane, review.number)} oleh {review.cs_name} sudah selesai. Penilaian Anda membantu kami memperbaiki pelayanan.</p>
 				<p class="documents">{documentsNote(review.whatsapp)}</p>
 				{#if form?.reviewMessage}<p class="error" role="alert">{form.reviewMessage}</p>{/if}
 				<form method="POST" action="?/review">
@@ -447,18 +514,18 @@
 					</fieldset>
 					<label class="comment-label" for="review-comment">Komentar (tidak wajib)</label>
 					<textarea id="review-comment" name="comment" rows="3" maxlength="500" bind:value={comment}></textarea>
-					<div class="decisions">
-						<button disabled={!rating} aria-describedby={rating ? undefined : 'rating-hint'}>Kirim penilaian</button>
-							<button class="secondary" name="skip" value="yes" formnovalidate>Lewati</button>
-						</div>
-						{#if !rating}<p class="why" id="rating-hint">Pilih nilai 1 sampai 5 untuk mengirim penilaian.</p>{/if}
+					<div class="buttons">
+						<button class="primary" disabled={!rating} aria-describedby={rating ? undefined : 'rating-hint'}>Kirim penilaian</button>
+						<button class="secondary" name="skip" value="yes" formnovalidate>Lewati</button>
+					</div>
+					{#if !rating}<p class="why" id="rating-hint">Pilih nilai 1 sampai 5 untuk mengirim penilaian.</p>{/if}
 				</form>
 			</article>
 		{:else if data.desk}
-			<div class="idle notice">
+			<div class="notice idle">
 				<h1>Selamat datang di Safar Gold</h1>
 				<p class="desk">{data.desk}</p>
-				<p role="status">Silakan duduk. CS akan segera melayani Anda, dan informasi pelayanan tampil di layar ini.</p>
+				<p role="status">Silakan duduk. Petugas akan segera melayani Anda, dan informasi pelayanan tampil di layar ini.</p>
 			</div>
 		{:else}
 			<div class="notice">
@@ -466,12 +533,22 @@
 				<p role="status">Tablet ini belum terhubung ke meja pelayanan. Hubungi admin Safar Gold.</p>
 			</div>
 		{/if}
-	</section>
-</main>
+	</main>
+</div>
+
+{#snippet decline(next: string, blocked: boolean, why: string, go: () => void)}
+	{#if declining === 'agreement'}
+		<div class="confirm-decline" role="group" aria-labelledby="agreement-decline-title"><p id="agreement-decline-title"><strong>Yakin tidak setuju?</strong> Transaksi ini tidak dilanjutkan dan petugas akan membahasnya kembali bersama Anda. Jawaban tidak dapat diubah setelah dikirim.</p>
+			<div class="buttons"><button class="secondary" type="button" onclick={() => { declining = null; }}>Kembali</button><button class="refuse" name="decision" value="decline">Ya, saya tidak setuju</button></div></div>
+	{:else}
+		<div class="buttons"><button type="button" class="primary" disabled={blocked} onclick={go}>{next}</button><button class="secondary" type="button" onclick={() => { declining = 'agreement'; }}>Tidak setuju</button></div>
+		{#if blocked && why}<p class="why">{why}</p>{/if}
+	{/if}
+{/snippet}
 
 <dialog class="photo-view" bind:this={photoDialog} onclose={() => { shown = null; }} aria-label={shown?.label ?? 'Foto'}>
 	{#if shown}<img src="/pelanggan/foto/{shown.id}" alt={shown.label} />{/if}
-	<form method="dialog"><button>Tutup</button></form>
+	<form method="dialog"><button class="secondary">Tutup</button></form>
 </dialog>
 <dialog bind:this={staffDialog} oncancel={(event) => { event.preventDefault(); closeStaff(); }} aria-labelledby="staff-title">
 	<form onsubmit={(event) => { event.preventDefault(); void signOut(); }}>
@@ -479,299 +556,170 @@
 		<p>Khusus petugas. Masukkan kata sandi akun tablet ini untuk mengakhiri sesi perangkat. Setelah keluar, tablet perlu masuk kembali agar dapat menampilkan pelayanan.</p>
 		<div class="dialog-field"><PasswordInput label="Kata sandi tablet" bind:value={staffPassword} required disabled={signingOut} /></div>
 		{#if staffError}<p class="error" role="alert">{staffError}</p>{/if}
-		<div class="dialog-actions"><button type="button" class="secondary" disabled={signingOut} onclick={closeStaff}>Batal</button><button type="submit" disabled={signingOut || !staffPassword}>{signingOut ? 'Memproses…' : 'Keluar dari tablet'}</button></div>
+		<div class="dialog-actions"><button type="button" class="secondary" disabled={signingOut} onclick={closeStaff}>Batal</button><button type="submit" class="primary" disabled={signingOut || !staffPassword}>{signingOut ? 'Memproses…' : 'Keluar dari tablet'}</button></div>
 	</form>
 </dialog>
 
 <style>
-	@font-face { font-family: 'Safar Playfair'; src: url('../../lib/assets/fonts/playfair-display-latin.woff2') format('woff2'); font-style: normal; font-weight: 600 700; font-display: swap; }
-	@font-face { font-family: 'Safar Manrope'; src: url('../../lib/assets/fonts/manrope-latin.woff2') format('woff2'); font-style: normal; font-weight: 400 700; font-display: swap; }
-	:global(*) { box-sizing: border-box; }
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
-	:global(::selection) { background: #e7c77f; color: #182332; }
-	main { position: relative; isolation: isolate; overflow-x: clip; min-height: 100dvh; }
-	main.centered { display: flex; flex-direction: column; }
-	main.centered section { display: flex; align-items: center; justify-content: center; flex: 1 0 auto; width: 100%; }
-	.watermark { position: fixed; z-index: -1; right: -70px; bottom: -85px; width: clamp(240px, 29vw, 400px); height: auto; opacity: .065; pointer-events: none; user-select: none; }
-	.watermark-top { right: auto; bottom: auto; left: -35px; top: 105px; width: clamp(150px, 17vw, 225px); opacity: .04; }
-	/* Navy header. Idle: brand and staff button. During a service three tiers: a quiet bar (brand, desk, date),
-	   the core (number, lane, CS beside the status line) and the steps, separated by hairlines. */
-	header { padding: 12px clamp(20px, 3vw, 40px); border-bottom: 1px solid #a78a4d; background: #152534; color: #fff9ef; }
-	header.in-service { position: sticky; top: 0; z-index: 3; padding: 8px clamp(20px, 3vw, 40px) 0; box-shadow: 0 6px 16px rgb(21 37 52 / .18); }
-	.bar { display: flex; align-items: center; gap: 12px 24px; max-width: 1600px; margin: 0 auto; }
-	/* Staff only: a quiet icon with the full 44px touch area, so it does not read as the customer's account. */
-	.staff-button { display: inline-grid; place-items: center; flex: none; width: 44px; min-height: 44px; margin-left: auto; padding: 0; border: 0; border-radius: 10px; background: transparent; color: #9aa6b2; }
-	.staff-button:hover { background: #2d3c48; color: #e5d7bf; } .staff-button :global(svg) { width: 20px; height: 20px; }
-	.where + .staff-button { margin-left: 0; }
-	header.in-service .brand img { width: 38px; height: 38px; }
+	:global(body) { margin: 0; background: #faf8f3; }
+	.page { display: flex; flex-direction: column; }
+	main { display: grid; align-content: start; gap: 18px; width: 100%; max-width: 1440px; margin: 0 auto; padding: 22px clamp(16px, 2.5vw, 32px) 40px; }
+	.centered main { flex: 1; align-content: center; justify-items: center; }
+	header.bare { display: flex; justify-content: space-between; align-items: center; padding: 12px clamp(16px, 2.5vw, 32px); border-bottom: 1px solid var(--t-line); }
+	.brand { display: flex; align-items: center; gap: 12px; } .brand img { width: 36px; height: 36px; object-fit: contain; }
+	.brand strong { color: var(--t-ink); font: 700 1.2rem var(--t-serif); }
+	.staff-button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--t-quiet); cursor: pointer; }
+	.staff-button:hover { background: var(--t-tint); color: var(--t-ink); } .staff-button :global(svg) { width: 20px; height: 20px; }
+	h1 { margin: 0; color: var(--t-ink); font: 700 clamp(1.7rem, 2.6vw, 2.2rem)/1.15 var(--t-serif); letter-spacing: -.01em; text-wrap: balance; }
+	h2 { margin: 0; color: var(--t-ink); font: 700 1.15rem/1.25 var(--t-serif); }
+	p { margin: 0; line-height: 1.55; }
+	.lead { max-width: 52ch; color: var(--t-muted); font-size: 1.1rem; line-height: 1.6; }
+	.hint, .title p, .note { color: var(--t-muted); }
+	.picture-toggle { min-height: 48px; margin-top: 10px; padding: 10px 18px; border: 1px solid var(--t-line); border-radius: 12px; background: var(--t-card); color: var(--t-gold-ink); font: inherit; font-weight: 650; cursor: pointer; }
+	.picture-toggle:focus-visible { outline: 3px solid var(--t-gold-ink); outline-offset: 2px; }
+	.note.declined, .note.fix-asked { margin-bottom: 16px; }
+	.note { padding: 14px 18px; border: 1px solid var(--t-line); border-radius: var(--t-radius); background: var(--t-card); }
+	.card { padding: 22px 24px; border: 1px solid var(--t-line); border-radius: 18px; background: var(--t-card); }
+	.title { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 6px 20px; }
+	.removed { margin-top: 16px; padding: 16px 20px; border: 1px solid var(--t-line); border-radius: var(--t-radius); background: var(--t-card); }
+	.removed h2 { margin: 0 0 8px; color: var(--t-ink); font-size: 1rem; font-weight: 700; }
+	.removed ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+	.removed li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; padding-top: 8px; border-top: 1px solid var(--t-line); }
+	.removed li:first-child { padding-top: 0; border-top: 0; }
+	.removed .reason { padding: 2px 10px; border-radius: 999px; background: var(--t-tint); color: var(--t-text); font-size: .85rem; font-weight: 600; }
+	.removed .result { flex-basis: 100%; color: var(--t-muted); font-size: .9rem; }
+	.empty { padding: 20px 24px; border: 1px solid var(--t-line); border-radius: var(--t-radius); background: var(--t-card); color: var(--t-muted); }
+	/* Idle, offline and thank-you screens: one centred message. */
+	.notice { display: grid; justify-items: center; gap: 16px; max-width: 760px; text-align: center; }
+	.notice h1 { font-size: clamp(2.2rem, 4.6vw, 3.6rem); }
+	.notice p { max-width: 42ch; color: var(--t-muted); font-size: clamp(1.1rem, 1.8vw, 1.3rem); text-wrap: balance; }
+	.notice p.state-time { font-size: 1rem; }
+	.state-icon, .done-mark { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: var(--t-tint); color: var(--t-gold-ink); }
+	.done-mark { background: var(--t-ok-soft); color: var(--t-ok); }
+	.state-icon :global(svg), .done-mark :global(svg) { width: 34px; height: 34px; }
+	.idle .desk { padding: 10px 28px; border: 1px solid #c7a65d; border-radius: 999px; background: var(--t-card); color: var(--t-ink); font-size: clamp(1.2rem, 2.2vw, 1.6rem); font-weight: 700; }
+	.notice p.documents, .review p.documents { color: var(--t-muted); font-size: 1rem; }
+	/* Welcome: the greeting and what will happen on the left, the CS's questions on the right. */
+	.welcome { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(360px, .9fr); gap: clamp(24px, 4vw, 56px); padding-top: 12px; }
+	.hello { display: grid; align-content: start; gap: 16px; }
+	.hello h1 { font-size: clamp(2.4rem, 4.4vw, 3.6rem); } .hello h1 span { display: block; color: var(--t-gold-ink); }
+	.hello h2 { margin-top: 10px; color: var(--t-muted); font: 700 .95rem var(--t-sans); }
+	.journey { display: grid; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+	.journey li { display: grid; grid-template-columns: 36px 1fr; column-gap: 14px; padding: 12px 0; border-top: 1px solid var(--t-line); counter-increment: step; }
+	.journey li::before { content: counter(step); grid-row: span 2; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; background: var(--t-ink); color: #fff; font-size: .9rem; font-weight: 700; }
+	.journey strong { color: var(--t-ink); } .journey span { color: var(--t-muted); font-size: .92rem; }
+	/* Checks: photo, the device in use and the latest fixed result side by side. */
+	.work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; min-height: 300px; }
+	.photo-card { display: grid; grid-template-rows: auto 1fr; border: 1px solid var(--t-line); border-radius: var(--t-radius); background: var(--t-card); overflow: hidden; }
+	.photo-card header { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--t-line); }
+	.photo-card h2 { font: 700 1rem var(--t-sans); } .photo-card header span { color: var(--t-muted); font-size: .85rem; }
+	.photo-fill { display: grid; place-items: center; width: 100%; min-height: 220px; padding: 0; border: 0; background: var(--t-tint); cursor: zoom-in; }
+	.photo-fill img { width: 100%; height: 100%; object-fit: cover; }
+	.empty-photo { cursor: default; background: repeating-linear-gradient(135deg, #f3eee3 0 12px, #efe8da 12px 24px); color: var(--t-muted); font-weight: 600; }
+	.picked { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+	.picked li { display: flex; align-items: center; gap: 14px; padding: 16px 20px; border: 1px solid var(--t-line); border-radius: var(--t-radius); background: var(--t-card); color: var(--t-ink); font-size: 1.15rem; font-weight: 700; }
+	.picked .price { margin-left: auto; color: var(--t-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+	.picked span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--t-tint); color: var(--t-muted); font-size: .9rem; }
+	/* Questions: reading on the left, the decision on the right and held in view. */
+	.ask { display: grid; gap: 16px; width: 100%; }
+	.ask.narrow, .ask.review { max-width: 860px; margin: 0 auto; }
+	.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(360px, 440px); align-items: start; gap: clamp(20px, 3vw, 40px); }
+	.read { display: grid; align-content: start; gap: 16px; }
+	.act { position: sticky; top: 92px; display: grid; gap: 14px; }
+	.act.card { gap: 12px; }
+	.act form { display: grid; gap: 12px; }
+	.facts { display: flex; flex-wrap: wrap; gap: 8px 36px; margin: 0; }
+	.facts dt { color: var(--t-muted); font-size: .85rem; } .facts dd { margin: 2px 0 0; color: var(--t-ink); font-weight: 700; }
+	.reading { max-height: min(18em, 42dvh); overflow-y: auto; overscroll-behavior: contain; padding: 18px 20px; border: 1px solid var(--t-line); border-radius: var(--t-radius); background: var(--t-card); font-size: 1.1rem; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+	.reading + .read-more { display: none; color: var(--t-gold-ink); font-weight: 600; }
+	.reading:global([data-overflow='more']) + .read-more { display: block; }
+	.identity { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px 32px; margin: 0; padding: 18px 20px; border: 1px solid var(--t-line); border-radius: var(--t-radius); background: var(--t-card); }
+	.identity dt { color: var(--t-muted); font-size: .9rem; } .identity dd { margin: 2px 0 0; color: var(--t-ink); font-size: 1.2rem; font-weight: 700; overflow-wrap: anywhere; }
+	fieldset { margin: 14px 0 0; padding: 0; border: 0; } legend { margin-bottom: 10px; color: var(--t-ink); font-size: 1.15rem; font-weight: 700; }
+	.consent-text { margin-bottom: 12px; color: var(--t-text); white-space: pre-wrap; }
+	.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+	.choices.fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+	.choices label { display: flex; align-items: center; gap: 14px; min-height: 64px; padding: 12px 18px; border: 1px solid #d8ccb3; border-radius: 12px; background: var(--t-card); color: var(--t-ink); font-size: 1.15rem; font-weight: 700; cursor: pointer; }
+	.choices label.chosen { border-color: var(--t-ink); background: var(--t-ink); color: #fff; }
+	.choices input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--t-gold); }
+	.choices label:has(input:focus-visible), .declare:has(input:focus-visible), .ratings label:has(input:focus-visible) { outline: 3px solid var(--t-gold-ink); outline-offset: 3px; }
+	.decision { margin-top: 10px; padding: 12px 16px; border-radius: 10px; background: var(--t-tint); color: var(--t-ink); }
+	/* The transaction: details, the akad, then the signature. */
+	.agreement { display: grid; gap: 14px; }
+	.lines { width: 100%; border-collapse: collapse; }
+	.lines th { padding: 10px 8px; border-bottom: 1px solid var(--t-line); color: var(--t-muted); font-size: .8rem; text-align: left; }
+	.lines td { padding: 12px 8px; border-bottom: 1px solid var(--t-line); vertical-align: top; }
+	.lines .name { color: var(--t-ink); font-weight: 700; overflow-wrap: anywhere; } .lines .basis { color: var(--t-muted); }
+	.lines .adjusted { display: block; margin-top: 2px; color: var(--t-muted); font-size: 0.8em; font-weight: 400; }
+	.lines .num { text-align: right; white-space: nowrap; } .lines td.num { color: var(--t-ink); font-weight: 700; }
+	.pay-line { color: var(--t-muted); } .pay-line strong { color: var(--t-ink); }
+	.akad { padding: 28px 32px; }
+	.declare { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid var(--t-line); border-radius: 12px; background: var(--t-card); line-height: 1.5; cursor: pointer; }
+	.declare span { white-space: pre-wrap; overflow-wrap: anywhere; }
+	.declare.chosen { border-color: var(--t-ink); box-shadow: inset 0 0 0 1px var(--t-ink); }
+	.declare input { flex: none; width: 24px; height: 24px; margin: 2px 0 0; accent-color: var(--t-gold); }
+	.reading-now { display: flex; align-items: center; gap: 10px; color: var(--t-ok); font-weight: 700; }
+	.pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--t-ok); animation: pulse 1.4s ease-in-out infinite; }
+	.sign { display: grid; gap: 16px; width: 100%; max-width: 1080px; margin: 0 auto; }
+	.sign-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px 20px; }
+	.sign-head p { color: var(--t-muted); } .sign-head strong { color: var(--t-ink); }
+	.pad :global(.signature) { max-width: 900px; margin: 0 auto; }
+	.signer { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--t-line); color: var(--t-muted); } .signer strong { color: var(--t-ink); }
+	.sign-buttons { grid-template-columns: 1fr 2fr; }
+	/* Buttons: gold for the next step, ivory for going back, dark red only to confirm a refusal. */
+	.buttons { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+	.act .buttons { grid-template-columns: 3fr 2fr; }
+	button { min-height: 60px; padding: 12px 20px; border: 1px solid transparent; border-radius: 12px; font: 700 1.1rem var(--t-sans); cursor: pointer; }
+	.primary { background: var(--t-gold); color: var(--t-ink); } .primary:hover:not(:disabled) { background: #b78310; }
+	.primary.wide { width: 100%; margin-top: 20px; }
+	.secondary { border-color: #cfc5b1; background: var(--t-card); color: var(--t-ink); } .secondary:hover:not(:disabled) { background: var(--t-tint); }
+	button.refuse { background: #8e2a1e; color: #fff; } button.refuse:hover { background: #a3362a; }
+	button.link { justify-self: center; min-height: 44px; padding: 6px 12px; border: 0; background: none; color: var(--t-muted); font-size: 1rem; text-decoration: underline; text-underline-offset: 3px; }
+	button:disabled { opacity: .45; cursor: not-allowed; }
+	button:active:not(:disabled) { transform: scale(.99); }
+	.why { color: var(--t-gold-ink); font-size: .95rem; font-weight: 600; }
+	.error { padding: 12px 16px; border: 1px solid #dca8a8; border-radius: 10px; background: #fff7f7; color: #8e1e1e; }
+	.confirm-decline { display: grid; gap: 14px; padding: 16px 18px; border: 1px solid #d9b4a6; border-radius: 12px; background: #fdf4f0; }
+	.confirm-decline p { color: #4a2a20; }
+	/* After the signature: where the money stands. */
+	.done { display: grid; justify-items: center; gap: 16px; max-width: 640px; margin: 32px auto 0; text-align: center; }
+	.done h1 { font-size: clamp(2.2rem, 4vw, 3rem); } .done > p { color: var(--t-muted); font-size: 1.15rem; }
+	.progress { display: grid; gap: 10px; width: 100%; margin: 8px 0 0; padding: 18px 22px; border: 1px solid var(--t-line); border-radius: 16px; background: var(--t-card); list-style: none; text-align: left; }
+	.progress li { display: flex; align-items: center; gap: 10px; color: var(--t-quiet); font-weight: 600; }
+	.transfer-to { display: grid; gap: 10px; width: 100%; padding: 18px 22px; border: 1px solid var(--t-gold); border-radius: 16px; background: var(--t-gold-soft); text-align: left; }
+	.transfer-to h2 { margin: 0; color: var(--t-ink); font: 700 1.2rem/1.2 var(--t-serif); }
+	.transfer-to dl { display: grid; gap: 8px; margin: 0; } .transfer-to dl div { display: flex; justify-content: space-between; gap: 16px; }
+	.transfer-to dt { color: var(--t-muted); font-weight: 600; } .transfer-to dd { margin: 0; color: var(--t-ink); font-weight: 700; text-align: right; }
+	.transfer-to .account { font-size: 1.35rem; letter-spacing: .04em; } .transfer-to p { margin: 0; color: var(--t-text); }
+	.progress li::before { content: ''; flex: none; width: 12px; height: 12px; border: 2px solid currentColor; border-radius: 50%; }
+	.progress li.ok { color: var(--t-ok); } .progress li.ok::before { background: currentColor; }
+	.progress li.now { color: var(--t-gold-ink); } .progress li.now::before { border-color: var(--t-gold); background: var(--t-gold); animation: pulse 1.4s ease-in-out infinite; }
+	/* Review after the service. */
+	.ratings { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+	.ratings label { position: relative; display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 104px; padding: 12px 8px; border: 1px solid #d8ccb3; border-radius: 12px; background: var(--t-card); color: var(--t-ink); text-align: center; cursor: pointer; }
+	.ratings label strong { font-size: clamp(1.8rem, 3vw, 2.4rem); line-height: 1; }
+	.ratings label span { font-size: 1rem; font-weight: 600; }
+	.ratings label.chosen { border-color: var(--t-ink); background: var(--t-ink); color: #fff; }
+	.ratings input { position: absolute; opacity: 0; pointer-events: none; }
+	.comment-label { display: block; margin: 20px 0 8px; color: var(--t-ink); font-size: 1.1rem; font-weight: 700; }
+	textarea { width: 100%; padding: 14px 16px; border: 1px solid #d8ccb3; border-radius: 12px; background: var(--t-card); color: var(--t-text); font: inherit; font-size: 1.1rem; line-height: 1.5; resize: vertical; }
+	.review .buttons { margin-top: 16px; }
 	dialog { width: min(440px, calc(100% - 32px)); padding: 28px; border: 1px solid #e0d5c1; border-radius: 16px; background: #fffcf6; color: #202b3a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	dialog::backdrop { background: rgb(15 23 35 / .6); }
-	dialog h2 { margin-bottom: 10px; } dialog p { font-size: 1rem; }
+	dialog h2 { margin-bottom: 10px; } dialog p { font-size: 1rem; color: #475467; }
 	.dialog-field { margin-top: 18px; }
 	.dialog-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 10px; margin-top: 22px; }
-	.dialog-actions button { min-height: 48px; padding: 10px 18px; border-radius: 8px; font-size: 1rem; }
-	.dialog-actions button:disabled { opacity: .55; cursor: not-allowed; }
-	.brand { display: flex; align-items: center; gap: 14px; min-width: 0; } .brand img { width: 44px; height: 44px; object-fit: contain; }
-	.brand strong { font-family: 'Safar Playfair', Georgia, serif; font-size: clamp(1.25rem, 1.7vw, 1.55rem); font-weight: 700; white-space: nowrap; }
-	section { max-width: 1680px; margin: 0 auto; padding: clamp(24px, 4vw, 48px) clamp(20px, 3vw, 40px) 48px; }
-	h1 { margin: 0; color: #202b3a; font: 700 clamp(2.2rem, 5vw, 4.25rem)/1.12 'Safar Playfair', Georgia, serif; letter-spacing: -.02em; text-wrap: balance; }
-	h2 { margin: 0 0 14px; color: #202b3a; font: 700 clamp(1.35rem, 2vw, 1.7rem)/1.2 'Safar Playfair', Georgia, serif; }
-	h3 { margin: 0; color: #202b3a; font-size: 1.2rem; overflow-wrap: anywhere; }
-	p { margin: 0; color: #475467; font-size: 1.1rem; line-height: 1.55; }
-	.notice { display: grid; gap: 18px; justify-items: center; max-width: 760px; text-align: center; }
-	.notice p { font-size: clamp(1.1rem, 1.8vw, 1.4rem); max-width: 40ch; text-wrap: balance; }
-	.notice.state { gap: 14px; }
-	.notice.state h1 { font-size: clamp(1.9rem, 3.4vw, 2.6rem); }
-	.state-icon { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: #f3eee3; color: #9b7110; }
-	.state-icon :global(svg) { width: 34px; height: 34px; }
-	.notice p.state-time { color: #5b6472; font-size: 1rem; font-variant-numeric: tabular-nums; }
-	.idle .desk { padding: 10px 28px; border: 1px solid #c7a65d; border-radius: 999px; background: #fffcf6; color: #202b3a; font-size: clamp(1.2rem, 2.2vw, 1.7rem); font-weight: 700; }
-
-	.consent { margin-bottom: clamp(24px, 3vw, 36px); padding: clamp(22px, 3vw, 32px); border: 1px solid #c7a65d; border-radius: 16px; background: #fffcf6; box-shadow: 0 10px 28px rgb(32 43 58 / .1); animation: arrive .6s cubic-bezier(.16, 1, .3, 1); }
-	.consent h3 { margin: 0 0 14px; color: #202b3a; font: 700 clamp(1.6rem, 2.6vw, 2.2rem)/1.2 'Safar Playfair', Georgia, serif; }
-	.consent dl { display: flex; flex-wrap: wrap; gap: 12px 40px; margin: 0 0 16px; }
-	.consent dt { color: #5b6472; font-size: .95rem; } .consent dd { margin: 2px 0 0; color: #202b3a; font-size: 1.2rem; font-weight: 700; overflow-wrap: anywhere; }
-	.consent-text { margin-bottom: 16px; max-width: 70ch; color: #1a1a1a; white-space: pre-wrap; overflow-wrap: anywhere; }
-	.consent dl.identity { margin: 18px 0 6px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px 32px; }
-	.numeric { font-variant-numeric: tabular-nums; letter-spacing: .02em; }
-	fieldset { margin: 18px 0 0; padding: 0; border: 0; } legend { margin-bottom: 10px; color: #202b3a; font-size: 1.2rem; font-weight: 700; }
-	fieldset .consent-text { margin-bottom: 12px; }
-	.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-	.choices label { display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 12px 18px; border: 1px solid #b9ad94; border-radius: 12px; background: #fff; color: #202b3a; font-size: clamp(1.1rem, 1.7vw, 1.3rem); font-weight: 700; cursor: pointer; }
-	.choices label.chosen { border-color: #182332; background: #182332; color: #fff9ef; }
-	.choices input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: #c89116; }
-	.choices label:has(input:focus-visible) { outline: 3px solid #9b7110; outline-offset: 3px; }
-	.send { width: 100%; margin-top: 20px; }
-	.send:disabled { opacity: .5; cursor: not-allowed; }
-	.agreement h4, .sign-title { margin: 22px 0 8px; color: #202b3a; font-size: 1.2rem; }
-	.consent form .decisions { margin-top: 20px; }
-	.lines { display: grid; margin: 16px 0 0; padding: 0; list-style: none; border-top: 1px solid #ebe5d8; }
-	.lines li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 12px 0; border-bottom: 1px solid #ebe5d8; }
-	.line-name { color: #202b3a; font-size: 1.15rem; font-weight: 700; overflow-wrap: anywhere; }
-	.line-name .sub { display: block; color: #475467; font-size: 1rem; font-weight: 600; }
-	.amount { flex: none; color: #202b3a; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-	.grand { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 8px 16px; max-width: none; padding: 14px 0 0; color: #202b3a; font-weight: 700; }
-	.grand strong { font-size: clamp(1.5rem, 2.4vw, 1.9rem); font-variant-numeric: tabular-nums; }
-	.declare { display: flex; align-items: flex-start; gap: 14px; margin: 6px 0 0; padding: 16px 18px; border: 1px solid #b9ad94; border-radius: 12px; background: #fff; color: #1a1a1a; font-size: 1.1rem; line-height: 1.5; cursor: pointer; }
-	.declare span { white-space: pre-wrap; overflow-wrap: anywhere; }
-	.declare.chosen { border-color: #182332; box-shadow: inset 0 0 0 1px #182332; }
-	.declare input { flex: none; width: 26px; height: 26px; margin: 2px 0 0; accent-color: #c89116; }
-	.declare:has(input:focus-visible) { outline: 3px solid #9b7110; outline-offset: 3px; }
-	.agreement .decisions { margin-top: 20px; }
-	.decisions button:disabled { opacity: .5; cursor: not-allowed; }
-	.decision { margin-top: 4px; padding: 12px 16px; border-radius: 10px; background: #f3eee3; color: #202b3a; }
-	form { margin-top: 18px; }
-	.decisions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-	button { min-height: 72px; padding: 14px 24px; border: 0; border-radius: 12px; background: #c89116; color: #1a1a1a; font: inherit; font-size: clamp(1.15rem, 1.8vw, 1.4rem); font-weight: 700; cursor: pointer; }
-	button:hover { background: #b78310; } button:active { transform: scale(.99); }
-	.secondary { border: 1px solid #8f8778; background: #fff; color: #202b3a; } .secondary:hover { background: #f3eee3; }
-	button:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; }
-	.review { width: 100%; max-width: 900px; margin: 0; }
-	.review h1 { margin-bottom: 12px; font-size: clamp(1.9rem, 3.6vw, 3rem); }
-	.ratings { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
-	.ratings label { position: relative; display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 104px; padding: 12px 8px; border: 1px solid #b9ad94; border-radius: 12px; background: #fff; color: #202b3a; text-align: center; cursor: pointer; }
-	.ratings label strong { font-size: clamp(1.8rem, 3vw, 2.4rem); line-height: 1; font-variant-numeric: tabular-nums; }
-	.ratings label span { font-size: 1rem; font-weight: 600; }
-	.ratings label.chosen { border-color: #182332; background: #182332; color: #fff9ef; }
-	.ratings input { position: absolute; opacity: 0; pointer-events: none; }
-	.ratings label:has(input:focus-visible) { outline: 3px solid #9b7110; outline-offset: 3px; }
-	.comment-label { display: block; margin: 20px 0 8px; color: #202b3a; font-size: 1.2rem; font-weight: 700; }
-	textarea { box-sizing: border-box; width: 100%; padding: 14px 16px; border: 1px solid #b9ad94; border-radius: 12px; background: #fff; color: #1a1a1a; font: inherit; font-size: 1.1rem; line-height: 1.5; resize: vertical; }
-	textarea:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; }
-	.error { margin-top: 12px; padding: 12px 16px; border: 1px solid #dca8a8; border-radius: 10px; color: #8e1e1e; background: #fff7f7; }
-
-	.where { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; min-width: 0; margin: 0 0 0 auto; color: #b9c2cc; font-size: .95rem; }
-	.desk-name { padding: 4px 14px; border: 1px solid #c7a65d; border-radius: 999px; color: #fff9ef; font-size: 1.05rem; font-weight: 700; }
-	/* The core in three columns: the number, what is happening now, and on the right the lane and the CS serving. */
-	.status { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px clamp(20px, 3vw, 32px); max-width: 1600px; margin: 8px auto 0; padding: 14px 0; border-top: 1px solid #2c3d4d; border-bottom: 1px solid #2c3d4d; }
-	.ticket { padding-right: clamp(20px, 3vw, 32px); border-right: 1px solid #3d4f60; }
-	.meta { display: grid; justify-items: end; gap: 8px; min-width: 0; text-align: right; }
-	.number { color: #fff9ef; font-size: clamp(2.1rem, 3vw, 2.6rem); line-height: 1; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
-	.lane { display: inline-flex; align-items: center; gap: 8px; padding: 3px 12px 3px 10px; border-radius: 999px; background: rgb(143 176 238 / .16); color: #c9d7f2; font-size: .95rem; font-weight: 700; }
-	.lane::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #8fb0ee; }
-	.lane.lm { background: rgb(231 199 127 / .16); color: #f0d79c; } .lane.lm::before { background: #e7c77f; }
-	.cs { color: #b9c2cc; font-size: 1rem; } .cs strong { color: #e5d7bf; font-size: 1.15rem; font-weight: 700; overflow-wrap: anywhere; }
-	.now { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; min-width: 0; border-radius: 12px; }
-	.now p { display: grid; gap: 4px; max-width: 48ch; color: #fff9ef; line-height: 1.35; }
-	.now-title { font-size: clamp(1.25rem, 2vw, 1.55rem); font-weight: 700; text-wrap: balance; }
-	.now-detail { color: #c9d0d8; font-size: clamp(1.05rem, 1.5vw, 1.15rem); font-weight: 500; }
-	.now.ask { padding: 14px 18px; background: #f0d79c; } .now.ask p, .now.ask .now-detail { color: #152534; }
-	.now.ask .reconnecting { background: #152534; }
-	/* Steps as a segmented bar: one segment per step, gold once passed, champagne with a soft ring for the current one,
-	   the number and name under each segment. Count-agnostic so the bar follows stageKeys. */
-	.stages { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 10px; max-width: 1600px; margin: 0 auto; padding: 18px 0 20px; list-style: none; }
-	.stages li { display: grid; align-content: start; gap: 8px; min-width: 0; color: #93a0ad; font-size: clamp(.9rem, 1.2vw, 1rem); font-weight: 500; line-height: 1.3; }
-	.segment { height: 6px; border-radius: 999px; background: #5f7387; }
-	.stage-label { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
-	.step-no { flex: none; font-variant-numeric: tabular-nums; font-weight: 700; }
-	.step-no svg { width: 16px; height: 16px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
-	.stages li.done { color: #d9cbb1; } .stages li.done .segment { background: #c7a65d; }
-	.stages li.current { color: #fff9ef; font-weight: 700; } .stages li.current .segment { background: #e7c77f; box-shadow: 0 0 0 3px rgb(231 199 127 / .25); }
-	.stage-now { color: #e7c77f; font-size: .85rem; font-weight: 600; }
-	.reconnecting { padding: 2px 10px; border-radius: 999px; background: #3d4f60; color: #f0d79c; font-size: .9rem; font-weight: 700; }
-	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-
-	/* Landscape tablets: summary on the left, items on the right; questions and the closing line span both. */
-	.service { display: grid; gap: clamp(20px, 3vw, 28px); max-width: 1600px; margin: 0 auto; }
-	.asks { grid-column: 1 / -1; }
-	.asks > h2 { margin-bottom: 12px; }
-	.asks .consent:last-child { margin-bottom: 0; }
-	.summary { align-self: start; padding: 20px 22px; border: 1px solid #e3dccd; border-radius: 14px; background: #fffcf6; }
-	.side > h2, .items > h2 { margin-bottom: 12px; font-size: clamp(1.25rem, 1.8vw, 1.5rem); }
-	.side { display: grid; align-content: start; }
-	.facts { display: grid; margin: 0; }
-	.facts div { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 4px 12px; padding: 12px 0; border-top: 1px solid #ebe5d8; }
-	.facts dt { color: #5b6472; font-size: 1rem; }
-	.facts dd { margin: 0; color: #202b3a; font-size: 1.2rem; font-weight: 800; }
-	.facts div:first-child { border-top: 0; padding-top: 0; }
-	.facts dd.unset { color: #5b6472; font-size: 1.1rem; font-weight: 500; }
-	.facts .sub { display: block; margin-top: 2px; color: #475467; font-size: 1rem; font-weight: 600; }
-	.hint { margin-top: 4px; font-size: 1rem; }
-	.items > h2 { margin-bottom: 12px; }
-	.item-list { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
-	.item-list > li { padding: 20px 24px; border: 1px solid #e3dccd; border-radius: 14px; background: #fff; }
-	.item-list h3 { margin-bottom: 10px; }
-	.pending { color: #5b6472; }
-	/* The check under way, the item photos and one card per check with its status and evidence photo. */
-	/* Live picture of the device screen while the CS uses it for this service. */
-	.live { margin: 0 0 16px; padding: 16px; border: 1px solid #e0d5c1; border-radius: 16px; background: #fffcf6; }
-	.live h3 { margin: 0 0 12px; }
-	.live p { margin-top: 10px; font-size: 1rem; }
-	.active-check { display: flex; align-items: center; gap: 10px; margin: 0 0 14px; padding: 12px 16px; border: 1px solid #e7c77f; border-radius: 12px; background: #fdf6e3; color: #5b430f; font-size: 1.1rem; font-weight: 700; }
-	.pulse { flex: none; width: 10px; height: 10px; border-radius: 50%; background: #c89116; animation: pulse 1.6s ease-in-out infinite; }
-	@keyframes pulse { 50% { opacity: .35; } }
-	.thumbs { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
-	button.thumb { min-height: 0; width: 96px; height: 96px; padding: 0; overflow: hidden; border: 1px solid #e3dccd; border-radius: 10px; background: #f6f1e6; }
-	button.thumb:hover { background: #f6f1e6; }
-	.thumb img { display: block; width: 100%; height: 100%; object-fit: cover; }
-	.checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 10px; margin: 0; padding: 0; list-style: none; }
-	.check { display: grid; align-content: start; gap: 6px; min-width: 0; padding: 14px 16px; border: 1px solid #e3dccd; border-radius: 12px; background: #fffcf6; }
-	.check-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 10px; }
-	.check-name { color: #5b6472; font-size: 1.05rem; font-weight: 700; }
-	.check-status { padding: 2px 10px; border-radius: 999px; background: #eceef1; color: #475467; font-size: .9rem; font-weight: 700; }
-	.check.active { border-color: #e7c77f; } .check.active .check-status { background: #f1e3bd; color: #5b430f; }
-	.check.recorded .check-status { background: #e6ebf2; color: #1f3a5c; }
-	.check.validated .check-status { background: #e2f0e5; color: #1d5b2c; }
-	.check .value { color: #202b3a; font-size: 1.15rem; }
-	button.evidence { display: flex; align-items: center; gap: 10px; justify-self: start; min-height: 0; margin-top: 4px; padding: 6px 12px 6px 6px; border: 1px solid #e3dccd; border-radius: 10px; background: #fff; color: #202b3a; font-size: .95rem; font-weight: 650; }
-	button.evidence:hover { background: #f6f1e6; }
-	.evidence img { width: 64px; height: 48px; border-radius: 6px; object-fit: cover; }
-	.payout { display: grid; gap: 2px; margin: 0; padding: 12px 0 0; color: #202b3a; }
-	.payout strong { font-size: 1.2rem; font-variant-numeric: tabular-nums; } .payout .sub { color: #475467; font-weight: 600; }
+	.dialog-actions button { min-height: 48px; padding: 10px 18px; font-size: 1rem; }
+	dialog .primary { background: #c89116; color: #182332; } dialog .secondary { border-color: #cfc5b1; background: #fff; color: #182332; }
 	dialog.photo-view { width: min(960px, calc(100% - 32px)); padding: 16px; }
 	.photo-view img { display: block; width: 100%; max-height: 72vh; object-fit: contain; border-radius: 10px; background: #f6f1e6; }
 	.photo-view form { display: flex; justify-content: flex-end; margin-top: 12px; }
-	.photo-view button { min-height: 56px; }
-	@media (prefers-reduced-motion: reduce) { .pulse { animation: none; } }
-	.results { display: grid; margin: 0; }
-	.results div { display: grid; grid-template-columns: minmax(110px, 160px) minmax(0, 1fr); gap: 4px 16px; padding: 12px 0; border-top: 1px solid #ebe5d8; }
-	.results dt { color: #5b6472; font-size: 1.05rem; font-weight: 600; }
-	.results dd { margin: 0; color: #202b3a; font-size: 1.15rem; }
-	.value { font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-	.arrow { margin: 0 .4em; color: #9b7110; } .recheck { color: #202b3a; }
-	.result { display: block; margin-top: 4px; color: #475467; font-size: 1.05rem; white-space: pre-wrap; overflow-wrap: anywhere; }
-	.answers { margin-top: 14px; padding-top: 14px; border-top: 1px solid #ebe5d8; }
-	.answers h3 { margin-bottom: 8px; color: #5b6472; font-size: 1rem; }
-	.answers ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-	.answers li { display: flex; align-items: flex-start; gap: 10px; color: #202b3a; font-size: 1.05rem; font-weight: 600; overflow-wrap: anywhere; }
-	.answers li :global(svg) { flex: none; width: 20px; height: 20px; margin-top: 3px; color: #9b7110; }
-	.empty { padding: 20px 24px; border: 1px solid #e3dccd; border-radius: 14px; background: #fffcf6; }
-	/* After the signature: where the money stands, as three short steps. */
-	.progress { margin-top: 14px; padding-top: 14px; border-top: 1px solid #ebe5d8; }
-	.progress h3 { margin-bottom: 8px; color: #202b3a; font-size: 1.1rem; font-variant-numeric: tabular-nums; }
-	.progress ol { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
-	.progress li { display: flex; align-items: flex-start; gap: 10px; color: #5b6472; font-size: 1.05rem; line-height: 1.4; }
-	.progress li.done, .progress li.current { color: #202b3a; font-weight: 600; }
-	.progress li :global(svg) { flex: none; width: 20px; height: 20px; margin-top: 2px; color: #9b7110; }
-	.progress .dot { flex: none; width: 12px; height: 12px; margin: 6px 4px 0; border: 2px solid #b9ad94; border-radius: 50%; }
-	.progress li.current .dot { border-color: #c89116; background: #c89116; }
-	/* A refusal asks once more before it is sent. */
-	.confirm-decline { display: grid; gap: 14px; margin-top: 20px; padding: 16px 18px; border: 1px solid #d9b4a6; border-radius: 12px; background: #fdf4f0; }
-	.confirm-decline p { margin: 0; color: #4a2a20; font-size: 1.05rem; line-height: 1.5; }
-	.confirm-decline .decisions { margin-top: 0; }
-	button.refuse { background: #8e2a1e; color: #fff; } button.refuse:hover { background: #a3362a; }
-	.choices.fields { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-	.notice p.documents, .review p.documents { color: #5b6472; font-size: 1.05rem; }
-	.follow { margin-top: 14px; color: #5b6472; font-size: 1rem; }
-
-	@keyframes arrive { from { transform: translateY(10px); box-shadow: 0 0 0 rgb(32 43 58 / 0); } }
-	@media (prefers-reduced-motion: reduce) { .consent { animation: none; } }
-	.columns { display: grid; gap: clamp(20px, 3vw, 28px); } .columns[hidden] { display: none; }
-	@media (min-width: 1000px) { .columns { grid-template-columns: minmax(340px, 400px) minmax(0, 1fr); } }
-	/* While a question waits, one quiet full-width button opens the summary and the items below it. */
-	button.context-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 60px; padding: 12px 20px; border: 1px solid #e3dccd; border-radius: 14px; background: #fffcf6; color: #202b3a; font-size: 1.1rem; }
-	button.context-toggle:hover { background: #f3eee3; }
-	.context-toggle svg { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s ease; }
-	.context-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
-	/* Long texts read in a box of limited height so the signature and the decision stay close. */
-	.reading { max-width: none; max-height: min(16em, 34dvh); overflow-y: auto; overscroll-behavior: contain; margin-bottom: 0; padding: 14px 16px; border: 1px solid #e3dccd; border-radius: 12px; background: #fff; }
-	.reading:focus-visible { outline: 3px solid #9b7110; outline-offset: 3px; }
-	.reading + .read-more { display: none; margin: 6px 0 0; color: #5b430f; font-size: 1rem; font-weight: 600; }
-	.reading:global([data-overflow='more']) + .read-more { display: block; }
-	.split .ask-read > p:last-child { margin-top: 16px; }
-	/* Why a button is still unavailable, under it; it goes once the answer is complete. */
-	.why { margin-top: 10px; color: #5b430f; font-size: 1rem; font-weight: 600; }
-	/* Landscape tablets: what to read on the left, the signature and the decision on the right, held in view. */
-	@media (min-width: 1000px) {
-		.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(380px, 460px); align-items: start; gap: 24px clamp(28px, 3vw, 40px); }
-		.split .ask-act { position: sticky; top: calc(var(--header-h, 0px) + 16px); }
-		.split .ask-act form { margin-top: 0; }
-		.split .ask-act .sign-title, .split .ask-act h4:first-of-type { margin-top: 0; }
-		.split .ask-act .declare { margin: 0 0 16px; }
-		.split .reading { max-height: min(18em, 40dvh); }
-	}
-	@media (prefers-reduced-motion: reduce) { .context-toggle svg { transition: none; } }
-	.stage-caption { display: none; }
-	/* Section headings stop below the compact sticky header when scrolled to. */
-	section h2 { scroll-margin-top: 150px; }
-	/* Scrolled: only the number, the status title, lane and CS, and the bare segments stay (about 110px instead of 250px). */
-	@media (min-width: 761px) {
-		header.in-service.compact .bar, header.in-service.compact .now-detail, header.in-service.compact .stage-now { display: none; }
-		header.in-service.compact .status { margin-top: 0; padding: 10px 0; border-top: 0; }
-		header.in-service.compact .number { font-size: 2rem; }
-		header.in-service.compact .now.ask { padding: 8px 14px; }
-		header.in-service.compact .stages { padding: 10px 0 12px; }
-		header.in-service.compact .stage-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-	}
-	/* Short landscape screens (800px tall and less): the same three tiers, tighter, so a question keeps most of the screen. */
-	@media (min-width: 761px) and (max-height: 820px) {
-		header.in-service { padding-top: 4px; }
-		header.in-service .brand img { width: 32px; height: 32px; } header.in-service .brand strong { font-size: 1.25rem; }
-		header.in-service .staff-button { min-height: 40px; }
-		.status { margin-top: 4px; padding: 8px 0; }
-		.number { font-size: 2rem; }
-		.now.ask { padding: 8px 16px; }
-		.now-title { font-size: 1.25rem; } .now-detail { font-size: 1rem; }
-		.stages { padding: 10px 0 12px; } .stages li { gap: 6px; }
-		.stage-now { display: none; }
-	}
-	@media (min-width: 761px) and (max-height: 640px) { .now-detail, .where .date { display: none; } }
-	/* Narrower tablets: the bold champagne name already marks the current step, so its note would only wrap. */
-	@media (max-width: 1000px) { .stage-now { display: none; } }
-	/* Portrait tablets and phones: six names would wrap under the segments, so the segments stay and the names move
-	   into one caption line naming the current step. */
-	@media (max-width: 900px) {
-		.stages { gap: 6px; padding: 14px 0; }
-		.stage-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-		.stage-now { display: none; }
-		.stage-caption { display: block; max-width: 1600px; margin: -4px auto 0; padding-bottom: 14px; color: #e7c77f; font-size: .95rem; font-weight: 700; }
-	}
-	@media (max-width: 760px) {
-		.where { flex-basis: 100%; order: 3; margin: 2px 0 0; } .where + .staff-button { margin-left: auto; }
-		.bar { flex-wrap: wrap; }
-		.status { grid-template-columns: auto minmax(0, 1fr); grid-template-areas: 'ticket meta' 'now now'; }
-		.ticket { grid-area: ticket; } .meta { grid-area: meta; justify-items: start; text-align: left; } .now { grid-area: now; }
-		header.in-service { position: static; } /* on phones the tall header scrolls away instead of covering half the screen */
-	}
-	@media (max-width: 600px) {
+	@keyframes pulse { 50% { opacity: .35; } }
+	@media (max-width: 1100px) { .welcome, .split { grid-template-columns: 1fr; } .act { position: static; } }
+	@media (max-width: 960px) { .work { grid-template-columns: 1fr 1fr; } .work > :global(:last-child) { grid-column: 1 / -1; } }
+	@media (max-width: 700px) {
+		.work { grid-template-columns: 1fr; }
+		.buttons, .sign-buttons, .choices, .choices.fields { grid-template-columns: 1fr; }
 		.ratings { gap: 8px; } .ratings label { min-height: 88px; } .ratings label span { font-size: .85rem; }
-		.choices { grid-template-columns: 1fr; }
-		.watermark { display: none; }
-		header { padding: 10px 14px; } .brand img { width: 36px; height: 36px; }
-		.decisions { grid-template-columns: 1fr; } button { min-height: 64px; }
-		.item-list > li { padding: 18px 16px; }
-		.facts div { grid-template-columns: 1fr; }
-		.results div { grid-template-columns: 1fr; }
-		.checks { grid-template-columns: 1fr; }
 	}
 </style>

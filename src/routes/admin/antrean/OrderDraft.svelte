@@ -29,6 +29,8 @@
 		finally { busy = false; }
 	}
 	$effect(() => { intent; revision; void refresh(); });
+	// Numbers read with a decimal comma, as everywhere else in the app.
+	const comma = (value: string) => value.replace('.', ',');
 </script>
 
 <div class="order">
@@ -39,8 +41,10 @@
 	{:else if !error && draft}<p role="status">Draf order tersedia. Jenis transaksi dan daftar barang mengikuti data sesi yang tersimpan.</p>
 		<p>Keperluan pelanggan: <strong>{draft.intent === 'customer_buys' ? 'Pelanggan membeli' : draft.intent === 'customer_sells' ? 'Pelanggan menjual' : 'Belum ditentukan'}</strong></p>
 		<h3>Barang dalam draf</h3>
-		<p>Daftar dan hasil terbaru masih dapat berubah. Hasil ini bukan keputusan akhir pemeriksaan atau persetujuan transaksi.</p>
-		{#if draft.items.length === 0}<p>Belum ada barang yang dicatat pada sesi.</p>{:else}<ul>{#each draft.items as item (item.id)}<li><strong>{item.description}</strong>{#if item.inspections.length === 0}<p>Belum ada catatan pemeriksaan.</p>{:else}<ul>{#each item.inspections as entry (`${entry.phase}-${entry.kind}`)}<li>{entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · {entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}{#if entry.weight_grams !== null} · {entry.weight_grams} gram{/if}{#if entry.purity_percent !== null} · {entry.purity_percent}%{/if}{#if entry.customer_result} · {entry.customer_result}{/if}</li>{/each}</ul>{/if}</li>{/each}</ul>{/if}
+		<!-- Goods a customer buys come from stock and are not checked; a closed session no longer changes. -->
+		<p>{draft.intent === 'customer_buys' ? (readonly() ? 'Barang yang dibeli pelanggan dari stok pada sesi ini.' : 'Barang pilihan pelanggan dari stok. Daftar masih dapat berubah sampai pelanggan menyetujui rinciannya.')
+			: readonly() ? 'Hasil pemeriksaan yang tercatat pada sesi ini.' : 'Daftar dan hasil terbaru masih dapat berubah. Hasil ini bukan keputusan akhir pemeriksaan atau persetujuan transaksi.'}</p>
+		{#if draft.items.length === 0}<p>Belum ada barang yang dicatat pada sesi.</p>{:else}<ul>{#each draft.items as item (item.id)}<li><strong>{item.description}</strong>{#if draft.intent === 'customer_buys'}{:else if item.inspections.length === 0}<p>Belum ada catatan pemeriksaan.</p>{:else}<ul>{#each item.inspections as entry (`${entry.phase}-${entry.kind}`)}<li>{entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · {entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}{#if entry.weight_grams !== null} · {comma(entry.weight_grams)} gram{/if}{#if entry.purity_percent !== null} · {comma(entry.purity_percent)}%{/if}{#if entry.customer_result} · {entry.customer_result}{/if}</li>{/each}</ul>{/if}</li>{/each}</ul>{/if}
 	{:else if !error}<p>{intent ? 'Jenis transaksi sudah dipilih. Anda dapat menyiapkan draf.' : 'Simpan keperluan pelanggan terlebih dahulu untuk membuat draf.'}</p>
 		<button disabled={busy || !intent || readonly()} onclick={open}>{busy ? 'Menyiapkan…' : 'Siapkan draf order'}</button>
 	{/if}

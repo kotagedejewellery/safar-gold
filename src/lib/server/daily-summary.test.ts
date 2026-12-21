@@ -7,7 +7,7 @@ import { saveGp } from './payment-gp';
 
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
-type Item = { amount: number; initial?: string; validation?: string };
+type Item = { amount: number; initial?: string; validation?: string; stock?: { id: string; quantity: string } };
 type Event = { action: 'confirmed' | 'cancelled'; method?: 'cash' | 'transfer'; at: string };
 
 // A paid (or once paid) transaction recorded directly: the session, its one version with items and inspection
@@ -23,7 +23,7 @@ async function transaction(created: { tickets: string[] }, day: string, ownerId:
 		[version, ticket, draft, intent, total, ownerId]);
 	for (const [index, item] of items.entries()) {
 		const itemId = randomUUID();
-		await authPool.query("INSERT INTO service_items (id, ticket_id, description) VALUES ($1, $2, 'Barang uji')", [itemId, ticket]);
+		await authPool.query("INSERT INTO service_items (id, ticket_id, description, stock_item_id, quantity) VALUES ($1, $2, 'Barang uji', $3, $4)", [itemId, ticket, item.stock?.id ?? null, item.stock?.quantity ?? null]);
 		const inspections = [
 			...(item.initial ? [{ phase: 'initial', kind: 'weight', status: 'recorded', weight_grams: item.initial, purity_percent: null, customer_result: null }] : []),
 			...(item.validation ? [{ phase: 'validation', kind: 'weight', status: 'recorded', weight_grams: item.validation, purity_percent: null, customer_result: null }] : [])
@@ -103,6 +103,23 @@ describe.skipIf(!local)('daily summary', () => {
 		} finally { await cleanUp(created, [day, before]); }
 	}, 30000);
 
+	it('takes the weight of logam mulia sold from the stock catalog from its catalog size when it was not weighed', async () => {
+		const created = { tickets: [] as string[], accounts: [] as string[] };
+		const day = pastDay(), stock = randomUUID(), size = String(Math.floor(Math.random() * 90000) + 10000);
+		try {
+			const rina = await account(created, 'cs', 'Ringkasan Rina'), finance = await account(created, 'finance', 'Ringkasan Finance'), admin = await account(created, 'admin', 'Ringkasan Admin');
+			await authPool.query(`INSERT INTO stock_items (id, name, unit, balance, created_by, catalog_key) VALUES ($1, $2, 'keping', 10, $3, $4)`, [stock, `Logam mulia uji ${size}`, admin.id, `lm:${size}`]);
+			// Two keping of the catalog size, not weighed; and one weighed item, whose weighing still counts.
+			await transaction(created, day, rina.id, finance.id, 'customer_buys', [{ amount: 3000000, stock: { id: stock, quantity: '2' } }, { amount: 1000000, initial: '0.5' }], [{ action: 'confirmed', method: 'cash', at: `${day} 10:00` }]);
+			const summary = await dailySummary(authPool, day);
+			expect(summary.sales).toMatchObject({ items: 2, items_without_weight: 0, grams: String(Number(size) * 2 + 0.5) });
+			expect(summary.sales.per_gram).toBe(String(Math.round(4000000 / (Number(size) * 2 + 0.5))));
+		} finally {
+			await cleanUp(created, [day]);
+			await authPool.query('DELETE FROM stock_items WHERE id = $1', [stock]);
+		}
+	}, 30000);
+
 	it('splits the day by the CS who submitted each transaction and shows the 30 days up to it', async () => {
 		const created = { tickets: [] as string[], accounts: [] as string[] };
 		const day = pastDay(), before = dayBefore(day);
@@ -137,8 +154,14 @@ describe.skipIf(!local)('daily summary', () => {
 			const dropped = await transaction(created, day, rina.id, finance.id, 'customer_sells', [{ amount: 1000000 }], []);
 			await authPool.query(`UPDATE service_sessions SET cancelled_at = $2::timestamp AT TIME ZONE 'Asia/Jakarta', cancelled_by = $3, cancel_reason = 'Pelanggan batal' WHERE ticket_id = $1`, [dropped, `${day} 06:30`, rina.id]); // the day before in UTC
 
+			// Reasons from the list (bagian 7) are counted each; "Lainnya" with any detail as one; older free text as one.
+			for (const reason of ['Harga kurang sesuai', 'Lainnya: pindah ke toko lain', 'Harga kurang sesuai', 'Lainnya']) {
+				const ticket = await transaction(created, day, rina.id, finance.id, 'customer_sells', [{ amount: 1000000 }], []);
+				await authPool.query(`UPDATE service_sessions SET cancelled_at = $2::timestamp AT TIME ZONE 'Asia/Jakarta', cancelled_by = $3, cancel_reason = $4 WHERE ticket_id = $1`, [ticket, `${day} 11:00`, rina.id, reason]);
+			}
+
 			const open = await dailySummary(authPool, day);
-			expect(open.services).toEqual({ completed: 1, cancelled: 1 });
+			expect(open.services).toEqual({ completed: 1, cancelled: 5, cancel_reasons: [{ reason: 'Harga kurang sesuai', count: 2 }, { reason: 'Lainnya', count: 2 }, { reason: 'Alasan tertulis bebas', count: 1 }] });
 			expect(open.closing).toEqual({ closed: false, closed_at: null, closed_by_name: null });
 			expect(open.pending_payments).toEqual(expect.any(Number));
 

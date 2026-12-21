@@ -8,19 +8,24 @@ const date = /^\d{4}-\d{2}-\d{2}$/;
 const jakartaDate = `(now() AT TIME ZONE 'Asia/Jakarta')::date`;
 
 // A request's status: "paid" while its latest event is a confirmation; otherwise "replaced" when the CS submitted
-// a newer request, "outdated" when its transaction version is no longer the session's current one (or the session
-// was cancelled), else "pending". Only a pending request can be confirmed.
+// a newer request, "service_cancelled" when the CS cancelled the service, "outdated" when its transaction version is no longer
+// the session's current one, "payout_changed" when the customer signed for a transfer to an account the session no longer holds
+// (it is pending again once they sign the current account), else "pending". Only a pending request can be confirmed.
 export const requestSql =`SELECT r.id, r.ticket_id, r.invoice_number, r.direction, r.total_rupiah::text AS total_rupiah, r.submitted_at, r.submitted_at::text AS submitted_at_text,
 	t.lane, t.number, t.service_date::text AS service_date, v.id AS version_id, v.version, su.name AS submitter_name, ou.name AS owner_name,
-	s.completed_at::text AS completed_at, s.customer_name, s.payout_bank, s.payout_account_number, s.payout_account_name, s.payout_version,
+	s.completed_at::text AS completed_at, s.cancel_reason, s.customer_name, s.payout_bank, s.payout_account_number, s.payout_account_name, s.payout_version,
 	-- How the customer agreed to pay or be paid, on the newest signed agreement for this version (null for older agreements).
 	(SELECT a.payment_method FROM sale_agreement_requests a JOIN sale_agreement_decisions ad ON ad.request_id = a.id AND ad.decision = 'agree'
 		WHERE a.version_id = r.version_id ORDER BY a.sequence DESC LIMIT 1) AS agreed_method,
 	le.action AS last_action, le.method, le.reference, le.note, le.reason, le.created_at AS last_event_at, le.created_at::text AS last_event_at_text, le.actor_name,
 	CASE WHEN le.action = 'confirmed' THEN 'paid'
 		WHEN EXISTS (SELECT 1 FROM payment_requests n WHERE n.ticket_id = r.ticket_id AND (n.submitted_at, n.id) > (r.submitted_at, r.id)) THEN 'replaced'
-		WHEN s.cancelled_at IS NOT NULL OR v.version <> (SELECT max(x.version) FROM transaction_versions x WHERE x.ticket_id = r.ticket_id)
+		WHEN s.cancelled_at IS NOT NULL THEN 'service_cancelled'
+		WHEN v.version <> (SELECT max(x.version) FROM transaction_versions x WHERE x.ticket_id = r.ticket_id)
 			OR v.basis <> ${basisSql('r.ticket_id')} OR v.intent IS DISTINCT FROM s.transaction_intent OR NOT ${transactionReadySql('s')} THEN 'outdated'
+		WHEN (SELECT a.payment_method = 'transfer' AND (a.payout_bank, a.payout_account_number, a.payout_account_name) IS DISTINCT FROM (s.payout_bank, s.payout_account_number, s.payout_account_name)
+			FROM sale_agreement_requests a JOIN sale_agreement_decisions ad ON ad.request_id = a.id AND ad.decision = 'agree'
+			WHERE a.version_id = r.version_id ORDER BY a.sequence DESC LIMIT 1) THEN 'payout_changed'
 		ELSE 'pending' END AS status
 	FROM payment_requests r JOIN transaction_versions v ON v.id = r.version_id JOIN service_sessions s ON s.ticket_id = r.ticket_id
 	JOIN queue_tickets t ON t.id = r.ticket_id JOIN "user" su ON su.id = r.submitted_by JOIN "user" ou ON ou.id = s.owner_id
@@ -31,12 +36,12 @@ export type PaymentViewer = 'finance' | 'admin';
 type Row = Record<string, unknown>;
 
 // Finance sees the customer's name and, for payouts, the bank account; admins see neither (customer data policy).
-function present(row: Row, viewer: PaymentViewer) {
+export function present(row: Row, viewer: PaymentViewer) {
 	const finance = viewer === 'finance';
 	return {
 		id: row.id, ticket_id: row.ticket_id, invoice_number: row.invoice_number, direction: row.direction, total_rupiah: row.total_rupiah,
 		submitted_at: row.submitted_at_text, lane: row.lane, number: row.number, service_date: row.service_date, version: row.version,
-		submitter_name: row.submitter_name, owner_name: row.owner_name, status: row.status, completed_at: row.completed_at, agreed_method: row.agreed_method ?? null,
+		submitter_name: row.submitter_name, owner_name: row.owner_name, status: row.status, completed_at: row.completed_at, cancel_reason: row.status === 'service_cancelled' ? row.cancel_reason : null, agreed_method: row.agreed_method ?? null,
 		customer_name: finance ? row.customer_name : null,
 		payout_bank: finance && row.direction === 'pay' ? row.payout_bank : null,
 		payout_account_number: finance && row.direction === 'pay' ? row.payout_account_number : null,
@@ -48,8 +53,9 @@ function present(row: Row, viewer: PaymentViewer) {
 
 export type PaymentFilter = { status?: string | null; date?: string | null; after?: string | null; q?: string | null };
 
-// "pending" lists every waiting request whatever its date; "paid" and "all" list requests submitted on the date.
-// A search (invoice number, or queue number such as LM-012 or P-3) looks across all dates.
+// "pending" lists every waiting request whatever its date; "paid" lists the requests confirmed on the date (as the
+// summary and the cash closing count them); "all" lists requests submitted on the date. A search (invoice number, or
+// queue number such as LM-012 or P-3) looks across all dates.
 export async function listPayments(pool: Pool, filter: PaymentFilter, viewer: PaymentViewer) {
 	const status = filter.status ?? 'pending';
 	const q = typeof filter.q === 'string' ? filter.q.trim().toUpperCase() : '';
@@ -57,7 +63,7 @@ export async function listPayments(pool: Pool, filter: PaymentFilter, viewer: Pa
 	const ticket = q.match(/^(LM|P)-?0*(\d{1,9})$/);
 	const result = await pool.query(`SELECT * FROM (${requestSql}) p
 		WHERE ($1 = 'all' OR p.status = $1)
-		AND ($1 = 'pending' OR $4 <> '' OR (p.submitted_at AT TIME ZONE 'Asia/Jakarta')::date = COALESCE($2::date, ${jakartaDate}))
+		AND ($1 = 'pending' OR $4 <> '' OR ((CASE WHEN $1 = 'paid' THEN p.last_event_at ELSE p.submitted_at END) AT TIME ZONE 'Asia/Jakarta')::date = COALESCE($2::date, ${jakartaDate}))
 		AND ($4 = '' OR p.invoice_number LIKE '%' || $4 || '%' OR (p.lane::text = $5 AND p.number = $6::int))
 		AND ($3::uuid IS NULL OR (p.submitted_at, p.id) < (SELECT submitted_at, id FROM payment_requests WHERE id = $3))
 		ORDER BY p.submitted_at DESC, p.id DESC LIMIT 51`, [status, filter.date || null, filter.after || null, q.replace(/[^A-Z0-9-]/g, ''),
@@ -70,11 +76,15 @@ export async function getPayment(pool: Pool, id: string, viewer: PaymentViewer) 
 	if (!uuid.test(id)) throw new Error('Invalid payment');
 	const result = await pool.query(`${requestSql} WHERE r.id = $1`, [id]);
 	if (!result.rows.length) return null;
-	const items = await pool.query(`SELECT t.item_id, t.description, t.inspections, t.amount_rupiah::text AS amount_rupiah FROM transaction_version_items t
+	const items = await pool.query(`SELECT t.item_id, t.description, t.inspections, t.amount_rupiah::text AS amount_rupiah, t.formula_rupiah::text AS formula_rupiah, t.price_note FROM transaction_version_items t
 		WHERE t.version_id = $1 ORDER BY t.position`, [result.rows[0].version_id]);
 	const events = await pool.query(`SELECT e.id, e.action, e.method, e.reference, e.note, e.reason, e.created_at::text AS created_at, u.name AS actor_name
 		FROM payment_events e JOIN "user" u ON u.id = e.actor_id WHERE e.request_id = $1 ORDER BY e.sequence DESC`, [id]);
-	return { ...present(result.rows[0], viewer), items: items.rows, events: events.rows };
+	// A purchase paid by transfer: the Safar account the customer signed to transfer to, so Finance checks the right statement.
+	const safar = result.rows[0].direction === 'receive' ? (await pool.query(`SELECT a.safar_bank AS bank, a.safar_account_number AS account_number, a.safar_account_name AS account_name
+		FROM sale_agreement_requests a JOIN sale_agreement_decisions ad ON ad.request_id = a.id AND ad.decision = 'agree'
+		WHERE a.version_id = $1 ORDER BY a.sequence DESC LIMIT 1`, [result.rows[0].version_id])).rows[0] : null;
+	return { ...present(result.rows[0], viewer), safar_account: safar?.account_number ? safar : null, items: items.rows, events: events.rows };
 }
 
 // Totals use the confirmation date: requests paid now whose confirmation was recorded that day.
@@ -223,8 +233,11 @@ export async function cancelPaymentConfirmation(pool: Pool, requestId: string, a
 	finally { client.release(); }
 }
 
+// Requests still waiting on a cash day: those submitted on that date or before it and not confirmed yet (as of now).
+const pendingOnSql = `SELECT count(*)::int AS n FROM (${requestSql}) p WHERE p.status = 'pending' AND (p.submitted_at AT TIME ZONE 'Asia/Jakarta')::date <= $1::date`;
+
 // Cash closing: the confirmations counted on one Jakarta date (by their confirmation time), without customer data.
-const closingLinesSql = `SELECT p.invoice_number, p.direction, p.method, p.total_rupiah, p.lane, p.number, p.reference, p.actor_name,
+const closingLinesSql = `SELECT p.invoice_number, p.direction, p.method, p.total_rupiah, p.lane, p.number, p.reference, p.note, p.actor_name,
 	p.last_event_at_text AS confirmed_at FROM (${requestSql}) p
 	WHERE p.status = 'paid' AND (p.last_event_at AT TIME ZONE 'Asia/Jakarta')::date = $1::date ORDER BY p.last_event_at, p.invoice_number`;
 
@@ -240,23 +253,27 @@ const closingSql = `SELECT c.id, c.closing_date::text AS date, c.receive_count, 
 	c.pay_cash::text AS pay_cash, c.pay_transfer::text AS pay_transfer, c.pending_count, c.lines, c.note, c.closed_at::text AS closed_at, u.name AS closed_by_name
 	FROM cash_closings c JOIN "user" u ON u.id = c.closed_by`;
 
-// The day as it stands: its closing if there is one, otherwise the live figures that a closing would record.
+// The day as it stands: its closing if there is one, otherwise the live figures that a closing would record. Today can
+// always be closed; an earlier day only when it has confirmations (a day without any has nothing to close).
 export async function cashDay(pool: Pool, day?: string | null) {
 	if (day && !date.test(day)) throw new Error('Invalid date');
-	const target = (await pool.query(`SELECT COALESCE($1::date, ${jakartaDate})::text AS day, COALESCE($1::date, ${jakartaDate}) <= ${jakartaDate} AS closable`, [day || null])).rows[0];
+	const target = (await pool.query(`SELECT COALESCE($1::date, ${jakartaDate})::text AS day, COALESCE($1::date, ${jakartaDate}) <= ${jakartaDate} AS closable,
+		COALESCE($1::date, ${jakartaDate}) = ${jakartaDate} AS today`, [day || null])).rows[0];
 	const closing = await pool.query(`${closingSql} WHERE c.closing_date = $1::date`, [target.day]);
 	if (closing.rows.length) return { date: target.day, closed: true, closable: false, ...closing.rows[0] };
 	const lines = (await pool.query(closingLinesSql, [target.day])).rows;
-	const pending = await pool.query(`SELECT count(*)::int AS n FROM (${requestSql}) p WHERE p.status = 'pending'`);
-	return { id: null, date: target.day, closed: false, closable: target.closable, ...totals(lines), pending_count: pending.rows[0].n, lines, note: null, closed_at: null, closed_by_name: null };
+	const pending = await pool.query(pendingOnSql, [target.day]);
+	const closable = target.closable && (target.today || lines.length > 0);
+	return { id: null, date: target.day, closed: false, closable, ...totals(lines), pending_count: pending.rows[0].n, lines, note: null, closed_at: null, closed_by_name: null };
 }
 
 export async function listCashClosings(pool: Pool) {
 	return (await pool.query(`${closingSql} ORDER BY c.closing_date DESC LIMIT 60`)).rows.map(({ lines, ...row }) => ({ ...row, closed: true, closable: false }));
 }
 
-// Finance closes a day once (today or earlier). The closing records the day's confirmations as they stand; a replay
-// with the same id returns the same closing, and a day already closed by another request is reported.
+// Finance closes a day once (today, or an earlier day with confirmations). The closing records the day's confirmations
+// as they stand; a replay with the same id returns the same closing, and a day already closed by another request is
+// reported.
 export async function closeCashDay(pool: Pool, actorId: string, id: string, day: string, note?: string | null) {
 	const text = clean(note, 500);
 	if (!uuid.test(id) || !date.test(day)) throw new Error('Invalid closing');
@@ -271,9 +288,11 @@ export async function closeCashDay(pool: Pool, actorId: string, id: string, day:
 			await client.query('COMMIT');
 			return { status: saved.id === id ? 'closed' : 'already_closed', date: day };
 		}
-		if (!(await client.query(`SELECT $1::date <= ${jakartaDate} AS ok`, [day])).rows[0].ok) { await client.query('COMMIT'); return { status: 'future_date', date: day }; }
+		const when = (await client.query(`SELECT $1::date <= ${jakartaDate} AS ok, $1::date = ${jakartaDate} AS today`, [day])).rows[0];
+		if (!when.ok) { await client.query('COMMIT'); return { status: 'future_date', date: day }; }
 		const lines = (await client.query(closingLinesSql, [day])).rows;
-		const pending = await client.query(`SELECT count(*)::int AS n FROM (${requestSql}) p WHERE p.status = 'pending'`);
+		if (!when.today && !lines.length) { await client.query('COMMIT'); return { status: 'nothing_to_close', date: day }; }
+		const pending = await client.query(pendingOnSql, [day]);
 		const t = totals(lines);
 		await client.query(`INSERT INTO cash_closings (id, closing_date, receive_count, pay_count, receive_cash, receive_transfer, pay_cash, pay_transfer, pending_count, lines, note, closed_by)
 			VALUES ($1, $2::date, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12)`,
@@ -284,14 +303,14 @@ export async function closeCashDay(pool: Pool, actorId: string, id: string, day:
 	finally { client.release(); }
 }
 
-// Finance's dashboard: the oldest waiting requests first, today's cash, earlier days (last 14) with confirmations
-// whose cash is not closed yet, and today's latest confirmations and cancellations. No customer data beyond the list's.
+// Finance's dashboard: the oldest waiting requests first, today's cash, every earlier day with confirmations whose cash
+// is not closed yet, and today's latest confirmations and cancellations. No customer data beyond the list's.
 export async function financeDashboard(pool: Pool, viewer: PaymentViewer) {
 	const [waiting, unclosed, activity, today] = await Promise.all([
 		pool.query(`SELECT *, (p.submitted_at AT TIME ZONE 'Asia/Jakarta')::date < ${jakartaDate} AS earlier, floor(extract(epoch FROM now() - p.submitted_at) / 60)::int AS waiting_minutes
 			FROM (${requestSql}) p WHERE p.status = 'pending' ORDER BY p.submitted_at, p.id LIMIT 5`),
 		pool.query(`SELECT DISTINCT (p.last_event_at AT TIME ZONE 'Asia/Jakarta')::date::text AS day FROM (${requestSql}) p
-			WHERE p.status = 'paid' AND (p.last_event_at AT TIME ZONE 'Asia/Jakarta')::date BETWEEN ${jakartaDate} - 14 AND ${jakartaDate} - 1
+			WHERE p.status = 'paid' AND (p.last_event_at AT TIME ZONE 'Asia/Jakarta')::date < ${jakartaDate}
 			AND NOT EXISTS (SELECT 1 FROM cash_closings c WHERE c.closing_date = (p.last_event_at AT TIME ZONE 'Asia/Jakarta')::date) ORDER BY day`),
 		pool.query(`SELECT e.id, e.action, e.method, e.created_at::text AS created_at, u.name AS actor_name, r.invoice_number, r.direction, r.total_rupiah::text AS total_rupiah
 			FROM payment_events e JOIN payment_requests r ON r.id = e.request_id JOIN "user" u ON u.id = e.actor_id
@@ -305,4 +324,11 @@ export async function financeDashboard(pool: Pool, viewer: PaymentViewer) {
 		activity: activity.rows,
 		today: { ...cash, lines: null }
 	};
+}
+
+// Services Finance confirmed but the CS has not completed yet, oldest confirmation first: until completed, the stock sold
+// is not taken and the service stays open. Shown on the admin and Finance dashboards so none is forgotten.
+export async function paidUnfinished(pool: Pool, viewer: PaymentViewer) {
+	const result = await pool.query(`SELECT * FROM (${requestSql}) p WHERE p.status = 'paid' AND p.completed_at IS NULL ORDER BY p.last_event_at, p.id LIMIT 50`);
+	return result.rows.map((row) => present(row, viewer));
 }

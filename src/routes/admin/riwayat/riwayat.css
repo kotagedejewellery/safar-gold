@@ -1,0 +1,43 @@
+/* The Riwayat pages: a filter bar, a row of totals and one table, in the look of Pembayaran. */
+.riwayat p { color: #526070; line-height: 1.5; }
+.riwayat button { min-height: 44px; padding: 8px 16px; border-radius: 8px; font: inherit; font-weight: 650; cursor: pointer; }
+.riwayat button:disabled { opacity: .55; cursor: not-allowed; }
+.riwayat .filter-bar { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; margin: 24px 0 16px; }
+.riwayat .filter-bar label { display: grid; gap: 4px; color: #202b3a; font-size: .85rem; font-weight: 650; }
+.riwayat .filter-bar :is(input, select) { min-height: 44px; padding: 8px 10px; font: inherit; }
+.riwayat .filter-bar .grow { flex: 1 1 200px; }
+.riwayat .filter-bar .push { margin-left: auto; }
+.riwayat .filter-problem { margin: -4px 0 16px; color: #8e1e1e; font-size: .85rem; }
+.riwayat .totals { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin: 0 0 20px; }
+.riwayat .figure { display: grid; gap: 4px; padding: 14px 16px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; }
+.riwayat .figure span { color: #526070; font-size: .85rem; font-weight: 650; }
+.riwayat .figure strong { color: #182332; font-size: 1.3rem; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.riwayat .figure small { color: #526070; font-size: .8rem; }
+.riwayat .range-note { margin: 0 0 12px; font-size: .85rem; }
+.riwayat .history-list td { vertical-align: middle; }
+.riwayat .history-list td small { display: block; color: #526070; font-size: .8rem; }
+.riwayat .history-list td strong { white-space: nowrap; }
+.admin-workspace.admin-workspace.riwayat .history-list :is(th, td).num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.riwayat .history-list th.actions-head { text-align: right; }
+.riwayat .row-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.admin-workspace.admin-workspace.riwayat .row-actions :is(a, button) { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 14px; border: 1px solid #d9cfbd; border-radius: 8px; background: #fffcf6; color: #182332; font-size: .875rem; font-weight: 650; text-decoration: none; white-space: nowrap; }
+.admin-workspace.admin-workspace.riwayat .row-actions :is(a, button):hover { background: #f5efe2; }
+.riwayat .badge { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: .8rem; font-weight: 700; white-space: nowrap; background: #ece9e2; color: #4c4a45; }
+.riwayat .badge.good { background: #dcefe2; color: #1f5f3a; }
+.riwayat .badge.wait { background: #f6ecd0; color: #6b4e0c; }
+.riwayat .badge.stop { background: #f6dede; color: #8e1e1e; }
+.riwayat .badge.in { background: #dfe7f4; color: #24406f; }
+.riwayat .badge.out { background: #f3e3d3; color: #6a3b12; }
+.riwayat .pages { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 16px; }
+.riwayat .error { padding: 10px 14px; border: 1px solid #dca8a8; border-radius: 8px; color: #8e1e1e; background: #fff7f7; }
+@media (max-width: 760px) {
+	.riwayat .filter-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+	.riwayat .filter-bar .grow, .riwayat .filter-bar .wide { grid-column: 1 / -1; }
+	.riwayat .filter-bar .push { margin-left: 0; }
+	.riwayat .history-list thead { display: none; }
+	.riwayat .history-list tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 12px 14px; border-bottom: 1px solid #eeeae2; }
+	.admin-workspace.admin-workspace.riwayat .history-list td { padding: 0; border: 0; }
+	.riwayat .history-list td[data-side] { grid-column: 2; text-align: right; }
+	.riwayat .history-list td.row-cell { grid-column: 1 / -1; }
+	.riwayat .row-actions { justify-content: flex-start; }
+}

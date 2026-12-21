@@ -8,7 +8,8 @@
 	let renaming = $state<string | null>(null);
 	// One device at a time shows its edit form.
 	let editingDevice = $state<string | null>(null);
-	const deviceKinds = { weight: 'Timbangan digital (berat)', water: 'Timbangan air', xrf: 'XRF' } as const;
+	// The water scale also gives the weight (P13): a digital scale is no longer added; an existing one shows as retired.
+	const deviceKinds = { weight: 'Timbangan digital (tidak dipakai lagi)', water: 'Timbangan air (berat dan uji air)', xrf: 'XRF' } as const;
 
 	// Unsaved input per form; any of them makes leaving the page ask first (data-unsaved).
 	let deskDirty = $state(false), renameDirty = $state(false), deviceNewDirty = $state(false), deviceEditDirty = $state(false);
@@ -17,8 +18,8 @@
 	// A form counts as changed only while its values differ from where it started (empty for the add forms).
 	const valuesOf = (form: HTMLFormElement) => { const read = new FormData(form); return (name: string) => String(read.get(name) ?? '').trim(); };
 	const differs = (form: HTMLFormElement, start: Record<string, string>) => { const value = valuesOf(form); return Object.entries(start).some(([name, initial]) => value(name) !== initial); };
-	const emptyDevice = { label: '', kind: '', cameraUrl: '', cameraStream: '' };
-	const deviceStart = (device: PageData['devices'][number]) => ({ label: device.label, kind: device.kind, cameraUrl: device.camera_url ?? '', cameraStream: device.camera_stream ?? '', active: device.active ? 'on' : '' });
+	const emptyDevice = { label: '', kind: '', cameraUrl: '', cameraStream: '', screenArea: '' };
+	const deviceStart = (device: PageData['devices'][number]) => ({ label: device.label, kind: device.kind, cameraUrl: device.camera_url ?? '', cameraStream: device.camera_stream ?? '', screenArea: device.screen_area ?? '', active: device.active ? 'on' : '' });
 	async function startRename(id: string) {
 		if (renaming && renaming !== id && renameDirty && !(await confirmAction(discard))) return;
 		renaming = id; renameDirty = false; clearErrors('rename');
@@ -59,6 +60,11 @@
 		if (field.name === 'cameraUrl' && !value && other('cameraStream')) return 'Isi juga alamat server, atau kosongkan nama kamera.';
 		if (field.name === 'cameraStream' && value && !/^[A-Za-z0-9_-]+$/.test(value)) return 'Nama kamera hanya huruf, angka, - atau _.';
 		if (field.name === 'cameraStream' && !value && other('cameraUrl')) return 'Isi juga nama kamera, atau kosongkan alamat server.';
+		if (field.name === 'screenArea' && value && !other('cameraStream')) return 'Area layar hanya untuk alat berkamera.';
+		if (field.name === 'screenArea' && value) {
+			const area = /^(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})$/.exec(value)?.slice(1).map(Number);
+			if (!area || area[2] < 5 || area[3] < 5 || area[0] + area[2] > 100 || area[1] + area[3] > 100) return 'Isi empat angka persen: x, y, lebar, tinggi, misalnya 30, 40, 35, 20. Lebar dan tinggi minimal 5; x + lebar dan y + tinggi paling besar 100.';
+		}
 		return '';
 	}
 	function check(form: HTMLFormElement, key: string) {
@@ -92,14 +98,15 @@
 
 {#snippet fieldError(key: string, name: string)}{#if err(key, name)}<p class="field-error" id="{key}-{name}-error">{err(key, name)}</p>{/if}{/snippet}
 
-{#snippet deviceFields(key: string, values: { label: string; kind: string; cameraUrl: string; cameraStream: string }, labelText: string)}
-	<div class="field"><label>{labelText}<input name="label" maxlength="60" required placeholder={key === 'device-new' ? 'Contoh: Timbangan digital' : undefined} value={values.label} aria-invalid={invalid(key, 'label')} aria-describedby={described(key, 'label')} /></label>{@render fieldError(key, 'label')}</div>
-	<div class="field"><label>Jenis<select name="kind" required aria-invalid={invalid(key, 'kind')} aria-describedby={described(key, 'kind')}>{#if key === 'device-new'}<option value="">Pilih jenis</option>{/if}{#each Object.entries(deviceKinds) as [value, text] (value)}<option {value} selected={values.kind === value}>{text}</option>{/each}</select></label>{@render fieldError(key, 'kind')}</div>
+{#snippet deviceFields(key: string, values: { label: string; kind: string; cameraUrl: string; cameraStream: string; screenArea: string }, labelText: string)}
+	<div class="field"><label>{labelText}<input name="label" maxlength="60" required placeholder={key === 'device-new' ? 'Contoh: Timbangan air 1' : undefined} value={values.label} aria-invalid={invalid(key, 'label')} aria-describedby={described(key, 'label')} /></label>{@render fieldError(key, 'label')}</div>
+	<div class="field"><label>Jenis<select name="kind" required aria-invalid={invalid(key, 'kind')} aria-describedby={described(key, 'kind')}>{#if key === 'device-new'}<option value="">Pilih jenis</option>{/if}{#each Object.entries(deviceKinds) as [value, text] (value)}{#if value !== 'weight' || values.kind === 'weight'}<option {value} selected={values.kind === value}>{text}</option>{/if}{/each}</select></label>{@render fieldError(key, 'kind')}</div>
 	<fieldset class="camera">
 		<legend>Kamera (opsional)</legend>
 		<p class="hint" id="{key}-camera-hint">Isi keduanya bila alat memiliki kamera, atau kosongkan keduanya. Datanya dari petugas yang memasang kamera.</p>
 		<div class="field"><label>Alamat server<input name="cameraUrl" type="url" maxlength="200" placeholder="https://kamera.safargold.com" value={values.cameraUrl} aria-invalid={invalid(key, 'cameraUrl')} aria-describedby={described(key, 'cameraUrl', `${key}-camera-hint`)} /></label>{@render fieldError(key, 'cameraUrl')}</div>
 		<div class="field"><label>Nama kamera<input name="cameraStream" maxlength="40" placeholder="timbangan" value={values.cameraStream} aria-invalid={invalid(key, 'cameraStream')} aria-describedby={described(key, 'cameraStream', `${key}-camera-hint`)} /></label>{@render fieldError(key, 'cameraStream')}</div>
+		<div class="field"><label>Area layar angka<input name="screenArea" maxlength="20" inputmode="numeric" placeholder="30, 40, 35, 20" value={values.screenArea} aria-invalid={invalid(key, 'screenArea')} aria-describedby={described(key, 'screenArea', `${key}-area-hint`)} /></label>{@render fieldError(key, 'screenArea')}<p class="hint" id="{key}-area-hint">x, y, lebar, tinggi dalam persen gambar kamera. Tablet memperbesar bagian ini; kosongkan untuk gambar penuh.</p></div>
 	</fieldset>
 {/snippet}
 
@@ -138,7 +145,7 @@
 					{#if editingDevice === device.id}
 						<tr class="edit-row"><td colspan="4">
 							<form method="POST" class="device-form" id="device-edit-{device.id}" novalidate oninput={(event) => { deviceEditDirty = differs(event.currentTarget, deviceStart(device)); recheck(event, 'device-edit'); }} onchange={(event) => { deviceEditDirty = differs(event.currentTarget, deviceStart(device)); recheck(event, 'device-edit'); }} onsubmit={(event) => { if (validate(event, 'device-edit')) deviceEditDirty = false; }}><input type="hidden" name="operation" value="save-device" /><input type="hidden" name="deviceId" value={device.id} />
-								{@render deviceFields('device-edit', { label: device.label, kind: device.kind, cameraUrl: device.camera_url ?? '', cameraStream: device.camera_stream ?? '' }, 'Nama alat')}
+								{@render deviceFields('device-edit', { label: device.label, kind: device.kind, cameraUrl: device.camera_url ?? '', cameraStream: device.camera_stream ?? '', screenArea: device.screen_area ?? '' }, 'Nama alat')}
 								<label class="check"><input type="checkbox" name="active" checked={device.active} /> Aktif (tampil untuk CS)</label>
 								<div class="row-actions"><button>Simpan alat</button><button type="button" class="secondary quiet" onclick={cancelDeviceEdit}>Batal</button></div>
 							</form>
@@ -147,14 +154,14 @@
 						<tr>
 							<td><strong>{device.label}</strong>{#if !device.active} <span class="status off">Nonaktif</span>{/if}</td>
 							<td>{deviceKinds[device.kind]}</td>
-							<td>{#if device.camera_stream}<span class="camera-name">{device.camera_stream}</span><small class="muted camera-url">{device.camera_url}</small>{:else}<span class="muted">Tanpa kamera</span>{/if}</td>
+							<td>{#if device.camera_stream}<span class="camera-name">{device.camera_stream}</span><small class="muted camera-url">{device.camera_url}</small>{#if device.screen_area}<small class="muted camera-url">Area layar {device.screen_area}</small>{/if}{:else}<span class="muted">Tanpa kamera</span>{/if}</td>
 							<td><div class="row-actions"><button type="button" class="secondary quiet" id="device-button-{device.id}" aria-label={`Ubah ${device.label}`} onclick={() => startDeviceEdit(device.id)}>Ubah</button></div></td>
 						</tr>
 					{/if}
 				{/each}</tbody></table></div>
 			{/if}
 			<form method="POST" class="device-form new" novalidate oninput={(event) => { deviceNewDirty = differs(event.currentTarget, emptyDevice); recheck(event, 'device-new'); }} onchange={(event) => { deviceNewDirty = differs(event.currentTarget, emptyDevice); recheck(event, 'device-new'); }} onsubmit={(event) => { if (validate(event, 'device-new')) deviceNewDirty = false; }}><input type="hidden" name="operation" value="save-device" />
-				{@render deviceFields('device-new', form?.deviceError && !form?.deviceId ? { label: form?.label ?? '', kind: form?.kind ?? '', cameraUrl: form?.cameraUrl ?? '', cameraStream: form?.cameraStream ?? '' } : { label: '', kind: '', cameraUrl: '', cameraStream: '' }, 'Nama alat baru')}
+				{@render deviceFields('device-new', form?.deviceError && !form?.deviceId ? { label: form?.label ?? '', kind: form?.kind ?? '', cameraUrl: form?.cameraUrl ?? '', cameraStream: form?.cameraStream ?? '', screenArea: form?.screenArea ?? '' } : emptyDevice, 'Nama alat baru')}
 				<button type="submit">Tambah alat</button>
 			</form>
 		</div>

@@ -10,6 +10,7 @@ import { openDraftOrder } from './order-drafts';
 import { addServiceItem } from './service-items';
 import { adjustStock, createStockItem } from './manual-stock';
 import { addInspectionNote } from './inspection';
+import { removeServiceItem } from './item-removal';
 import { connectTablet, customerView, tabletToken } from './customer-pairing';
 import { assignDesk, releaseDesk, renameDesk, selectMyDesk, setDeskTablet } from './service-desks';
 import { transferSession } from './session-transfer';
@@ -245,8 +246,9 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		const display = await publicQueueDisplay(authPool);
 		// Which call is latest depends on tests running in parallel; queue-display.test.ts checks that in isolation.
 		expect(display.some((row) => row.lane === 'lm' && row.status === 'called')).toBe(true);
-		// A called row may add its desk, its recall count and whether its session has started; nothing else is public.
-		for (const row of display) expect(Object.keys(row).sort()).toEqual([...(row.status === 'called' && 'desk' in row ? ['desk'] : []), ...(row.status === 'called' && 'in_service' in row ? ['in_service'] : []), 'lane', 'number', ...(row.status === 'called' && 'recalls' in row ? ['recalls'] : []), 'status']);
+		// A called row may add its desk, its recall count and whether its session has started; a waiting row may add how
+		// many wait in its lane (tickets other tests issue today can be waiting); nothing else is public.
+		for (const row of display) expect(Object.keys(row).sort()).toEqual([...(row.status === 'called' && 'desk' in row ? ['desk'] : []), ...(row.status === 'called' && 'in_service' in row ? ['in_service'] : []), 'lane', 'number', ...(row.status === 'called' && 'recalls' in row ? ['recalls'] : []), 'status', ...(row.status === 'waiting' && 'waiting_total' in row ? ['waiting_total'] : [])]);
 		for (const lane of ['lm', 'perhiasan']) {
 			expect(display.filter((row) => row.lane === lane && row.status === 'called').length).toBeLessThanOrEqual(1);
 			expect(display.filter((row) => row.lane === lane && row.status === 'waiting').length).toBeLessThanOrEqual(5);
@@ -514,7 +516,9 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		const firstTicket = await issueTicket(authPool, first, 'lm');
 		await issueTicket(authPool, second, 'lm');
 		await callTicket(authPool, first, actor!.user.id);
-		await callTicket(authPool, second, actor!.user.id);
+		// Another CS calls the second number (one CS calls one customer at a time): the owner cannot recall it.
+		const otherActor = await auth.api.getSession({ headers: new Headers({ cookie: other }) });
+		await callTicket(authPool, second, otherActor!.user.id);
 		const recall = 'mutation($ticketId: ID!, $requestId: ID!) { recallTicket(ticketId: $ticketId, requestId: $requestId) { id number } }';
 		const vars = { ticketId: first, requestId: randomUUID() };
 		for (const cookie of ['', finance, other]) expect((await graphql(recall, vars, cookie)).errors).toBeDefined();
@@ -652,7 +656,7 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect((await graphql(mutation, { ticketId: id, input })).errors).toBeDefined();
 		expect((await graphql(mutation, { ticketId: id, input: { ...input, item_count: -1 } }, owner)).errors).toBeDefined();
 		expect((await graphql(mutation, { ticketId: id, input: { ...input, discovery_source: 'x'.repeat(201) } }, owner)).errors).toBeDefined();
-		expect((await graphql(mutation, { ticketId: id, input: { ...input, discovery_source: 'Teman' } }, owner)).errors).toBeDefined();
+		expect((await graphql(mutation, { ticketId: id, input: { ...input, discovery_source: 'Pameran' } }, owner)).errors).toBeDefined();
 		expect((await graphql(mutation, { ticketId: id, input: { ...input, gold_ownership: 'Lainnya: ' } }, owner)).errors).toBeDefined();
 		const saved = await graphql(mutation, { ticketId: id, input }, owner);
 		expect(saved.data.saveServiceIntake).toEqual({ ...input, intake_version: 1 });
@@ -701,12 +705,12 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		// Items are never removed, so a seller's session with items cannot turn into buying from stock.
 		expect((await graphql(intentMutation, { ticketId: id, intent: 'customer_buys', version: 4 }, owner)).errors).toBeDefined();
 		expect((await graphql(reviewQuery, { ticketId: id }, owner)).data.draftOrderReview.intent).toBe('customer_sells');
-		await addInspectionNote(authPool, id, actor!.user.id, { id: randomUUID(), itemId, phase: 'initial', kind: 'weight', status: 'recorded', note: 'Internal', weight_grams: '1.1234567890123456789', customer_result: 'Ditimbang' });
+		await addInspectionNote(authPool, id, actor!.user.id, { id: randomUUID(), itemId, phase: 'initial', kind: 'weight', status: 'recorded', note: 'Internal', weight_grams: '1,25', customer_result: 'Ditimbang' });
 		await addInspectionNote(authPool, id, actor!.user.id, { id: randomUUID(), itemId: addedId, phase: 'validation', kind: 'xrf', status: 'pending', note: '' });
 		const inspectionsQuery = 'query($ticketId: ID!) { draftOrderReview(ticketId: $ticketId) { items { id inspections { phase kind status weight_grams purity_percent customer_result } } } }';
 		const review = (await graphql(inspectionsQuery, { ticketId: id }, owner)).data.draftOrderReview;
 		expect(review.items).toEqual([
-			{ id: itemId, inspections: [{ phase: 'initial', kind: 'weight', status: 'recorded', weight_grams: '1.1234567890123456789', purity_percent: null, customer_result: 'Ditimbang' }] },
+			{ id: itemId, inspections: [{ phase: 'initial', kind: 'weight', status: 'recorded', weight_grams: '1.25', purity_percent: null, customer_result: 'Ditimbang' }] },
 			{ id: addedId, inspections: [{ phase: 'validation', kind: 'xrf', status: 'pending', weight_grams: null, purity_percent: null, customer_result: null }] }
 		]);
 		expect((await graphql(inspectionsQuery, { ticketId: id }, other)).data.draftOrderReview).toBeNull();
@@ -718,7 +722,7 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		const detailQuery = 'query($ticketId: ID!) { transactionDetail(ticketId: $ticketId) { ready latest_version versions { version status total_rupiah amount_source items { item_id amount_rupiah } } } }';
 		const saveDetail = 'mutation($ticketId: ID!, $id: ID!, $expectedVersion: Int!, $amounts: [TransactionAmountInput!]!) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: $expectedVersion, amounts: $amounts) { status version } }';
 		// The seller's version needs a validation result for every item.
-		await addInspectionNote(authPool, id, actor!.user.id, { id: randomUUID(), itemId, phase: 'validation', kind: 'weight', status: 'recorded', note: 'Validasi', weight_grams: '1.1' });
+		await addInspectionNote(authPool, id, actor!.user.id, { id: randomUUID(), itemId, phase: 'validation', kind: 'weight', status: 'recorded', note: 'Validasi', weight_grams: '1.10' });
 		const detailVars = { ticketId: id, id: randomUUID(), expectedVersion: 0, amounts: [{ itemId, amount: '2813000' }, { itemId: addedId, amount: '1407000' }] };
 		for (const cookie of ['', other, finance]) expect((await graphql(saveDetail, detailVars, cookie)).errors).toBeDefined();
 		expect((await graphql(saveDetail, detailVars, owner)).data.saveTransactionVersion).toEqual({ status: 'saved', version: 1 });
@@ -776,7 +780,6 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect((await graphql(query, { ticketId: tickets[0] }, finance)).errors).toBeDefined();
 		expect((await graphql(mutation, { ticketId: tickets[0], input }, other)).errors).toBeDefined();
 		expect((await graphql(mutation, { ticketId: tickets[1], input }, owner)).errors).toBeDefined();
-		expect((await graphql(mutation, { ticketId: tickets[0], input: { ...input, status: 'recorded', note: ' ' } }, owner)).errors).toBeDefined();
 		const results = await Promise.all([graphql(mutation, { ticketId: tickets[0], input }, owner), graphql(mutation, { ticketId: tickets[0], input }, owner)]);
 		expect(results[0].data.addInspectionNote).toEqual(results[1].data.addInspectionNote);
 		expect((await graphql(mutation, { ticketId: tickets[0], input: { ...input, note: 'Changed' } }, owner)).errors).toBeDefined();
@@ -788,7 +791,7 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect((await graphql(query, { ticketId: tickets[0] }, other)).data.inspectionNotes).toEqual([]);
 		expect((await graphql(query, { ticketId: tickets[1] }, owner)).data.inspectionNotes).toEqual([]);
 	});
-	it('stores exact decimal weight, rejects invalid values and preserves retry identity', async () => {
+	it('stores a weight with exactly two decimals, rejects invalid values and preserves retry identity', async () => {
 		const owner = await signIn('cs');
 		const actor = await auth.api.getSession({ headers: new Headers({ cookie: owner }) });
 		const ticketId = randomUUID();
@@ -799,15 +802,16 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		await addServiceItem(authPool, ticketId, actor!.user.id, itemId, 'Barang berat uji');
 		const mutation = 'mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id weight_grams } }';
 		const query = 'query($ticketId: ID!) { inspectionNotes(ticketId: $ticketId) { id weight_grams } }';
-		const input = { id: randomUUID(), itemId, phase: 'initial', kind: 'weight', status: 'recorded', note: 'Timbangan manual', weight_grams: '0,1234567890123456789' };
-		for (const invalid of ['0', '-1', '1e3', 'NaN', '1.2.3']) expect((await graphql(mutation, { ticketId, input: { ...input, weight_grams: invalid } }, owner)).errors).toBeDefined();
+		const input = { id: randomUUID(), itemId, phase: 'initial', kind: 'weight', status: 'recorded', note: 'Timbangan manual', weight_grams: '0,12' };
+		// A new weight is typed from the scale with exactly two decimals.
+		for (const invalid of ['0', '0,00', '-1', '1e3', 'NaN', '1.2.3', '0.1', '0.123', '3']) expect((await graphql(mutation, { ticketId, input: { ...input, weight_grams: invalid } }, owner)).errors).toBeDefined();
 		expect((await graphql(mutation, { ticketId, input: { ...input, status: 'pending' } }, owner)).errors).toBeDefined();
 		expect((await graphql(mutation, { ticketId, input: { ...input, kind: 'xrf' } }, owner)).errors).toBeDefined();
 		const first = (await graphql(mutation, { ticketId, input }, owner)).data.addInspectionNote;
-		expect(first.weight_grams).toBe('0.1234567890123456789');
+		expect(first.weight_grams).toBe('0.12');
 		expect((await graphql(mutation, { ticketId, input }, owner)).data.addInspectionNote).toEqual(first);
-		expect((await graphql(mutation, { ticketId, input: { ...input, weight_grams: '0.2' } }, owner)).errors).toBeDefined();
-		expect((await graphql(query, { ticketId }, owner)).data.inspectionNotes).toEqual([{ id: input.id, weight_grams: '0.1234567890123456789' }]);
+		expect((await graphql(mutation, { ticketId, input: { ...input, weight_grams: '0.20' } }, owner)).errors).toBeDefined();
+		expect((await graphql(query, { ticketId }, owner)).data.inspectionNotes).toEqual([{ id: input.id, weight_grams: '0.12' }]);
 		const xrf = { id: randomUUID(), itemId, phase: 'validation', kind: 'xrf', status: 'recorded', note: 'XRF manual', purity_percent: '99,999999999999999999' };
 		const xrfMutation = 'mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id purity_percent } }';
 		const xrfResult = (await graphql(xrfMutation, { ticketId, input: xrf }, owner)).data.addInspectionNote;
@@ -815,7 +819,7 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect((await graphql(xrfMutation, { ticketId, input: xrf }, owner)).data.addInspectionNote).toEqual(xrfResult);
 		expect((await graphql(xrfMutation, { ticketId, input: { ...xrf, purity_percent: '100.00000000000000001' } }, owner)).errors).toBeDefined();
 	});
-	it('needs the internal note on a recorded check only when it carries no result', async () => {
+	it('records a ticked check without an internal note', async () => {
 		const owner = await signIn('cs');
 		const actor = await auth.api.getSession({ headers: new Headers({ cookie: owner }) });
 		const ticketId = randomUUID();
@@ -826,13 +830,15 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		await addServiceItem(authPool, ticketId, actor!.user.id, itemId, 'Barang catatan uji');
 		const mutation = 'mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id note } }';
 		const base = { itemId, phase: 'initial', status: 'recorded', note: '  ' };
-		// No result and no note: refused by the server and, as a backstop, by the database.
-		expect((await graphql(mutation, { ticketId, input: { ...base, id: randomUUID(), kind: 'magnet' } }, owner)).errors).toBeDefined();
-		await expect(authPool.query(`INSERT INTO inspection_notes (id, item_id, actor_id, phase, kind, status, note) VALUES ($1, $2, $3, 'initial', 'magnet', 'recorded', '')`, [randomUUID(), itemId, actor!.user.id])).rejects.toThrow();
-		// A weight, a purity or a result for the customer stands on its own.
+		// A tick alone is the result of the checklist (specs/modul-cs-pelanggan.md, bagian 3); the note stays optional.
+		const ticked = { ...base, id: randomUUID(), kind: 'magnet' };
+		expect((await graphql(mutation, { ticketId, input: ticked }, owner)).data.addInspectionNote).toEqual({ id: ticked.id, note: '  ' });
+		// The note still has its length limit, also in the database.
+		expect((await graphql(mutation, { ticketId, input: { ...base, id: randomUUID(), kind: 'magnet', note: 'x'.repeat(1001) } }, owner)).errors).toBeDefined();
+		await expect(authPool.query(`INSERT INTO inspection_notes (id, item_id, actor_id, phase, kind, status, note) VALUES ($1, $2, $3, 'initial', 'magnet', 'recorded', $4)`, [randomUUID(), itemId, actor!.user.id, 'x'.repeat(1001)])).rejects.toThrow();
 		for (const input of [
 			{ ...base, id: randomUUID(), kind: 'magnet', customer_result: 'Tidak menempel' },
-			{ ...base, id: randomUUID(), kind: 'weight', weight_grams: '2,345' },
+			{ ...base, id: randomUUID(), kind: 'weight', weight_grams: '2,35' },
 			{ ...base, id: randomUUID(), kind: 'xrf', purity_percent: '75,5' }
 		]) expect((await graphql(mutation, { ticketId, input }, owner)).data.addInspectionNote).toEqual({ id: input.id, note: '  ' });
 		// A pending check still needs neither.
@@ -977,7 +983,7 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		await saveTransactionIntent(authPool, ticketId, ownerId, 'customer_sells', 2);
 		const itemId = randomUUID();
 		await addServiceItem(authPool, ticketId, ownerId, itemId, 'Cincin pelanggan');
-		await addInspectionNote(authPool, ticketId, ownerId, { id: randomUUID(), itemId, phase: 'initial', kind: 'weight', status: 'recorded', note: 'Catatan internal rahasia', weight_grams: '1.1234567890123456789' });
+		await addInspectionNote(authPool, ticketId, ownerId, { id: randomUUID(), itemId, phase: 'initial', kind: 'weight', status: 'recorded', note: 'Catatan internal rahasia', weight_grams: '1.12' });
 		const resultInput = { id: randomUUID(), itemId, phase: 'initial', kind: 'xrf', status: 'recorded', note: 'Catatan internal lainnya', customer_result: 'Hasil XRF', purity_percent: '75,1234567890123456789' };
 		await addInspectionNote(authPool, ticketId, ownerId, resultInput);
 		await addInspectionNote(authPool, ticketId, ownerId, resultInput);
@@ -992,10 +998,10 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		expect((await graphql(pendingQuery, {}, owner)).data.myPendingInspections.inspections).toContainEqual({ id: pendingId, ticket_id: ticketId, phase: 'validation', kind: 'xrf' });
 		const view = await customerView(authPool, token);
 		expect(await (await state(tablet)).json()).toEqual(view);
-		expect(view.items).toEqual([{ description: 'Cincin pelanggan', photos: [], inspections: [
-			{ phase: 'initial', kind: 'weight', status: 'recorded', weight_grams: '1.1234567890123456789', purity_percent: null, customer_result: null, photo_id: null, photo_source: null },
-			{ phase: 'initial', kind: 'xrf', status: 'recorded', weight_grams: null, purity_percent: '75.1234567890123456789', customer_result: 'Hasil XRF', photo_id: null, photo_source: null },
-			{ phase: 'validation', kind: 'xrf', status: 'pending', weight_grams: null, purity_percent: null, customer_result: null, photo_id: null, photo_source: null }
+		expect(view.items).toEqual([{ description: 'Cincin pelanggan', category: null, active_at: expect.any(Number), photos: [], inspections: [
+			{ phase: 'initial', kind: 'weight', status: 'recorded', weight_grams: '1.12', purity_percent: null, customer_result: null, photo_id: null, photo_source: null, photo_area: null },
+			{ phase: 'initial', kind: 'xrf', status: 'recorded', weight_grams: null, purity_percent: '75.1234567890123456789', customer_result: 'Hasil XRF', photo_id: null, photo_source: null, photo_area: null },
+			{ phase: 'validation', kind: 'xrf', status: 'pending', weight_grams: null, purity_percent: null, customer_result: null, photo_id: null, photo_source: null, photo_area: null }
 		] }]);
 		expect(JSON.stringify(view)).not.toContain('rahasia');
 		expect(Object.keys(view.draft_order)).toEqual(['intent']);
@@ -1009,14 +1015,29 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 			expect.objectContaining({ phase: 'validation', kind: 'xrf', status: 'recorded', purity_percent: '74.987654321', customer_result: 'Validasi XRF' })
 		]));
 		expect(JSON.stringify(resumedView)).not.toContain('Catatan rahasia CS');
+		expect(resumedView.removed).toEqual([]);
+		// Items taken out of the sale show with why and their customer results; a wrong entry and the CS's own wording do not.
+		const [brass, typo, lent] = [randomUUID(), randomUUID(), randomUUID()];
+		for (const [id, name] of [[brass, 'Kalung kuningan'], [typo, 'Salah ketik'], [lent, 'Gelang titipan']]) await addServiceItem(authPool, ticketId, ownerId, id, name);
+		await addInspectionNote(authPool, ticketId, ownerId, { id: randomUUID(), itemId: brass, phase: 'initial', kind: 'magnet', status: 'recorded', note: 'Catatan rahasia magnet', customer_result: 'Tertarik magnet' });
+		expect((await customerView(authPool, token)).items.reduce((a: { active_at: number }, b: { active_at: number }) => (b.active_at > a.active_at ? b : a)).description).toBe('Kalung kuningan');
+		await removeServiceItem(authPool, ticketId, ownerId, brass, 'Bukan emas');
+		await removeServiceItem(authPool, ticketId, ownerId, typo, 'Salah catat');
+		await removeServiceItem(authPool, ticketId, ownerId, lent, 'Lainnya: titipan saudara');
+		const trimmed = await customerView(authPool, token);
+		expect(trimmed.removed).toEqual([{ description: 'Kalung kuningan', reason: 'Bukan emas', results: ['Tertarik magnet'] }, { description: 'Gelang titipan', reason: 'Dikeluarkan dari transaksi', results: [] }]);
+		expect(JSON.stringify(trimmed)).not.toMatch(/titipan saudara|Salah ketik|rahasia magnet/);
 		expect(await customerView(authPool, 'invalid')).toBeNull();
 		// A newly started service takes over the desk; the earlier session keeps its data but leaves the tablet.
 		const nextTicket = randomUUID();
 		await issueTicket(authPool, nextTicket, 'lm');
-		await callTicket(authPool, nextTicket, ownerId);
+		// callTicket refuses a new call while the CS's session is at the desk; a number called before that (here set
+		// directly) still takes the desk over when its session starts.
+		await expect(callTicket(authPool, nextTicket, ownerId)).rejects.toThrow('Caller serving at desk');
+		await authPool.query("UPDATE queue_tickets SET status = 'called', called_by = $2 WHERE id = $1", [nextTicket, ownerId]);
 		await graphql(open, { ticketId: nextTicket }, owner);
 		await addServiceItem(authPool, nextTicket, ownerId, randomUUID(), 'Barang pelanggan berikutnya');
-		expect((await customerView(authPool, token)).items).toEqual([{ description: 'Barang pelanggan berikutnya', photos: [], inspections: [] }]);
+		expect((await customerView(authPool, token)).items).toEqual([{ description: 'Barang pelanggan berikutnya', category: null, active_at: expect.any(Number), photos: [], inspections: [] }]);
 		expect((await graphql(deskOf, { ticketId }, owner)).data.activeDesk).toBeNull();
 		// Reopening the earlier session does not move the desk; placing it explicitly does.
 		await graphql(open, { ticketId }, owner);

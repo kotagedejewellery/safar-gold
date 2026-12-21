@@ -8,16 +8,16 @@
 	import { whatsappConsentWording } from '../../../lib/whatsapp-consent';
 	import { nikProblem } from '../../../lib/nik';
 	type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; transaction_intent: string | null; cancelled: boolean };
-	let { ticketId, onDirtyChange, onNameChange, open, onConfirmationRequested }: { ticketId: string; onDirtyChange: (dirty: boolean) => void; onNameChange?: (name: string) => void; open: (ticketId: string) => void; onConfirmationRequested?: () => void } = $props();
+	let { ticketId, onDirtyChange, onNameChange, open, onConfirmationRequested, onConfirmationChanged }: { ticketId: string; onDirtyChange: (dirty: boolean) => void; onNameChange?: (name: string) => void; open: (ticketId: string) => void; onConfirmationRequested?: () => void; onConfirmationChanged?: () => void } = $props();
 	let visits = $state<Visit[] | null>(null), moreVisits = $state(false);
 	let previousWhatsapp = $state<{ consent: boolean; recorded_at: string; service_date: string } | null>(null);
 	type ConsentEntry = { consent: boolean | null; recorded_at: string; recorded_by: string; wording_version: string | null; on_tablet: boolean };
 	let history = $state<ConsentEntry[]>([]);
 	// consent: 'yes' | 'no' | '' (not asked yet). Name and phone are mandatory when saving.
-	let name = $state(''), phone = $state(''), nik = $state(''), consent = $state(''), consentAt = $state<string | null>(null);
+	let name = $state(''), phone = $state(''), nik = $state(''), address = $state(''), consent = $state(''), consentAt = $state<string | null>(null);
 	let version = $state<number | null>(null), busy = $state(false), message = $state('');
-	let saved = $state({ name: '', phone: '', nik: '', consent: '' });
-	const changed = () => name !== saved.name || phone !== saved.phone || nik !== saved.nik || consent !== saved.consent;
+	let saved = $state({ name: '', phone: '', nik: '', address: '', consent: '' });
+	const changed = () => name !== saved.name || phone !== saved.phone || nik !== saved.nik || address !== saved.address || consent !== saved.consent;
 	const phoneDigits = (value: string) => { const digits = value.replace(/\D/g, ''); return digits.startsWith('0') ? `62${digits.slice(1)}` : digits.startsWith('8') ? `62${digits}` : digits; };
 	// Field errors appear once a save was tried and follow the input live, so fixing a field clears its message.
 	let attempted = $state(false);
@@ -44,11 +44,11 @@
 			const response = await fetch(url, { cache: 'no-store' });
 			if (!response.ok) throw new Error();
 			const data = await response.json();
-			name = data.name ?? ''; phone = data.phone ?? ''; nik = data.nik ?? ''; version = data.version;
+			name = data.name ?? ''; phone = data.phone ?? ''; nik = data.nik ?? ''; address = data.address ?? ''; version = data.version;
 			consent = data.whatsapp_consent === true ? 'yes' : data.whatsapp_consent === false ? 'no' : ''; consentAt = data.whatsapp_consent_at;
-			saved = { name, phone, nik, consent }; history = data.whatsapp_history ?? []; attempted = false;
+			saved = { name, phone, nik, address, consent }; history = data.whatsapp_history ?? []; attempted = false;
 			void loadVisits();
-		} catch { version = null; name = ''; phone = ''; nik = ''; message = 'Data pelanggan tidak dapat dimuat. Periksa koneksi atau akses sesi, lalu coba lagi.'; }
+		} catch { version = null; name = ''; phone = ''; nik = ''; address = ''; message = 'Data pelanggan tidak dapat dimuat. Periksa koneksi atau akses sesi, lalu coba lagi.'; }
 		finally { busy = false; }
 	}
 	// Only the consent history is refreshed (after a save, or when the CS opens it), so unsaved input is kept.
@@ -74,11 +74,11 @@
 		}
 		busy = true;
 		try {
-			const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, phone, nik, version, whatsapp_consent: consent === 'yes' ? true : consent === 'no' ? false : null }) });
+			const response = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, phone, nik, address, version, whatsapp_consent: consent === 'yes' ? true : consent === 'no' ? false : null }) });
 			if (!response.ok) throw new Error();
 			version = (await response.json()).version;
 			if (consent !== saved.consent) consentAt = consent ? new Date().toISOString() : null;
-			name = name.trim(); phone = phone.trim(); saved = { name, phone, nik, consent }; attempted = false;
+			name = name.trim(); phone = phone.trim(); address = address.trim(); saved = { name, phone, nik, address, consent }; attempted = false;
 			void loadVisits(); void loadHistory();
 			return 'saved';
 		} catch { message = 'Profil pelanggan belum dapat dipastikan tersimpan atau data telah berubah. Buang perubahan untuk memuat data terbaru, lalu periksa sebelum menyimpan kembali.'; failure = 'Data mungkin telah berubah; lihat keterangan pada profil.'; return 'failed'; }
@@ -97,11 +97,16 @@
 	type Confirmation = { state: 'pending' | 'confirmed' | 'needs_fix' | 'stale' | 'changed'; whatsapp_consent: boolean | null; answered_at: string | null; requested_at: string; fix_fields?: string[] | null } | null;
 	let confirmation = $state<Confirmation>(null), confirmBusy = $state(false), confirmMessage = $state('');
 	let confirmUrl = $derived(`/api/customer-identity/confirmation?ticketId=${encodeURIComponent(ticketId)}`);
+	let lastState: string | null | undefined = undefined;
 	async function loadConfirmation() {
 		try {
 			const response = await fetch(confirmUrl, { cache: 'no-store' });
 			if (!response.ok) return;
 			const status = await response.json();
+			// The customer answering (or a save outdating the answer) changes what the agreement may send, so the page reloads it.
+			const state = status.confirmation?.state ?? null;
+			if (lastState !== undefined && state !== lastState) onConfirmationChanged?.();
+			lastState = state;
 			confirmation = status.confirmation;
 			// A tablet answer moves the identity version on; refresh the form unless the CS is editing it.
 			if (version !== null && status.version !== version) {
@@ -110,16 +115,19 @@
 			}
 		} catch { /* the next poll tries again */ }
 	}
-	async function requestConfirmation() {
-		if (confirmBusy || version === null) return;
-		if (changed()) { confirmMessage = 'Simpan perubahan profil pelanggan terlebih dahulu, lalu minta konfirmasi.'; return; }
+	// Also called from Tinjau & akad, so the CS need not go back to this tab; the outcome comes back as a message.
+	export async function requestConfirmation(): Promise<{ sent: boolean; message: string }> {
+		if (confirmBusy) return { sent: false, message: 'Permintaan sedang dikirim.' };
+		if (version === null || !saved.name || !saved.phone) return { sent: false, message: 'Simpan nama dan nomor HP pelanggan di tab Pelanggan terlebih dahulu.' };
+		if (changed()) { confirmMessage = 'Simpan perubahan profil pelanggan terlebih dahulu, lalu minta konfirmasi.'; return { sent: false, message: confirmMessage }; }
 		confirmBusy = true; confirmMessage = '';
 		try {
 			const response = await fetch(confirmUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: crypto.randomUUID(), version }) });
 			const body = await response.json().catch(() => null);
-			if (!response.ok) { confirmMessage = body?.message ?? 'Permintaan belum dapat dikirim. Coba lagi.'; return; }
-			confirmation = body.confirmation; onConfirmationRequested?.();
-		} catch { confirmMessage = 'Hasil belum dapat dipastikan. Periksa status di bawah sebelum mengirim ulang.'; await loadConfirmation(); }
+			if (!response.ok) { confirmMessage = body?.message ?? 'Permintaan belum dapat dikirim. Coba lagi.'; return { sent: false, message: confirmMessage }; }
+			confirmation = body.confirmation; lastState = body.confirmation?.state ?? null; onConfirmationRequested?.();
+			return { sent: true, message: 'Data pelanggan tampil di tablet. Tunggu pelanggan memeriksa dan menjawab.' };
+		} catch { confirmMessage = 'Hasil belum dapat dipastikan. Periksa status di bawah sebelum mengirim ulang.'; await loadConfirmation(); return { sent: false, message: confirmMessage }; }
 		finally { confirmBusy = false; }
 	}
 	onMount(() => {
@@ -154,6 +162,8 @@
 			{#if errors.phone}<p id="phone-error" class="field-error">{errors.phone}</p>{/if}</div>
 			<div><label>NIK<input bind:this={nikInput} bind:value={nik} inputmode="numeric" pattern={'[1-9][0-9]{15}'} maxlength="16" autocomplete="off" disabled={busy || readonly()} aria-invalid={errors.nik ? 'true' : undefined} aria-describedby="nik-help" /></label>
 			<p id="nik-help" class:field-error={errors.nik}>{errors.nik || 'Jika diisi, masukkan 16 digit NIK sesuai KTP.'}</p></div>
+			<div class="address"><label>Alamat<textarea bind:value={address} rows="2" maxlength="300" autocomplete="off" disabled={busy || readonly()} aria-describedby="address-help"></textarea></label>
+			<p id="address-help">Opsional. Dicetak pada invoice; tidak ditampilkan di tablet.</p></div>
 		</div>
 		<fieldset class="consent" disabled={busy || readonly()}>
 			<legend>Bersedia dihubungi lewat WhatsApp?</legend>
@@ -186,7 +196,9 @@
 	.identity { container-type: inline-size; margin-top: 24px; padding-top: 20px; border-top: 1px solid #e8e4d8; }
 	/* Nama, nomor HP and NIK share one row on wide screens. */
 	.fields { display: grid; gap: 12px 16px; align-items: start; } .fields > div { display: grid; gap: 6px; } .fields #nik-help { margin: 0; font-size: .85rem; }
-	@container (min-width: 720px) { .fields { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); } }
+	@container (min-width: 720px) { .fields { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); } .fields .address { grid-column: 1 / -1; } }
+	.fields #address-help { margin: 0; font-size: .85rem; }
+	textarea { width: 100%; min-height: 72px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; resize: vertical; box-sizing: border-box; }
 	h3 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.25rem; }
 	.profile-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 	.badge.warn { background: #f8e2c2; color: #7a4b06; } .req { color: #7a4b06; font-size: .8rem; font-weight: 600; }
@@ -215,5 +227,5 @@
 	button { min-height: 48px; padding: 10px 18px; border: 0; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-weight: 650; cursor: pointer; }
 	button:disabled { opacity: .55; cursor: not-allowed; }
 	.secondary { background: #fff; border: 1px solid #c9c5bb; }
-	button:focus-visible, input:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
+	button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 </style>

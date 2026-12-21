@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { getContext, onMount } from 'svelte';
 	import DeviceStatus from './DeviceStatus.svelte';
-	import { ABSENT_AFTER_RECALLS, REMIND_SECONDS, callSummary, waitedSeconds } from '../../lib/queue-call';
+	import { ABSENT_AFTER_RECALLS, REMIND_SECONDS, callRefusalText, callSummary, waitedSeconds } from '../../lib/queue-call';
 	import { goto } from '$app/navigation';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { displayStage, serviceStages, stageName, type Intent } from '../../lib/service-stage';
@@ -99,8 +99,10 @@
 			const result = await graphql('mutation($id: ID!) { callTicket(id: $id) { id desk_label } }', { id });
 			called = { ticket_id: id, label, desk: result.callTicket.desk_label ?? null };
 			await load();
-		} catch {
+		} catch (error) {
 			await load();
+			const refusal = callRefusalText[error instanceof Error ? error.message : ''];
+			if (refusal) { actionError = refusal; return; }
 			// The response may have been lost after the call succeeded; the refreshed list tells us which case happened.
 			const mine = active.find((service) => service.ticket_id === id);
 			if (mine) called = { ticket_id: id, label, desk: mine.called_desk };
