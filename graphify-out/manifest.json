@@ -1,8 +1,8 @@
 {
   "README.md": {
-    "mtime": 1797837807.006665,
-    "seen": 1797838839.8496017,
-    "ast_hash": "9ddb43786c0066096a7c19ac4e0db261",
+    "mtime": 1797840053.5961046,
+    "seen": 1797840977.7731075,
+    "ast_hash": "7b1b95df76a25230d7e4f81dc952cc38",
     "semantic_hash": ""
   },
   "DESIGN.md": {
@@ -2298,9 +2298,9 @@
     "semantic_hash": ""
   },
   "scripts/test-customer-tablet-layout-ui.mjs": {
-    "mtime": 1797234667.8358104,
-    "seen": 1797234903.2694528,
-    "ast_hash": "4efee5391fdfee3a49c842d32c2ae5be",
+    "mtime": 1797840675.375496,
+    "seen": 1797840977.7719793,
+    "ast_hash": "89491c48820df3b27cc0739ad30c1952",
     "semantic_hash": ""
   },
   "migrations/061_queue_audio_recall.sql": {
@@ -3183,6 +3183,12 @@
     "mtime": 1797837511.7336354,
     "seen": 1797837613.745111,
     "ast_hash": "d1a439f0de8daee2594f443249e66a49",
+    "semantic_hash": ""
+  },
+  "docs/panduan-penggunaan.md": {
+    "mtime": 1797839989.6779046,
+    "seen": 1797840977.7731602,
+    "ast_hash": "3aa6b8d48e4bdeed7d731a42529708c3",
     "semantic_hash": ""
   }
 }
