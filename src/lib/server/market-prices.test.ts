@@ -81,7 +81,8 @@ describe('market price fetching', () => {
 		// Firecrawl answers fine but Logam Mulia refused it: a refusal, retried, never read as a changed page.
 		calls = 0;
 		const blocked = (async () => { calls++; return json({ success: true, data: { markdown: 'Access Denied', metadata: { statusCode: 403 } } }); }) as typeof fetch;
-		expect(await typeOf(fetchAntam('test-key', blocked, noPause))).toBe('source_blocked');
+		const refusal = await fetchAntam('test-key', blocked, noPause).then(() => null, (error: MarketError) => error);
+		expect([refusal?.type, refusal?.httpStatus]).toEqual(['source_blocked', 403]);
 		expect(calls).toBe(3);
 	});
 	it('asks Firecrawl for the page from Indonesia and names its refusals by status, retrying only passing faults', async () => {
@@ -124,7 +125,7 @@ describe('market price fetching', () => {
 		expect(await failure(503)).toEqual(['provider_failed', 503, 3]);
 		expect(await failure(502)).toEqual(['provider_failed', 502, 3]);
 		// Logam Mulia refused the browser: retried, never read as a changed page; a changed page is not retried.
-		expect(await failure(200, { status: 403, content: ['Access Denied'] })).toEqual(['source_blocked', null, 3]);
+		expect(await failure(200, { status: 403, content: ['Access Denied'] })).toEqual(['source_blocked', 403, 3]);
 		expect(await failure(200, { status: 200, content: ['# Halaman baru'] })).toEqual(['parse_failed', null, 1]);
 		expect(await failure(200, { status: 200 })).toEqual(['provider_rejected', null, 3]);
 	});

@@ -169,6 +169,8 @@ async function firecrawlError(response: Response) {
 // provider will not open, a page that took too long, a rate limit or a changed page end the run; a scheduled slot still
 // gets its own retry 15 minutes later.
 const retried = new Set<ErrorType>(['network', 'provider_failed', 'provider_rejected', 'source_blocked']);
+// Logam Mulia refused the fetcher: keep the page's own HTTP status so the admin sees the refusal (403 and the like).
+const blocked = (status: number) => new MarketError('source_blocked', Number.isInteger(status) && status <= 599 ? status : null);
 
 export async function fetchAntam(apiKey: string, fetcher: Fetch = fetch, pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<AntamData> {
 	// Through Indonesian proxies (the site may refuse visitors from abroad), with two seconds for the price block to render.
@@ -186,7 +188,7 @@ export async function fetchAntam(apiKey: string, fetcher: Fetch = fetch, pause =
 			if (!data || data.success !== true) { last = new MarketError('provider_rejected'); continue; }
 			// Firecrawl succeeds even when logammulia.com refuses it (403 "Access Denied"): that is a refusal to retry, not a site change.
 			const pageStatus = data.data?.metadata?.statusCode;
-			if (typeof pageStatus === 'number' && pageStatus >= 400) { last = new MarketError('source_blocked'); continue; }
+			if (typeof pageStatus === 'number' && pageStatus >= 400) { last = blocked(pageStatus); continue; }
 			if (typeof data.data?.markdown !== 'string' || !data.data.markdown) { last = new MarketError('provider_rejected'); continue; }
 			const quote = parseAntamPrice(data.data.markdown);
 			// A page that loads but no longer matches is a site change, not a passing glitch: do not retry it.
@@ -222,7 +224,7 @@ export async function fetchAntamViaScraper(baseUrl: string, apiKey: string, fetc
 			const data = await response.json().catch(() => null) as { status?: unknown; content?: unknown } | null;
 			if (!data || !Array.isArray(data.content)) { last = new MarketError('provider_rejected'); continue; }
 			// The API answers 200 with the page's own status: Logam Mulia refusing the browser is a refusal to retry.
-			if (typeof data.status === 'number' && data.status >= 400) { last = new MarketError('source_blocked'); continue; }
+			if (typeof data.status === 'number' && data.status >= 400) { last = blocked(data.status); continue; }
 			const markdown = data.content.filter((chunk): chunk is string => typeof chunk === 'string').join('\n');
 			if (!markdown) { last = new MarketError('provider_rejected'); continue; }
 			const quote = parseAntamPrice(markdown);

@@ -576,7 +576,7 @@
 							{/if}
 							{#if card.status.last_status === 'failed' && card.status.last_attempt_at}
 								<p class="market-warning">Pengambilan {wib(card.status.last_attempt_at)} gagal. {marketErrors[card.status.last_error ?? ''] ?? ''}{card.value ? ' Angka di atas adalah data terakhir yang berhasil.' : ''}</p>
-								{#if card.status.last_error_http_status || card.status.last_error_code}<p class="market-time">Jawaban {card.source === 'antam' ? 'layanan pengambil data' : 'MetalpriceAPI'}: {[card.status.last_error_http_status && `HTTP ${card.status.last_error_http_status}`, card.status.last_error_code].filter(Boolean).join(' · ')}</p>{/if}
+								{#if card.status.last_error_http_status || card.status.last_error_code}<p class="market-time">Jawaban {card.source !== 'antam' ? 'MetalpriceAPI' : card.status.last_error === 'source_blocked' ? 'Logam Mulia' : 'layanan pengambil data'}: {[card.status.last_error_http_status && `HTTP ${card.status.last_error_http_status}`, card.status.last_error_code].filter(Boolean).join(' · ')}</p>{/if}
 							{/if}
 							{#if !card.status.configured}<p class="market-warning">{marketErrors.not_configured} Pengambilan otomatis tidak berjalan.</p>{:else if card.status.next_run_at}<p class="market-time">Pengambilan otomatis berikutnya {wib(card.status.next_run_at)}.</p>{/if}
 							<div class="actions"><button class="secondary" disabled={!!refreshing || !card.status.configured} onclick={() => refreshMarket(card.source)}>{refreshing === card.source ? 'Mengambil data…' : 'Perbarui sekarang'}</button></div>
