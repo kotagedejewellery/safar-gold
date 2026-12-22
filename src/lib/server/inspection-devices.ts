@@ -150,6 +150,18 @@ export async function touchInspectionDevice(pool: Pool, actorId: string, id: str
 	return Boolean(result.rowCount);
 }
 
+// Why the holder's own reservation ended, so the CS screen can say so when the device leaves it without the CS's
+// action (an administrator released it, it lapsed, or the session ended). Null while it is still in force, and for a
+// reservation of another CS. A lapsed reservation not yet closed counts as expired.
+export async function inspectionDeviceRelease(pool: Pool, actorId: string, id: string) {
+	if (!uuid.test(id)) throw new Error('Invalid reservation');
+	const result = await pool.query(
+		`SELECT COALESCE(r.release_reason, 'expired') AS reason, r.release_note AS note FROM device_reservations r
+		 WHERE r.id = $1 AND r.cs_id = $2 AND NOT ${inForceSql('r')}`, [id, actorId]
+	);
+	return (result.rows[0] as { reason: string; note: string | null } | undefined) ?? null;
+}
+
 // The holder's device reports whether it reached the camera; without a camera a reason is required.
 export async function setInspectionDeviceCamera(pool: Pool, actorId: string, id: string, ready: boolean, reason: string | null, note: string | null) {
 	if (!uuid.test(id) || (!ready && !noCameraReasons.includes(reason as (typeof noCameraReasons)[number])) || (note !== null && (typeof note !== 'string' || note.length > 200))) throw new Error('Invalid camera state');

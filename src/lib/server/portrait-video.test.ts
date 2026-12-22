@@ -198,6 +198,12 @@ describe.skipIf(!local)('TV playlist', () => {
 				expect(await save([[{ id: youtubeId, duration: null, enabled: true }], [], []])).toEqual({ status: 'invalid', reason: 'duration' });
 				expect(await save([[{ id: picture, duration: 121, enabled: true }], [], []])).toEqual({ status: 'invalid', reason: 'duration' });
 				expect(await save([[{ id: clip, duration: 10, enabled: true }], [], []])).toEqual({ status: 'invalid', reason: 'duration' });
+				// TikTok videos are stored like YouTube: by their address, shown for a set time.
+				const tiktok = await addLink(authPool, actor.id, randomUUID(), 'https://www.tiktok.com/@safar.gold/video/7451234567890123456?is_from_webapp=1', '');
+				expect(tiktok).toMatchObject({ status: 'saved', kind: 'tiktok' });
+				expect(await save([[{ id: tiktok.id, duration: null, enabled: true }], [], []])).toEqual({ status: 'invalid', reason: 'duration' });
+				expect(await save([[{ id: tiktok.id, duration: 3601, enabled: true }], [], []])).toEqual({ status: 'invalid', reason: 'duration' });
+				expect(await deleteMedia(authPool, tiktok.id as string)).toEqual({ status: 'deleted' });
 				// Embedded players count as video zones.
 				expect(await save([[{ id: video.id, duration: null, enabled: true }], [{ id: youtubeId, duration: 60, enabled: true }], [{ id: vimeo, duration: 60, enabled: true }]])).toEqual({ status: 'invalid', reason: 'video_zones' });
 				const zones = [[{ id: video.id, duration: null, enabled: true }, { id: clip, duration: null, enabled: true }], [{ id: youtubeId, duration: 3600, enabled: true }], [{ id: picture, duration: 12, enabled: true }, { id: vimeo, duration: 30, enabled: false }]];

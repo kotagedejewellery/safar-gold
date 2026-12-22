@@ -28,7 +28,7 @@
 		<button disabled={busy}>Cari sesi</button>
 	</form>
 	{#if message}<p role="alert">{message}</p>{:else if busy}<p>Memuat hasil…</p>{:else if searched && sessions.length === 0}<p role="status">Tidak ada sesi yang cocok di daftar Anda.</p>{:else if searched}
-		<ul>{#each sessions as session (session.ticket_id)}<li><span>{session.name ?? 'Nama belum dicatat'} · {session.lane === 'lm' ? 'LM' : 'Perhiasan'} {session.number} · {session.service_date}{#if session.cancelled} · <strong class="cancelled">Dibatalkan</strong>{/if}</span> <button type="button" class="secondary" {disabled} onclick={() => open(session.ticket_id)}>Buka sesi</button></li>{/each}</ul>
+		<ul>{#each sessions as session (session.ticket_id)}<li><span>{session.name ?? 'Nama belum dicatat'} · {session.lane === 'lm' ? 'LM' : 'Perhiasan'} {session.number} · {session.service_date}{#if session.cancelled}{' '}· <strong class="cancelled">Dibatalkan</strong>{/if}</span> <button type="button" class="secondary" {disabled} onclick={() => open(session.ticket_id)}>Buka sesi</button></li>{/each}</ul>
 		{#if cursors.length > 1 || next}<div class="actions"><button type="button" class="secondary" disabled={busy || cursors.length === 1} onclick={() => query && search(query, cursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {cursors.length}</span><button type="button" class="secondary" disabled={busy || !next} onclick={() => query && next && search(query, [...cursors, next])}>Berikutnya</button></div>{/if}
 	{/if}
 </div>

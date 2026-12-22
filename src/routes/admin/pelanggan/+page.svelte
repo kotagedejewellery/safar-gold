@@ -95,13 +95,13 @@
 								<strong>{customer.name ?? 'Nama belum dicatat'}</strong>
 								<span>{customer.phone ?? 'Nomor HP belum dicatat'}</span>
 								<span class="wa" class:yes={customer.whatsapp_consent === true}>WhatsApp: {customer.whatsapp_consent === true ? 'bersedia dihubungi' : customer.whatsapp_consent === false ? 'tidak bersedia' : 'belum ditanyakan'}</span>
-								{#if customer.nik_masked}<span class="nik">NIK <span class="digits">{revealed[key(customer)] ?? customer.nik_masked}</span> <button type="button" class="link" disabled={revealing !== null} aria-pressed={Boolean(revealed[key(customer)])} onclick={() => toggleNik(customer)}>{revealing === key(customer) ? 'Memuat…' : revealed[key(customer)] ? 'Sembunyikan' : 'Tampilkan'}<span class="sr-only"> NIK {customer.name ?? ''}</span></button></span>{/if}
+								{#if customer.nik_masked}<span class="nik">NIK <span class="digits">{revealed[key(customer)] ?? customer.nik_masked}</span> <button type="button" class="link" disabled={revealing !== null} aria-pressed={Boolean(revealed[key(customer)])} onclick={() => toggleNik(customer)}>{revealing === key(customer) ? 'Memuat…' : revealed[key(customer)] ? 'Sembunyikan' : 'Tampilkan'}<span class="sr-only">{' '}NIK {customer.name ?? ''}</span></button></span>{/if}
 							</div>
 							<div class="count">
 								<p><b>{customer.visits.length}</b> kunjungan{#if customer.visits.length > 1}<span class="badge">Pelanggan kembali</span>{/if}</p>
 								<p class="last">Terakhir {serviceDate(customer.visits[0].service_date)}, {customer.visits[0].transaction_intent ? intentLabels[customer.visits[0].transaction_intent].toLowerCase() : 'keperluan belum dicatat'}{#if customer.visits[0].cancelled}<span class="cancelled-pill">Dibatalkan</span>{/if}</p>
 							</div>
-							<button type="button" class="secondary detail-open" onclick={() => sheet.show(key(customer))}>Lihat detail<span class="sr-only"> {customer.name ?? 'pelanggan'}</span></button>
+							<button type="button" class="secondary detail-open" onclick={() => sheet.show(key(customer))}>Lihat detail<span class="sr-only">{' '}{customer.name ?? 'pelanggan'}</span></button>
 						</li>
 					{/each}
 				</ul>

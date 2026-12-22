@@ -65,8 +65,8 @@ try {
 	run('wait', '500');
 	if (value('document.documentElement.scrollWidth') > 390) throw new Error('Session page overflows at 390px');
 	run('set', 'viewport', '1440', '1000');
-	// Changing the intent away from "menjual" keeps the stored account visible with a note, so it can be cleared.
-	run('eval', `(() => { const form = [...document.querySelectorAll('form.intake')].find((f) => f.querySelector('h2')?.textContent.startsWith('Jenis transaksi')); const select = form.querySelector('select'); select.value = 'customer_buys'; select.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
+	// Changing the intent away from "menjual" (to "Belum ditentukan": a jewellery number offers no "membeli") keeps the stored account visible with a note, so it can be cleared.
+	run('eval', `(() => { const form = [...document.querySelectorAll('form.intake')].find((f) => f.querySelector('h2')?.textContent.startsWith('Jenis transaksi')); const select = form.querySelector('select'); select.value = ''; select.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
 	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan perubahan').click()`);
 	run('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan:') && document.querySelector('.save-bar p').textContent.includes('jenis transaksi')`);
 	run('wait', '--text', 'bukan pelanggan menjual');
@@ -76,12 +76,22 @@ try {
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Batalkan pelayanan ini"'));
 	run('wait', '.cancel-panel');
-	run('fill', '.cancel-panel input', 'ab');
+	// The fixed reasons come first, then "Lainnya", which asks for its own text.
+	const reasons = value(`JSON.stringify([...document.querySelectorAll('.cancel-panel input[type=radio]')].map((r) => r.parentElement.textContent.trim()))`);
+	const expectedReasons = ['Harga kurang sesuai', 'Tidak berkenan perhiasan dipotong', 'Hanya cek saja', 'Barang bukan emas', 'Lainnya'];
+	if (JSON.stringify(JSON.parse(reasons)) !== JSON.stringify(expectedReasons)) throw new Error(`Unexpected cancel reasons: ${reasons}`);
+	snapshot = run('snapshot', '-i');
+	run('click', ref(snapshot, 'button "Batalkan pelayanan"'));
+	run('wait', '--text', 'Pilih alasan pembatalan.');
+	run('eval', `(() => { const radios = document.querySelectorAll('.cancel-panel input[type=radio]'); radios[radios.length - 1].click(); return true; })()`);
+	run('wait', '.cancel-panel input:not([type=radio])');
+	// An empty "Lainnya" is held by the browser's required check, before any confirmation.
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Batalkan pelayanan"'));
 	run('wait', '500');
-	run('wait', '--text', 'minimal 3 karakter');
-	run('fill', '.cancel-panel input', 'Pelanggan tidak jadi menjual (uji)');
+	if (!value(`document.querySelector('.cancel-panel input:not([type=radio])').validity.valueMissing`) || run('snapshot', '-i').includes('Lanjutkan')) throw new Error('Empty other reason was not held');
+	run('fill', '.cancel-panel input:not([type=radio])', 'Pelanggan tidak jadi menjual (uji)');
+	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Batalkan pelayanan"'));
 	snapshot = run('snapshot', '-i');
 	if (!snapshot.includes('Lanjutkan')) throw new Error('Cancellation confirmation did not open');
@@ -90,13 +100,13 @@ try {
 	const banner = value('document.querySelector(".cancelled-banner").textContent');
 	if (!banner.includes('Pelayanan dibatalkan') || !banner.includes('Pelanggan tidak jadi menjual (uji)')) throw new Error(`Unexpected banner: ${banner}`);
 	// Saving controls are gone or disabled; moving on to the next tab stays usable.
-	const controls = value(`JSON.stringify({ name: document.querySelector('.identity input[maxlength="200"]').disabled, save: ![...document.querySelectorAll('.save-bar button')].some((b) => b.textContent.trim() === 'Simpan perubahan'), next: [...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.includes('Lanjut ke Barang')).disabled, item: [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Tambah barang')).disabled, itemReload: [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Muat ulang barang')).disabled })`);
+	const controls = value(`JSON.stringify({ name: document.querySelector('.identity input[maxlength="200"]').disabled, save: ![...document.querySelectorAll('.save-bar button')].some((b) => b.textContent.trim() === 'Simpan perubahan'), next: [...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.startsWith('Lanjut ke ')).disabled, item: [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tambah barang').disabled, itemReload: [...document.querySelectorAll('button')].find((b) => b.textContent.includes('Muat ulang barang')).disabled })`);
 	if (JSON.stringify(JSON.parse(controls)) !== JSON.stringify({ name: true, save: true, next: false, item: true, itemReload: false })) throw new Error(`Unexpected read-only controls: ${controls}`);
 	// The ticket of a cancelled service is marked and cannot be called again.
 	run('wait', '--fn', `[...document.querySelectorAll('#nomor-hari-ini tr')].some((row) => row.textContent.includes('${label}') && row.textContent.includes('Pelayanan dibatalkan'))`);
 	if (value(`[...document.querySelectorAll('#nomor-hari-ini tr')].find((row) => row.textContent.includes('${label}'))?.textContent.includes('Panggil ulang') ?? true`)) throw new Error('Recall still offered for a cancelled service');
 	if (value('Boolean(document.querySelector(".cancel-session"))')) throw new Error('Cancel action still shown');
-	run('wait', '--fn', `[...document.querySelectorAll('tr')].some((row) => row.textContent.includes('${label}') && row.textContent.includes('Dibatalkan'))`);
+	run('wait', '--fn', `[...document.querySelectorAll('.session-list li')].some((row) => row.textContent.includes('${label}') && row.textContent.includes('Dibatalkan'))`);
 	// The server refuses writes too: the item form is disabled in the page, so try the API directly.
 	const refused = JSON.parse(value(`fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: 'mutation($ticketId: ID!, $id: ID!) { addServiceItem(ticketId: $ticketId, id: $id, description: "Cincin") { id } }', variables: { ticketId: '${id}', id: '${randomUUID()}' } }) }).then((r) => r.json()).then((r) => JSON.stringify(Boolean(r.errors)))`));
 	if (refused !== true) throw new Error('Server accepted an item on a cancelled session');

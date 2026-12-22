@@ -3,6 +3,7 @@
 	import { getContext, tick } from 'svelte';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import type { ActionData, PageData } from './$types';
+	import { cameraAddress } from '../../../lib/camera-pilot';
 	let { data, form }: { data: PageData; form: ActionData } = $props();
 	// One desk at a time shows its rename field.
 	let renaming = $state<string | null>(null);
@@ -56,7 +57,8 @@
 		if (field.validity.valueMissing) return missing[`${key}:${field.name}`] ?? missing[field.name] ?? 'Wajib diisi.';
 		const value = field.value.trim();
 		const other = (name: string) => ((form.elements.namedItem(name) as HTMLInputElement | null)?.value ?? '').trim();
-		if (field.name === 'cameraUrl' && value && !/^https:\/\/\S+$/.test(value)) return 'Alamat server harus diawali https://, misalnya https://kamera.contoh.id.';
+		// The same rule as the server: HTTPS, or plain HTTP on localhost for testing on the developer's computer.
+		if (field.name === 'cameraUrl' && value && !cameraAddress(value, 'kamera')) return 'Alamat server harus diawali https://, misalnya https://kamera.contoh.id (http://localhost hanya untuk uji di komputer pengembang).';
 		if (field.name === 'cameraUrl' && !value && other('cameraStream')) return 'Isi juga alamat server, atau kosongkan nama kamera.';
 		if (field.name === 'cameraStream' && value && !/^[A-Za-z0-9_-]+$/.test(value)) return 'Nama kamera hanya huruf, angka, - atau _.';
 		if (field.name === 'cameraStream' && !value && other('cameraUrl')) return 'Isi juga nama kamera, atau kosongkan alamat server.';

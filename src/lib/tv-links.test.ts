@@ -17,6 +17,20 @@ describe('TV links', () => {
 		expect(linkThumbnail('vimeo', 'https://vimeo.com/76979871')).toBeNull();
 	});
 
+	it('reads TikTok video addresses and plays them muted, looping and without controls', () => {
+		for (const url of ['https://www.tiktok.com/@safar.gold/video/7451234567890123456?is_from_webapp=1&sender_device=pc', 'https://m.tiktok.com/@safar.gold/video/7451234567890123456/'])
+			expect(parseLink(url)).toEqual({ kind: 'tiktok', url: 'https://www.tiktok.com/@safar.gold/video/7451234567890123456', key: '7451234567890123456', title: 'TikTok 7451234567890123456' });
+		for (const url of ['https://www.tiktok.com/player/v1/7451234567890123456', 'https://www.tiktok.com/embed/v2/7451234567890123456'])
+			expect(parseLink(url)).toMatchObject({ kind: 'tiktok', url: 'https://www.tiktok.com/player/v1/7451234567890123456', key: '7451234567890123456' });
+		expect(linkSource('tiktok', 'https://www.tiktok.com/@safar.gold/video/7451234567890123456')).toBe('https://www.tiktok.com/player/v1/7451234567890123456?autoplay=1&loop=1&force_muted=1&controls=0&progress_bar=0&play_button=0&volume_control=0&fullscreen_button=0&timestamp=0&music_info=0&description=0&rel=0&native_context_menu=0&closed_caption=0');
+		expect(linkThumbnail('tiktok', 'https://www.tiktok.com/player/v1/7451234567890123456')).toBeNull();
+		// Short links, profiles and photo posts name no playable video; the admin page explains what to paste instead.
+		for (const url of ['https://vm.tiktok.com/ZSabc/', 'https://www.tiktok.com/@safar.gold', 'https://www.tiktok.com/@safar.gold/photo/7451234567890123456', 'https://www.tiktok.com/@safar.gold/video/123', 'http://www.tiktok.com/@a/video/7451234567890123456']) {
+			expect(parseLink(url)).toBeNull();
+			if (url.startsWith('https:')) expect(socialPlatform(url)).toBe('TikTok');
+		}
+	});
+
 	it('reads direct links to images and MP4 videos by their extension', () => {
 		expect(parseLink(' https://cdn.example.com/promo/Cincin%20Baru.JPG ')).toEqual({ kind: 'image', url: 'https://cdn.example.com/promo/Cincin%20Baru.JPG', key: null, title: 'Cincin Baru.JPG' });
 		expect(parseLink('https://cdn.example.com/a.webp?v=2')).toMatchObject({ kind: 'image' });

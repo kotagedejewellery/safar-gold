@@ -139,7 +139,7 @@
 						<h2>{channel.title}</h2>
 						<p class="summary-count"><strong>{count}</strong> harga acuan · <strong>{marketCount(channel.id)}</strong> data pasar</p>
 						<p class="summary-sub">{channel.id === 'website' ? 'Beranda, bagian harga. Panel CS memakai daftar yang sama. Kalkulator di beranda selalu memakai semua harga.' : `${tvSlides} slide harga, masing-masing diselingi slide antrean; satu putaran ${duration(cycleSeconds)}.`}</p>
-						<a class="open-link" href={channel.id === 'website' ? '/' : '/tv'} target="_blank" rel="noopener">Buka {channel.id === 'website' ? 'website' : 'TV'}<span class="sr-only"> di tab baru</span> <span aria-hidden="true">↗</span></a>
+						<a class="open-link" href={channel.id === 'website' ? '/' : '/tv'} target="_blank" rel="noopener">Buka {channel.id === 'website' ? 'website' : 'TV'}<span class="sr-only">{' '}di tab baru</span> <span aria-hidden="true">↗</span></a>
 					</article>
 				{/each}
 			</div>

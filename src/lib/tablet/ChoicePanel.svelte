@@ -15,7 +15,7 @@
 			<p>{q.question}{#if q.asking}<span class="now">Sedang ditanyakan</span>{/if}</p>
 			<ul>
 				{#each q.options as option (option)}
-					<li class:chosen={q.selected === option}>{option}{#if q.selected === option && q.detail}: {q.detail}{/if}{#if q.selected === option}<span class="visually-hidden"> (dipilih)</span>{/if}</li>
+					<li class:chosen={q.selected === option}>{option}{#if q.selected === option && q.detail}: {q.detail}{/if}{#if q.selected === option}<span class="visually-hidden">{' '}(dipilih)</span>{/if}</li>
 				{/each}
 			</ul>
 		</div>

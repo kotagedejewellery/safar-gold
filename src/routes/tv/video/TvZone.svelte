@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { onDestroy, untrack } from 'svelte';
 	import logo from '#lib/assets/safar-logo.webp';
-	type Item = { id: string; kind: 'video' | 'image' | 'youtube' | 'vimeo'; duration: number | null; src?: string };
+	type Item = { id: string; kind: 'video' | 'image' | 'youtube' | 'vimeo' | 'tiktok'; duration: number | null; src?: string };
 	// One zone of the screen plays its own list: each video to its end, each image for its duration, then the next.
 	// The page remounts the zone for a new published version, so its position always starts at the first item.
 	let { items, nudge, offline, onshow, onfail, onblocked }: { items: Item[]; nudge: number; offline: boolean; onshow: () => void; onfail: () => void; onblocked: (blocked: boolean) => void } = $props();

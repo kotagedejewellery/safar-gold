@@ -136,8 +136,9 @@ try {
 	finance('wait', '--text', 'Konfirmasi Rp 4.250.000');
 	if (read(finance, 'location.search').includes('buka=')) throw new Error('The direct link stays in the address');
 	finance('press', 'Escape');
-	finance('wait', 'a.rail-control .nav-badge');
-	if (!read(finance, 'document.querySelector("a.rail-control[href=\\"/admin/pembayaran\\"]").getAttribute("aria-label")').includes('menunggu konfirmasi')) throw new Error('Pending count not announced in the menu');
+	// The Keuangan group holds several pages for Finance, so the badge sits on the group button rather than a link.
+	finance('wait', '.rail-control .nav-badge');
+	if (!read(finance, 'document.querySelector(".nav-badge").closest(".rail-control").getAttribute("aria-label")').includes('menunggu konfirmasi')) throw new Error('Pending count not announced in the menu');
 	finance('open', new URL('/admin/pembayaran', base).href);
 	finance('wait', `button[aria-label="Konfirmasi ${invoice}"]`);
 	finance('fill', ref(finance('snapshot', '-i'), 'searchbox "Cari invoice atau nomor antrean"'), invoice);

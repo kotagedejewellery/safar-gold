@@ -113,7 +113,7 @@
 		<section aria-labelledby="cd-identity">
 			<h3 id="cd-identity">Identitas</h3>
 			<dl class="rows">
-				<div><dt>NIK</dt><dd>{#if detail.nik_masked}<span class="digits">{nik ?? detail.nik_masked}</span> <button type="button" class="link" disabled={nikBusy} aria-pressed={Boolean(nik)} onclick={toggleNik}>{nikBusy ? 'Memuat…' : nik ? 'Sembunyikan' : 'Tampilkan'}<span class="sr-only"> NIK</span></button>{:else}Belum dicatat{/if}</dd></div>
+				<div><dt>NIK</dt><dd>{#if detail.nik_masked}<span class="digits">{nik ?? detail.nik_masked}</span> <button type="button" class="link" disabled={nikBusy} aria-pressed={Boolean(nik)} onclick={toggleNik}>{nikBusy ? 'Memuat…' : nik ? 'Sembunyikan' : 'Tampilkan'}<span class="sr-only">{' '}NIK</span></button>{:else}Belum dicatat{/if}</dd></div>
 				<div><dt>Konfirmasi tablet</dt><dd>{detail.confirmation ? confirmationName[detail.confirmation.state] : 'Belum diminta'}{#if detail.confirmation?.answered_at}<span class="sub">{moment(detail.confirmation.answered_at)}</span>{/if}</dd></div>
 			</dl>
 			{#if nikError}<p class="message" role="alert">{nikError}</p>{/if}
@@ -156,10 +156,10 @@
 						<p>{visit.transaction_intent ? intentLabels[visit.transaction_intent] : 'Keperluan belum dicatat'}, {itemsLine(visit)}</p>
 						{#if visit.total_rupiah}<p class="amount" class:void={visit.status === 'cancelled'}><span class="money">{rupiah(visit.total_rupiah)}</span> <span class:paid={visit.payment?.paid}>{visit.status === 'cancelled' ? 'Tidak dilanjutkan' : amountNote(visit)}</span></p>{/if}
 						{#if visit.status === 'open'}
-							{#if open}<button type="button" class="link" onclick={() => openSession(visit.ticket_id)}>Lanjutkan sesi<span class="sr-only"> {ticketNumber(visit)}</span></button>
-							{:else}<a href={`/admin/antrean?sesi=${visit.ticket_id}`}>Lanjutkan sesi<span class="sr-only"> {ticketNumber(visit)}</span></a>{/if}
+							{#if open}<button type="button" class="link" onclick={() => openSession(visit.ticket_id)}>Lanjutkan sesi<span class="sr-only">{' '}{ticketNumber(visit)}</span></button>
+							{:else}<a href={`/admin/antrean?sesi=${visit.ticket_id}`}>Lanjutkan sesi<span class="sr-only">{' '}{ticketNumber(visit)}</span></a>{/if}
 						{:else}
-							<button type="button" class="link" aria-expanded={expanded.includes(visit.ticket_id)} aria-controls="visit-{visit.ticket_id}" onclick={() => toggle(visit.ticket_id)}>{expanded.includes(visit.ticket_id) ? 'Tutup rincian' : 'Lihat rincian'}<span class="sr-only"> {ticketNumber(visit)}</span></button>
+							<button type="button" class="link" aria-expanded={expanded.includes(visit.ticket_id)} aria-controls="visit-{visit.ticket_id}" onclick={() => toggle(visit.ticket_id)}>{expanded.includes(visit.ticket_id) ? 'Tutup rincian' : 'Lihat rincian'}<span class="sr-only">{' '}{ticketNumber(visit)}</span></button>
 							{#if expanded.includes(visit.ticket_id)}
 								<div class="visit-detail" id="visit-{visit.ticket_id}">
 									{#if visit.status === 'completed' && visit.completed_at}<p>Diselesaikan {visit.completed_by ?? 'CS'}, {moment(visit.completed_at)}</p>{/if}

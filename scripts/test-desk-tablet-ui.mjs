@@ -49,7 +49,7 @@ function graphql(query, variables = {}) {
 }
 // Sets a select bound with Svelte and lets the component react.
 const choose = (run, selector, text) => run('eval', `(() => { const s = document.querySelector(${JSON.stringify(selector)}); const o = [...s.options].find((x) => x.textContent.trim().startsWith(${JSON.stringify(text)})); if (!o) throw new Error('Option not found'); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-const tabletText = () => parse(runTablet('eval', 'JSON.stringify(document.querySelector("main").textContent)'));
+const tabletText = () => parse(runTablet('eval', 'JSON.stringify(document.querySelector(".tablet-ui").textContent)'));
 
 try {
 	// Administrator: the desk page lists the fixed desk with its tablet and offers renaming and taking the tablet off.
@@ -83,10 +83,9 @@ try {
 	graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id } }', { ticketId: id });
 	runTablet('wait', '--text', label);
 	text = tabletText();
-	if (!text.includes(desk) || !text.includes('Tahap pelayanan')) throw new Error(`Tablet does not show the service: ${text}`);
-	// The service is the first thing the customer reads: what happens now (no repeated welcome) and who serves them.
-	if (!text.includes('CS sedang mencatat keperluan dan barang Anda.') || !text.includes('Hasil pemeriksaan tampil di sini setelah dicatat.')) throw new Error(`Tablet status lines missing: ${text}`);
-	if (/selamat datang di layanan/i.test(text) || !text.includes('Dilayani ')) throw new Error(`Tablet must name the CS and not repeat the welcome: ${text}`);
+	// The header names the desk, the CS and the service steps; a new service opens on the welcome with what will happen.
+	if (!text.includes(desk) || !text.includes('Dilayani ') || !parse(runTablet('eval', 'JSON.stringify(Boolean(document.querySelector(\'nav[aria-label="Tahap pelayanan"]\')))'))) throw new Error(`Tablet does not show the service: ${text}`);
+	if (!text.includes('Yang akan kita lakukan') || !text.includes('Cek emas') || !text.includes(label)) throw new Error(`Tablet welcome for the service missing: ${text}`);
 
 	// A short network drop keeps the service with a reconnecting mark; a long one hides it; it comes back by itself.
 	runTablet('set', 'offline', 'on');

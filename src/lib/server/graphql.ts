@@ -25,7 +25,7 @@ import { inspectionConsentContext, inspectionConsentHistory, createInspectionCon
 import { findTransferSession, findTransferRecipient, listTransferRecipients, transferHistory, transferSession, resolveTransfer } from './session-transfer';
 import { currentInspectionConsentPublication, listInspectionConsentDrafts, publishInspectionConsentDraft, saveInspectionConsentDraft } from './inspection-consent-drafts';
 import { claimDeviceOffer, deviceQueueState, leaveDeviceQueue, requestInspectionDevice, settleDeviceQueues, touchDeviceQueue, type DeviceRequest } from './device-queue';
-import { adminReleaseInspectionDevice, listInspectionDevices, releaseInspectionDevice, reserveInspectionDevice, setInspectionDeviceCamera, touchInspectionDevice } from './inspection-devices';
+import { adminReleaseInspectionDevice, inspectionDeviceRelease, listInspectionDevices, releaseInspectionDevice, reserveInspectionDevice, setInspectionDeviceCamera, touchInspectionDevice } from './inspection-devices';
 import { cancelProcessingHandover, createProcessingHandover, fixStockIntake, getProcessingHandover, listProcessingHandovers, recordProcessingResult, resultStockItems, stockIntake, stockTabCounts, type HandoverInput, type ResultInput } from './processing-handovers';
 import { buybackCategories, recentStockBatches, saveStockBatch, stockCatalog, type BatchInput } from './stock-catalog';
 import { createStockItem, listStockItems, getStockItem, adjustStock, resolveStockMovement, previewStockAdjustment, previewStockCorrection, correctStockMovement, resolveStockCorrection, stockHistory } from './manual-stock';
@@ -116,7 +116,8 @@ export const yoga = createYoga({
 			type DeviceReservation { id: ID!, device_id: ID!, ticket_id: ID!, item_id: ID!, phase: String!, desk_label: String, camera: String!, no_camera_reason: String, started_at: String!, cs_name: String, ticket_label: String!, mine: Boolean!, token: String }
 			type InspectionDevice { id: ID!, label: String!, kind: String!, camera: Boolean!, camera_url: String, camera_stream: String, active: Boolean!, reservation: DeviceReservation }
 			type DeviceReserveResult { status: String!, holder: DeviceHolder, reservation: DeviceReservation }
-			extend type Query { inspectionDevices: [InspectionDevice!]! }
+			type DeviceRelease { reason: String!, note: String }
+			extend type Query { inspectionDevices: [InspectionDevice!]!, inspectionDeviceRelease(id: ID!): DeviceRelease }
 			type DeviceQueueKind { kind: String!, waiting: Int!, units: Int!, held_by: [String!]! }
 			type DeviceQueueEntry { id: ID!, kind: String!, ticket_id: ID!, item_id: ID!, phase: String!, offered_device_id: ID, offered_label: String, offer_seconds: Int, position: Int! }
 			type DeviceQueueState { kinds: [DeviceQueueKind!]!, mine: DeviceQueueEntry }
@@ -236,7 +237,7 @@ export const yoga = createYoga({
 			enum MarketSource { metalpriceapi antam }
 			type MarketGold { fetched_at: String!, xau_usd_oz: String!, xag_usd_oz: String, xpd_usd_oz: String, usd_idr: String!, usd_idr_source: String!, idr_per_gram: String!, previous_idr_per_gram: String }
 			type MarketAntam { fetched_at: String!, idr_per_gram: String!, previous_idr_per_gram: String, buyback_idr_per_gram: String, previous_buyback_idr_per_gram: String, source_updated_at: String, previous_source_updated_at: String, change_idr_per_gram: String, buyback_change_idr_per_gram: String }
-			type MarketSourceStatus { configured: Boolean!, last_attempt_at: String, last_status: String, last_error: String, next_run_at: String, behind: Boolean! }
+			type MarketSourceStatus { configured: Boolean!, last_attempt_at: String, last_status: String, last_error: String, last_error_http_status: Int, last_error_code: String, next_run_at: String, behind: Boolean! }
 			type MarketPrices { gold: MarketGold, antam: MarketAntam, goldStatus: MarketSourceStatus!, antamStatus: MarketSourceStatus! }
 			type MarketRefreshResult { status: String!, error_type: String, prices: MarketPrices! }
 			enum TransactionIntent { customer_buys customer_sells }
@@ -313,6 +314,7 @@ export const yoga = createYoga({
 		resolvers: {
 			Query: {
 				inspectionDevices: async (_: unknown, _args: unknown, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return listInspectionDevices(pool, actorId); },
+				inspectionDeviceRelease: async (_: unknown, args: { id: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return inspectionDeviceRelease(pool, actorId, args.id); },
 				inspectionDeviceQueue: async (_: unknown, _args: unknown, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); await settleDeviceQueues(pool).catch(() => undefined); return deviceQueueState(pool, actorId); },
 				sessionPricing: async (_: unknown, args: { ticketId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return sessionPricing(pool, args.ticketId, actorId); },
 				safarAccount: async (_: unknown, _args: unknown, { request }: { request: Request }) => currentSafarAccount((await queueAccess(request)).pool),

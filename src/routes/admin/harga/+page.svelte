@@ -31,14 +31,14 @@
 	let publications = $state<{ id: string; publisher_name: string }[]>([]);
 
 	// ---- Data pasar (unchanged) ----
-	type SourceStatus = { configured: boolean; last_attempt_at: string | null; last_status: string | null; last_error: string | null; next_run_at: string | null; behind: boolean };
+	type SourceStatus = { configured: boolean; last_attempt_at: string | null; last_status: string | null; last_error: string | null; last_error_http_status: number | null; last_error_code: string | null; next_run_at: string | null; behind: boolean };
 	type Market = {
 		gold: { fetched_at: string; xau_usd_oz: string; xag_usd_oz: string | null; xpd_usd_oz: string | null; usd_idr: string; usd_idr_source: string; idr_per_gram: string; previous_idr_per_gram: string | null } | null;
 		antam: { fetched_at: string; idr_per_gram: string; previous_idr_per_gram: string | null; buyback_idr_per_gram: string | null; previous_buyback_idr_per_gram: string | null; source_updated_at: string | null; previous_source_updated_at: string | null; change_idr_per_gram: string | null; buyback_change_idr_per_gram: string | null } | null;
 		goldStatus: SourceStatus; antamStatus: SourceStatus;
 	};
 	type MarketSource = 'metalpriceapi' | 'antam';
-	const marketFields = 'gold { fetched_at xau_usd_oz xag_usd_oz xpd_usd_oz usd_idr usd_idr_source idr_per_gram previous_idr_per_gram } antam { fetched_at idr_per_gram previous_idr_per_gram buyback_idr_per_gram previous_buyback_idr_per_gram source_updated_at previous_source_updated_at change_idr_per_gram buyback_change_idr_per_gram } goldStatus { configured last_attempt_at last_status last_error next_run_at behind } antamStatus { configured last_attempt_at last_status last_error next_run_at behind }';
+	const marketFields = 'gold { fetched_at xau_usd_oz xag_usd_oz xpd_usd_oz usd_idr usd_idr_source idr_per_gram previous_idr_per_gram } antam { fetched_at idr_per_gram previous_idr_per_gram buyback_idr_per_gram previous_buyback_idr_per_gram source_updated_at previous_source_updated_at change_idr_per_gram buyback_change_idr_per_gram } goldStatus { configured last_attempt_at last_status last_error last_error_http_status last_error_code next_run_at behind } antamStatus { configured last_attempt_at last_status last_error last_error_http_status last_error_code next_run_at behind }';
 	let market = $state<Market | null>(null), marketLoading = $state(true), marketError = $state('');
 	let refreshing = $state<MarketSource | null>(null);
 	let marketNotice = $state<Record<MarketSource, string>>({ metalpriceapi: '', antam: '' });
@@ -50,6 +50,12 @@
 		provider_rejected: 'Penyedia tidak mengirim data. Periksa kunci API dan kuota paket.',
 		invalid_data: 'Data dari penyedia tidak wajar sehingga tidak disimpan.',
 		source_blocked: 'Logam Mulia menolak akses Firecrawl. Coba lagi nanti.',
+		provider_auth: 'Kunci API ditolak penyedia. Periksa kunci API di server.',
+		provider_quota: 'Kredit penyedia habis. Periksa kuota paket.',
+		provider_forbidden: 'Penyedia menolak membuka halaman ini: situsnya tidak didukung atau butuh fitur paket lain.',
+		provider_rate_limited: 'Penyedia membatasi permintaan yang terlalu sering. Coba lagi beberapa menit lagi.',
+		source_timeout: 'Halaman Logam Mulia tidak selesai dimuat penyedia tepat waktu. Coba lagi nanti.',
+		provider_failed: 'Penyedia sedang gangguan dan gagal memuat halaman. Coba lagi nanti.',
 		parse_failed: 'Harga tidak ditemukan di halaman Logam Mulia. Tampilan situsnya mungkin berubah.'
 	};
 	const refreshNotices: Record<string, string> = { ok: 'Data diperbarui.', cooldown: 'Data baru saja diambil. Coba lagi beberapa menit lagi.', busy: 'Pengambilan sedang berjalan. Muat ulang sebentar lagi.' };
@@ -570,6 +576,7 @@
 							{/if}
 							{#if card.status.last_status === 'failed' && card.status.last_attempt_at}
 								<p class="market-warning">Pengambilan {wib(card.status.last_attempt_at)} gagal. {marketErrors[card.status.last_error ?? ''] ?? ''}{card.value ? ' Angka di atas adalah data terakhir yang berhasil.' : ''}</p>
+								{#if card.status.last_error_http_status || card.status.last_error_code}<p class="market-time">Jawaban {card.source === 'antam' ? 'Firecrawl' : 'MetalpriceAPI'}: {[card.status.last_error_http_status && `HTTP ${card.status.last_error_http_status}`, card.status.last_error_code].filter(Boolean).join(' · ')}</p>{/if}
 							{/if}
 							{#if !card.status.configured}<p class="market-warning">{marketErrors.not_configured} Pengambilan otomatis tidak berjalan.</p>{:else if card.status.next_run_at}<p class="market-time">Pengambilan otomatis berikutnya {wib(card.status.next_run_at)}.</p>{/if}
 							<div class="actions"><button class="secondary" disabled={!!refreshing || !card.status.configured} onclick={() => refreshMarket(card.source)}>{refreshing === card.source ? 'Mengambil data…' : 'Perbarui sekarang'}</button></div>
@@ -755,7 +762,7 @@
 					<section aria-labelledby="review-inputs-title">
 						<h3 id="review-inputs-title">Isian harian</h3>
 						<dl class="review-inputs">{#each reviewInputs as row (row.label)}{@const move = row.before && row.after ? difference(row.after, row.before) : null}
-							<div><dt>{row.label}</dt><dd>{#if row.text}{row.text}{:else}{#if row.before}<span class="was">{shown(row.before)}</span> <span aria-hidden="true">→</span><span class="sr-only"> menjadi </span>{/if}<strong>{row.after ? shown(row.after) : '—'}</strong>{#if move && move.delta !== 0n}<span class="change" class:up={move.delta > 0n} class:down={move.delta < 0n}>{move.delta > 0n ? 'Naik' : 'Turun'} Rp {move.text}</span>{:else if move}<span class="change">Tetap</span>{/if}{/if}</dd></div>
+							<div><dt>{row.label}</dt><dd>{#if row.text}{row.text}{:else}{#if row.before}<span class="was">{shown(row.before)}</span> <span aria-hidden="true">→</span><span class="sr-only">{' '}menjadi{' '}</span>{/if}<strong>{row.after ? shown(row.after) : '—'}</strong>{#if move && move.delta !== 0n}<span class="change" class:up={move.delta > 0n} class:down={move.delta < 0n}>{move.delta > 0n ? 'Naik' : 'Turun'} Rp {move.text}</span>{:else if move}<span class="change">Tetap</span>{/if}{/if}</dd></div>
 						{/each}</dl>
 					</section>
 					<section aria-labelledby="review-prices-title">
@@ -831,7 +838,7 @@
 {/snippet}
 
 {#snippet delta(move: { up: boolean; text: string } | null)}
-	{#if move}<span class="delta" class:up={move.up} class:down={!move.up}><span aria-hidden="true">{move.up ? '+' : '−'}</span><span class="sr-only">{move.up ? 'naik' : 'turun'} </span>{move.text}</span>{/if}
+	{#if move}<span class="delta" class:up={move.up} class:down={!move.up}><span aria-hidden="true">{move.up ? '+' : '−'}</span><span class="sr-only">{move.up ? 'naik' : 'turun'}{' '}</span>{move.text}</span>{/if}
 {/snippet}
 
 {#snippet ruleMoney(value: string, label: string, set: (value: string) => void)}

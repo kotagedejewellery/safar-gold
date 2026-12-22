@@ -5,7 +5,7 @@
 	import QueueIcon from '#lib/QueueIcon.svelte';
 	import { areasOf, type Orientation, type Zone } from '../../../lib/tv-layouts';
 	import TvZone from './TvZone.svelte';
-	type Item = { id: string; kind: 'video' | 'image' | 'youtube' | 'vimeo'; duration: number | null; src?: string };
+	type Item = { id: string; kind: 'video' | 'image' | 'youtube' | 'vimeo' | 'tiktok'; duration: number | null; src?: string };
 	let playlist = $state<{ version: number; paused: boolean; template: string; orientation?: Orientation; areas?: Zone[] | null; zones: { items: Item[] }[] } | null>(null);
 	let connectionState = $state<'loading' | 'ready' | 'offline'>('loading');
 	// The branded idle view covers the screen until any zone shows its first item.

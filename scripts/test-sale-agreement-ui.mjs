@@ -67,7 +67,8 @@ function confirmIdentity(ticket) {
 	tablet('click', ref(tablet('snapshot', '-i'), 'radio "Data saya sudah benar"'));
 	tablet('click', ref(tablet('snapshot', '-i'), 'radio "Tidak bersedia"'));
 	tablet('click', ref(tablet('snapshot', '-i'), 'button "Kirim jawaban"'));
-	tablet('wait', '--text', 'Data Anda sudah dikonfirmasi');
+	// The answer closes the identity check on the tablet.
+	tablet('wait', '--fn', '!document.querySelector(".ask")');
 }
 // Clicks a button by its text inside the admin section of one kind of text.
 const inSection = (kind, text) => admin('eval', `(() => { const tool = document.querySelector('#consent-draft-${kind}').closest('.dashboard-tool'); const button = [...tool.querySelectorAll('button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)} && !b.disabled); if (!button) throw new Error('Button not found: ${text}'); button.click(); return true; })()`);
@@ -101,7 +102,7 @@ try {
 	admin('open', new URL('/admin/naskah-persetujuan', origin).href);
 	admin('wait', '#consent-draft-declaration');
 	const headings = read(admin, '[...document.querySelectorAll("main h2")].map((h) => h.textContent.trim())');
-	if (JSON.stringify(headings) !== JSON.stringify(['Persetujuan pemeriksaan barang', 'Akad jual beli', 'Pernyataan asal barang'])) throw new Error(`Unexpected sections: ${JSON.stringify(headings)}`);
+	if (JSON.stringify(headings) !== JSON.stringify(['Persetujuan pemeriksaan barang', 'Akad pelanggan menjual', 'Akad pelanggan membeli', 'Pernyataan asal barang'])) throw new Error(`Unexpected sections: ${JSON.stringify(headings)}`);
 	admin('wait', '--fn', '[...document.querySelectorAll(".dashboard-tool")].every((t) => !t.textContent.includes("Memuat draf"))');
 	publish('inspection', `Persetujuan pemeriksaan ${marker}. Bukan redaksi resmi Safar.`);
 	publish('akad', `Akad ${marker}. Bukan redaksi resmi Safar.`);
@@ -138,15 +139,17 @@ try {
 	if (!consentText?.body.includes(marker)) throw new Error('The published inspection text is not the current one');
 	graphql('mutation($id: ID!, $ticketId: ID!, $itemId: ID!, $publicationId: ID!, $action: String!) { createInspectionConsentRequest(id: $id, ticketId: $ticketId, itemId: $itemId, publicationId: $publicationId, action: $action) { id } }',
 		{ id: randomUUID(), ticketId, itemId, publicationId: consentText.id, action: 'Pemotongan kecil untuk uji kadar' });
-	tablet('wait', '--text', 'Mohon persetujuan Anda');
-	const consentAgree = '[...document.querySelectorAll(".consent:not(.agreement) button")].find((b) => b.textContent.trim() === "Saya setuju")';
+	// V3: a jewellery sale asks "Persetujuan potong"; the customer can only agree after signing.
+	tablet('wait', '--text', 'Persetujuan potong');
+	tablet('wait', 'form[action="?/decide"]');
+	const consentAgree = 'document.querySelector(\'form[action="?/decide"] button[value="agree"]\')';
 	if (!read(tablet, `${consentAgree}.disabled`)) throw new Error('Consent agree enabled before signing');
-	sign('.consent:not(.agreement) .signature svg');
+	sign('form[action="?/decide"] .signature svg');
 	tablet('wait', '--fn', `!${consentAgree}.disabled`);
 	if (shots) tablet('screenshot', join(shots, 'tablet-consent-signed-1280.png'));
 	tablet('eval', `${consentAgree}.click()`);
-	tablet('wait', '--text', 'Pemotongan kecil untuk uji kadar (Cincin uji akad)');
-	if (tabletText().includes('Mohon persetujuan Anda')) throw new Error('The answered consent still asks the customer');
+	// The answered consent leaves the screen.
+	tablet('wait', '--fn', '!document.querySelector(\'form[action="?/decide"]\')');
 	const consent = graphql('query($ticketId: ID!) { inspectionConsentContext(ticketId: $ticketId) { request { decision signature } } }', { ticketId }).inspectionConsentContext.request;
 	if (consent.decision !== 'agree' || !consent.signature || JSON.parse(consent.signature).length < 1) throw new Error(`Consent signature not stored: ${JSON.stringify(consent)}`);
 
@@ -172,37 +175,45 @@ try {
 	cs('wait', '--text', 'Menunggu jawaban pelanggan di tablet');
 	if (shots) cs('screenshot', join(shots, 'cs-agreement-waiting-1440.png'));
 
-	// Tablet: lines, total, akad and declaration; agreeing needs the tick and a signature. The customer declines first.
-	tablet('wait', '--text', 'Persetujuan transaksi');
+	// Tablet (V3), in three steps: Rincian transaksi (lines, total, masked account, method, declaration), the akad read by
+	// the CS, then the signature. Moving on needs the declaration ticked; the customer declines first.
+	const agreementButton = (label) => `[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)})`;
+	tablet('wait', '--text', 'Rincian transaksi');
 	let text = tabletText();
-	for (const expected of ['Anda menjual barang berikut kepada Safar.', 'Cincin uji akad', 'Total yang Safar bayarkan kepada Anda', 'Rp 3.125.000', 'Dibayarkan ke rekening', 'BCA •••• 7890', 'atas nama Pelanggan Uji', 'Cara pembayaran', 'Transfer ke rekening Anda', `Akad ${marker}`, `Pernyataan ${marker}`]) if (!text.includes(expected)) throw new Error(`Tablet misses "${expected}": ${text}`);
+	for (const expected of ['Anda menjual barang berikut kepada Safar Gold.', 'Cincin uji akad', 'Total dibayarkan ke Anda', 'Rp 3.125.000', 'BCA', '•••• 7890', 'Pelanggan Uji', 'Cara pembayaran', 'Transfer ke rekening Anda', `Pernyataan ${marker}`]) if (!text.toLowerCase().includes(expected.toLowerCase())) throw new Error(`Tablet misses "${expected}": ${text}`);
 	if (text.includes('1234567890')) throw new Error('The tablet shows the full account number');
-	if (!read(tablet, '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Setuju dan tanda tangani").disabled')) throw new Error('Agree enabled before signing');
+	if (!read(tablet, `${agreementButton('Lanjut ke akad')}.disabled`) || !text.includes('Centang pernyataan untuk melanjutkan.')) throw new Error('Moving on offered before the declaration was ticked');
 	// Declining asks once more; "Kembali" keeps the agreement open.
 	if (read(tablet, 'Boolean(document.querySelector(\'.agreement button[value="decline"]\'))')) throw new Error('Decline sent without a second confirmation');
-	const notAgree = '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Tidak setuju").click()';
+	const notAgree = `${agreementButton('Tidak setuju')}.click()`;
 	tablet('eval', notAgree);
 	tablet('wait', '--text', 'Yakin tidak setuju?');
-	tablet('eval', '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Kembali").click()');
+	tablet('eval', `${agreementButton('Kembali')}.click()`);
 	tablet('wait', '--fn', '!document.querySelector(".confirm-decline")');
 	tablet('eval', notAgree);
 	tablet('wait', '.agreement button[value="decline"]');
 	if (shots) tablet('screenshot', join(shots, 'tablet-agreement-decline-confirm-1280.png'));
 	tablet('click', '.agreement button[value="decline"]');
-	tablet('wait', '--text', 'Tidak disetujui');
+	tablet('wait', '--fn', '!document.querySelector(".agreement")');
 	cs('wait', '--text', 'Pelanggan tidak setuju');
 
-	// CS sends again; the customer ticks the declaration, signs and agrees.
+	// CS sends again; the customer ticks the declaration, hears the akad, signs and agrees.
 	cs('eval', '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.startsWith("Kirim ulang ke tablet")).click()');
 	cs('wait', '--text', 'Menunggu jawaban pelanggan di tablet');
-	tablet('wait', '--text', 'Persetujuan transaksi');
-	sign();
-	tablet('wait', '--text', 'Tanda tangan siap dikirim.');
-	if (!read(tablet, '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Setuju dan tanda tangani").disabled')) throw new Error('Agree enabled without the declaration');
+	tablet('wait', '--text', 'Rincian transaksi');
 	tablet('eval', 'document.querySelector(".declare").scrollIntoView({ block: "center" })');
 	tablet('wait', '300');
 	tablet('check', '.declare input');
-	tablet('wait', '--fn', '![...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Setuju dan tanda tangani").disabled');
+	tablet('wait', '--fn', `!${agreementButton('Lanjut ke akad')}.disabled`);
+	tablet('eval', `${agreementButton('Lanjut ke akad')}.click()`);
+	tablet('wait', '--text', 'Petugas sedang membacakan akad');
+	if (!tabletText().includes(`Akad ${marker}`)) throw new Error(`The akad step misses the published akad: ${tabletText()}`);
+	tablet('eval', `${agreementButton('Saya setuju, lanjut tanda tangan')}.click()`);
+	tablet('wait', '.agreement .sign');
+	if (!read(tablet, `${agreementButton('Setuju dan tanda tangani')}.disabled`)) throw new Error('Agree enabled before signing');
+	sign('.agreement .signature svg');
+	tablet('wait', '--text', 'Tanda tangan siap dikirim.');
+	tablet('wait', '--fn', `!${agreementButton('Setuju dan tanda tangani')}.disabled`);
 	if (shots) tablet('screenshot', '--full', join(shots, 'tablet-agreement-1280.png'));
 	tablet('set', 'viewport', '390', '844');
 	tablet('wait', '400');
@@ -211,28 +222,26 @@ try {
 	if (shots) tablet('screenshot', '--full', join(shots, 'tablet-agreement-390.png'));
 	tablet('set', 'viewport', '1280', '800');
 	tablet('wait', '300');
-	tablet('eval', '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Setuju dan tanda tangani").click()');
-	tablet('wait', '--text', 'Disetujui dan ditandatangani');
-	text = tabletText();
-	if (text.includes('Persetujuan transaksi')) throw new Error('The answered agreement still asks the customer');
-	// The stepper moves to Persetujuan on the tablet, with the matching sentence, and still fits a phone width.
-	const tabletStep = () => read(tablet, 'document.querySelector(".stages [aria-current=step] .stage-name")?.firstChild?.textContent ?? ""');
-	tablet('wait', '--fn', 'document.querySelector(".stages [aria-current=step] .stage-name")?.firstChild?.textContent === "Persetujuan"');
-	if (read(tablet, 'document.querySelectorAll(".stages li").length') !== 6) throw new Error('The tablet stepper does not show six steps');
-	// The sentence and the payment progress say who pays whom, how much and how.
+	tablet('eval', `${agreementButton('Setuju dan tanda tangani')}.click()`);
+	tablet('wait', '--text', 'Rincian disetujui dan ditandatangani');
+	if (read(tablet, 'Boolean(document.querySelector(".agreement"))')) throw new Error('The answered agreement still asks the customer');
+	// The header steps move to Tinjau & akad, and the screen says who pays whom, how much and how.
+	const tabletStep = () => read(tablet, 'document.querySelector(".tablet-header [aria-current=step] .name")?.textContent ?? ""');
+	tablet('wait', '--fn', 'document.querySelector(".tablet-header [aria-current=step] .name")?.textContent === "Tinjau & akad"');
+	if (read(tablet, 'document.querySelectorAll(".tablet-header nav li").length') !== 6) throw new Error('The tablet steps do not show six steps');
 	tablet('wait', '--text', 'Safar sedang memproses pembayaran Rp 3.125.000 kepada Anda.');
 	text = tabletText();
-	for (const expected of ['Pembayaran Rp 3.125.000', 'Transfer ke rekening Anda', 'Safar sedang memproses pembayaran kepada Anda']) if (!text.includes(expected)) throw new Error(`Payment progress misses "${expected}" (step ${tabletStep()}): ${text}`);
+	for (const expected of ['Transfer ke rekening Anda', 'Safar sedang memproses pembayaran kepada Anda']) if (!text.includes(expected)) throw new Error(`Payment progress misses "${expected}" (step ${tabletStep()}): ${text}`);
 	if (shots) tablet('screenshot', join(shots, 'tablet-stage-agreement-1280.png'));
 	tablet('set', 'viewport', '390', '844');
 	tablet('wait', '400');
 	const narrowStages = Number(tablet('eval', 'document.documentElement.scrollWidth').trim());
-	if (narrowStages > 390) throw new Error(`Tablet stepper overflows at 390px: ${narrowStages}`);
+	if (narrowStages > 390) throw new Error(`Tablet steps overflow at 390px: ${narrowStages}`);
 	if (shots) tablet('screenshot', join(shots, 'tablet-stage-agreement-390.png'));
 	tablet('set', 'viewport', '900', '700');
 	tablet('wait', '400');
 	if (shots) tablet('screenshot', join(shots, 'tablet-stage-agreement-900.png'));
-	if (read(tablet, '[...document.querySelectorAll(".stages li")].some((li) => li.querySelector(".stage-name").getBoundingClientRect().width > li.getBoundingClientRect().width + 1)')) throw new Error('Tablet step names overflow at 900px');
+	if (Number(tablet('eval', 'document.documentElement.scrollWidth').trim()) > 900) throw new Error('Tablet steps overflow at 900px');
 	tablet('set', 'viewport', '1280', '800');
 
 	// CS: the signature is shown and Finance submission is open.

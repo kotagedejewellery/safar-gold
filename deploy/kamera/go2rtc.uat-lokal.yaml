@@ -1,0 +1,20 @@
+# Simulated camera server for UAT on one computer, before the cameras and devices exist (docs/uat-alat-uji-lokal.md).
+# go2rtc plays generated test pictures under the names used in the guide; no camera, no password, no Caddy. The app
+# accepts a plain http:// camera server only on localhost, so this works only on the computer running the app.
+# Not for the store's mini PC: use go2rtc.yaml and Caddyfile there.
+api:
+  listen: ":1984"
+  origin: "*"
+rtsp:
+  # go2rtc needs its RTSP module to run the generated streams; it stays inside the container.
+  listen: "127.0.0.1:8554"
+webrtc:
+  listen: ":8555"
+  candidates:
+    - 127.0.0.1:8555
+streams:
+  air2: ffmpeg:virtual?video=testsrc2&size=1080#video=h264
+  xrf2: ffmpeg:virtual?video=smptebars&size=1080#video=h264
+preload:
+  air2: "video"
+  xrf2: "video"

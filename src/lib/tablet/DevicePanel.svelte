@@ -1,6 +1,7 @@
 <script lang="ts" module>
 	export type DeviceState =
-		| { kind: 'idle'; text: string }
+		// motion: the device drawn at work, for a check under way that the camera does not show (yet).
+		| { kind: 'idle'; text: string; motion?: 'xrf' | 'water' | null }
 		| { kind: 'queued'; position: number; note: string }
 		| { kind: 'live'; note?: string }
 		// area: the device's display in the photo (x, y, width, height in percent), shown enlarged; a tap shows the whole photo.
@@ -10,6 +11,7 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import QueueIcon from '#lib/QueueIcon.svelte';
+	import DeviceMotion from './DeviceMotion.svelte';
 	// The device in use for this service, as the customer sees it: waiting for the CS, waiting in line for a shared
 	// unit, live (the camera, cropped to the device's display, is given as children), or the value fixed with its photo.
 	let { title, unit = null, state, children, onPhoto }: { title: string; unit?: string | null; state: DeviceState; children?: Snippet; onPhoto?: () => void } = $props();
@@ -35,7 +37,7 @@
 		{:else if state.kind === 'queued'}
 			<div class="center"><strong class="position">{state.position}</strong><p>Urutan Anda untuk alat ini</p><span>{state.note}</span></div>
 		{:else}
-			<div class="center"><QueueIcon name="clock" /><p>{state.text}</p></div>
+			<div class="center">{#if state.motion}<DeviceMotion kind={state.motion} size={64} />{:else}<QueueIcon name="clock" />{/if}<p>{state.text}</p></div>
 		{/if}
 	</div>
 </section>
@@ -69,6 +71,7 @@
 	.result-tag strong { color: var(--t-ink); font-size: 1.35rem; }
 	.center { display: grid; place-content: center; justify-items: center; gap: 6px; padding: 20px; color: var(--t-muted); text-align: center; }
 	.center :global(svg) { width: 30px; height: 30px; color: var(--t-quiet); }
+	.center :global(svg.motion) { width: 64px; height: 64px; margin-bottom: 4px; color: var(--t-ink); }
 	.center p { margin: 0; color: var(--t-text); font-weight: 600; }
 	.center span { font-size: .9rem; }
 	.position { color: var(--t-ink); font: 700 3rem/1 var(--t-serif); }

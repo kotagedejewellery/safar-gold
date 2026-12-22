@@ -84,7 +84,7 @@
 		{#each trackKeys as value, index (value)}
 			<li class:done={index < stageIndex} class:current={index === stageIndex} aria-current={index === stageIndex ? 'step' : undefined}>
 				<span class="marker" aria-hidden="true">{#if index < stageIndex}<svg viewBox="0 0 20 20"><path d="M5 10.5l3.2 3.2L15 7" /></svg>{:else}{index + 1}{/if}</span>
-				<span class="name">{stageName(value, intent)}</span>{#if index < stageIndex}<span class="visually-hidden"> (selesai)</span>{:else if index === stageIndex}<span class="visually-hidden"> (tahap saat ini)</span>{/if}
+				<span class="name">{stageName(value, intent)}</span>{#if index < stageIndex}<span class="visually-hidden">{' '}(selesai)</span>{:else if index === stageIndex}<span class="visually-hidden">{' '}(tahap saat ini)</span>{/if}
 			</li>
 		{/each}
 	</ol>

@@ -26,7 +26,7 @@
 {#snippet pair(initial: string | null, recheck: string | null)}
 	<td class="num">
 		{#if validation}
-			<span class="was">{initial ?? '—'}</span><span class="arrow" aria-hidden="true">→</span><span class="visually-hidden">, validasi </span><strong class:quiet={!recheck}>{recheck ?? 'menunggu'}</strong>
+			<span class="was">{initial ?? '—'}</span><span class="arrow" aria-hidden="true">→</span><span class="visually-hidden">, validasi{' '}</span><strong class:quiet={!recheck}>{recheck ?? 'menunggu'}</strong>
 		{:else}<strong class:quiet={!initial}>{initial ?? '—'}</strong>{/if}
 	</td>
 {/snippet}

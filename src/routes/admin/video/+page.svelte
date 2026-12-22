@@ -387,7 +387,7 @@
 {/snippet}
 <svelte:head><title>Konten TV | Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main data-unsaved={Boolean(selected || pending || changed)}><section class="admin-workspace">
-	<h1>Konten TV</h1><p>Unggah video MP4 (maksimal 50 MB) atau gambar JPG, PNG, WebP (maksimal 10 MB), atau tambahkan link YouTube, Vimeo dan link langsung ke pustaka, susun tata letak untuk TV mendatar atau tegak dengan templat atau zona buatan sendiri, lalu terbitkan. Setiap zona memutar kontennya bergantian: video sampai selesai, gambar dan YouTube/Vimeo sesuai durasinya.</p>
+	<h1>Konten TV</h1><p>Unggah video MP4 (maksimal 50 MB) atau gambar JPG, PNG, WebP (maksimal 10 MB), atau tambahkan link YouTube, Vimeo, TikTok dan link langsung ke pustaka, susun tata letak untuk TV mendatar atau tegak dengan templat atau zona buatan sendiri, lalu terbitkan. Setiap zona memutar kontennya bergantian: video sampai selesai, gambar dan YouTube/Vimeo sesuai durasinya.</p>
 	<div class="page-grid">
 		<div class="page-panel upload-panel"><h2>Unggah konten</h2>{#if checking}<p class="notice" role="status">Memeriksa unggahan {pending?.name} di server…</p>{:else if pending}<p class="notice">Unggahan {pending.name} belum dapat dipastikan tersimpan. Tekan "Periksa lagi" untuk menanyakannya ke server.</p>{/if}
 			<div class="picker">
@@ -401,9 +401,9 @@
 			{#if uploadProblem}<p role="alert" class="error">{uploadProblem}</p>{/if}{#if uploadMessage}<p role="status" class="success">{uploadMessage}</p>{/if}
 			<form class="link-form" onsubmit={(event) => { event.preventDefault(); void addLink(); }}>
 				<h3>Tambah dari link</h3>
-				<p class="link-help" id="link-help">YouTube, Vimeo, atau link langsung https ke gambar (.jpg, .png, .webp) atau video (.mp4). File tidak diunduh; TV memuatnya dari internet.</p>
+				<p class="link-help" id="link-help">YouTube, Vimeo, TikTok, atau link langsung https ke gambar (.jpg, .png, .webp) atau video (.mp4). File tidak diunduh; TV memuatnya dari internet.</p>
 				<label>Link<input type="url" inputmode="url" autocomplete="off" spellcheck="false" maxlength="2000" bind:value={linkUrl} placeholder="https://www.youtube.com/watch?v=…" aria-describedby="link-help link-read" aria-invalid={Boolean(linkUrl.trim() && !link)} oninput={() => { linkProblem = ''; linkMessage = ''; }} /></label>
-				<p class="link-read" id="link-read" aria-live="polite">{#if link}Terbaca: <strong>{linkLabels[link.kind]}</strong>{link.kind === 'youtube' || link.kind === 'vimeo' ? ', tampil sesuai durasi yang diatur' : ''}{:else if social}Link {social} tidak dapat diputar otomatis di TV. Unggah file video aslinya (MP4) lewat "Pilih file" di atas.{:else if linkUrl.trim()}Link belum dikenali. Gunakan link YouTube, Vimeo, atau link langsung https yang berakhiran .jpg, .png, .webp atau .mp4.{/if}</p>
+				<p class="link-read" id="link-read" aria-live="polite">{#if link}Terbaca: <strong>{linkLabels[link.kind]}</strong>{link.kind === 'youtube' || link.kind === 'vimeo' || link.kind === 'tiktok' ? ', tampil sesuai durasi yang diatur' : ''}{:else if social === 'TikTok'}Link TikTok ini belum dikenali. Gunakan alamat video lengkap (tiktok.com/@akun/video/…). Link pendek vm.tiktok.com atau vt.tiktok.com: buka dulu di browser, lalu salin alamat lengkapnya.{:else if social}Link {social} tidak dapat diputar otomatis di TV. Unggah file video aslinya (MP4) lewat "Pilih file" di atas.{:else if linkUrl.trim()}Link belum dikenali. Gunakan link YouTube, Vimeo, TikTok, atau link langsung https yang berakhiran .jpg, .png, .webp atau .mp4.{/if}</p>
 				<label>Judul <span class="optional">(opsional)</span><input maxlength="200" bind:value={linkTitle} placeholder={link?.title ?? 'Contoh: Promo cincin Desember'} /></label>
 				<div class="actions"><button disabled={!link || busy}>Tambah link ke pustaka</button></div>
 				{#if linkProblem}<p role="alert" class="error">{linkProblem}</p>{/if}{#if linkMessage}<p role="status" class="success">{linkMessage}</p>{/if}
@@ -544,7 +544,7 @@
 			<video controls preload="metadata" poster={logo} src={`/api/portrait-video/${item.id}`} aria-label={`Pratinjau ${item.filename}`}></video>{/if}
 			<label class="pick-item"><input type="checkbox" checked={chosen.includes(item.id)} onchange={(event) => { chosen = event.currentTarget.checked ? [...chosen, item.id] : chosen.filter((id) => id !== item.id); }} aria-label={`Pilih ${item.filename}`} /><h3 title={item.filename}>{item.filename}</h3></label>
 			<p class="meta">{kindLabel(item)}, {item.source === 'link' ? host(item.url) : size(item.size_bytes ?? 0)}{#if day(item.uploaded_at)}, {day(item.uploaded_at)}{/if}</p>
-			{#if item.source === 'link' && item.url}<a class="source" href={item.url} target="_blank" rel="noopener noreferrer">Buka link<span class="visually-hidden"> {item.filename} di tab baru</span></a>{/if}
+			{#if item.source === 'link' && item.url}<a class="source" href={item.url} target="_blank" rel="noopener noreferrer">Buka link<span class="visually-hidden">{' '}{item.filename} di tab baru</span></a>{/if}
 			{#if item.on_air}<span class="pill">Sedang tayang</span>{/if}
 			{#if item.layouts.length}<p class="used" title={item.layouts.join(', ')}>Dipakai di {item.layouts.join(', ')}</p>{/if}
 			<div class="card-actions">

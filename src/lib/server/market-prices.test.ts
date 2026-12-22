@@ -81,6 +81,25 @@ describe('market price fetching', () => {
 		expect(await typeOf(fetchAntam('test-key', blocked, noPause))).toBe('source_blocked');
 		expect(calls).toBe(3);
 	});
+	it('asks Firecrawl for the page from Indonesia and names its refusals by status, retrying only passing faults', async () => {
+		const noPause = async () => {};
+		let sent: Record<string, unknown> = {}, calls = 0;
+		const answer = (status: number, body: unknown) => (async (_url: string, init: RequestInit) => { calls++; sent = JSON.parse(String(init.body)); return json(body, status); }) as unknown as typeof fetch;
+		const failure = async (status: number, body: unknown) => {
+			calls = 0;
+			const error = await fetchAntam('test-key', answer(status, body), noPause).then(() => null, (caught: MarketError) => caught);
+			return error && [error.type, error.httpStatus, error.code, calls];
+		};
+		expect(await failure(401, { success: false, error: 'Unauthorized: Invalid token' })).toEqual(['provider_auth', 401, null, 1]);
+		expect(sent).toMatchObject({ url: 'https://www.logammulia.com', waitFor: 2000, timeout: 45000, location: { country: 'ID', languages: ['id-ID'] } });
+		expect(await failure(402, { success: false, error: 'Payment Required: Insufficient credits' })).toEqual(['provider_quota', 402, null, 1]);
+		expect(await failure(403, { success: false, error: 'We apologize…', code: 'UNSUPPORTED_SITE' })).toEqual(['provider_forbidden', 403, 'UNSUPPORTED_SITE', 1]);
+		expect(await failure(408, { success: false, error: 'Request timed out', code: 'SCRAPE_TIMEOUT' })).toEqual(['source_timeout', 408, 'SCRAPE_TIMEOUT', 1]);
+		expect(await failure(429, { success: false, error: 'Rate limit exceeded' })).toEqual(['provider_rate_limited', 429, null, 1]);
+		expect(await failure(500, { success: false, error: 'Internal Server Error', code: 'UNKNOWN_ERROR' })).toEqual(['provider_failed', 500, 'UNKNOWN_ERROR', 3]);
+		// Only a bare identifier is kept as the code: never a message that could carry anything else.
+		expect(await failure(400, { success: false, code: 'Bad request: see https://example.com' })).toEqual(['provider_http', 400, null, 1]);
+	});
 });
 
 describe('market schedule', () => {
@@ -146,7 +165,7 @@ describe.skipIf(!local)('market price storage', () => {
 
 		const state = await marketPrices(authPool, env, new Date('2026-12-09T03:20:00Z'));
 		expect(state.gold).toMatchObject({ xau_usd_oz: '4100.00', idr_per_gram: String(Math.round((4100 * 16500) / 31.1034768)), previous_idr_per_gram: String(Math.round((4000 * 16500) / 31.1034768)) });
-		expect(state.goldStatus).toMatchObject({ configured: true, last_status: 'failed', last_error: 'provider_http', next_run_at: '2026-12-09T04:00:00.000Z' });
+		expect(state.goldStatus).toMatchObject({ configured: true, last_status: 'failed', last_error: 'provider_http', last_error_http_status: 429, last_error_code: null, next_run_at: '2026-12-09T04:00:00.000Z' });
 		const stored = await authPool.query("SELECT trigger, requested_by, status, data, error_type FROM market_price_snapshots WHERE source = 'metalpriceapi' ORDER BY fetched_at");
 		expect(stored.rows.map((row) => [row.trigger, row.requested_by, row.status])).toEqual([['schedule', null, 'ok'], ['manual', actorId, 'ok'], ['schedule', null, 'failed']]);
 		expect(JSON.stringify(stored.rows)).not.toContain('test-key');

@@ -163,11 +163,16 @@ try {
 	typeLink('https://www.instagram.com/reel/DhKNfH6SzXo/?hvrq=abc');
 	const instagram = readLink();
 	assert(instagram.read === 'Link Instagram tidak dapat diputar otomatis di TV. Unggah file video aslinya (MP4) lewat "Pilih file" di atas.' && instagram.disabled && instagram.invalid === 'true', `Instagram link wrong: ${JSON.stringify(instagram)}`);
+	// TikTok plays from the full video address; a short link is explained, not refused without a word.
 	typeLink('https://vt.tiktok.com/ZSabc/');
-	assert(readLink().read.startsWith('Link TikTok tidak dapat diputar otomatis di TV.'), 'TikTok link not named');
+	const shortTiktok = readLink();
+	assert(shortTiktok.read.startsWith('Link TikTok ini belum dikenali. Gunakan alamat video lengkap (tiktok.com/@akun/video/…).') && shortTiktok.disabled, `TikTok short link wrong: ${JSON.stringify(shortTiktok)}`);
+	typeLink('https://www.tiktok.com/@safar.gold/video/7451234567890123456?is_from_webapp=1');
+	const tiktok = readLink();
+	assert(tiktok.read === 'Terbaca: TikTok, tampil sesuai durasi yang diatur' && !tiktok.disabled, `TikTok link wrong: ${JSON.stringify(tiktok)}`);
 	typeLink('https://example.com/promo');
 	const unknown = readLink();
-	assert(unknown.read === 'Link belum dikenali. Gunakan link YouTube, Vimeo, atau link langsung https yang berakhiran .jpg, .png, .webp atau .mp4.' && unknown.disabled && unknown.invalid === 'true', `Unknown link wrong: ${JSON.stringify(unknown)}`);
+	assert(unknown.read === 'Link belum dikenali. Gunakan link YouTube, Vimeo, TikTok, atau link langsung https yang berakhiran .jpg, .png, .webp atau .mp4.' && unknown.disabled && unknown.invalid === 'true', `Unknown link wrong: ${JSON.stringify(unknown)}`);
 	typeLink('https://youtu.be/dQw4w9WgXcQ');
 	const known = value(`({ read: document.querySelector('.link-read').textContent.trim(), disabled: document.querySelector('.link-form button').disabled, placeholder: document.querySelectorAll('.link-form input')[1].placeholder })`);
 	assert(known.read === 'Terbaca: YouTube, tampil sesuai durasi yang diatur' && !known.disabled && known.placeholder === 'YouTube dQw4w9WgXcQ', `Known link wrong: ${JSON.stringify(known)}`);

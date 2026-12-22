@@ -71,8 +71,14 @@ try {
 	const device = '.device-form.new';
 	run('fill', `${device} input[name=cameraUrl]`, 'http://kamera');
 	run('eval', `document.querySelector('${device} > button').click()`);
-	assert(JSON.stringify(errorsIn(device)) === JSON.stringify(['Isi nama alat.', 'Pilih jenis alat.', 'Alamat server harus diawali https://, misalnya https://kamera.contoh.id.', 'Isi juga nama kamera, atau kosongkan alamat server.']), `New device checks wrong: ${JSON.stringify(errorsIn(device))}`);
+	assert(JSON.stringify(errorsIn(device)) === JSON.stringify(['Isi nama alat.', 'Pilih jenis alat.', 'Alamat server harus diawali https://, misalnya https://kamera.contoh.id (http://localhost hanya untuk uji di komputer pengembang).', 'Isi juga nama kamera, atau kosongkan alamat server.']), `New device checks wrong: ${JSON.stringify(errorsIn(device))}`);
 	assert(value(`getComputedStyle(document.querySelector('${device} input[name=label]')).borderTopColor`) === 'rgb(180, 35, 24)', 'Invalid field border is not red');
+	// Plain HTTP is accepted on localhost only, as on the server (UAT on the developer's computer).
+	run('fill', `${device} input[name=cameraUrl]`, 'http://localhost:1984');
+	run('fill', `${device} input[name=cameraStream]`, 'air2');
+	run('eval', `document.querySelector('${device} > button').click()`);
+	assert(JSON.stringify(errorsIn(device)) === JSON.stringify(['Isi nama alat.', 'Pilih jenis alat.']), `Localhost camera refused: ${JSON.stringify(errorsIn(device))}`);
+	run('fill', `${device} input[name=cameraStream]`, '');
 	run('fill', `${device} input[name=cameraUrl]`, '');
 	assert(JSON.stringify(errorsIn(device)) === JSON.stringify(['Isi nama alat.', 'Pilih jenis alat.']), 'Emptying the camera pair should clear its errors');
 	assert(value(`document.querySelector('${device} fieldset legend').textContent`) === 'Kamera (opsional)', 'Camera fields are not grouped');

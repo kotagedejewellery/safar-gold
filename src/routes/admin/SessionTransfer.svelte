@@ -153,7 +153,7 @@
 			{#if session}
 				<section class="session-card" bind:this={card} tabindex="-1" aria-labelledby="session-title">
 					<div class="session-head">
-						<div class="num"><h3 id="session-title"><span class="visually-hidden">Sesi </span>{label(session)}</h3><small>{laneNames[session.lane]} · {serviceDate(session.service_date)}</small></div>
+						<div class="num"><h3 id="session-title"><span class="visually-hidden">Sesi{' '}</span>{label(session)}</h3><small>{laneNames[session.lane]} · {serviceDate(session.service_date)}</small></div>
 						<span class="pill" class:ended={session.completed_at} class:cancelled={session.cancelled_at}>{session.cancelled_at ? 'Dibatalkan' : session.completed_at ? 'Selesai' : 'Berjalan'}</span>
 					</div>
 					<p class="owner">CS saat ini: <strong>{session.owner_name}</strong></p>

@@ -192,7 +192,7 @@
 					<td class="kind" data-label="Jenis"><span class="tag">{kindLabel(movement)}</span>{#if movement.corrected}<span class="tag corrected">Dikoreksi</span>{/if}</td>
 					<td class="num" data-label="Perubahan"><span class="dir {movement.direction}">{movement.direction === 'in' ? '+' : '−'}{qty(movement.quantity)} {selected.unit}</span></td>
 					<td class="num" data-label="Saldo">{qty(movement.balance)} {selected.unit}</td>
-					<td class="note" data-label="Keterangan"><span>{movement.reason}</span><span class="by">oleh {movement.actor_name}{#if movement.correction_original_id} · {corrects(movement.correction_original_id)}{/if}</span></td>
+					<td class="note" data-label="Keterangan"><span>{movement.reason}</span><span class="by">oleh {movement.actor_name}{#if movement.correction_original_id}{' '}· {corrects(movement.correction_original_id)}{/if}</span></td>
 					<td class="act">{#if movement.kind !== 'reversal' && movement.kind !== 'sale' && movement.kind !== 'processing' && !movement.corrected && correcting?.id !== movement.id}<button type="button" class="secondary small" disabled={busy || !!pending || storageError} aria-label={`Koreksi ${kindLabel(movement)} ${change(movement)}, ${when(movement.created_at)}`} onclick={() => { correcting = movement; correctionQuantity = movement.quantity; correctionReason = ''; preview = null; if (messageAt === 'correct') message = ''; }}>Koreksi</button>{/if}</td>
 				</tr>
 				{#if correcting?.id === movement.id}<tr class="correct-row"><td colspan="6">

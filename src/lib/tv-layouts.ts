@@ -49,9 +49,9 @@ export function zonesProblem(zones: unknown): 'count' | 'shape' | 'overlap' | nu
 	return null;
 }
 // What an item is: an uploaded or linked video or image, or an embedded YouTube/Vimeo player.
-export type ItemKind = 'video' | 'image' | 'youtube' | 'vimeo';
+export type ItemKind = 'video' | 'image' | 'youtube' | 'vimeo' | 'tiktok';
 // Seconds an item shows: images 5–120, YouTube/Vimeo 5–3600 (they have no end the screen can see); videos play to their end.
-export const durationRange = (kind: ItemKind): [number, number] | null => kind === 'image' ? [5, 120] : kind === 'youtube' || kind === 'vimeo' ? [5, 3600] : null;
-export const defaultDuration = (kind: ItemKind) => kind === 'image' ? 10 : kind === 'youtube' || kind === 'vimeo' ? 60 : null;
+export const durationRange = (kind: ItemKind): [number, number] | null => kind === 'image' ? [5, 120] : kind === 'youtube' || kind === 'vimeo' || kind === 'tiktok' ? [5, 3600] : null;
+export const defaultDuration = (kind: ItemKind) => kind === 'image' ? 10 : kind === 'youtube' || kind === 'vimeo' || kind === 'tiktok' ? 60 : null;
 // Items that decode video on the screen, counted for the two-video-zone limit.
 export const playsVideo = (kind: ItemKind) => kind !== 'image';

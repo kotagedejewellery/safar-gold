@@ -13,9 +13,11 @@ const SLOT_RETRY_AFTER = '15 minutes';
 const SLOT_ATTEMPTS = 2;
 const FRANKFURTER_URL = 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=IDR';
 
-export type ErrorType = 'not_configured' | 'network' | 'timeout' | 'provider_http' | 'provider_rejected' | 'source_blocked' | 'invalid_data' | 'parse_failed';
+export type ErrorType = 'not_configured' | 'network' | 'timeout' | 'provider_http' | 'provider_rejected' | 'source_blocked' | 'invalid_data' | 'parse_failed'
+	| 'provider_auth' | 'provider_quota' | 'provider_forbidden' | 'provider_rate_limited' | 'source_timeout' | 'provider_failed';
+// httpStatus and code: the provider's HTTP status and its bare machine error code, kept with the attempt; never its message.
 export class MarketError extends Error {
-	constructor(readonly type: ErrorType) { super(type); }
+	constructor(readonly type: ErrorType, readonly httpStatus: number | null = null, readonly code: string | null = null) { super(type); }
 }
 type Fetch = typeof fetch;
 type Env = Record<string, string | undefined>;
@@ -125,7 +127,7 @@ async function fetchFrankfurter(fetcher: Fetch) {
 export async function fetchGold(apiKey: string, fetcher: Fetch = fetch): Promise<GoldData> {
 	const url = `https://api.metalpriceapi.com/v1/latest?api_key=${encodeURIComponent(apiKey)}&base=USD&currencies=XAU,XAG,XPD,IDR`;
 	const response = await request(fetcher, url, { headers: { accept: 'application/json' } }, 15_000);
-	if (!response.ok) throw new MarketError('provider_http');
+	if (!response.ok) throw new MarketError('provider_http', response.status);
 	let body: unknown;
 	try { body = await response.json(); } catch { throw new MarketError('invalid_data'); }
 	const quote = parseMetalprice(body);
@@ -142,14 +144,34 @@ export async function fetchGold(apiKey: string, fetcher: Fetch = fetch): Promise
 	};
 }
 
+// Firecrawl's own page timeout; the app waits a little longer so Firecrawl's answer (408) arrives first.
+const FIRECRAWL_TIMEOUT = 45_000;
+// Firecrawl's error answer by HTTP status (docs.firecrawl.dev/api-reference/errors), with its machine code when it is a bare identifier.
+async function firecrawlError(response: Response) {
+	const body = await response.json().catch(() => null) as { code?: unknown } | null;
+	const code = typeof body?.code === 'string' && /^[A-Za-z0-9_]{1,60}$/.test(body.code) ? body.code : null;
+	const { status } = response;
+	const type: ErrorType = status === 401 ? 'provider_auth' : status === 402 ? 'provider_quota' : status === 403 ? 'provider_forbidden'
+		: status === 408 ? 'source_timeout' : status === 429 ? 'provider_rate_limited' : status >= 500 ? 'provider_failed' : 'provider_http';
+	return new MarketError(type, status, code);
+}
+// Worth another try within the same run: passing provider faults and refusals. A refused key, an empty quota, a site the
+// provider will not open, a page that took too long, a rate limit or a changed page end the run; a scheduled slot still
+// gets its own retry 15 minutes later.
+const retried = new Set<ErrorType>(['network', 'provider_failed', 'provider_rejected', 'source_blocked']);
+
 export async function fetchAntam(apiKey: string, fetcher: Fetch = fetch, pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<AntamData> {
-	const body = JSON.stringify({ url: 'https://www.logammulia.com', formats: ['markdown'], onlyMainContent: true, maxAge: 0, storeInCache: false });
+	// Through Indonesian proxies (the site may refuse visitors from abroad), with two seconds for the price block to render.
+	const body = JSON.stringify({
+		url: 'https://www.logammulia.com', formats: ['markdown'], onlyMainContent: true, maxAge: 0, storeInCache: false,
+		waitFor: 2000, timeout: FIRECRAWL_TIMEOUT, location: { country: 'ID', languages: ['id-ID'] }
+	});
 	let last: MarketError = new MarketError('network');
 	for (let attempt = 0; attempt < 3; attempt++) {
 		if (attempt) await pause(attempt * 1500);
 		try {
-			const response = await request(fetcher, 'https://api.firecrawl.dev/v2/scrape', { method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' }, body }, 30_000);
-			if (!response.ok) { last = new MarketError('provider_http'); continue; }
+			const response = await request(fetcher, 'https://api.firecrawl.dev/v2/scrape', { method: 'POST', headers: { authorization: `Bearer ${apiKey}`, 'content-type': 'application/json' }, body }, FIRECRAWL_TIMEOUT + 10_000);
+			if (!response.ok) { last = await firecrawlError(response); if (!retried.has(last.type)) throw last; continue; }
 			const data = await response.json().catch(() => null) as { success?: unknown; data?: { markdown?: unknown; metadata?: { statusCode?: unknown } } } | null;
 			if (!data || data.success !== true) { last = new MarketError('provider_rejected'); continue; }
 			// Firecrawl succeeds even when logammulia.com refuses it (403 "Access Denied"): that is a refusal to retry, not a site change.
@@ -162,8 +184,8 @@ export async function fetchAntam(apiKey: string, fetcher: Fetch = fetch, pause =
 			const text = (value: number | null) => (value === null ? null : String(value));
 			return { idr_per_gram: String(quote.buy), buyback_idr_per_gram: text(quote.buyback), source_updated_at: quote.updatedAt, change_idr_per_gram: text(quote.buyChange), buyback_change_idr_per_gram: text(quote.buybackChange) };
 		} catch (error) {
-			if (error instanceof MarketError && error.type === 'parse_failed') throw error;
 			last = error instanceof MarketError ? error : new MarketError('network');
+			if (!retried.has(last.type)) throw last;
 		}
 	}
 	throw last;
@@ -198,12 +220,15 @@ export async function refreshMarketSource(pool: Pool, source: MarketSource, opti
 				const { attempts, succeeded, recent } = slot.rows[0];
 				if (succeeded || attempts >= SLOT_ATTEMPTS || recent) return { status: 'skipped', error_type: null };
 			}
-			let data: GoldData | AntamData | null = null, errorType: ErrorType | null = null;
+			let data: GoldData | AntamData | null = null, errorType: ErrorType | null = null, httpStatus: number | null = null, code: string | null = null;
 			try { data = source === 'metalpriceapi' ? await fetchGold(apiKey, deps.fetcher) : await fetchAntam(apiKey, deps.fetcher); }
-			catch (error) { errorType = error instanceof MarketError ? error.type : 'network'; }
+			catch (error) {
+				errorType = error instanceof MarketError ? error.type : 'network';
+				if (error instanceof MarketError) ({ httpStatus, code } = error);
+			}
 			await client.query(
-				'INSERT INTO market_price_snapshots (id, source, trigger, requested_by, status, data, error_type) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)',
-				[randomUUID(), source, options.trigger, options.trigger === 'manual' ? options.actorId : null, data ? 'ok' : 'failed', data ? JSON.stringify(data) : null, errorType]
+				'INSERT INTO market_price_snapshots (id, source, trigger, requested_by, status, data, error_type, error_http_status, error_code) VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7, $8, $9)',
+				[randomUUID(), source, options.trigger, options.trigger === 'manual' ? options.actorId : null, data ? 'ok' : 'failed', data ? JSON.stringify(data) : null, errorType, httpStatus, code]
 			);
 			return { status: data ? 'ok' : 'failed', error_type: errorType };
 		} finally {
@@ -219,7 +244,7 @@ export async function refreshMarketSource(pool: Pool, source: MarketSource, opti
 async function sourceState(pool: Pool, source: MarketSource, env: Env, now: Date) {
 	const [ok, attempt] = await Promise.all([
 		pool.query(`SELECT id, fetched_at, fetched_at::text AS fetched_text, data FROM market_price_snapshots WHERE source = $1 AND status = 'ok' ORDER BY fetched_at DESC, id DESC LIMIT 1`, [source]),
-		pool.query(`SELECT fetched_at::text AS fetched_at, status, error_type FROM market_price_snapshots WHERE source = $1 ORDER BY fetched_at DESC, id DESC LIMIT 1`, [source])
+		pool.query(`SELECT fetched_at::text AS fetched_at, status, error_type, error_http_status, error_code FROM market_price_snapshots WHERE source = $1 ORDER BY fetched_at DESC, id DESC LIMIT 1`, [source])
 	]);
 	const latest = ok.rows[0];
 	// The value to compare with. Antam publishes once or a few times a day while it is fetched three times, so its
@@ -240,6 +265,8 @@ async function sourceState(pool: Pool, source: MarketSource, env: Env, now: Date
 			last_attempt_at: attempt.rows[0]?.fetched_at ?? null,
 			last_status: attempt.rows[0]?.status ?? null,
 			last_error: attempt.rows[0]?.error_type ?? null,
+			last_error_http_status: attempt.rows[0]?.error_http_status ?? null,
+			last_error_code: attempt.rows[0]?.error_code ?? null,
 			next_run_at: configured ? nextSlot(source, now).toISOString() : null,
 			// Behind only when the latest slot that has passed brought no value; weekends and nights are not late.
 			behind: Boolean(latest) && latest.fetched_at < due && now.getTime() - due.getTime() > 30 * 60_000

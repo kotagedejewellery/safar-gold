@@ -36,7 +36,7 @@ try {
 	snap = runCs('snapshot', '-i'); runCs('click', ref(snap, 'button "Minta konfirmasi di tablet"')); runCs('wait', '--text', 'Menunggu jawaban pelanggan di tablet.');
 	check(true, 'CS sent the request');
 	runTb('set', 'viewport', '1280', '800'); runTb('wait', '--text', 'Periksa data Anda');
-	const text = parse(runTb('eval', 'JSON.stringify(document.querySelector("section").textContent)'));
+	const text = parse(runTb('eval', 'JSON.stringify(document.querySelector(".ask").textContent)'));
 	check(text.includes('Budi Pelanggan Uji') && !text.includes('3401234567890012'), 'tablet shows identity with masked NIK');
 	snap = runTb('snapshot', '-i'); runTb('click', ref(snap, 'radio "Data saya sudah benar"'));
 	snap = runTb('snapshot', '-i'); check(snap.includes('radio "Bersedia"'), 'WhatsApp question appears after confirming');
@@ -44,27 +44,27 @@ try {
 	runTb('set', 'viewport', '390', '844'); runTb('wait', '500');
 	check(Number(runTb('eval', 'document.documentElement.scrollWidth').trim()) <= 390, 'identity card fits 390px');
 	runTb('set', 'viewport', '1280', '800');
-	snap = runTb('snapshot', '-i'); runTb('click', ref(snap, 'button "Kirim jawaban"')); runTb('wait', '--text', 'Data Anda sudah dikonfirmasi');
-	check(!parse(runTb('eval', 'JSON.stringify(document.querySelector("section").textContent)')).includes('Budi Pelanggan Uji'), 'identity leaves the tablet after the answer');
+	snap = runTb('snapshot', '-i'); runTb('click', ref(snap, 'button "Kirim jawaban"')); // The answer closes the check: the tablet goes back to the service and no longer shows the identity.
+	runTb('wait', '--fn', '!document.querySelector(".ask")');
+	check(!parse(runTb('eval', 'JSON.stringify(document.querySelector(".tablet-ui").textContent)')).includes('Budi Pelanggan Uji'), 'identity leaves the tablet after the answer');
 	runCs('wait', '--text', 'Dikonfirmasi pelanggan');
 	check(parse(runCs('eval', 'JSON.stringify(document.querySelector("input[type=radio][value=yes]").checked)')) === true, 'CS form reloaded with the tablet WhatsApp answer');
-	check(!parse(runTb('eval', 'JSON.stringify(document.querySelector(".asks")?.textContent ?? "")')).includes('Terima kasih') && parse(runTb('eval', 'JSON.stringify(document.querySelector(".answers")?.textContent ?? "")')).includes('WhatsApp: Bersedia'), 'answer shown as a compact line, not a card at the top');
-	// The CS changes the phone number: the tablet stops claiming the old confirmation.
+	check(parse(runTb('eval', 'JSON.stringify(document.querySelector(".tablet-ui").textContent)')).includes('Yang akan kita lakukan'), 'tablet back on the service after the answer');
+	// The CS changes the phone number, then asks again.
 	snap = runCs('snapshot', '-i'); runCs('fill', ref(snap, 'textbox "Nomor HP'), '0812 9999 0000');
 	runCs('click', ref(runCs('snapshot', '-i'), 'button "Simpan perubahan"')); runCs('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan: profil pelanggan')`);
-	runTb('wait', '--fn', '!document.querySelector(".answers")', '--timeout', '15000');
-	check(!parse(runTb('eval', 'JSON.stringify(document.querySelector("section").textContent)')).includes('sudah dikonfirmasi'), 'tablet drops the confirmation after the CS changes the data');
 	// The CS asks again; the customer says the name and NIK need fixing, which the tablet requires before sending and the CS reads back.
 	snap = runCs('snapshot', '-i'); runCs('click', ref(snap, 'button "Minta konfirmasi di tablet"')); runCs('wait', '--text', 'Menunggu jawaban pelanggan di tablet.');
 	runTb('wait', '--text', 'Periksa data Anda');
 	runTb('click', ref(runTb('snapshot', '-i'), 'radio "Perlu diperbaiki"'));
 	snap = runTb('snapshot', '-i'); check(snap.includes('checkbox "Nama"') && snap.includes('checkbox "Nomor HP"') && snap.includes('checkbox "NIK"'), 'tablet offers the parts of the data to fix');
-	check(snap.split('\n').some((x) => x.includes('button "Kirim jawaban"') && x.includes('disabled')) || parse(runTb('eval', 'JSON.stringify(document.querySelector("section").textContent)')).includes('Pilih bagian data'), 'sending needs a chosen part');
+	check(snap.split('\n').some((x) => x.includes('button "Kirim jawaban"') && x.includes('disabled')) || parse(runTb('eval', 'JSON.stringify(document.querySelector(".ask").textContent)')).includes('Pilih bagian yang perlu diperbaiki'), 'sending needs a chosen part');
 	runTb('click', ref(snap, 'checkbox "Nama"')); runTb('click', ref(runTb('snapshot', '-i'), 'checkbox "NIK"'));
 	runTb('click', ref(runTb('snapshot', '-i'), 'button "Kirim jawaban"'));
 	runCs('wait', '--text', 'Pelanggan meminta perbaikan nama, NIK.');
+	runTb('wait', '--text', 'perlu diperbaiki. Petugas akan memperbaikinya bersama Anda');
 	check(true, 'CS reads which parts the customer wants fixed');
-	console.log('Customer confirmation UI passed: request needs a saved identity, tablet shows it with a masked NIK, confirmation and WhatsApp answer, identity cleared from the tablet, CS form updated, answer dropped from the tablet after the CS changes the data, the customer named the parts to fix (nama, NIK) and the CS read them, 390px layout.');
+	console.log('Customer confirmation UI passed: request needs a saved identity, tablet shows it with a masked NIK, confirmation and WhatsApp answer, identity cleared from the tablet and the service back on screen, CS form updated, the customer named the parts to fix (nama, NIK), the CS read them and the tablet noted the answer, 390px layout.');
 } finally {
 	try { if (id) gql('mutation($t: ID!, $r: String!) { cancelServiceSession(ticketId: $t, reason: $r) { cancelled_at } }', { t: id, r: 'Uji konfirmasi tablet' }); } catch (e) { console.log('cancel', e.message.slice(0, 200)); }
 	try { gql('mutation($d: ID) { selectMyDesk(deskId: $d) { desk { label } } }', { d: original }); } catch (e) { console.log('restore', e.message.slice(0, 200)); }

@@ -138,11 +138,18 @@ try {
 	const href = runCs('eval', `[...document.querySelectorAll(".service")].find((e) => e.querySelector("strong")?.textContent === ${JSON.stringify(shown)})?.querySelector("a.go")?.getAttribute("href") ?? ""`);
 	if (!/\/admin\/antrean\?sesi=[0-9a-f-]{36}/.test(href)) throw new Error(`Started session must link to the session, got ${href}`);
 
+	// A CS still serving at the desk cannot call another number: "Selesai di meja" frees the desk first.
+	const startedId = href.match(/sesi=([0-9a-f-]{36})/)[1];
+	const assignment = pageGraphql(runCs, 'query($ticketId: ID!) { activeDesk(ticketId: $ticketId) { id } }', { ticketId: startedId }).data?.activeDesk;
+	if (!assignment || pageGraphql(runCs, 'mutation($ticketId: ID!, $id: ID!) { releaseDesk(ticketId: $ticketId, id: $id) { id } }', { ticketId: startedId, id: assignment.id }).errors) throw new Error('Could not release the desk of the started session');
 	// Calling from the Antrean page says where the TV sends the customer, as the dashboard does.
 	const extra = `LM-${String(issueLm().issueTicket.number).padStart(3, '0')}`;
 	runCs('open', new URL('/admin/antrean', origin).href);
 	runCs('wait', `button[aria-label="Panggil ${extra}"]:not([disabled])`);
 	runCs('click', `button[aria-label="Panggil ${extra}"]`);
+	// A number issued earlier in this test is still waiting, so calling this one out of order asks first.
+	runCs('wait', '--text', `${extra} bukan nomor berikutnya`);
+	runCs('click', ref(runCs('snapshot', '-i'), 'button "Lanjutkan"'));
 	runCs('wait', '--text', `${extra} dipanggil ke ${deskLabel} dan tampil di TV.`);
 	// Marked absent so this number does not keep holding the CS's desk for the rest of the day.
 	const extraId = issued[issued.length - 1];

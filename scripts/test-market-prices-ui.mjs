@@ -59,7 +59,7 @@ try {
 			antam: document.getElementById('market-antam')?.closest('article')?.innerText.replace(/\\s+/g, ' '),
 			buttons: [...document.querySelectorAll('.market-card button')].map((button) => button.disabled),
 			columns: getComputedStyle(document.querySelector('.market-grid')).gridTemplateColumns.split(' ').length,
-			outside: [...document.querySelectorAll('main *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1; }).length
+			outside: [...document.querySelectorAll('main *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && !el.closest('.table-wrap'); }).length
 		})`);
 		assert(panel.gold?.includes('Rp 2.148.478 per gram') && panel.gold.includes('Naik Rp 26.527 dari pengambilan sebelumnya'), `World gold card wrong: ${panel.gold}`);
 		assert(panel.gold.includes('USD 4.000,00 / troy ounce') && panel.gold.includes('Rp 16.500,00 per USD (MetalpriceAPI)') && panel.gold.includes('Perak') && !panel.gold.includes('Palladium'), `World gold facts wrong: ${panel.gold}`);
@@ -79,7 +79,7 @@ try {
 	}
 	// Harga hari ini, with browser-only data so nothing is published: the last publication (the daily sheet's example)
 	// prefills both jewelry bases and the Sebelum columns; "Naik" 25.000 on the sell shift moves every sell price per gram,
-	// one weight can still be typed by itself, the review compares the public list, and the history names the inputs.
+	// one weight can still be typed by itself, the review compares the public list, and earlier publications are linked on Riwayat harga acuan.
 	run('set', 'viewport', '1440', '900');
 	const inputs = defaultInputs;
 	const table = computePriceTable(inputs, defaultParameters), entries = publicEntries(table, defaultParameters);
@@ -94,11 +94,12 @@ try {
 	run('wait', '--text', 'Admin contoh');
 	run('wait', '.shift-row');
 	const listRows = (i) => `[...document.querySelectorAll('.list-table')[${i}].querySelectorAll('tbody tr')].map((tr) => [...tr.children].map((c) => (c.querySelector('input')?.value ?? c.innerText).replace(/\\s+/g, ' ').trim()))`;
-	const before = value(`({ cards: [...document.querySelectorAll('.input-cell')].filter((f) => f.querySelector('input[required]')).map((f) => f.querySelector('legend').firstChild.textContent + '|' + f.querySelector('.cell-last strong').textContent + '|' + f.querySelector('input[required]').value), shifts: document.querySelectorAll('.shift-row').length, sell: ${listRows(0)}, buyback: ${listRows(1)}, history: document.querySelector('.history')?.innerText.replace(/\\s+/g, ' ') })`);
+	const before = value(`({ cards: [...document.querySelectorAll('.input-cell')].filter((f) => f.querySelector('input[required]')).map((f) => f.querySelector('legend').firstChild.textContent + '|' + f.querySelector('.cell-last strong').textContent + '|' + f.querySelector('input[required]').value), shifts: document.querySelectorAll('.shift-row').length, sell: ${listRows(0)}, buyback: ${listRows(1)}, historyLink: document.querySelector('.history-link a')?.getAttribute('href') })`);
 	assert(JSON.stringify(before.cards) === JSON.stringify(['Harga buyback hari ini|Rp 2.100.000|2.100.000', 'Buyback K24 99,99%|Rp 1.800.000|1.800.000', 'Buyback RM 1-2 gr per gram|Rp 2.200.000|2.200.000']) && before.shifts === 1, `Input cells wrong: ${JSON.stringify(before.cards)}`);
 	assert(before.sell.length === 9 && before.sell[1][0] === '1 gr' && before.sell[1][1] === 'Rp 2.550.000' && before.sell[1].at(-1) === '2.550.000', `Sell table wrong: ${JSON.stringify(before.sell)}`);
 	assert(before.buyback.length === 7 && before.buyback[0][0] === 'RM 1-2 gr' && before.buyback[6][0] === 'Lainnya' && before.buyback[6][2] === '50.000' && before.buyback[6].at(-1).endsWith('Rp 1.900.000'), `Buyback table wrong: ${JSON.stringify(before.buyback)}`);
-	assert(before.history?.includes('Senin, 14 Desember pukul 09.10 WIB, Admin contoh') && before.history.includes('Isian harian: buyback perhiasan Rp 2.100.000') && !before.history.includes('·'), `History wrong: ${before.history}`);
+	// Earlier publications and their inputs are listed on Riwayat harga acuan; this page links there.
+	assert(before.historyLink === '/admin/riwayat/harga', `History link wrong: ${before.historyLink}`);
 	run('eval', `(() => { const change = document.querySelectorAll('.shift-row')[0].querySelector('.field input'); change.value = '25.000'; change.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 	run('eval', `(() => { const input = document.querySelectorAll('.list-table')[0].querySelectorAll('tbody tr')[4].querySelector('input'); input.value = '2500000'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 	const after = value(`({ sell: ${listRows(0)}, buyback: ${listRows(1)}, read: [...document.querySelectorAll('.base-read')][2].textContent })`);
@@ -133,9 +134,10 @@ try {
 	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Batalkan perubahan').click()`);
 	run('wait', '--fn', `!document.querySelector('.edit-bar') && document.querySelectorAll('.list-table')[0].querySelectorAll('tbody tr').length === 9`);
 	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Tinjau harga').click()`);
-	run('wait', '.review-box .mark');
-	const marks = value(`[...document.querySelectorAll('.review-box .mark')].map((mark) => mark.textContent)`);
-	assert(marks.length === 20 && marks[0] === 'Naik Rp 12.500' && marks[1] === 'Naik Rp 25.000' && marks[4] === 'Naik Rp 200.000' && marks.slice(6).every((mark) => mark === 'Tetap'), `Review marks wrong: ${JSON.stringify(marks)}`);
+	// The review is a dialog: the daily fields as typed, then only the website prices that moved (six of twenty), with a switch to all.
+	run('wait', '.review-dialog[open] .review-inputs');
+	const review = value(`({ head: document.querySelector('.review-head p').innerText, ups: [...document.querySelectorAll('.review-dialog .groups .change.up')].map((c) => c.textContent.replace(/^\\D+/, '')), others: document.querySelectorAll('.review-dialog .groups .change:not(.up)').length, filters: [...document.querySelectorAll('.review-dialog .filters button')].map((b) => b.textContent + '=' + b.getAttribute('aria-pressed')) })`);
+	assert(review.head.startsWith('6 naik di website, dari 20 harga.') && JSON.stringify(review.ups) === JSON.stringify(['12.500', '25.000', '50.000', '75.000', '200.000', '250.000']) && review.others === 0 && JSON.stringify(review.filters) === JSON.stringify(['Hanya yang berubah=true', 'Semua 20 harga=false']), `Review wrong: ${JSON.stringify(review)}`);
 	const outside = value(`[...document.querySelectorAll('main *')].filter((el) => { const r = el.getBoundingClientRect(); return r.width > 0 && r.right > innerWidth + 1 && !el.closest('.table-wrap'); }).length`);
 	assert(outside === 0, 'Elements outside the viewport on the formula form');
 	run('eval', `[...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Ubah isian harian').click()`);

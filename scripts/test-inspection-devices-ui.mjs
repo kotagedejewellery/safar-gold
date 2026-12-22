@@ -3,12 +3,14 @@
 // through a small relay because the dev server listens on localhost only) whether the reservation token may open the
 // camera, exactly as on the store's mini PC. Requires Docker. Then:
 // - the fixed CS sees one device held by another desk and reserves the free scale for an item; the camera check passes,
-//   the CS sees the preview and the desk tablet the live picture, with the weight card under way;
+//   the CS sees the preview and the desk tablet the live picture, with the water-scale check under way (P13: the
+//   water scale also gives the weight; there is no separate digital scale);
 // - the camera refuses requests without a valid token; saving the result takes the camera's still frame as the evidence
-//   photo, frees the scale and the token stops working; the tablet labels the photo "Foto kamera alat";
+//   photo, frees the scale and the token stops working; the tablet shows the fixed result with that photo;
 // - with the camera server frozen the check fails within 3 seconds and the CS continues without a camera, which the
 //   tablet states; the CS releases the scale without a result;
-// - an administrator frees the device held by the other desk with a reason.
+// - an administrator frees the device held by the other desk with a reason, and then the scale the CS is using: the CS
+//   screen says the administrator released it and why.
 // Uses the fixed local accounts, desk and tablet from `npm run seed:local-accounts`. Everything it creates (1900-01-01
 // tickets, two devices) is removed by id afterwards, and the containers, network and relay are stopped.
 import { spawn, spawnSync } from 'node:child_process';
@@ -91,7 +93,7 @@ let relay = null;
 
 const ticketId = randomUUID(), otherTicket = randomUUID(), assignmentId = randomUUID(), itemId = randomUUID(), otherItem = randomUUID();
 const scaleId = randomUUID(), xrfId = randomUUID(), heldId = randomUUID();
-const scaleLabel = `Timbangan uji ${short}`, xrfLabel = `XRF uji ${short}`;
+const scaleLabel = `Timbangan air uji ${short}`, xrfLabel = `XRF uji ${short}`;
 let created = false, paused = false;
 try {
 	relay = spawn(process.execPath, ['-e', relayCode], { env: { ...process.env, RELAY_ORIGIN: origin.origin, RELAY_PORT: String(relayPort) }, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -123,7 +125,7 @@ try {
 		await client.query("INSERT INTO queue_tickets (id, service_date, lane, number) VALUES ($1, '1900-01-01', 'perhiasan', $2), ($3, '1900-01-01', 'perhiasan', $4)", [ticketId, number, otherTicket, number + 1]);
 		await client.query("INSERT INTO service_sessions (ticket_id, owner_id, transaction_intent, item_count, service_stage) VALUES ($1, $2, 'customer_sells', 1, 'inspection'), ($3, $4, 'customer_sells', 1, 'inspection')", [ticketId, csUser.id, otherTicket, adminUser.id]);
 		await client.query("INSERT INTO service_items (id, ticket_id, description) VALUES ($1, $2, 'Cincin alat'), ($3, $4, 'Gelang meja lain')", [itemId, ticketId, otherItem, otherTicket]);
-		await client.query('INSERT INTO inspection_devices (id, label, kind, camera_url, camera_stream, created_by) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, NULL, NULL, $6)', [scaleId, scaleLabel, 'weight', camera, 'uji', adminUser.id, xrfId, xrfLabel, 'xrf']);
+		await client.query('INSERT INTO inspection_devices (id, label, kind, camera_url, camera_stream, created_by) VALUES ($1, $2, $3, $4, $5, $6), ($7, $8, $9, NULL, NULL, $6)', [scaleId, scaleLabel, 'water', camera, 'uji', adminUser.id, xrfId, xrfLabel, 'xrf']);
 		// The XRF is held by another desk (the administrator's own session stands in for another CS).
 		await client.query("INSERT INTO device_reservations (id, device_id, ticket_id, item_id, phase, cs_id, desk_label, camera) VALUES ($1, $2, $3, $4, 'initial', $5, 'Meja 9', 'off')", [heldId, xrfId, otherTicket, otherItem, adminUser.id]);
 		await client.query('INSERT INTO service_desk_assignments (id, ticket_id, desk_label, assigned_by) VALUES ($1, $2, $3, $4)', [assignmentId, ticketId, desk, csUser.id]);
@@ -148,7 +150,8 @@ try {
 	expect(!read(cs, `[...document.querySelectorAll('.devices li')].find((li) => li.textContent.includes(${JSON.stringify(xrfLabel)})).querySelector('button')`), 'A held device offers Pakai alat');
 	cs('select', '.inspection form select', itemId);
 	cs('click', `.devices button[aria-label^="Pakai ${scaleLabel}"]`);
-	cs('wait', '--text', `Anda memakai ${scaleLabel}`, '--timeout', '15000');
+	try { cs('wait', '--text', `Anda memakai ${scaleLabel}`, '--timeout', '15000'); }
+	catch { throw new Error(`Scale not reserved: ${read(cs, 'document.querySelector(".devices").innerText')}`); }
 	// The camera check may need a second try while the test picture starts.
 	for (let tries = 0; !read(cs, 'Boolean(document.querySelector(".held .camera-stream"))'); tries++) {
 		if (tries > 3) throw new Error(`Camera check did not pass: ${read(cs, 'document.querySelector(".held").innerText')}`);
@@ -156,16 +159,16 @@ try {
 		await sleep(2500);
 	}
 	cs('wait', '.held .camera-stream[data-status=playing]', '--timeout', '20000');
-	expect(read(cs, 'document.querySelector(".inspection form select").value') === itemId && read(cs, '[...document.querySelectorAll(".inspection form select")][2].value') === 'weight', 'The form does not follow the reserved device');
+	expect(read(cs, 'document.querySelector(".inspection form select").value') === itemId && read(cs, '[...document.querySelectorAll(".inspection form select")][1].value') === 'water', 'The form does not follow the reserved device');
 	const reservation = (await pool.query('SELECT id, camera FROM device_reservations WHERE ticket_id = $1 AND released_at IS NULL', [ticketId])).rows[0];
 	expect(reservation?.camera === 'ready', `Camera not marked ready: ${JSON.stringify(reservation)}`);
 	if (shots) { cs('eval', 'document.querySelector(".devices").scrollIntoView({ block: "start" })'); cs('wait', '400'); shot(cs, 'alat-cs-1440.png'); }
 
-	// Tablet: the live picture of the scale, the weight card under way.
-	tablet('wait', '.live .camera-stream[data-status=playing]', '--timeout', '30000');
-	expect(read(tablet, 'document.querySelector(".live h3").textContent').startsWith(`Siaran langsung: ${scaleLabel} · Cincin alat`), 'Live panel heading wrong');
-	expect(read(tablet, 'document.querySelector(".active-check").textContent').includes('Sedang diperiksa: Berat pada Cincin alat'), 'Check under way not named');
-	expect(read(tablet, '[...document.querySelectorAll(".check")].find((c) => c.querySelector(".check-name").textContent === "Berat").classList.contains("active")'), 'Weight card not under way');
+	// Tablet: the live picture of the scale in the device panel, the water-scale check under way in the strip.
+	tablet('wait', '.device.live .camera-stream[data-status=playing]', '--timeout', '30000');
+	const live = read(tablet, '({ title: document.querySelector(".device.live h3").textContent.trim(), badge: document.querySelector(".device.live .badge")?.textContent, note: document.querySelector(".device.live .note")?.textContent, active: [...document.querySelectorAll(".strip li.active .label")].map((l) => l.firstChild.textContent.trim()) })');
+	expect(live.title === scaleLabel && live.badge === 'Siaran langsung' && live.note === 'Timbangan air · Cincin alat', `Live panel wrong: ${JSON.stringify(live)}`);
+	expect(JSON.stringify(live.active) === '["Timbangan air"]', `Check under way not shown: ${JSON.stringify(live.active)}`);
 	shot(tablet, 'alat-tablet-1280.png');
 	tablet('set', 'viewport', '390', '844');
 	tablet('wait', '400');
@@ -182,23 +185,31 @@ try {
 	expect(await frame(validToken) === 200, 'Camera refused the valid token');
 
 	// Saving the result takes the camera's still frame as evidence and frees the scale; the token stops working.
-	cs('fill', '.inspection form input[inputmode=decimal]', '1,234');
+	cs('fill', '.inspection form input[inputmode=decimal]', '1,23');
 	cs('fill', '.inspection form textarea', 'Ditimbang dengan kamera');
 	cs('click', '.inspection form .actions button:not(.secondary)');
-	cs('wait', '--text', 'Foto kamera alat tersimpan sebagai foto bukti', '--timeout', '20000');
-	const saved = (await pool.query(`SELECT p.source, p.content_type, n.weight_grams::text AS grams FROM item_photos p JOIN inspection_notes n ON n.id = p.note_id WHERE n.item_id = $1`, [itemId])).rows;
-	expect(saved.length === 1 && saved[0].source === 'camera' && saved[0].content_type === 'image/jpeg' && saved[0].grams === '1.234', `Camera evidence not stored: ${JSON.stringify(saved)}`);
+	try { cs('wait', '--text', 'Foto kamera alat tersimpan sebagai foto bukti', '--timeout', '20000'); }
+	catch { throw new Error(`Result not saved with the camera photo: ${read(cs, '[...document.querySelectorAll(".inspection [role=status], .inspection [role=alert], .inspection .error, .inspection .notice")].map((e) => e.textContent.trim()).join(" | ")')}`); }
+	// The photo belongs to the water-scale note; the weight read from it is kept as the item's weight note (P13).
+	const saved = (await pool.query(`SELECT p.source, p.content_type, n.kind FROM item_photos p JOIN inspection_notes n ON n.id = p.note_id WHERE n.item_id = $1`, [itemId])).rows;
+	expect(saved.length === 1 && saved[0].source === 'camera' && saved[0].content_type === 'image/jpeg' && saved[0].kind === 'water', `Camera evidence not stored: ${JSON.stringify(saved)}`);
+	const weighed = (await pool.query(`SELECT weight_grams::text AS grams FROM inspection_notes WHERE item_id = $1 AND kind = 'weight' AND status = 'recorded'`, [itemId])).rows;
+	expect(weighed.length === 1 && weighed[0].grams === '1.23', `Weight from the water scale not stored: ${JSON.stringify(weighed)}`);
 	expect((await pool.query('SELECT release_reason FROM device_reservations WHERE id = $1', [reservation.id])).rows[0].release_reason === 'recorded', 'Scale not released on record');
 	expect(await frame(validToken) === 403, 'Token still opens the camera after the scale was released');
-	tablet('wait', '--fn', '!document.querySelector(".live")', '--timeout', '15000');
-	tablet('wait', '--fn', '[...document.querySelectorAll(".check .evidence span")].some((s) => s.textContent === "Foto kamera alat")', '--timeout', '15000');
+	tablet('wait', '--fn', '!document.querySelector(".device.live")', '--timeout', '15000');
+	tablet('wait', '.device.fixed .photo img', '--timeout', '15000');
+	const fixed = read(tablet, '({ title: document.querySelector(".device.fixed h3").firstChild.textContent.trim(), badge: document.querySelector(".device.fixed .badge")?.textContent, value: document.querySelector(".device.fixed .result-tag strong")?.textContent, photo: document.querySelector(".device.fixed .photo img").getAttribute("src") })');
+	// The fixed panel carries the photo and, without a customer result, the weight read from the water scale; so does the strip.
+	expect(fixed.title === 'Timbangan air' && fixed.badge === 'Ditetapkan' && fixed.value === '1,23 gram' && fixed.photo?.startsWith('/pelanggan/foto/'), `Fixed result on the tablet wrong: ${JSON.stringify(fixed)}`);
+	const stripWater = read(tablet, '[...document.querySelectorAll(".strip li")].map((li) => [li.className, li.querySelector(".label").firstChild.textContent.trim(), li.querySelector("strong")?.textContent ?? null]).find(([, label]) => label === "Timbangan air")');
+	expect(stripWater?.[0].split(' ').includes('done') && stripWater[2]?.includes('1,23'), `Water-scale weight not on the strip: ${JSON.stringify(stripWater)}`);
 	shot(tablet, 'alat-tablet-recorded-1280.png');
 
 	// Camera server frozen: the check fails within 3 seconds and the CS continues without a camera.
 	docker('pause', names.go2rtc);
 	paused = true;
 	cs('select', '.inspection form select', itemId);
-	cs('select', '.inspection form label:nth-of-type(2) select', 'validation');
 	cs('click', `.devices button[aria-label^="Pakai ${scaleLabel}"]`);
 	const started = Date.now();
 	cs('wait', '--text', 'Kamera tidak menjawab dalam 3 detik.', '--timeout', '15000');
@@ -215,7 +226,7 @@ try {
 	paused = false;
 	clickText(cs, '.held button', 'Lepas alat tanpa hasil');
 	cs('wait', '--text', `${scaleLabel} dilepas.`);
-	tablet('wait', '--fn', '!document.querySelector(".live")', '--timeout', '15000');
+	tablet('wait', '--fn', '!document.querySelector(".device.live")', '--timeout', '15000');
 
 	// Administrator frees the XRF held by the other desk, with a reason.
 	login(admin, accounts.admin, '/admin');
@@ -228,8 +239,19 @@ try {
 	if (shots) { admin('eval', 'document.querySelector(".devices").scrollIntoView({ block: "center" })'); admin('wait', '300'); shot(admin, 'alat-admin-1440.png'); }
 	const freed = (await pool.query('SELECT release_reason, release_note FROM device_reservations WHERE id = $1', [heldId])).rows[0];
 	expect(freed.release_reason === 'admin' && freed.release_note === 'Uji otomatis melepas alat', `Admin release not stored: ${JSON.stringify(freed)}`);
+	// The administrator frees the scale the CS is using; the CS screen says so, with the reason.
+	cs('select', '.inspection form select', itemId);
+	cs('click', `.devices button[aria-label^="Pakai ${scaleLabel}"]`);
+	cs('wait', '--text', `Anda memakai ${scaleLabel}`, '--timeout', '15000');
+	admin('wait', `button[aria-label="Lepaskan ${scaleLabel}"]`, '--timeout', '30000');
+	admin('click', `button[aria-label="Lepaskan ${scaleLabel}"]`);
+	admin('fill', '.devices .release input', 'Alat dipindahkan (uji otomatis)');
+	clickText(admin, '.devices .release button', 'Lepaskan alat');
+	admin('wait', '--text', `${scaleLabel} dilepas.`);
+	cs('wait', '--text', `${scaleLabel} dilepas admin. Alasan: Alat dipindahkan (uji otomatis). Pakai alat lagi bila masih diperlukan.`, '--timeout', '30000');
+	shot(cs, 'alat-cs-dilepas-admin-1440.png');
 	expect(asked.allowed > 0 && asked.refused > 0, `The camera server did not consult the app: ${JSON.stringify(asked)}`);
-	console.log(`Inspection devices UI passed: the CS sees who holds a device and reserves the free scale; the camera check passes and the CS preview and the tablet live picture play, with the weight card under way and 390px fitting; the camera refuses requests without a valid token; saving the result stores the camera still as evidence, frees the scale and voids the token, and the tablet labels the photo; a frozen camera fails the check after ${failedAfter.toFixed(1)} s and the CS continues without a camera, shown on the tablet; the CS releases the scale; an administrator frees the other desk's device with a reason. Camera server asked the app ${asked.allowed + asked.refused} times.`);
+	console.log(`Inspection devices UI passed: the CS sees who holds a device and reserves the free scale; the camera check passes and the CS preview and the tablet live picture play, with the water-scale check under way and 390px fitting; the camera refuses requests without a valid token; saving the result stores the camera still as evidence, frees the scale and voids the token, and the tablet shows the fixed result with its photo; a frozen camera fails the check after ${failedAfter.toFixed(1)} s and the CS continues without a camera, shown on the tablet; the CS releases the scale; an administrator frees the other desk's device with a reason, and the CS is told when the administrator frees the scale in use. Camera server asked the app ${asked.allowed + asked.refused} times.`);
 } finally {
 	if (paused) quiet('unpause', names.go2rtc);
 	for (const runner of [admin, cs, tablet]) { try { runner('close'); } catch { /* already closed */ } }

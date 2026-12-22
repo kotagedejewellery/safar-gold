@@ -151,7 +151,8 @@ try {
 	tv('wait', '--fn', `document.querySelector(".lane-perhiasan .desk")?.innerText.includes(${JSON.stringify(desk)})`, '--timeout', '15000');
 	shot(tv, 'journey-tv-desk.png');
 	tablet('wait', '--text', label);
-	tablet('wait', '--text', 'CS sedang mencatat keperluan dan barang Anda.');
+	// V3: a new service opens on the welcome with what will happen; the header names the CS.
+	tablet('wait', '--text', 'Yang akan kita lakukan');
 	tablet('wait', '--text', 'Dilayani ');
 	shot(tablet, 'journey-tablet-welcome.png');
 
@@ -167,7 +168,8 @@ try {
 	setField(cs, 'Nama pemilik rekening', 'Pelanggan Perjalanan Uji');
 	pressText(cs, '.save-bar', 'Simpan perubahan');
 	cs('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan:')`, '--timeout', '15000');
-	pressText(cs, '.save-bar', 'Lanjut ke Barang');
+	// A selling customer's items tab is "Cek emas" (it is "Barang" when the customer buys).
+	pressText(cs, '.save-bar', 'Lanjut ke Cek emas');
 	cs('wait', '--fn', 'document.querySelector("#tab-items")?.getAttribute("aria-selected") === "true"', '--timeout', '15000');
 	openTab('customer', 'Profil pelanggan');
 	cs('wait', '.history summary');
@@ -182,14 +184,16 @@ try {
 	tablet('click', ref(tablet('snapshot', '-i'), 'radio "Data saya sudah benar"'));
 	tablet('click', ref(tablet('snapshot', '-i'), 'radio "Bersedia"'));
 	tablet('click', ref(tablet('snapshot', '-i'), 'button "Kirim jawaban"'));
-	tablet('wait', '--text', 'Data Anda sudah dikonfirmasi');
+	// The answer closes the identity check on the tablet.
+	tablet('wait', '--fn', '!document.querySelector(".ask")');
 	cs('wait', '--text', 'Dikonfirmasi pelanggan');
 
 	// 6. Item, validation and amount, through the CS page's own session.
 	const itemId = randomUUID();
 	graphql('mutation($ticketId: ID!, $id: ID!, $description: String!) { addServiceItem(ticketId: $ticketId, id: $id, description: $description) { id } }', { ticketId, id: itemId, description: 'Gelang perjalanan uji' });
 	graphql('mutation($ticketId: ID!) { openDraftOrder(ticketId: $ticketId) { id } }', { ticketId });
-	for (const phase of ['initial', 'validation']) graphql('mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id } }', { ticketId, input: { id: randomUUID(), itemId, phase, kind: 'weight', status: 'recorded', weight_grams: '5.125', note: marker, customer_result: 'Berat 5,125 gram' } });
+	// P13: the weight is read from the water scale, typed with two decimals, and kept as the item's weight check.
+	for (const phase of ['initial', 'validation']) graphql('mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id } }', { ticketId, input: { id: randomUUID(), itemId, phase, kind: 'water', status: 'recorded', weight_grams: '5.13', note: marker, customer_result: 'Berat 5,13 gram' } });
 	const saved = graphql('mutation($ticketId: ID!, $id: ID!, $amounts: [TransactionAmountInput!]!) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: 0, amounts: $amounts) { status } }', { ticketId, id: randomUUID(), amounts: [{ itemId, amount: '6250000' }] });
 	expect(saved.saveTransactionVersion.status === 'saved', `Version not saved: ${saved.saveTransactionVersion.status}`);
 
@@ -201,16 +205,21 @@ try {
 	cs('click', '.agreement input[value="transfer"]');
 	pressText(cs, '.agreement', 'Kirim ke tablet');
 	cs('wait', '--text', 'Menunggu jawaban pelanggan di tablet');
-	tablet('wait', '--text', 'Persetujuan transaksi');
+	// V3, in three steps: the details with the declaration, the akad read by the CS, then the signature.
+	tablet('wait', '--text', 'Rincian transaksi');
 	const offer = text(tablet);
-	for (const expected of ['Gelang perjalanan uji', 'Rp 6.250.000', 'BCA •••• 3210', 'Transfer ke rekening Anda']) expect(offer.includes(expected), `Tablet misses "${expected}": ${offer}`);
-	sign();
-	tablet('wait', '--text', 'Tanda tangan siap dikirim.');
+	for (const expected of ['Gelang perjalanan uji', 'Rp 6.250.000', 'BCA', '•••• 3210', 'Transfer ke rekening Anda']) expect(offer.includes(expected), `Tablet misses "${expected}": ${offer}`);
 	tablet('eval', 'document.querySelector(".declare").scrollIntoView({ block: "center" })');
 	tablet('wait', '300');
 	tablet('check', '.declare input');
+	pressText(tablet, '.agreement', 'Lanjut ke akad');
+	tablet('wait', '--text', 'Petugas sedang membacakan akad');
+	pressText(tablet, '.agreement', 'Saya setuju, lanjut tanda tangan');
+	tablet('wait', '.agreement .sign');
+	sign();
+	tablet('wait', '--text', 'Tanda tangan siap dikirim.');
 	pressText(tablet, '.agreement', 'Setuju dan tanda tangani');
-	tablet('wait', '--text', 'Disetujui dan ditandatangani');
+	tablet('wait', '--text', 'Rincian disetujui dan ditandatangani');
 
 	// 8. CS submits to Finance; Finance pays the customer by transfer.
 	cs('wait', '--text', 'Disetujui dan ditandatangani');
@@ -262,7 +271,8 @@ try {
 	tablet('fill', '#review-comment', comment);
 	pressText(tablet, 'main', 'Kirim penilaian');
 	tablet('wait', '--text', 'Penilaian Anda sudah kami terima');
-	expect(text(tablet).includes('Invoice dan berita acara serah terima dikirim CS ke WhatsApp Anda.'), 'The thank-you screen does not say how the documents reach the customer');
+	// Only the invoice goes by WhatsApp; the handover record is signed at the desk.
+	expect(text(tablet).includes('Invoice dikirim CS ke WhatsApp Anda. Berita acara serah terima ditandatangani di meja.'), 'The thank-you screen does not say how the documents reach the customer');
 	shot(tablet, 'journey-tablet-thanks.png');
 	login(admin, accounts.admin, '/admin');
 	admin('open', new URL('/admin/penilaian-cs', origin).href);

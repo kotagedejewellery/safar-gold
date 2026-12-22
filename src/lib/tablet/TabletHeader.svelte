@@ -19,7 +19,7 @@
 				{#each steps as step, index (step)}
 					<li class:done={index < current} class:current={index === current} aria-current={index === current ? 'step' : undefined}>
 						<span class="mark" aria-hidden="true">{#if index < current}<QueueIcon name="check" />{:else}{index + 1}{/if}</span>
-						<span class="name">{step}</span>{#if index < current}<span class="visually-hidden"> (selesai)</span>{/if}
+						<span class="name">{step}</span>{#if index < current}<span class="visually-hidden">{' '}(selesai)</span>{/if}
 					</li>
 				{/each}
 			</ol>
@@ -61,5 +61,12 @@
 		.tablet-header { grid-template-columns: minmax(0, 1fr) auto auto; }
 		nav { grid-column: 1 / -1; grid-row: 2; justify-self: stretch; } ol { justify-content: center; }
 		.brand span { display: none; }
+	}
+	/* Phone-wide tablets: drop the connectors and tighten the pills so six steps and a long current name fit one row; wrap if they still do not. */
+	@media (max-width: 480px) {
+		ol { flex-wrap: wrap; gap: 4px 2px; }
+		li + li::before { display: none; }
+		li:not(.current) { padding: 2px; }
+		li.current { gap: 6px; padding: 4px 10px 4px 4px; }
 	}
 </style>

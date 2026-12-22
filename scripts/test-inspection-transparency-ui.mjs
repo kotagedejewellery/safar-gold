@@ -72,7 +72,7 @@ function cameraImage(path) {
 	writeFileSync(path, Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', header), chunk('IDAT', deflateSync(rows)), chunk('IEND', Buffer.alloc(0))]));
 }
 
-const ticketId = randomUUID(), assignmentId = randomUUID(), itemId = randomUUID(), weightNote = randomUUID(), xrfNote = randomUUID();
+const ticketId = randomUUID(), assignmentId = randomUUID(), itemId = randomUUID(), weightNote = randomUUID(), xrfNote = randomUUID(), waterNote = randomUUID();
 const folder = mkdtempSync(join(tmpdir(), 'safar-transparency-'));
 const image = join(folder, 'kamera.png');
 let created = false;
@@ -94,7 +94,8 @@ try {
 		await client.query("INSERT INTO service_items (id, ticket_id, description) VALUES ($1, $2, 'Cincin transparansi')", [itemId, ticketId]);
 		await client.query(`INSERT INTO inspection_notes (id, item_id, actor_id, phase, kind, status, note, weight_grams, created_at) VALUES
 			($1, $3, $4, 'initial', 'weight', 'recorded', 'Timbangan meja', 1.32, now() - interval '2 minutes'),
-			($2, $3, $4, 'initial', 'xrf', 'pending', '', NULL, now() - interval '1 minute')`, [weightNote, xrfNote, itemId, csId]);
+			($2, $3, $4, 'initial', 'xrf', 'pending', '', NULL, now() - interval '1 minute'),
+			($5, $3, $4, 'initial', 'water', 'recorded', '', NULL, now() - interval '2 minutes')`, [weightNote, xrfNote, itemId, csId, waterNote]);
 		await client.query('INSERT INTO service_desk_assignments (id, ticket_id, desk_label, assigned_by) VALUES ($1, $2, $3, $4)', [assignmentId, ticketId, desk, csId]);
 		await client.query('UPDATE customer_pairings SET device_hash = NULL, device_expires_at = NULL WHERE device_hash = $1', [hash]);
 		await client.query("INSERT INTO customer_pairings (desk_assignment_id, device_hash, device_expires_at, created_by) VALUES ($1, $2, 'infinity', $3)", [assignmentId, hash, csId]);
@@ -128,21 +129,24 @@ try {
 	cs('wait', '300');
 	shot(cs, 'transparency-cs-evidence-1440.png');
 
-	// Tablet: item photo, check cards, the check under way and the evidence photo.
+	// Tablet: item photo, the check strip (the water scale shows its weight, P13), the check under way and the result fixed with its photo.
 	login(tablet, accounts.tablet, '/pelanggan');
 	tablet('set', 'viewport', '1280', '800');
 	tablet('wait', '--text', 'Cincin transparansi');
-	tablet('wait', '--fn', 'document.querySelector(".thumb img")?.complete && document.querySelector(".thumb img").naturalWidth > 0 && document.querySelector(".evidence img")?.complete && document.querySelector(".evidence img").naturalWidth > 0');
-	const cards = read(tablet, '[...document.querySelectorAll(".checks .check")].map((c) => c.className.replace("check ", "").replace(/ svelte-\\S+/g, "").trim() + ":" + c.querySelector(".check-status").textContent)');
-	expect(JSON.stringify(cards) === JSON.stringify(['none:Belum', 'recorded:Tercatat', 'none:Belum', 'active:Sedang diperiksa']), `Check cards wrong: ${JSON.stringify(cards)}`);
-	expect(read(tablet, 'document.querySelector(".active-check")?.textContent ?? ""').includes('Sedang diperiksa: XRF pada Cincin transparansi'), 'Check under way not named');
-	expect(read(tablet, 'document.querySelector(".check.recorded .value")?.textContent ?? ""').includes('1,32 gram'), 'Weighing value missing on its card');
-	tablet('eval', 'document.querySelector(".items").scrollIntoView({ block: "start" })');
+	tablet('wait', '--fn', 'document.querySelector(".photo-card .photo-fill img")?.complete && document.querySelector(".photo-card .photo-fill img").naturalWidth > 0 && document.querySelector(".device.fixed .photo img")?.complete && document.querySelector(".device.fixed .photo img").naturalWidth > 0');
+	const cards = read(tablet, '[...document.querySelectorAll(".strip li")].map((li) => li.className.replace(/ ?svelte-\\S+/g, "").trim() + ":" + li.querySelector(".label").firstChild.textContent + ":" + (li.querySelector("strong, em")?.textContent ?? ""))');
+	expect(JSON.stringify(cards) === JSON.stringify(['waiting:Magnet:', 'done:Timbangan air:1,32 gram', 'active:XRF:Berjalan']), `Check strip wrong: ${JSON.stringify(cards)}`);
+	expect(read(tablet, 'document.querySelector(".strip")?.getAttribute("aria-label") ?? ""') === 'Pemeriksaan Cincin transparansi', 'Item under check not named');
+	// The XRF under way is drawn at work (beam and waves) in place of the dot; the other checks keep their dots.
+	expect(read(tablet, '[...document.querySelectorAll(".strip li")].map((li) => li.querySelector("svg.motion")?.getAttribute("class").replace(/ ?svelte-\\S+/g, "") ?? (li.querySelector(".dot") ? "dot" : "")).join(",")') === 'dot,dot,motion xrf', 'XRF under way not drawn at work');
+	expect(read(tablet, 'getComputedStyle(document.querySelector(".strip svg.motion .beam")).animationName') !== 'none', 'XRF beam does not move');
+	expect(read(tablet, 'document.querySelector(".device.fixed h3")?.textContent ?? ""').startsWith('Berat') && read(tablet, 'document.querySelector(".device.fixed .result-tag strong")?.textContent ?? ""') === '1,32 gram', 'Weighing result missing in the fixed panel');
+	tablet('eval', 'document.querySelector(".strip").scrollIntoView({ block: "start" })');
 	tablet('wait', '300');
 	shot(tablet, 'transparency-tablet-1280.png');
-	tablet('click', 'button.evidence');
+	tablet('click', '.device.fixed button.photo');
 	tablet('wait', '--fn', 'document.querySelector("dialog.photo-view")?.open && document.querySelector("dialog.photo-view img")?.complete && document.querySelector("dialog.photo-view img").naturalWidth > 0');
-	expect(read(tablet, 'document.querySelector("dialog.photo-view img").alt') === 'Foto unggahan CS: Berat, Cincin transparansi', 'Large photo not labelled');
+	expect(read(tablet, 'document.querySelector("dialog.photo-view img").alt') === 'Foto saat ditetapkan: Berat, Cincin transparansi', 'Large photo not labelled');
 	shot(tablet, 'transparency-tablet-photo-1280.png');
 	tablet('eval', '[...document.querySelectorAll("dialog.photo-view button")].find((b) => b.textContent.trim() === "Tutup").click()');
 	tablet('wait', '--fn', '!document.querySelector("dialog.photo-view").open');
@@ -150,7 +154,7 @@ try {
 	tablet('wait', '400');
 	const width = Number(tablet('eval', 'document.documentElement.scrollWidth').trim());
 	expect(width <= 390, `Tablet overflows at 390px: ${width}`);
-	tablet('eval', 'document.querySelector(".items").scrollIntoView({ block: "start" })');
+	tablet('eval', 'document.querySelector(".strip").scrollIntoView({ block: "start" })');
 	tablet('wait', '300');
 	shot(tablet, 'transparency-tablet-390.png');
 
@@ -158,7 +162,7 @@ try {
 	await pool.query('UPDATE service_desk_assignments SET released_at = now() WHERE id = $1', [assignmentId]);
 	const status = Number(tablet('eval', `fetch("/pelanggan/foto/${evidence[0].id}").then((r) => r.status)`).trim());
 	expect(status === 404, `Photo still served after the desk was released: ${status}`);
-	console.log('Inspection transparency UI passed: a camera-sized image is shrunk to a JPEG within 1 MiB, the evidence photo is linked to its weighing, the tablet shows the item photo, four check cards with status, the check under way, the evidence photo and a large view, fits 390px, and stops serving photos once the desk is released.');
+	console.log('Inspection transparency UI passed: a camera-sized image is shrunk to a JPEG within 1 MiB, the evidence photo is linked to its weighing, the tablet shows the item photo, the check strip with the water-scale weight and the check under way, the weighing fixed with its evidence photo and a large view, fits 390px, and stops serving photos once the desk is released.');
 } finally {
 	for (const runner of [cs, tablet]) { try { runner('close'); } catch { /* already closed */ } }
 	rmSync(folder, { recursive: true, force: true });

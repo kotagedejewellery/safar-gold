@@ -33,7 +33,7 @@
 									<th scope="row">{row.label}{#if !group.unit}<small>per {row.entry.unit}</small>{/if}{#if tv?.has(row.key)}<span class="tv" title="Juga tampil di TV">TV<span class="sr-only">, juga tampil di TV</span></span>{/if}</th>
 									{#if before}<td class="num was">{row.change?.before ? shown(row.change.before) : '—'}</td>{/if}
 									<td class="num amount">{shown(row.entry.amount)}
-										{#if row.change && row.change.tone !== 'same'}<span class="change {row.change.tone}">{#if row.change.tone === 'new'}Baru{:else}<span aria-hidden="true">{row.change.tone === 'up' ? '+' : '−'}</span><span class="sr-only">{row.change.tone === 'up' ? 'naik' : 'turun'} </span>{row.change.text}{/if}</span>{/if}
+										{#if row.change && row.change.tone !== 'same'}<span class="change {row.change.tone}">{#if row.change.tone === 'new'}Baru{:else}<span aria-hidden="true">{row.change.tone === 'up' ? '+' : '−'}</span><span class="sr-only">{row.change.tone === 'up' ? 'naik' : 'turun'}{' '}</span>{row.change.text}{/if}</span>{/if}
 									</td>
 								</tr>
 							{/each}

@@ -172,7 +172,7 @@
 								<section class="subpanel" id="management-menu" aria-label={group.label}>
 									<div class="panel-heading"><h2>{group.label}</h2><button aria-label="Tutup submenu" onclick={collapseGroup}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button></div>
 									{#each group.items as link}
-										<a class="sub-link" href={link.href} aria-current={current === link.label ? 'page' : undefined} onclick={() => menuOpen = false}>{@render menuIcon(iconOf(link.href))}<span>{link.short ?? link.label}</span>{#if link.href === '/admin/pembayaran' && pendingPayments}<span class="sub-count">{pendingPayments > 99 ? '99+' : pendingPayments}<span class="sr-only"> menunggu konfirmasi</span></span>{/if}</a>
+										<a class="sub-link" href={link.href} aria-current={current === link.label ? 'page' : undefined} onclick={() => menuOpen = false}>{@render menuIcon(iconOf(link.href))}<span>{link.short ?? link.label}</span>{#if link.href === '/admin/pembayaran' && pendingPayments}<span class="sub-count">{pendingPayments > 99 ? '99+' : pendingPayments}<span class="sr-only">{' '}menunggu konfirmasi</span></span>{/if}</a>
 									{/each}
 								</section>
 							{/if}

@@ -6,7 +6,7 @@ import { cancelServiceSession, openServiceSession } from './service-session';
 import { addServiceItem } from './service-items';
 import { addInspectionNote } from './inspection';
 import { connectTablet, customerView, tabletToken } from './customer-pairing';
-import { adminReleaseInspectionDevice, cameraAllowed, cameraToken, listInspectionDevices, releaseInspectionDevice, reserveInspectionDevice, saveInspectionDevice, screenAreaOf, setInspectionDeviceCamera, touchInspectionDevice } from './inspection-devices';
+import { adminReleaseInspectionDevice, cameraAllowed, inspectionDeviceRelease, cameraToken, listInspectionDevices, releaseInspectionDevice, reserveInspectionDevice, saveInspectionDevice, screenAreaOf, setInspectionDeviceCamera, touchInspectionDevice } from './inspection-devices';
 import { claimDeviceOffer, deviceQueueState, leaveDeviceQueue, requestInspectionDevice, settleDeviceQueues, tabletQueue, touchDeviceQueue } from './device-queue';
 import { saveItemPhoto } from './item-photos';
 import { GET as cameraAuth } from '../../routes/api/camera-auth/+server';
@@ -90,11 +90,17 @@ describe.skipIf(!local)('shared inspection devices', () => {
 		expect(await touchInspectionDevice(authPool, ani, quiet)).toBe(false);
 		const taken = (await reserve(budi, scale.id, b.ticketId, b.itemIds[0])).reservation!.id;
 		expect((await authPool.query('SELECT release_reason FROM device_reservations WHERE id = $1', [quiet])).rows[0].release_reason).toBe('expired');
+		// The old holder's screen learns why it ended; nothing while a reservation is in force or for another CS's.
+		expect(await inspectionDeviceRelease(authPool, ani, quiet)).toEqual({ reason: 'expired', note: null });
+		expect(await inspectionDeviceRelease(authPool, budi, taken)).toBeNull();
+		expect(await inspectionDeviceRelease(authPool, ani, taken)).toBeNull();
 
 		// An administrator frees it, with a reason.
 		await expect(adminReleaseInspectionDevice(authPool, admin, taken, ' ')).rejects.toThrow('Invalid release');
 		expect(await adminReleaseInspectionDevice(authPool, admin, taken, 'CS lupa melepas')).toBe(true);
 		expect((await authPool.query('SELECT release_reason, released_by, release_note FROM device_reservations WHERE id = $1', [taken])).rows[0]).toEqual({ release_reason: 'admin', released_by: admin, release_note: 'CS lupa melepas' });
+		expect(await inspectionDeviceRelease(authPool, budi, taken)).toEqual({ reason: 'admin', note: 'CS lupa melepas' });
+		expect(await inspectionDeviceRelease(authPool, ani, taken)).toBeNull();
 
 		// A pending note keeps the device; a recorded result for the same item, phase and kind releases it.
 		const weighing = (await reserve(ani, scale.id, a.ticketId, a.itemIds[0], 'validation')).reservation!.id;
@@ -111,6 +117,8 @@ describe.skipIf(!local)('shared inspection devices', () => {
 		expect((await state(ani, scale.id)).reservation).toBeNull();
 		await reserve(ani, scale.id, a.ticketId, a.itemIds[0]);
 		expect((await authPool.query('SELECT release_reason FROM device_reservations WHERE id = $1', [cancelled])).rows[0].release_reason).toBe('session_ended');
+		expect(await inspectionDeviceRelease(authPool, budi, cancelled)).toEqual({ reason: 'session_ended', note: null });
+		await expect(inspectionDeviceRelease(authPool, budi, 'bukan-id')).rejects.toThrow('Invalid reservation');
 	}, 30000);
 
 	it('opens the camera only for a reservation in force whose camera is checked or ready, and shows it on the tablet at that desk', async () => {

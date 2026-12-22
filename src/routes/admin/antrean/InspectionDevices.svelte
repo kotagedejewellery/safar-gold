@@ -42,12 +42,25 @@
 
 	export async function load() {
 		try {
+			const before = mine?.reservation ? { id: mine.reservation.id, label: mine.label } : null;
 			devices = (await graphql(`{ inspectionDevices { ${fields} } }`)).inspectionDevices;
 			setQueue((await graphql(`{ inspectionDeviceQueue { ${queueFields} } }`)).inspectionDeviceQueue);
 			loadError = false;
+			if (before && !devices.some((device) => device.reservation?.id === before.id)) await explainEnd(before);
 		}
 		catch { loadError = true; }
 		finally { loaded = true; }
+	}
+
+	// The device this CS held left the list. Saving a result or Lepas alat explain themselves; otherwise the server says
+	// why it ended, so the CS is not left wondering: an administrator released it, it lapsed, or the session ended.
+	async function explainEnd(before: { id: string; label: string }) {
+		try {
+			const end = (await graphql('query($id: ID!) { inspectionDeviceRelease(id: $id) { reason note } }', { id: before.id })).inspectionDeviceRelease;
+			if (end?.reason === 'admin') message = `${before.label} dilepas admin${end.note ? `. Alasan: ${end.note}` : ''}. Pakai alat lagi bila masih diperlukan.`;
+			else if (end?.reason === 'expired') message = `Pemakaian ${before.label} berakhir karena tidak aktif lebih dari 2 menit. Pakai alat lagi bila masih diperlukan.`;
+			else if (end?.reason === 'session_ended') message = `Pemakaian ${before.label} berakhir karena sesi ini dialihkan, dibatalkan atau selesai.`;
+		} catch { /* the list already shows the device free */ }
 	}
 
 	function setQueue(state: { kinds: QueueKind[]; mine: Place | null }) {

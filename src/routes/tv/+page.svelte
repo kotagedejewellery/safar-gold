@@ -131,7 +131,7 @@
 			{#key step}
 				<section class="price-slide" aria-label={priceSlide.title}>
 					<div class="slide-head">
-						<div class="slide-title"><p>Pricelist Safar Gold</p><h2>{priceSlide.title}{#if priceSlide.pages > 1}<span class="slide-part"> {priceSlide.page + 1}/{priceSlide.pages}</span>{/if}</h2></div>
+						<div class="slide-title"><p>Pricelist Safar Gold</p><h2>{priceSlide.title}{#if priceSlide.pages > 1}<span class="slide-part">{' '}{priceSlide.page + 1}/{priceSlide.pages}</span>{/if}</h2></div>
 						{#if stamp}<p class="update" class:stale={stamp.stale}><span class="update-tag">Update</span><span class="update-text">{stamp.text}</span></p>{/if}
 					</div>
 					<ul class="cards" style:--cols={slideColumns(cards.length)} style:--rows={Math.ceil(cards.length / slideColumns(cards.length))}>
@@ -146,7 +146,7 @@
 							{:else}
 								{#each lanes as lane, index (lane.id)}
 									{@const called = tickets.find((ticket) => ticket.lane === lane.id && ticket.status === 'called')}
-									{#if index}<span class="strip-dot" aria-hidden="true">·</span>{/if}<span><span class="strip-lane">{lane.name}</span> {#if called}<strong>{format(lane.prefix, called.number)}</strong>{#if called.desk} ke {called.desk}{/if}{:else}belum ada panggilan{/if}</span>
+									{#if index}<span class="strip-dot" aria-hidden="true">·</span>{/if}<span><span class="strip-lane">{lane.name}</span> {#if called}<strong>{format(lane.prefix, called.number)}</strong>{#if called.desk}{' '}ke {called.desk}{/if}{:else}belum ada panggilan{/if}</span>
 								{/each}
 							{/if}
 						</p>

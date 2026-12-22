@@ -164,20 +164,24 @@
 		// The water-scale card shows the weight read from it.
 		const weighed = k === 'water' ? focus.inspections.find((check) => check.phase === focusPhase && check.kind === 'weight' && check.status === 'recorded') : undefined;
 		const shown = entry?.status === 'recorded' ? inspectionValue(weighed ?? entry) : null;
-		return { label: kind[k], state, value: shown === 'Dicatat' ? entry?.customer_result ?? null : shown };
+		return { label: kind[k], state, value: shown === 'Dicatat' ? entry?.customer_result ?? null : shown, device: k === 'xrf' || k === 'water' ? k : null };
 	}) : []);
+	// XRF and the water scale are drawn at work while the camera does not show them; other devices are not.
+	const drawn = (k: string) => (k === 'xrf' || k === 'water' ? k : null);
 	const deviceState = $derived<DeviceState>(!device && waiting?.item_index === focusIndex
 		? waiting.offered ? { kind: 'idle', text: `${kind[waiting.kind]} sudah siap; petugas segera memakainya.` } : { kind: 'queued', position: waiting.position, note: `Semua ${kind[waiting.kind]} sedang dipakai meja lain.` }
 		: !device || device.item_index !== focusIndex ? { kind: 'idle', text: 'Petugas akan memakai alat pemeriksaan untuk barang ini.' }
 		: device.camera === 'ready' && device.stream ? { kind: 'live', note: `${kind[device.kind]} · ${focus?.description ?? ''}` }
-		: device.camera === 'checking' ? { kind: 'idle', text: 'Menyiapkan kamera alat…' }
-		: { kind: 'idle', text: 'Pemeriksaan ini berjalan tanpa kamera. Hasilnya tetap dicatat petugas.' });
-	// The latest fixed result of the item in focus that has an evidence photo, shown with that photo.
+		: device.camera === 'checking' ? { kind: 'idle', text: 'Menyiapkan kamera alat…', motion: drawn(device.kind) }
+		: { kind: 'idle', text: 'Pemeriksaan ini berjalan tanpa kamera. Hasilnya tetap dicatat petugas.', motion: drawn(device.kind) });
+	// The latest fixed result of the item in focus that has an evidence photo, shown with that photo. A water-scale result
+	// without a customer result shows the weight read from that scale (kept as the weight check of the same phase, P13).
 	const fixed = $derived.by(() => {
 		if (!focus) return null;
 		for (const phase of ['validation', 'initial'] as const) for (const k of ['xrf', 'water', 'weight'] as const) {
 			const entry = recorded(focus.inspections, phase, k);
-			if (entry?.photo_id) return { title: kind[k], value: inspectionValue(entry) === 'Dicatat' ? (entry.customer_result ?? 'Dicatat') : inspectionValue(entry), photo: entry.photo_id, area: entry.photo_area ?? null, phase };
+			const weighed = k === 'water' ? recorded(focus.inspections, phase, 'weight') : undefined;
+			if (entry?.photo_id) return { title: kind[k], value: inspectionValue(entry) === 'Dicatat' ? (entry.customer_result?.trim() || (weighed ? inspectionValue(weighed) : 'Dicatat')) : inspectionValue(entry), photo: entry.photo_id, area: entry.photo_area ?? null, phase };
 		}
 		return null;
 	});

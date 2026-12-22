@@ -1,9 +1,11 @@
 <script lang="ts" module>
-	export type StripCheck = { label: string; state: 'done' | 'active' | 'waiting'; value?: string | null };
+	// device: the device drawn at work while the check is under way (XRF and water scale).
+	export type StripCheck = { label: string; state: 'done' | 'active' | 'waiting'; value?: string | null; device?: 'xrf' | 'water' | null };
 </script>
 
 <script lang="ts">
 	import QueueIcon from '#lib/QueueIcon.svelte';
+	import DeviceMotion from './DeviceMotion.svelte';
 	// The four checks of the item being examined, in order: done (with its value), under way, or not yet.
 	let { item, checks }: { item: string; checks: StripCheck[] } = $props();
 	const stateText = { done: 'selesai', active: 'sedang berjalan', waiting: 'belum' };
@@ -14,7 +16,8 @@
 	<ol>
 		{#each checks as check (check.label)}
 			<li class={check.state}>
-				<span class="dot" aria-hidden="true">{#if check.state === 'done'}<QueueIcon name="check" />{/if}</span>
+				{#if check.state === 'active' && check.device}<DeviceMotion kind={check.device} />
+				{:else}<span class="dot" aria-hidden="true">{#if check.state === 'done'}<QueueIcon name="check" />{/if}</span>{/if}
 				<span class="label">{check.label}<span class="visually-hidden">: {stateText[check.state]}</span></span>
 				{#if check.value}<strong title={check.value}>{check.value}</strong>{:else if check.state === 'active'}<em>Berjalan</em>{/if}
 			</li>

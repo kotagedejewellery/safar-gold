@@ -88,7 +88,7 @@
 
 				<article class="item done-item">
 					<header><h2>1. Gelang</h2><span class="tag ok">{validation ? 'Divalidasi' : 'Selesai diperiksa'}</span></header>
-					<p class="summary">Berat <strong>3,55 g</strong>{#if validation} → <strong>3,54 g</strong>{/if} · {validation ? 'Kadar final' : 'Estimasi kadar'} <strong>71,05%</strong> · Golongan <strong>17K</strong> · {validation ? 'Harga' : 'Perkiraan'} <strong>{validation ? 'Rp 4.623.240' : 'Rp 4.636.300'}</strong></p>
+					<p class="summary">Berat <strong>3,55 g</strong>{#if validation}{' '}→ <strong>3,54 g</strong>{/if} · {validation ? 'Kadar final' : 'Estimasi kadar'} <strong>71,05%</strong> · Golongan <strong>17K</strong> · {validation ? 'Harga' : 'Perkiraan'} <strong>{validation ? 'Rp 4.623.240' : 'Rp 4.636.300'}</strong></p>
 				</article>
 
 				<article class="item">
