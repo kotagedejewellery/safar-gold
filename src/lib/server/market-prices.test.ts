@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
-import { fetchAntam, fetchGold, MarketError, marketPrices, parseAntamPrice, parseFrankfurterRate, parseMetalprice, publicMarketPrices, refreshMarketSource } from './market-prices';
+import { antamProvider, fetchAntam, fetchAntamViaScraper, fetchGold, isConfigured, MarketError, marketPrices, parseAntamPrice, parseFrankfurterRate, parseMetalprice, publicMarketPrices, refreshMarketSource } from './market-prices';
 import { currentSlot, nextSlot, previousSlot, scheduleEnabled } from './market-schedule';
 import { auth, authPool } from './auth';
 import { yoga } from './graphql';
@@ -9,6 +9,9 @@ const json = (body: unknown, status = 200) => new Response(JSON.stringify(body),
 const metalprice = { success: true, base: 'USD', rates: { XAU: 1 / 4000, XAG: 1 / 50, XPD: 1 / 1200, IDR: 16500 } };
 // The "Harga Hari Ini" block of logammulia.com exactly as Firecrawl returned it in production on 9 December 2026.
 const antamPage = "## Harga Hari Ini\n\nTerakhir diperbarui: Rabu, 09 Desember 2026 \| 06:02 WIB\n\nHarga Beli Emas\n\n\nRp 2,510,000/gr\n\n![arrow down](https://logammulia.com/images/dashboard/ic-price-down.svg)\n\nRp 15,000\n\n\nSelengkapnya\n\n\nBRANKAS\n\n\nRp 2,452,120/gr\n\n![arrow down](https://logammulia.com/images/dashboard/ic-price-down.svg)\n\nRp 15,000\n\n\nSelengkapnya\n\n\nBRANKAS Korporat\n\n\nRp 2,450,600/gr\n\n![arrow down](https://logammulia.com/images/dashboard/ic-price-down.svg)\n\nRp 15,000\n\n\nSelengkapnya\n\n\nHarga Beli Perak\n\n\nRp 31,450/gr\n\n![arrow down](https://logammulia.com/images/dashboard/ic-price-down.svg)\n\nRp 300\n\n\nSelengkapnya\n\n\nHarga Jual Emas\n\n\nRp 2,235,000/gr\n\n![arrow down](https://logammulia.com/images/dashboard/ic-price-down.svg)\n\nRp 15,000\n\n\nSelengkapnya\n\n\nApa yang kami tawarkan\n\n\n## Produk dan Layanan Kami\n\nKami menyediakan produk dan layanan terbaik untuk memenuhi kebutuhan Anda.";
+// The same block as the Scraper API's stealth browser returned it on 22 December 2026 (relative icon paths, single blank lines).
+const scraperPage = "Harga Hari Ini\n--------------\n\nTerakhir diperbarui: Selasa, 22 Desember 2026 | 08:50 WIB\n\nHarga Beli Emas\n\nRp 2,438,000/gr\n\n![arrow down](/images/dashboard/ic-price-down.svg)\n\nRp 20,000\n\nSelengkapnya\n\nBRANKAS\n\nRp 2,380,120/gr\n\n![arrow down](/images/dashboard/ic-price-down.svg)\n\nRp 20,000\n\nSelengkapnya\n\nBRANKAS Korporat\n\nRp 2,378,600/gr\n\n![arrow down](/images/dashboard/ic-price-down.svg)\n\nRp 20,000\n\nSelengkapnya\n\nHarga Beli Perak\n\nRp 29,550/gr\n\n![arrow down](/images/dashboard/ic-price-down.svg)\n\nRp 600\n\nSelengkapnya\n\nHarga Jual Emas\n\nRp 2,159,000/gr\n\n![arrow down](/images/dashboard/ic-price-down.svg)\n\nRp 28,000\n\nSelengkapnya\n\nApa yang kami tawarkan\n\nProduk dan Layanan Kami\n-----------------------";
+const scraperAntam = { idr_per_gram: '2438000', buyback_idr_per_gram: '2159000', source_updated_at: '2026-12-22T01:50:00.000Z', change_idr_per_gram: '-20000', buyback_change_idr_per_gram: '-28000' };
 const typeOf = async (promise: Promise<unknown>) => promise.then(() => 'resolved', (error) => error instanceof MarketError ? error.type : 'other');
 
 describe('market price parsing', () => {
@@ -99,6 +102,39 @@ describe('market price fetching', () => {
 		expect(await failure(500, { success: false, error: 'Internal Server Error', code: 'UNKNOWN_ERROR' })).toEqual(['provider_failed', 500, 'UNKNOWN_ERROR', 3]);
 		// Only a bare identifier is kept as the code: never a message that could carry anything else.
 		expect(await failure(400, { success: false, code: 'Bad request: see https://example.com' })).toEqual(['provider_http', 400, null, 1]);
+	});
+	it('reads Antam through the Scraper API stealth browser and names its refusals by status', async () => {
+		const noPause = async () => {};
+		let sent: { url?: string; init?: RequestInit } = {}, calls = 0;
+		const answer = (status: number, body: unknown) => (async (url: string, init: RequestInit) => { calls++; sent = { url, init }; return json(body, status); }) as unknown as typeof fetch;
+		expect(await fetchAntamViaScraper('http://scrapling-api:8080', 'scraper-key', answer(200, { url: 'https://www.logammulia.com', status: 200, mode: 'stealth', content: [scraperPage] }), noPause)).toEqual(scraperAntam);
+		expect(sent.url).toBe('http://scrapling-api:8080/v1/fetch');
+		expect(new Headers(sent.init?.headers).get('x-api-key')).toBe('scraper-key');
+		expect(JSON.parse(String(sent.init?.body))).toMatchObject({ url: 'https://www.logammulia.com', mode: 'stealth', output: 'markdown' });
+		const failure = async (status: number, body: unknown = { detail: 'x' }) => {
+			calls = 0;
+			const error = await fetchAntamViaScraper('http://scrapling-api:8080', 'scraper-key', answer(status, body), noPause).then(() => null, (caught: MarketError) => caught);
+			return error && [error.type, error.httpStatus, calls];
+		};
+		expect(await failure(401)).toEqual(['provider_auth', 401, 1]);
+		expect(await failure(400)).toEqual(['provider_forbidden', 400, 1]);
+		expect(await failure(429)).toEqual(['provider_rate_limited', 429, 1]);
+		expect(await failure(504)).toEqual(['source_timeout', 504, 1]);
+		// All browsers busy (503) or the fetch failed (502): passing faults, retried.
+		expect(await failure(503)).toEqual(['provider_failed', 503, 3]);
+		expect(await failure(502)).toEqual(['provider_failed', 502, 3]);
+		// Logam Mulia refused the browser: retried, never read as a changed page; a changed page is not retried.
+		expect(await failure(200, { status: 403, content: ['Access Denied'] })).toEqual(['source_blocked', null, 3]);
+		expect(await failure(200, { status: 200, content: ['# Halaman baru'] })).toEqual(['parse_failed', null, 1]);
+		expect(await failure(200, { status: 200 })).toEqual(['provider_rejected', null, 3]);
+	});
+	it('uses the Scraper API for Antam when both of its settings are set, else Firecrawl', () => {
+		expect(antamProvider({ SCRAPER_API_URL: 'http://scrapling-api:8080/', SCRAPER_API_KEY: ' k ', FIRECRAWL_API_KEY: 'f' })).toEqual({ kind: 'scraper-api', url: 'http://scrapling-api:8080', key: 'k' });
+		expect(antamProvider({ SCRAPER_API_URL: 'http://scrapling-api:8080', FIRECRAWL_API_KEY: 'f' })).toEqual({ kind: 'firecrawl', key: 'f' });
+		expect(antamProvider({ SCRAPER_API_KEY: 'k' })).toBeNull();
+		expect(isConfigured('antam', { SCRAPER_API_URL: 'http://scrapling-api:8080', SCRAPER_API_KEY: 'k' })).toBe(true);
+		expect(isConfigured('antam', { METALPRICE_API_KEY: 'm' })).toBe(false);
+		expect(isConfigured('metalpriceapi', { SCRAPER_API_URL: 'http://scrapling-api:8080', SCRAPER_API_KEY: 'k' })).toBe(false);
 	});
 });
 
@@ -211,6 +247,21 @@ describe.skipIf(!local)('market price storage', () => {
 			await authPool.query("DELETE FROM market_price_snapshots WHERE source = 'antam'");
 		}
 	}, 30000);
+
+	it('stores Antam read through the Scraper API when it is configured, without calling Firecrawl', async () => {
+		const env = { SCRAPER_API_URL: 'http://scrapling-api:8080', SCRAPER_API_KEY: 'scraper-key', FIRECRAWL_API_KEY: 'firecrawl-key' };
+		const urls: string[] = [];
+		const fetcher = (async (url: string) => { urls.push(url); return json({ status: 200, content: [scraperPage] }); }) as typeof fetch;
+		await authPool.query("DELETE FROM market_price_snapshots WHERE source = 'antam'");
+		try {
+			expect(await refreshMarketSource(authPool, 'antam', { trigger: 'schedule', slotStart: new Date(Date.now() - 60_000) }, { env, fetcher })).toEqual({ status: 'ok', error_type: null });
+			expect(urls).toEqual(['http://scrapling-api:8080/v1/fetch']);
+			const stored = await authPool.query("SELECT status, data FROM market_price_snapshots WHERE source = 'antam'");
+			expect(stored.rows).toEqual([{ status: 'ok', data: scraperAntam }]);
+		} finally {
+			await authPool.query("DELETE FROM market_price_snapshots WHERE source = 'antam'");
+		}
+	});
 
 	it('shows the public only recent figures and their times, never fetch status or errors', async () => {
 		const add = (source: string, fetchedAt: string, status: 'ok' | 'failed', data: Record<string, unknown> | null) =>

@@ -210,9 +210,9 @@
     "semantic_hash": ""
   },
   "src/lib/server/graphql.ts": {
-    "mtime": 1797907319.8222442,
-    "seen": 1797907756.8411229,
-    "ast_hash": "5cfb2e6a9c33e01395f1b5727aa206ea",
+    "mtime": 1797920613.5633547,
+    "seen": 1797921949.4810836,
+    "ast_hash": "5859652cd1e59bbeae961dc397938222",
     "semantic_hash": ""
   },
   "src/lib/server/queue.test.ts": {
@@ -492,9 +492,9 @@
     "semantic_hash": ""
   },
   "src/routes/pelanggan/+page.svelte": {
-    "mtime": 1797903979.4375083,
-    "seen": 1797904140.0916402,
-    "ast_hash": "13032410c6f5fe5a57f2c91536af87da",
+    "mtime": 1797921106.1758902,
+    "seen": 1797921949.4823365,
+    "ast_hash": "bb56bc7522dfe3343277ab39e8a3b152",
     "semantic_hash": ""
   },
   "src/routes/api/queue-display/+server.ts": {
@@ -690,9 +690,9 @@
     "semantic_hash": ""
   },
   "src/routes/admin/harga/+page.svelte": {
-    "mtime": 1797914457.5564592,
-    "seen": 1797916602.9557407,
-    "ast_hash": "b46636ec08b00239f2ffb31f89b100cd",
+    "mtime": 1797920627.1232457,
+    "seen": 1797921949.4817421,
+    "ast_hash": "d04aa14547fed429ade5195a9061fe36",
     "semantic_hash": ""
   },
   "src/routes/api/reference-prices/+server.ts": {
@@ -864,9 +864,9 @@
     "semantic_hash": ""
   },
   "src/lib/server/portrait-video.test.ts": {
-    "mtime": 1797828252.201465,
-    "seen": 1797828928.2611313,
-    "ast_hash": "c1e356dac5973c6d679314517708ffdc",
+    "mtime": 1797920999.043242,
+    "seen": 1797921949.4812117,
+    "ast_hash": "8d0682d1e64b1c7970959b3b24ef8cbb",
     "semantic_hash": ""
   },
   "src/lib/server/portrait-video.ts": {
@@ -882,9 +882,9 @@
     "semantic_hash": ""
   },
   "src/routes/admin/video/+page.svelte": {
-    "mtime": 1797914457.8494496,
-    "seen": 1797916602.9558556,
-    "ast_hash": "b8d179f6b114623e6ae14166841448a3",
+    "mtime": 1797920957.9959748,
+    "seen": 1797921949.482023,
+    "ast_hash": "de35f5e4c92efd8fb46881dc269497e2",
     "semantic_hash": ""
   },
   "src/routes/api/portrait-video/+server.ts": {
@@ -906,9 +906,9 @@
     "semantic_hash": ""
   },
   "src/routes/tv/video/+page.svelte": {
-    "mtime": 1797827768.9573514,
-    "seen": 1797828928.2620876,
-    "ast_hash": "9881875eb199b39628067ad8ffc27457",
+    "mtime": 1797920949.1259885,
+    "seen": 1797921949.4824636,
+    "ast_hash": "aae83bab2732dbcfe9745f519e2b257c",
     "semantic_hash": ""
   },
   "migrations/027_video_upload_requests.sql": {
@@ -1896,15 +1896,15 @@
     "semantic_hash": ""
   },
   "src/lib/server/market-prices.test.ts": {
-    "mtime": 1796970462.2057354,
-    "seen": 1796971376.507912,
-    "ast_hash": "ac42f7372d1c47847497c72f928a380b",
+    "mtime": 1797920648.9343479,
+    "seen": 1797921949.4811666,
+    "ast_hash": "366b8a5b66a4a879fb58a4458e96efeb",
     "semantic_hash": ""
   },
   "src/lib/server/market-prices.ts": {
-    "mtime": 1796970462.2047303,
-    "seen": 1796971376.5079157,
-    "ast_hash": "1ecb230592f25aa32c2fd9de079a0f7b",
+    "mtime": 1797920608.4530127,
+    "seen": 1797921949.4811702,
+    "ast_hash": "5f251780d09edd958f397b8d81853845",
     "semantic_hash": ""
   },
   "src/lib/server/market-runner.ts": {
@@ -2088,9 +2088,9 @@
     "semantic_hash": ""
   },
   "scripts/test-inspection-transparency-ui.mjs": {
-    "mtime": 1797912937.4667401,
-    "seen": 1797916602.9551241,
-    "ast_hash": "35a36488f9996a8e8e221360ee281e29",
+    "mtime": 1797921212.4297333,
+    "seen": 1797921949.480614,
+    "ast_hash": "a911ae2890fc8e00343f5b7025a74ec0",
     "semantic_hash": ""
   },
   "src/lib/photo-shrink.ts": {
@@ -2280,9 +2280,9 @@
     "semantic_hash": ""
   },
   "scripts/test-video-page-ui.mjs": {
-    "mtime": 1797846573.3853061,
-    "seen": 1797846645.3785188,
-    "ast_hash": "33dcd15deccd4bd7b1f3f1e64f96c875",
+    "mtime": 1797921223.4028263,
+    "seen": 1797921949.480753,
+    "ast_hash": "109e23ee7f455f508860381865345bb9",
     "semantic_hash": ""
   },
   "scripts/test-tv-video-ui.mjs": {
@@ -2424,15 +2424,15 @@
     "semantic_hash": ""
   },
   "src/lib/tv-layouts.ts": {
-    "mtime": 1797827682.4988666,
-    "seen": 1797828928.261422,
-    "ast_hash": "e83d4f6e1e1bef60b18d6cd1ac59e7a2",
+    "mtime": 1797920949.0313435,
+    "seen": 1797921949.4814813,
+    "ast_hash": "15620a2ece9504cf5dbea2aed5f922eb",
     "semantic_hash": ""
   },
   "src/routes/tv/video/TvZone.svelte": {
-    "mtime": 1797316259.1403887,
-    "seen": 1797317489.998799,
-    "ast_hash": "126d10fd20358c5d5a14b298f1b83a4b",
+    "mtime": 1797920949.4641325,
+    "seen": 1797921949.4824686,
+    "ast_hash": "08f9b7e90452739f1029e9dc26b2086a",
     "semantic_hash": ""
   },
   "migrations/065_tv_links.sql": {
@@ -2442,15 +2442,15 @@
     "semantic_hash": ""
   },
   "src/lib/tv-links.test.ts": {
-    "mtime": 1797846529.110513,
-    "seen": 1797846645.378845,
-    "ast_hash": "8d170d9672e9de060d9672253df894f0",
+    "mtime": 1797920973.6065152,
+    "seen": 1797921949.481485,
+    "ast_hash": "19b24edbcb0cc5b20779189983d5c267",
     "semantic_hash": ""
   },
   "src/lib/tv-links.ts": {
-    "mtime": 1797846277.258216,
-    "seen": 1797846645.3788466,
-    "ast_hash": "6495290a962ba166cd4dea12025e331d",
+    "mtime": 1797920963.7127366,
+    "seen": 1797921949.4814885,
+    "ast_hash": "4cd9eb9d7d9b309650c9a06e4612a958",
     "semantic_hash": ""
   },
   "src/lib/nik.test.ts": {
@@ -2778,9 +2778,9 @@
     "semantic_hash": ""
   },
   "src/lib/tablet/CheckStrip.svelte": {
-    "mtime": 1797562895.6785166,
-    "seen": 1797563308.060739,
-    "ast_hash": "ae76b662a50c6ac62f4727b5f6cb23f2",
+    "mtime": 1797921105.734239,
+    "seen": 1797921949.481435,
+    "ast_hash": "1f18e3b53c3a440b398305749d292966",
     "semantic_hash": ""
   },
   "src/lib/tablet/ChoicePanel.svelte": {
@@ -2790,9 +2790,9 @@
     "semantic_hash": ""
   },
   "src/lib/tablet/DevicePanel.svelte": {
-    "mtime": 1797567723.960989,
-    "seen": 1797567945.0993302,
-    "ast_hash": "c4586ba68610385eedb8b4112833aa49",
+    "mtime": 1797921105.8896258,
+    "seen": 1797921949.4814465,
+    "ast_hash": "6d0de006809675037a3d98c8d4238518",
     "semantic_hash": ""
   },
   "src/lib/tablet/ItemResults.svelte": {
@@ -3201,6 +3201,24 @@
     "mtime": 1797907726.862675,
     "seen": 1797907756.8420703,
     "ast_hash": "054207522c7f41ce951c309fbce16eb0",
+    "semantic_hash": ""
+  },
+  "migrations/089_market_error_detail.sql": {
+    "mtime": 1797920557.708449,
+    "seen": 1797921949.4804747,
+    "ast_hash": "bc94f1ede2ff259fc6d90c531e96c8ad",
+    "semantic_hash": ""
+  },
+  "migrations/090_tv_links_tiktok.sql": {
+    "mtime": 1797920963.757162,
+    "seen": 1797921949.4804807,
+    "ast_hash": "fa73e7adb5e597f05fe2546015e1f6be",
+    "semantic_hash": ""
+  },
+  "src/lib/tablet/DeviceMotion.svelte": {
+    "mtime": 1797921719.977801,
+    "seen": 1797921949.4814425,
+    "ast_hash": "66675f4f9e8ff337b5e04de2ba47bf10",
     "semantic_hash": ""
   }
 }

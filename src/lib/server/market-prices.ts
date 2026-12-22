@@ -3,8 +3,9 @@ import type { Pool } from 'pg';
 import { nextSlot, previousSlot, type MarketSource } from './market-schedule';
 
 // Market data for administrators: world gold from MetalpriceAPI (rupiah rate from MetalpriceAPI, else the ECB
-// reference rate through Frankfurter) and the Antam price per gram read from logammulia.com through Firecrawl, which the site allows
-// where a plain server request is refused. Nothing here publishes a price; the admin still publishes reference prices.
+// reference rate through Frankfurter) and the Antam price per gram read from logammulia.com, which refuses a plain server
+// request: through the company's own Scraper API (a stealth browser) when SCRAPER_API_URL and SCRAPER_API_KEY are set,
+// else through Firecrawl. Nothing here publishes a price; the admin still publishes reference prices.
 
 const OUNCE_IN_GRAMS = 31.1034768;
 const MANUAL_COOLDOWN = '5 minutes';
@@ -27,7 +28,16 @@ export type AntamData = { idr_per_gram: string; buyback_idr_per_gram: string | n
 
 const keyName: Record<MarketSource, string> = { metalpriceapi: 'METALPRICE_API_KEY', antam: 'FIRECRAWL_API_KEY' };
 const keyOf = (source: MarketSource, env: Env) => env[keyName[source]]?.trim() || null;
-export const isConfigured = (source: MarketSource, env: Env = process.env) => keyOf(source, env) !== null;
+
+/** Where the Antam page is read: the Scraper API when both of its settings are set, else Firecrawl, else nowhere. */
+export type AntamProvider = { kind: 'scraper-api'; url: string; key: string } | { kind: 'firecrawl'; key: string };
+export function antamProvider(env: Env = process.env): AntamProvider | null {
+	const url = env.SCRAPER_API_URL?.trim().replace(/\/+$/, ''), key = env.SCRAPER_API_KEY?.trim();
+	if (url && key) return { kind: 'scraper-api', url, key };
+	const firecrawl = keyOf('antam', env);
+	return firecrawl ? { kind: 'firecrawl', key: firecrawl } : null;
+}
+export const isConfigured = (source: MarketSource, env: Env = process.env) => source === 'antam' ? antamProvider(env) !== null : keyOf(source, env) !== null;
 
 const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
 const fixed = (value: number, digits = 2) => value.toFixed(digits);
@@ -191,6 +201,42 @@ export async function fetchAntam(apiKey: string, fetcher: Fetch = fetch, pause =
 	throw last;
 }
 
+// The Scraper API's own wait for the page, in seconds; the app waits longer, as the API adds browser start-up and its queue.
+const SCRAPER_TIMEOUT = 45;
+// The Scraper API's answers by HTTP status. 503 means its browsers are all busy and 400 that it refused the URL.
+function scraperError(status: number) {
+	const type: ErrorType = status === 401 ? 'provider_auth' : status === 400 ? 'provider_forbidden' : status === 429 ? 'provider_rate_limited'
+		: status === 504 ? 'source_timeout' : status >= 500 ? 'provider_failed' : 'provider_http';
+	return new MarketError(type, status);
+}
+
+/** The Antam page through the Scraper API's stealth browser (logammulia.com renders its prices with JavaScript). */
+export async function fetchAntamViaScraper(baseUrl: string, apiKey: string, fetcher: Fetch = fetch, pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<AntamData> {
+	const body = JSON.stringify({ url: 'https://www.logammulia.com', mode: 'stealth', network_idle: true, output: 'markdown', timeout: SCRAPER_TIMEOUT });
+	let last: MarketError = new MarketError('network');
+	for (let attempt = 0; attempt < 3; attempt++) {
+		if (attempt) await pause(attempt * 1500);
+		try {
+			const response = await request(fetcher, `${baseUrl}/v1/fetch`, { method: 'POST', headers: { 'x-api-key': apiKey, 'content-type': 'application/json' }, body }, (SCRAPER_TIMEOUT + 45) * 1000);
+			if (!response.ok) { last = scraperError(response.status); if (!retried.has(last.type)) throw last; continue; }
+			const data = await response.json().catch(() => null) as { status?: unknown; content?: unknown } | null;
+			if (!data || !Array.isArray(data.content)) { last = new MarketError('provider_rejected'); continue; }
+			// The API answers 200 with the page's own status: Logam Mulia refusing the browser is a refusal to retry.
+			if (typeof data.status === 'number' && data.status >= 400) { last = new MarketError('source_blocked'); continue; }
+			const markdown = data.content.filter((chunk): chunk is string => typeof chunk === 'string').join('\n');
+			if (!markdown) { last = new MarketError('provider_rejected'); continue; }
+			const quote = parseAntamPrice(markdown);
+			if (quote === null) throw new MarketError('parse_failed');
+			const text = (value: number | null) => (value === null ? null : String(value));
+			return { idr_per_gram: String(quote.buy), buyback_idr_per_gram: text(quote.buyback), source_updated_at: quote.updatedAt, change_idr_per_gram: text(quote.buyChange), buyback_change_idr_per_gram: text(quote.buybackChange) };
+		} catch (error) {
+			last = error instanceof MarketError ? error : new MarketError('network');
+			if (!retried.has(last.type)) throw last;
+		}
+	}
+	throw last;
+}
+
 export type RefreshResult = { status: 'ok' | 'failed' | 'busy' | 'cooldown' | 'skipped' | 'not_configured'; error_type: ErrorType | null };
 type RefreshOptions = { trigger: 'schedule'; slotStart: Date } | { trigger: 'manual'; actorId: string };
 
@@ -201,8 +247,9 @@ type RefreshOptions = { trigger: 'schedule'; slotStart: Date } | { trigger: 'man
  * therefore do not spend the providers' quota.
  */
 export async function refreshMarketSource(pool: Pool, source: MarketSource, options: RefreshOptions, deps: { env?: Env; fetcher?: Fetch } = {}): Promise<RefreshResult> {
-	const apiKey = keyOf(source, deps.env ?? process.env);
-	if (!apiKey) return { status: 'not_configured', error_type: 'not_configured' };
+	const env = deps.env ?? process.env;
+	const apiKey = source === 'metalpriceapi' ? keyOf(source, env) : null, provider = source === 'antam' ? antamProvider(env) : null;
+	if (!apiKey && !provider) return { status: 'not_configured', error_type: 'not_configured' };
 	const client = await pool.connect();
 	const lock = `safar-market-${source}`;
 	let broken: Error | undefined;
@@ -221,7 +268,11 @@ export async function refreshMarketSource(pool: Pool, source: MarketSource, opti
 				if (succeeded || attempts >= SLOT_ATTEMPTS || recent) return { status: 'skipped', error_type: null };
 			}
 			let data: GoldData | AntamData | null = null, errorType: ErrorType | null = null, httpStatus: number | null = null, code: string | null = null;
-			try { data = source === 'metalpriceapi' ? await fetchGold(apiKey, deps.fetcher) : await fetchAntam(apiKey, deps.fetcher); }
+			try {
+				data = apiKey ? await fetchGold(apiKey, deps.fetcher)
+					: provider!.kind === 'scraper-api' ? await fetchAntamViaScraper(provider!.url, provider!.key, deps.fetcher)
+					: await fetchAntam(provider!.key, deps.fetcher);
+			}
 			catch (error) {
 				errorType = error instanceof MarketError ? error.type : 'network';
 				if (error instanceof MarketError) ({ httpStatus, code } = error);
