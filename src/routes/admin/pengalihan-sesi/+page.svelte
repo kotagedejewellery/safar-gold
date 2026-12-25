@@ -26,7 +26,7 @@
 </main>
 
 <style>
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
+	:global(body) { margin: 0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	/* Running services on the left and the transfer tool on the right when there is room, stacked otherwise. Each column
 	   is its own admin-content container, so the components inside lay out for the column's width, not the page's. */
 	.split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 28px; }

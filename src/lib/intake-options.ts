@@ -9,9 +9,27 @@ export const storedDiscoverySources = [...discoverySources, ...legacyDiscoverySo
 // Asal usul perolehan (P9), part of the Pernyataan asal barang when the customer sells.
 export const goldOrigins = ['Beli', 'Warisan'] as const;
 // Why a customer stopped (bagian 7). Stored in the session's cancel reason as the label or "Lainnya: <detail>".
-export const cancelReasons = ['Harga kurang sesuai', 'Tidak berkenan perhiasan dipotong', 'Hanya cek saja', 'Barang bukan emas'] as const;
+export const cancelReasons = ['Harga kurang sesuai', 'Tidak berkenan perhiasan dipotong', 'Hanya cek saja', 'Barang bukan emas', 'Kadar di bawah K6'] as const;
 // Why the CS takes an item out of a selling session (spec bagian 9c). Stored as the label or "Lainnya: <detail>".
-export const removalReasons = ['Bukan emas', 'Pelanggan batal menjual barang ini', 'Salah catat'] as const;
+export const removalReasons = ['Bukan emas', 'Kadar di bawah K6', 'Pelanggan batal menjual barang ini', 'Salah catat'] as const;
+/** The reason an item below K6 leaves the transaction: Safar does not buy it (owner, 2026-12-24). */
+export const belowK6Reason = 'Kadar di bawah K6';
+// Jenis barang for a jewellery item the customer sells (UAT 24 December 2026). The item keeps one plain name in its
+// existing description: the kind, or the typed name for "Lainnya", then an optional note after " · ".
+export const jewelleryKinds = ['Cincin', 'Gelang', 'Kalung', 'Liontin', 'Anting', 'Giwang', 'Bros'] as const;
+const itemNoteSeparator = ' · ';
+/** The item description from the chosen kind (or the typed name for "Lainnya") and an optional note. */
+export function joinItemName(kind: string, otherKind: string, note: string) {
+	const name = (kind === other ? otherKind : kind).trim();
+	return name && note.trim() ? `${name}${itemNoteSeparator}${note.trim()}` : name;
+}
+/** Splits a description back into kind, typed name and note; a name that is not a listed kind reads as "Lainnya". */
+export function splitItemName(description: string) {
+	const at = description.indexOf(itemNoteSeparator);
+	const name = (at < 0 ? description : description.slice(0, at)).trim(), note = at < 0 ? '' : description.slice(at + itemNoteSeparator.length).trim();
+	if (!name) return { kind: '', otherKind: '', note };
+	return (jewelleryKinds as readonly string[]).includes(name) ? { kind: name, otherKind: '', note } : { kind: other, otherKind: name, note };
+}
 export const goldOwnerships = ['Milik pribadi', 'Warisan', 'Hadiah atau pemberian', 'Milik keluarga, dibawa atas izin'] as const;
 export const other = 'Lainnya';
 const otherPrefix = `${other}: `;

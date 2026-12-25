@@ -71,11 +71,17 @@ try {
 	// Recording an item moves a Sambutan stage to Pemeriksaan, and the stepper shows it at once (its own poll is 10 s).
 	if (label !== 'Sambutan') correct('Sambutan');
 	run('click', '#tab-items');
+	// A jewellery item is named from the Jenis barang list plus an optional note, saved as one plain name.
+	const itemNote = `uji tahap ${Date.now()}`;
+	run('wait', '#panel-items select');
+	run('eval', `(() => { const select = [...document.querySelectorAll('#panel-items label')].find((l) => l.textContent.startsWith('Jenis barang')).querySelector('select'); select.value = 'Cincin'; select.dispatchEvent(new Event('change', { bubbles: true })); })()`);
 	snapshot = run('snapshot', '-i');
-	run('fill', ref(snapshot, 'textbox "Nama atau keterangan barang"'), `Barang uji tahap ${Date.now()}`);
+	run('fill', ref(snapshot, 'textbox "Keterangan (opsional)"'), itemNote);
+	run('wait', '--text', `Tercatat sebagai Cincin · ${itemNote}.`);
 	// The sticky session header may cover the form button at this viewport, so it is pressed from the DOM.
 	run('eval', '[...document.querySelectorAll("#panel-items button")].find((b) => b.textContent.trim() === "Tambah barang").click()');
 	run('wait', '--text', 'Barang berhasil ditambahkan.');
+	run('wait', '--text', `Cincin · ${itemNote}`);
 	const started = Date.now();
 	while (active() !== 'Pemeriksaan') { if (Date.now() - started > 4000) throw new Error('Stepper did not follow the recorded item at once'); run('wait', '300'); }
 	if (source() !== 'otomatis') throw new Error('Automatic stage is not marked');
@@ -97,7 +103,7 @@ try {
 	run('click', '#tab-customer');
 	run('eval', `(() => { const input = [...document.querySelectorAll('#panel-customer form.intake label')].find((l) => l.textContent.includes('Jumlah barang yang dibawa')).querySelector('input'); input.value = '${itemTotal + 1}'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
 	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan perubahan').click()`);
-	run('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan:') && document.querySelector('.save-bar p').textContent.includes('data awal')`);
+	run('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan:') && document.querySelector('.save-bar p').textContent.includes('pertanyaan awal')`);
 	waitFor('Validasi ulang', 4000, 'Stepper did not follow the changed "Barang dibawa" at once');
 	console.log(`CS stage UI passed: read-only stepper, correction to ${label} saved and kept as manual after a reload; a recorded item moved the stage to Pemeriksaan at once, marked otomatis; validated items reached Tinjau informasi and a higher "Barang dibawa" stepped it back to Validasi ulang at once.`);
 } finally {

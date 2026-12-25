@@ -101,7 +101,7 @@
 </main>
 
 <style>
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
+	:global(body) { margin: 0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 	.live { padding: 2px 10px; border-radius: 99px; background: #dcefe0; color: #22543a; font: 700 .75rem 'Safar Manrope', system-ui, sans-serif; white-space: nowrap; }
 	/* One row per publication; cards on a narrow page. */

@@ -22,7 +22,7 @@
 
 <style>
 	:global(*) { box-sizing: border-box; }
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: system-ui, sans-serif; }
+	:global(body) { margin: 0; color: #1a1a1a; font-family: system-ui, sans-serif; }
 	main { max-width: 520px; padding: 32px 20px; margin: auto; }
 	.controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; justify-content: space-between; margin-bottom: 24px; }
 	a { color: #71520b; text-underline-offset: 4px; }

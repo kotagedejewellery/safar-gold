@@ -8,7 +8,7 @@
 /* The short gold rule under each page title matches the login and kiosk identity. */
 .admin-workspace.admin-workspace > h1::after { content: ''; display: block; width: 72px; height: 2px; margin-top: 14px; background: #c89116; }
 .admin-workspace.admin-workspace h2 { color: #182332; font: 700 1.3rem/1.3 'Safar Playfair', Georgia, serif; }
-.admin-workspace.admin-workspace > h1 + p { max-width: none; margin: 10px 0 0; padding-bottom: 24px; border-bottom: 1px solid #e9e1d2; color: #526070; line-height: 1.5; }
+.admin-workspace.admin-workspace > h1 + p { max-width: none; margin: 10px 0 0; padding-bottom: 24px; border-bottom: 1px solid #d9ccb2; color: #526070; line-height: 1.5; }
 .admin-workspace.admin-workspace input:not([type='checkbox']):not([type='radio']):not([type='hidden']), .admin-workspace.admin-workspace select, .admin-workspace.admin-workspace textarea { border: 1px solid #bfc6ce; border-radius: 8px; background: #fff; color: #202b3a; }
 .admin-workspace.admin-workspace input:hover:not(:disabled), .admin-workspace.admin-workspace select:hover:not(:disabled), .admin-workspace.admin-workspace textarea:hover:not(:disabled) { border-color: #8c7860; }
 /* Primary actions use brand gold with navy text, as on the login and kiosk; navy stays for structure. */

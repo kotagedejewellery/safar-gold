@@ -269,7 +269,7 @@
 
 <style>
 	:global(*) { box-sizing: border-box; }
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
+	:global(body) { margin: 0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	h2 { margin: 0; font-size: 1.2rem; }
 	p { color: #526070; line-height: 1.5; overflow-wrap: anywhere; }
 	a { color: #71520b; font-weight: 650; text-underline-offset: 3px; }

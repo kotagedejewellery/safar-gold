@@ -12,7 +12,7 @@ const jakartaDate = `(now() AT TIME ZONE 'Asia/Jakarta')::date`;
 // the session's current one, "payout_changed" when the customer signed for a transfer to an account the session no longer holds
 // (it is pending again once they sign the current account), else "pending". Only a pending request can be confirmed.
 export const requestSql =`SELECT r.id, r.ticket_id, r.invoice_number, r.direction, r.total_rupiah::text AS total_rupiah, r.submitted_at, r.submitted_at::text AS submitted_at_text,
-	t.lane, t.number, t.service_date::text AS service_date, v.id AS version_id, v.version, su.name AS submitter_name, ou.name AS owner_name,
+	t.lane, t.number, t.service_date::text AS service_date, v.id AS version_id, v.version, v.discount_rupiah::text AS discount_rupiah, v.discount_reason, su.name AS submitter_name, ou.name AS owner_name,
 	s.completed_at::text AS completed_at, s.cancel_reason, s.customer_name, s.payout_bank, s.payout_account_number, s.payout_account_name, s.payout_version,
 	-- How the customer agreed to pay or be paid, on the newest signed agreement for this version (null for older agreements).
 	(SELECT a.payment_method FROM sale_agreement_requests a JOIN sale_agreement_decisions ad ON ad.request_id = a.id AND ad.decision = 'agree'
@@ -40,6 +40,8 @@ export function present(row: Row, viewer: PaymentViewer) {
 	const finance = viewer === 'finance';
 	return {
 		id: row.id, ticket_id: row.ticket_id, invoice_number: row.invoice_number, direction: row.direction, total_rupiah: row.total_rupiah,
+		// A purchase may carry one discount: the items add up to total_rupiah + discount_rupiah.
+		discount_rupiah: row.discount_rupiah ?? '0', discount_reason: row.discount_reason ?? null,
 		submitted_at: row.submitted_at_text, lane: row.lane, number: row.number, service_date: row.service_date, version: row.version,
 		submitter_name: row.submitter_name, owner_name: row.owner_name, status: row.status, completed_at: row.completed_at, cancel_reason: row.status === 'service_cancelled' ? row.cancel_reason : null, agreed_method: row.agreed_method ?? null,
 		customer_name: finance ? row.customer_name : null,

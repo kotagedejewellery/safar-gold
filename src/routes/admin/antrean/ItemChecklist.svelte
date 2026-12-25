@@ -1,34 +1,40 @@
 <script lang="ts">
 	import { sessionReadonly } from '../../../lib/session-readonly';
 	const readonly = sessionReadonly();
-	import { karatOf } from '../../../lib/karat';
-	import { priceProblemText } from '../../../lib/item-price';
+	import { karatChoices, karatChoiceText, karatOf } from '../../../lib/karat';
+	import { belowK6, priceProblemText } from '../../../lib/item-price';
 
-	// One card per item for the open phase (specs/modul-cs-pelanggan.md, bagian 3): tick magnet, water scale and XRF,
-	// type the weight with two decimals, then one purity per item ("Estimasi kadar awal" or "Kadar final"). The
-	// purity opens once the checklist is done; the card shows the karat and the price Harga acuan gives, which the
-	// customer tablet shows too. Ticks go through the notes form (onTick), so a held device still gives its photo.
+	// One card per item for the open phase (specs/modul-cs-pelanggan.md, bagian 3), in the desk's order: tick magnet, type
+	// the weight from the water scale with two decimals, tick XRF and the water test, then one purity per item ("Estimasi kadar awal" or "Kadar final"). The
+	// purity opens once the checklist is done; a jewelry item's Kadar final is picked as a karat from Harga acuan's rows
+	// (owner, 2026-12-24). The card shows the karat and the price Harga acuan gives, which the customer tablet shows too. Ticks go through the notes form (onTick), so a held device still gives its photo.
 	type Item = { id: string; description: string; buyback_label?: string | null };
 	type Note = { id: string; item_id: string; phase: string; kind: string; status: string; note: string; weight_grams?: string | null; created_at: string };
 	type Price = { ok: boolean; label: string | null; karat: number | null; per_gram: string | null; amount: string | null; problem: string | null };
-	type PhasePrice = { weight: string | null; purity: string | null; checklist_complete: boolean | null; price: Price };
+	type PhasePrice = { weight: string | null; purity: string | null; karat: string | null; checklist_complete: boolean | null; price: Price };
 	type Pricing = { publication: { id: string; published_at: string } | null; fixed: boolean; newer: boolean; items: { item_id: string; initial: PhasePrice; validation: PhasePrice }[] };
-	let { ticketId, items, notes, phase, busy, graphql, onTick, onChanged }: {
+	let { ticketId, items, notes, phase, busy, graphql, onTick, cameraFor, onChanged, onProgress, onReject }: {
 		ticketId: string; items: Item[]; notes: Note[]; phase: 'initial' | 'validation'; busy: boolean;
 		graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>;
-		onTick: (itemId: string, kind: string, weight?: string) => void; onChanged: () => void;
+		onTick: (itemId: string, kind: string, weight?: string, photo?: File) => Promise<boolean>; onChanged: () => void;
+		/** Whether saving this check takes the held device's camera frame; otherwise the water-scale and XRF rows ask for a photo of the device screen. */
+		cameraFor: (itemId: string, kind: string) => boolean;
+		/** How many items have every check of this phase recorded (as the customer tablet counts them), for the tab's bottom bar. */
+		onProgress?: (progress: { phase: 'initial' | 'validation'; done: number }) => void;
+		/** Takes an item below K6 out of the transaction (Safar does not buy it); resolves once the lists are reloaded. */
+		onReject?: (itemId: string) => Promise<void>;
 	} = $props();
 
-	// The water scale also gives the weight (P13): one row records both, the weight kept as the item's weight check.
-	const kinds = [{ kind: 'magnet', label: 'Magnet' }, { kind: 'water', label: 'Timbangan air (berat dan uji air)' }, { kind: 'xrf', label: 'XRF' }];
-	// The water row is done once both its result and the weight are recorded; a recorded weight shows as its value.
+	// The desk's order (owner, 2026-12-24): the weight is read dry from the water scale before XRF, the water test after it.
+	const kinds = [{ kind: 'magnet', label: 'Magnet' }, { kind: 'weight', label: 'Berat (timbangan air)' }, { kind: 'xrf', label: 'XRF' }, { kind: 'water', label: 'Timbangan air (uji air)' }];
+	// A weight counts once recorded with its grams; an older water-scale result carrying the weight made that weight note too.
 	function rowNote(itemId: string, kind: string) {
 		const note = latest(itemId, kind);
-		if (kind !== 'water') return note;
-		const weighed = latest(itemId, 'weight');
-		if (note?.status === 'recorded' && weighed?.status === 'recorded' && weighed.weight_grams) return { ...note, weight_grams: weighed.weight_grams };
-		return note?.status === 'recorded' ? { ...note, status: 'weight_missing' } : note;
+		return kind === 'weight' && note?.status === 'recorded' && !note.weight_grams ? { ...note, status: 'weight_missing' } : note;
 	}
+	// The order is guided, never locked (owner, 2026-12-24): the first row of the item not yet done is marked "Berikutnya".
+	// A row is done once recorded or waiting with a reason, the rule of checklist_complete.
+	const nextKind = (itemId: string) => kinds.find(({ kind }) => { const note = rowNote(itemId, kind); return !(note?.status === 'recorded' || (note?.status === 'pending' && note.note.trim())); })?.kind ?? null;
 	const latest = (itemId: string, kind: string) => notes.filter((n) => n.item_id === itemId && n.phase === phase && n.kind === kind).sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id))[0] ?? null;
 	const twoDecimals = /^\d+[.,]\d{2}$/;
 	const purityPattern = /^(\d{1,3})(?:[.,](\d{1,2}))?$/;
@@ -42,45 +48,59 @@
 	let pricing = $state<Pricing | null>(null), loadError = $state('');
 	let weights = $state<Record<string, string>>({}), purities = $state<Record<string, string>>({});
 	let saving = $state(''), message = $state(''), problem = $state('');
+	// The photo of the device screen chosen for a row (`itemId:kind`), required when the device camera is not used (UAT poin 4).
+	let screens = $state<Record<string, File>>({});
+	const needsScreen = (itemId: string, kind: string) => kind !== 'magnet' && !cameraFor(itemId, kind);
 	// The checklist of each phase starts without the other phase's message.
 	$effect(() => { void phase; message = ''; problem = ''; });
 	// A purity request kept for "Coba lagi" with the same id, so a lost answer never saves the purity twice.
 	let retry = $state<{ id: string; itemId: string; purity: string } | null>(null);
+	// Kadar final of jewelry: a karat from the list, not a typed percent.
+	const picksKarat = (lm: boolean) => phase === 'validation' && !lm;
+	// An item below K6 is not bought (owner, 2026-12-24): its card says so and offers to take it out, after a second click.
+	let rejecting = $state<string | null>(null), removing = $state(false);
+	async function reject(itemId: string) {
+		if (!onReject || removing) return;
+		removing = true;
+		try { await onReject(itemId); } finally { removing = false; rejecting = null; }
+	}
 
 	async function load() {
 		loadError = '';
 		try { pricing = (await graphql(`query($ticketId: ID!) { sessionPricing(ticketId: $ticketId) { publication { id published_at } fixed newer items { item_id
-			initial { weight purity checklist_complete price { ok label karat per_gram amount problem } } validation { weight purity checklist_complete price { ok label karat per_gram amount problem } } } } }`, { ticketId })).sessionPricing; }
+			initial { weight purity karat checklist_complete price { ok label karat per_gram amount problem } } validation { weight purity karat checklist_complete price { ok label karat per_gram amount problem } } } } }`, { ticketId })).sessionPricing; }
 		catch { loadError = 'Perkiraan harga tidak dapat dimuat. Muat ulang pemeriksaan.'; }
 	}
 	// Reload whenever the notes change (a tick, a weight or a note saved below).
 	$effect(() => { void notes; void items; void load(); });
 
 	const phaseOf = (itemId: string) => pricing?.items.find((entry) => entry.item_id === itemId)?.[phase] ?? null;
-	function tick(itemId: string, kind: string) {
+	// An item has finished the phase once every check of it is recorded, the rule the customer tablet uses for "selesai dicek".
+	$effect(() => { if (pricing) onProgress?.({ phase, done: items.filter((item) => Boolean(phaseOf(item.id)?.checklist_complete)).length }); });
+	async function tick(itemId: string, kind: string) {
 		problem = ''; message = '';
-		if (kind === 'water') {
-			const value = (weights[itemId] ?? '').trim();
-			if (!twoDecimals.test(value) || !/[1-9]/.test(value)) { problem = 'Isi berat dengan dua angka di belakang koma, misalnya 3,55.'; return; }
-			onTick(itemId, kind, value);
-			weights[itemId] = '';
-			return;
-		}
-		onTick(itemId, kind);
+		const row = `${itemId}:${kind}`;
+		const photo = needsScreen(itemId, kind) ? screens[row] : undefined;
+		const value = (weights[itemId] ?? '').trim();
+		if (kind === 'weight' && (!twoDecimals.test(value) || !/[1-9]/.test(value))) { problem = 'Isi berat dengan dua angka di belakang koma, misalnya 3,55.'; return; }
+		if (needsScreen(itemId, kind) && !photo) { problem = 'Kamera alat tidak tersedia. Ambil foto layar alat dulu sebagai foto bukti.'; return; }
+		if (kind === 'weight') weights[itemId] = '';
+		if (await onTick(itemId, kind, kind === 'weight' ? value : undefined, photo)) delete screens[row];
 	}
 	async function savePurity(itemId: string) {
 		problem = ''; message = '';
 		const value = (purities[itemId] ?? '').trim();
+		const karat = picksKarat(Boolean(items.find((item) => item.id === itemId)?.buyback_label));
 		if (!retry || retry.itemId !== itemId || retry.purity !== value) {
-			if (!purityValid(value)) { problem = 'Isi kadar dalam persen dengan paling banyak dua angka di belakang koma, misalnya 71,05.'; return; }
+			if (karat ? !karatChoices.some((choice) => choice.value === value) : !purityValid(value)) { problem = karat ? 'Pilih karat kadar final dari daftar.' : 'Isi kadar dalam persen dengan paling banyak dua angka di belakang koma, misalnya 71,05.'; return; }
 			retry = { id: crypto.randomUUID(), itemId, purity: value };
 		}
 		saving = itemId;
 		try {
 			const result = (await graphql('mutation($ticketId: ID!, $input: ItemPurityInput!) { saveItemPurity(ticketId: $ticketId, input: $input) { status } }',
-				{ ticketId, input: { id: retry.id, itemId, phase, purity: value } })).saveItemPurity;
+				{ ticketId, input: karat ? { id: retry.id, itemId, phase, karat: value } : { id: retry.id, itemId, phase, purity: value } })).saveItemPurity;
 			retry = null;
-			if (result.status === 'checklist_incomplete') { problem = 'Lengkapi checklist barang ini dulu: magnet dan XRF dicentang atau tertunda dengan alasan, dan berat dicatat dari timbangan air.'; await load(); return; }
+			if (result.status === 'checklist_incomplete') { problem = 'Lengkapi checklist barang ini dulu: berat dicatat dari timbangan air, magnet, XRF dan uji air dicentang atau tertunda dengan alasan.'; await load(); return; }
 			purities[itemId] = '';
 			const lm = Boolean(items.find((item) => item.id === itemId)?.buyback_label);
 			message = lm ? `${purityLabel(true)} tersimpan dan tampil di tablet pelanggan.` : phase === 'validation' ? 'Kadar final tersimpan.' : 'Estimasi kadar awal tersimpan dan tampil di tablet pelanggan.';
@@ -109,6 +129,7 @@
 	{#each items as item, index (item.id)}
 		{@const entry = phaseOf(item.id)}
 		{@const lm = Boolean(item.buyback_label)}
+		{@const next = readonly() ? null : nextKind(item.id)}
 		<article class="card">
 			<h5>{index + 1}. {item.description}</h5>
 			<div class="grid">
@@ -117,38 +138,63 @@
 						{@const note = rowNote(item.id, kind)}
 						<li>
 							<span class="state" class:done={note?.status === 'recorded'} class:waiting={note?.status === 'pending'} aria-hidden="true">{note?.status === 'recorded' ? '✓' : note?.status === 'pending' ? '…' : ''}</span>
-							<span class="name">{label}</span>
-							{#if note?.status === 'recorded'}<span class="value">{kind === 'water' && note.weight_grams ? `${shown(note.weight_grams)} gram` : 'Dicentang'}</span>
-							{:else if note?.status === 'weight_missing'}<span class="value muted">Uji air dicatat, berat belum</span>
+							<span class="name">{label}</span>{#if next === kind}<span class="next">Berikutnya</span>{/if}
+							{#if note?.status === 'recorded'}<span class="value">{kind === 'weight' ? `${shown(note.weight_grams ?? null)} gram` : 'Dicentang'}</span>
+							{:else if note?.status === 'weight_missing'}<span class="value muted">Dicatat tanpa gram</span>
 							{:else if note?.status === 'pending'}<span class="value muted">Tertunda{note.note ? `: ${note.note}` : ' tanpa alasan'}</span>{/if}
 							{#if note?.status !== 'recorded' && !readonly()}
-								{#if kind === 'water'}
+								<!-- The row's controls stay together at the right and wrap below the name as one group when the card is narrow. -->
+								<span class="actions">
+								{#if needsScreen(item.id, kind)}
+									{@const chosen = screens[`${item.id}:${kind}`]}
+									<label class="screen" class:chosen class:disabled={busy}>{chosen ? 'Ganti foto layar' : 'Foto layar alat'}<input type="file" accept="image/*" capture="environment" class="visually-hidden" disabled={busy} aria-label={`Foto layar alat ${label} untuk ${item.description}`} onchange={(event) => { const file = event.currentTarget.files?.[0]; if (file) { screens[`${item.id}:${kind}`] = file; problem = ""; } event.currentTarget.value = ''; }} /></label>
+									<span class="screen-state" class:ready={chosen} title={chosen ? undefined : 'Kamera alat tidak dipakai untuk hasil ini; foto layar alat wajib.'}>{chosen ? 'Foto siap' : 'Wajib'}</span>
+								{/if}
+								{#if kind === 'weight'}
 									<label class="inline"><span class="visually-hidden">Berat {item.description} dalam gram</span><input inputmode="decimal" placeholder="0,00" maxlength="12" bind:value={weights[item.id]} disabled={busy} /><span>gram</span></label>
-									<button type="button" class="small" disabled={busy} onclick={() => tick(item.id, kind)}>Simpan berat dan uji air</button>
+									<button type="button" class="small" disabled={busy} onclick={() => tick(item.id, kind)}>Simpan berat</button>
 								{:else}
 									<button type="button" class="small" disabled={busy} onclick={() => tick(item.id, kind)} aria-label={`Centang ${label} untuk ${item.description}`}>Centang</button>
 								{/if}
+								</span>
 							{/if}
 						</li>
 					{/each}
 				</ul>
 				<div class="estimate">
 					{#if lm}<p class="hint">Logam mulia: harga dari kategori {item.buyback_label}. Kadar dari XRF tetap dicatat sebagai bukti dan tidak mengubah harga.</p>{/if}
-						<p class="label">{purityLabel(lm)}{#if entry?.purity}{' '}<strong>{shown(entry.purity)}%</strong>{/if}</p>
+						<p class="label">{purityLabel(lm)}{#if entry?.karat}{' '}<strong>{karatChoiceText(entry.karat)}</strong>{:else if entry?.purity}{' '}<strong>{shown(entry.purity)}%</strong>{/if}</p>
 						{#if !readonly()}
 							<div class="purity">
+								{#if picksKarat(lm)}
+									<label class="inline"><span class="visually-hidden">{purityLabel(lm)} {item.description}</span><select bind:value={purities[item.id]} disabled={!entry?.checklist_complete || saving === item.id}>
+										<option value="">Pilih karat</option>
+										{#each karatChoices as choice (choice.value)}<option value={choice.value}>{choice.label}</option>{/each}
+									</select></label>
+								{:else}
 								<label class="inline"><span class="visually-hidden">{purityLabel(lm)} {item.description} dalam persen</span><input inputmode="decimal" placeholder="00,00" maxlength="6" bind:value={purities[item.id]} disabled={!entry?.checklist_complete || saving === item.id} /><span>%</span></label>
+								{/if}
 								<button type="button" class="small" disabled={!entry?.checklist_complete || saving === item.id || !(purities[item.id] ?? '').trim()} onclick={() => savePurity(item.id)}>{saving === item.id ? 'Menyimpan…' : entry?.purity ? 'Ganti kadar' : 'Simpan kadar'}</button>
 							</div>
-							{#if entry && !entry.checklist_complete}<p class="hint">Centang magnet dan XRF, lalu simpan berat dari timbangan air untuk mengisi kadar.</p>{/if}
-							{#if !lm && (purities[item.id] ?? '').trim() && purityValid(purities[item.id])}<p class="hint">Golongan {karatOf(purities[item.id]) ? `${karatOf(purities[item.id])} karat` : 'di bawah K6'}.</p>{/if}
+							{#if entry && !entry.checklist_complete}<p class="hint">Catat magnet, berat, XRF dan uji air untuk mengisi kadar.</p>{/if}
+							{#if !lm && !picksKarat(lm) && (purities[item.id] ?? '').trim() && purityValid(purities[item.id])}<p class="hint">Karat {karatOf(purities[item.id]) ? `${karatOf(purities[item.id])} karat` : 'di bawah K6'}.</p>{/if}
 						{/if}
 					<dl>
-						{#if lm}<div><dt>Kategori</dt><dd>{item.buyback_label}</dd></div>{:else}<div><dt>Golongan</dt><dd>{entry?.price.karat ? `${entry.price.karat} karat` : '—'}</dd></div>{/if}
+						{#if lm}<div><dt>Kategori</dt><dd>{item.buyback_label}</dd></div>{:else}<div><dt>Karat</dt><dd>{entry?.karat ? karatChoiceText(entry.karat) : entry?.price.karat ? `${entry.price.karat} karat` : '—'}</dd></div>{/if}
 						<div><dt>Harga acuan per gram</dt><dd>{rupiah(entry?.price.per_gram ?? null)}</dd></div>
-						<div class="price"><dt>{phase === 'validation' ? 'Harga final' : 'Perkiraan harga'}</dt><dd>{rupiah(entry?.price.amount ?? null)}</dd></div>
+						<div class="price"><dt>{phase === 'validation' ? 'Harga final' : 'Perkiraan harga'}</dt><dd>{entry && !lm && belowK6(entry.price) ? 'Rp 0' : rupiah(entry?.price.amount ?? null)}</dd></div>
 					</dl>
-					{#if entry && !entry.price.ok && entry.price.problem && entry.price.problem !== 'no_weight' && entry.price.problem !== 'no_purity'}<p class="hint">{priceProblemText[entry.price.problem as keyof typeof priceProblemText]}</p>{/if}
+					{#if entry && !lm && belowK6(entry.price)}
+						<div class="rejected" role="status">
+							<p><strong>Tidak diterima.</strong> Kadar di bawah K6: Safar tidak membeli barang ini dan harganya Rp 0. Keluarkan barang dari transaksi untuk melanjutkan.</p>
+							{#if onReject && !readonly()}
+								{#if rejecting === item.id}
+									<p>Keluarkan {item.description} dengan alasan "Kadar di bawah K6"? Catatan pemeriksaan dan fotonya tetap tersimpan.</p>
+									<div class="reject-actions"><button type="button" class="danger" disabled={removing} onclick={() => reject(item.id)}>{removing ? 'Mengeluarkan…' : 'Ya, keluarkan barang'}</button><button type="button" class="secondary" disabled={removing} onclick={() => { rejecting = null; }}>Batal</button></div>
+								{:else}<button type="button" class="danger" disabled={removing || busy} onclick={() => { rejecting = item.id; }}>Keluarkan barang</button>{/if}
+							{/if}
+						</div>
+					{:else if entry && !entry.price.ok && entry.price.problem && entry.price.problem !== 'no_weight' && entry.price.problem !== 'no_purity'}<p class="hint">{priceProblemText[entry.price.problem as keyof typeof priceProblemText]}</p>{/if}
 				</div>
 			</div>
 		</article>
@@ -170,19 +216,35 @@
 	.state.done { border-color: #1f6b46; background: #1f6b46; color: #fff; }
 	.state.waiting { border-color: #c89116; color: #8a5f00; }
 	.name { color: #182332; font-weight: 700; }
+	.next { padding: 2px 10px; border-radius: 999px; background: #f8e2c2; color: #7a4b06; font-size: .8rem; font-weight: 700; }
 	.value { color: #182332; } .value.muted { color: #8a5f00; }
-	.inline { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+	.inline { display: inline-flex; align-items: center; gap: 6px; }
+	.actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; margin-left: auto; }
 	.inline input { width: 110px; min-height: 40px; padding: 6px 10px; border: 1px solid #cfc5b1; border-radius: 8px; font: 700 1rem inherit; text-align: right; }
-	.inline input:disabled { background: #eee9de; }
-	.checks li > button { margin-left: auto; } .checks li > .inline + button { margin-left: 0; }
+	.inline input:disabled, .inline select:disabled { background: #eee9de; }
+	.inline select { width: 100%; min-width: 0; min-height: 40px; padding: 6px 10px; border: 1px solid #cfc5b1; border-radius: 8px; background: #fff; font: 700 1rem inherit; color: #182332; }
 	.estimate { display: grid; align-content: start; gap: 8px; padding: 14px; border-radius: 10px; background: #f6f1e6; }
 	.label { margin: 0; color: #182332; font-weight: 700; }
-	.purity { display: flex; align-items: center; gap: 8px; } .purity .inline { margin-left: 0; }
+	/* The karat list takes the free width and the button wraps below it when the panel is narrow. */
+	.purity { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; } .purity .inline:has(select) { flex: 1 1 160px; min-width: 0; }
 	dl { display: grid; margin: 0; } dl div { display: flex; justify-content: space-between; gap: 8px; padding: 5px 0; border-bottom: 1px solid #e3dccb; }
 	dt { color: #5f6672; } dd { margin: 0; color: #182332; font-weight: 700; } .price dd { font: 700 1.15rem 'Safar Playfair', Georgia, serif; }
 	.checklists button { min-height: 40px; padding: 6px 14px; border: 1px solid #c89116; border-radius: 8px; background: #c89116; color: #1a1a1a; font: inherit; font-size: .9rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
 	.checklists button:disabled { opacity: .45; cursor: not-allowed; }
 	.checklists button.link { min-height: 0; padding: 0; border: 0; background: none; color: #8a5f00; text-decoration: underline; }
+	/* Photo of the device screen, a secondary action beside the row's save button. */
+	.screen { display: inline-flex; align-items: center; min-height: 40px; padding: 6px 14px; border: 1px solid #c89116; border-radius: 8px; background: #fffcf5; color: #6b4a00; font-size: .9rem; font-weight: 700; white-space: nowrap; cursor: pointer; }
+	.screen:focus-within { outline: 3px solid #182332; outline-offset: 2px; }
+	.screen.chosen { border-color: #1f6b46; color: #1f6b46; }
+	.screen.disabled { opacity: .45; cursor: not-allowed; }
+	.screen-state { color: #8a5f00; font-size: .85rem; } .screen-state.ready { color: #1f6b46; font-weight: 700; }
+	.screen { position: relative; }
 	.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 	.error { margin: 0; color: #a12b2b; }
+	/* An item below K6: not bought, taken out after a second click. */
+	.rejected { display: grid; gap: 8px; padding: 12px; border: 1px solid #dca8a8; border-radius: 8px; background: #fff7f7; color: #8e1e1e; font-size: .9rem; }
+	.rejected p { margin: 0; }
+	.reject-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+	.checklists button.danger { border-color: #8e1e1e; background: #8e1e1e; color: #fff; }
+	.checklists button.secondary { border-color: #cfc5b1; background: #fff; color: #182332; }
 </style>

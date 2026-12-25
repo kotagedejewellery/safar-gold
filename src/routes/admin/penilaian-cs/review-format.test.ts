@@ -22,7 +22,15 @@ describe('Penilaian CS formatting', () => {
 			{ recent_count: 3, skipped_count: 1, low_count: 1, spread: [1, 0, 0, 0, 2], completed_count: 5 },
 			{ recent_count: 1, skipped_count: 0, low_count: 0, spread: [0, 0, 0, 1, 0], completed_count: 2 }
 		]);
-		expect(summary).toEqual({ scored: 4, skipped: 1, low: 1, completed: 7, answered: 5, average: '3,8', responseRate: '71%' });
-		expect(storeSummary([])).toMatchObject({ scored: 0, average: '–', responseRate: '–' });
+		expect(summary).toEqual({ scored: 4, skipped: 1, low: 1, completed: 7, answered: 5, average: '3,8', speedAverage: '–', appearanceAverage: '–', responseRate: '71%' });
+		expect(storeSummary([])).toMatchObject({ scored: 0, average: '–', speedAverage: '–', appearanceAverage: '–', responseRate: '–' });
+	});
+	it('averages Kecepatan and Penampilan over the reviews that carry them', () => {
+		const base = { skipped_count: 0, low_count: 0, completed_count: 3 };
+		const summary = storeSummary([
+			{ ...base, recent_count: 3, spread: [0, 0, 0, 1, 2], recent_aspect_count: 2, recent_speed_sum: 9, recent_appearance_sum: 7 },
+			{ ...base, recent_count: 1, spread: [0, 0, 1, 0, 0], recent_aspect_count: 1, recent_speed_sum: 4, recent_appearance_sum: 2 }
+		]);
+		expect(summary).toMatchObject({ average: '4,3', speedAverage: '4,3', appearanceAverage: '3,0' });
 	});
 });

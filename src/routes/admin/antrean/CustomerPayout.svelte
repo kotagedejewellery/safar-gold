@@ -6,7 +6,8 @@
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	// The customer's bank account for the payout when the customer sells. Bank, number and holder are saved together.
 	// Shown when the customer sells, and also while an account is still stored after the intent changed, so it can be cleared.
-	let { ticketId, sells, onDirtyChange }: { ticketId: string; sells: boolean; onDirtyChange: (dirty: boolean) => void } = $props();
+	let { ticketId, sells, onDirtyChange, step, onShownChange }: { ticketId: string; sells: boolean; onDirtyChange: (dirty: boolean) => void; step: number; onShownChange?: (shown: boolean) => void } = $props();
+	import StepHeading, { type StepStatus } from './StepHeading.svelte';
 	// The bank comes from a list; "Lainnya" opens a field for a bank that is not listed.
 	let bankChoice = $state(''), bankDetail = $state(''), accountNumber = $state(''), accountName = $state('');
 	const bank = $derived(joinBank(bankChoice, bankDetail));
@@ -17,6 +18,11 @@
 	let stored = $derived(Boolean(saved.bank || saved.accountNumber || saved.accountName));
 	let url = $derived(`/api/customer-payout?ticketId=${encodeURIComponent(ticketId)}`);
 	$effect(() => { onDirtyChange(version !== null && changed()); });
+	// The tab numbers the steps after this one by whether this card is shown.
+	$effect(() => { onShownChange?.(sells || stored); });
+	// The account is needed only for a transfer, so an empty account is not marked as missing.
+	const status = $derived<StepStatus>(version !== null && changed() ? { label: 'Belum disimpan', tone: 'warn' }
+		: saved.bank && saved.accountNumber && saved.accountName ? { label: 'Lengkap', tone: 'ok' } : { label: 'Wajib bila transfer', tone: 'muted' });
 
 	export async function load(confirmDiscard = false) {
 		if (busy) return;
@@ -55,7 +61,7 @@
 
 {#if sells || stored}
 <section class="payout" aria-labelledby="payout-heading">
-	<h2 id="payout-heading">Rekening pelanggan</h2>
+	<StepHeading {step} title="Rekening pembayaran" id="payout-heading" {status} />
 	<p>Untuk pembayaran kepada pelanggan yang menjual. Periksa ulang dengan buku tabungan atau aplikasi bank pelanggan. Data ini hanya tersedia bagi CS penanggung jawab sesi.</p>
 	{#if !sells && stored}<p class="note" role="status">Keperluan sesi ini bukan pelanggan menjual, tetapi data rekening masih tersimpan. Kosongkan ketiga isian lalu simpan bila rekening tidak diperlukan.</p>{/if}
 	{#if message}<p role="status">{message}</p>{/if}
@@ -76,7 +82,6 @@
 
 <style>
 	.payout { margin-top: 24px; padding: 26px; border: 1px solid #e9e1d2; border-radius: 16px; background: #fffcf6; }
-	h2 { margin: 0 0 6px; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.4rem; }
 	p { margin: 0 0 14px; color: #606060; line-height: 1.5; }
 	.note { padding: 10px 14px; border-radius: 8px; background: #f8e2c2; color: #5c3a04; }
 	fieldset { display: grid; gap: 12px; margin: 0; padding: 0; border: 0; min-width: 0; }

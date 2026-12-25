@@ -52,11 +52,11 @@ export function akadParts(input: AkadInput): AkadPart[][] {
 export const akadPlaceholders = ['sapaan', 'barang', 'berat', 'golongan', 'harga', 'pembayaran'] as const;
 export type AkadPlaceholder = (typeof akadPlaceholders)[number];
 export const akadPlaceholderHelp: Record<AkadPlaceholder, string> = {
-	sapaan: 'Sapaan yang dipilih CS: Bapak, Ibu atau Bapak/Ibu',
+	sapaan: 'Sapaan yang dipilih CS diikuti nama lengkap pelanggan sesuai KTP, contoh "Bapak Ahmad Fauzi"; tanpa nama: Bapak, Ibu atau Bapak/Ibu',
 	barang: 'Nama barang, atau "2 barang perhiasan sebagaimana rincian dalam nota"',
 	berat: 'Berat bersih (total), contoh "3,55 gram"',
 	golongan: 'Golongan karat satu barang, contoh "17 karat"; beberapa barang: "sesuai rincian nota"',
-	harga: 'Total harga, contoh "Rp 4.636.300"',
+	harga: 'Total harga, contoh "Rp 4.636.000"',
 	pembayaran: '"secara tunai" atau "ke rekening BCA atas nama …"'
 };
 // The akad for a customer buying from Safar has no checked weight or karat to name; its placeholders read for a purchase.
@@ -70,13 +70,16 @@ export const purchaseAkadPlaceholderHelp: Record<(typeof purchaseAkadPlaceholder
 export const salutations = ['Bapak/Ibu', 'Bapak', 'Ibu'] as const;
 export type AkadValueItem = { description: string; weight: string | null; purity: string | null };
 
-/** The value of every placeholder for one transaction; when the customer buys, the money goes to Safar. */
-export function akadValues(input: { salutation: string | null; items: AkadValueItem[]; total: string; method: string | null; payout?: { bank: string | null; name: string | null } | null; buys?: boolean }): Record<AkadPlaceholder, string> {
+/**
+ * The value of every placeholder for one transaction; when the customer buys, the money goes to Safar. name: the
+ * customer's full name (as on the KTP) read after the salutation, "Bapak Ahmad Fauzi" (owner, 2026-12-24).
+ */
+export function akadValues(input: { salutation: string | null; name?: string | null; items: AkadValueItem[]; total: string; method: string | null; payout?: { bank: string | null; name: string | null } | null; buys?: boolean }): Record<AkadPlaceholder, string> {
 	const single = input.items.length === 1 ? input.items[0] : null;
 	const weights = input.items.map((item) => item.weight);
 	const karat = single ? karatOf(single.purity) : null;
 	return {
-		sapaan: input.salutation?.trim() || 'Bapak/Ibu',
+		sapaan: [input.salutation?.trim() || 'Bapak/Ibu', input.name?.trim()].filter(Boolean).join(' '),
 		// A purchase line holds several keping, so counting lines would understate them; several lines refer to the nota.
 		barang: single ? single.description.trim() : input.buys ? 'barang sebagaimana rincian dalam nota' : `${input.items.length} barang perhiasan sebagaimana rincian dalam nota`,
 		berat: weights.every((weight) => weight) ? `${totalWeight(weights.map((weight) => ({ description: '', weight: weight!, karat: null })))} gram` : 'sesuai rincian nota',

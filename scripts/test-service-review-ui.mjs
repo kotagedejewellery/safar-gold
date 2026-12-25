@@ -84,24 +84,31 @@ try {
 	tablet('wait', '--text', 'Bagaimana pelayanan kami hari ini?');
 	const prompt = read(tablet, 'document.querySelector("main").innerText');
 	expect(prompt.includes(`LM-${number}`), 'Ticket number missing on the review card');
-	expect(read(tablet, '[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Kirim penilaian").disabled') === true, 'Send must wait for a score');
+	const sendDisabled = () => read(tablet, '[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Kirim penilaian").disabled');
+	expect(sendDisabled() === true, 'Send must wait for a score');
+	expect(['Pelayanan', 'Kecepatan', 'Penampilan', 'Catatan'].every((text) => prompt.includes(text)) && !prompt.includes('tidak wajib'), 'Three aspects and the Catatan label expected');
 	shot(tablet, 'review-tablet-prompt.png');
+	// Pelayanan 4, Kecepatan 5, Penampilan 2: sending waits until all three are chosen.
 	tablet('click', 'label:has(input[name="rating"][value="4"])');
+	tablet('click', 'label:has(input[name="speed"][value="5"])');
+	expect(sendDisabled() === true, 'Send must wait for all three aspects');
+	tablet('click', 'label:has(input[name="appearance"][value="2"])');
 	expect(read(tablet, 'document.querySelector("input[name=rating][value=\\"4\\"]").checked') === true, 'Score 4 not chosen');
+	expect(sendDisabled() === false, 'Send must be possible after three scores');
 	tablet('fill', '#review-comment', comment);
 	shot(tablet, 'review-tablet-filled.png');
 	tablet('eval', '[...document.querySelectorAll("button")].find((b) => b.textContent.trim() === "Kirim penilaian").click()');
 	tablet('wait', '--text', 'Penilaian Anda sudah kami terima');
 	shot(tablet, 'review-tablet-thanks.png');
-	const saved = (await pool.query('SELECT cs_id, rating, comment FROM service_reviews WHERE ticket_id = $1', [ticketId])).rows;
-	expect(saved.length === 1 && saved[0].cs_id === csId && saved[0].rating === 4 && saved[0].comment === comment, `Review not stored as sent: ${JSON.stringify(saved)}`);
+	const saved = (await pool.query('SELECT cs_id, rating, speed_rating, appearance_rating, comment FROM service_reviews WHERE ticket_id = $1', [ticketId])).rows;
+	expect(saved.length === 1 && saved[0].cs_id === csId && saved[0].rating === 4 && saved[0].speed_rating === 5 && saved[0].appearance_rating === 2 && saved[0].comment === comment, `Review not stored as sent: ${JSON.stringify(saved)}`);
 
 	// The administrator reads it on Penilaian CS.
 	login(admin, accounts.admin, '/admin');
 	admin('open', new URL('/admin/penilaian-cs', origin).href);
 	admin('wait', '--text', comment);
 	const recap = read(admin, 'document.querySelector("main").innerText.replace(/\\s+/g, " ")');
-	expect(recap.includes('Rekap per CS') && recap.includes('4 Baik'), 'Recap missing');
+	expect(recap.includes('Rekap per CS') && recap.includes('Pelayanan 4') && recap.includes('Kecepatan 5') && recap.includes('Penampilan 2'), 'Recap missing');
 	shot(admin, 'review-admin-recap.png');
 	console.log('Service review UI check passed');
 } finally {

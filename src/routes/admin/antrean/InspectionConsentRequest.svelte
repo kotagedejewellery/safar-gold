@@ -7,7 +7,11 @@
 	let { ticketId, items, graphql }: { ticketId: string; items: { id: string; description: string }[]; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
 	type Context = { lane: string; publication: { id: string; body: string } | null; request: { id: string; item_description: string; action_description: string; connected: boolean | null; decision: 'agree' | 'decline' | null; decided_at: string | null; signature: string | null } | null };
 	type Pending = { id: string; itemId: string; publicationId: string; action: string };
-	let context = $state<Context | null>(null), pending = $state<Pending | null>(null), itemId = $state(''), action = $state('');
+	// The action is filled with the usual one and stays editable; with one item that item is chosen (owner, 2026-12-24).
+	// Only a changed action counts as unsaved, so the prefilled form never holds the CS back when leaving.
+	const defaultAction = 'Pemotongan kecil untuk uji kadar';
+	let context = $state<Context | null>(null), pending = $state<Pending | null>(null), itemId = $state(''), action = $state(defaultAction);
+	$effect(() => { if (!pending && items.length === 1 && itemId !== items[0].id) itemId = items[0].id; });
 	let loading = $state(true), busy = $state(false), storageError = $state(false), problem = $state(''), message = $state('');
 	const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 	let key = $derived(`safar-inspection-consent-request-${ticketId}`);
@@ -29,7 +33,7 @@
 		busy = true;
 		try {
 			await graphql('mutation($id: ID!, $ticketId: ID!, $itemId: ID!, $publicationId: ID!, $action: String!) { createInspectionConsentRequest(id: $id, ticketId: $ticketId, itemId: $itemId, publicationId: $publicationId, action: $action) { id } }', { ticketId, ...pending });
-			sessionStorage.removeItem(key); pending = null; itemId = ''; action = ''; message = 'Permintaan disiapkan untuk tablet.'; await load();
+			sessionStorage.removeItem(key); pending = null; itemId = ''; action = defaultAction; message = 'Permintaan disiapkan untuk tablet.'; await load();
 		} catch { problem = 'Hasil permintaan belum dapat dipastikan. Periksa sambungan tablet dan naskah, lalu coba lagi pada tab ini.'; }
 		finally { busy = false; }
 	}
@@ -39,7 +43,7 @@
 		try {
 			const result = (await graphql('mutation($id: ID!, $ticketId: ID!) { resolveInspectionConsentRequest(id: $id, ticketId: $ticketId) }', { id: pending.id, ticketId })).resolveInspectionConsentRequest;
 			if (result !== 'saved' && result !== 'cancelled') throw new Error('Unavailable');
-			sessionStorage.removeItem(key); pending = null; itemId = ''; action = '';
+			sessionStorage.removeItem(key); pending = null; itemId = ''; action = defaultAction;
 			message = result === 'saved' ? 'Permintaan sudah tersimpan. Periksa keputusan terbaru di bawah.' : 'Permintaan yang belum tersimpan telah dihentikan.';
 			await load();
 		} catch { problem = 'Hasil belum dapat dipastikan. Periksa koneksi dan coba lagi pada tab ini.'; }
@@ -63,7 +67,7 @@
 </script>
 
 {#if context?.lane === 'perhiasan' || pending || problem || loading}
-	<section data-unsaved={Boolean(action || pending)}>
+	<section data-unsaved={Boolean((action.trim() && action.trim() !== defaultAction) || pending)}>
 		<h3>Permintaan peninjauan pemeriksaan</h3>
 		<p>Siapkan informasi untuk tablet yang terhubung. Pastikan penjelasan telah dibacakan kepada pelanggan.</p>
 		{#if problem}<p class="error" role="alert">{problem}</p>{/if}{#if message}<p role="status">{message}</p>{/if}

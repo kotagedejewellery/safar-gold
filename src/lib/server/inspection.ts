@@ -1,3 +1,4 @@
+import { deviceKindOf } from '../customer-inspection';
 import type { Pool } from 'pg';
 import { advanceStage } from './service-stage';
 import { validPurity } from '../purity';
@@ -105,8 +106,8 @@ export async function addInspectionNote(pool: Pool, ticketId: string, actorId: s
 	}
 	const { created, ...saved } = result.rows[0];
 	if (created) await advanceStage(client, ticketId, actorId, phase === 'validation' ? 'validation' : 'inspection');
-	// A recorded result frees the shared device this CS reserved for the same item, phase and kind.
-	if (status === 'recorded') await releaseOnRecord(client, actorId, ticketId, itemId, phase, kind);
+	// A recorded result frees the shared device this CS reserved for the same item, phase and kind (the weight's device is the water scale).
+	if (status === 'recorded') await releaseOnRecord(client, actorId, ticketId, itemId, phase, deviceKindOf(kind));
 	await client.query('COMMIT');
 	return saved;
 	} catch (error) { await client.query('ROLLBACK'); throw error; }

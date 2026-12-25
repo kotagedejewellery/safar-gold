@@ -7,8 +7,15 @@
 	import { intentLabels, serviceDate, ticketNumber } from '../../../lib/customer-format';
 	import { whatsappConsentWording } from '../../../lib/whatsapp-consent';
 	import { nikProblem } from '../../../lib/nik';
+	import type { Snippet } from 'svelte';
+	import StepHeading, { type StepStatus } from './StepHeading.svelte';
 	type Visit = { ticket_id: string; lane: 'lm' | 'perhiasan'; number: number; service_date: string; transaction_intent: string | null; cancelled: boolean };
-	let { ticketId, onDirtyChange, onNameChange, open, onConfirmationRequested, onConfirmationChanged }: { ticketId: string; onDirtyChange: (dirty: boolean) => void; onNameChange?: (name: string) => void; open: (ticketId: string) => void; onConfirmationRequested?: () => void; onConfirmationChanged?: () => void } = $props();
+	// Two steps of the Pelanggan tab live here because they share the identity: "Identitas pelanggan" first and
+	// "Konfirmasi di tablet" last. The tab's own steps in between (Pertanyaan awal, Rekening) come in as children.
+	let { ticketId, onDirtyChange, onNameChange, open, onConfirmationRequested, onConfirmationChanged, step, confirmStep, onStatusChange, children }: {
+		ticketId: string; onDirtyChange: (dirty: boolean) => void; onNameChange?: (name: string) => void; open: (ticketId: string) => void; onConfirmationRequested?: () => void; onConfirmationChanged?: () => void;
+		step: number; confirmStep: number; onStatusChange?: (status: { identity: boolean; confirmed: boolean }) => void; children?: Snippet;
+	} = $props();
 	let visits = $state<Visit[] | null>(null), moreVisits = $state(false);
 	let previousWhatsapp = $state<{ consent: boolean; recorded_at: string; service_date: string } | null>(null);
 	type ConsentEntry = { consent: boolean | null; recorded_at: string; recorded_by: string; wording_version: string | null; on_tablet: boolean };
@@ -81,7 +88,7 @@
 			name = name.trim(); phone = phone.trim(); address = address.trim(); saved = { name, phone, nik, address, consent }; attempted = false;
 			void loadVisits(); void loadHistory();
 			return 'saved';
-		} catch { message = 'Profil pelanggan belum dapat dipastikan tersimpan atau data telah berubah. Buang perubahan untuk memuat data terbaru, lalu periksa sebelum menyimpan kembali.'; failure = 'Data mungkin telah berubah; lihat keterangan pada profil.'; return 'failed'; }
+		} catch { message = 'Identitas pelanggan belum dapat dipastikan tersimpan atau data telah berubah. Buang perubahan untuk memuat data terbaru, lalu periksa sebelum menyimpan kembali.'; failure = 'Data mungkin telah berubah; lihat keterangan pada identitas pelanggan.'; return 'failed'; }
 		finally { busy = false; }
 	}
 	// Earlier sessions of this customer (same NIK or phone) that the same CS handled.
@@ -119,7 +126,7 @@
 	export async function requestConfirmation(): Promise<{ sent: boolean; message: string }> {
 		if (confirmBusy) return { sent: false, message: 'Permintaan sedang dikirim.' };
 		if (version === null || !saved.name || !saved.phone) return { sent: false, message: 'Simpan nama dan nomor HP pelanggan di tab Pelanggan terlebih dahulu.' };
-		if (changed()) { confirmMessage = 'Simpan perubahan profil pelanggan terlebih dahulu, lalu minta konfirmasi.'; return { sent: false, message: confirmMessage }; }
+		if (changed()) { confirmMessage = 'Simpan perubahan identitas pelanggan terlebih dahulu, lalu minta konfirmasi.'; return { sent: false, message: confirmMessage }; }
 		confirmBusy = true; confirmMessage = '';
 		try {
 			const response = await fetch(confirmUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: crypto.randomUUID(), version }) });
@@ -144,10 +151,26 @@
 		stale: 'Permintaan sebelumnya tidak berlaku lagi karena data atau tablet berubah. Minta konfirmasi ulang.',
 		changed: 'Data berubah setelah dikonfirmasi pelanggan. Minta konfirmasi ulang.'
 	})[value.state];
+	const identityChanged = () => name !== saved.name || phone !== saved.phone || nik !== saved.nik || address !== saved.address;
+	const identityStatus = $derived<StepStatus>(version === null ? { label: 'Wajib', tone: 'warn' }
+		: identityChanged() ? { label: 'Belum disimpan', tone: 'warn' }
+		: saved.name && saved.phone ? { label: 'Lengkap', tone: 'ok' } : { label: 'Wajib · belum lengkap', tone: 'warn' });
+	const confirmStatus = $derived<StepStatus>(!confirmation ? { label: 'Wajib · belum diminta', tone: 'warn' } : ({
+		confirmed: { label: 'Dikonfirmasi', tone: 'ok' }, pending: { label: 'Menunggu pelanggan', tone: 'warn' }, needs_fix: { label: 'Perlu perbaikan', tone: 'warn' },
+		stale: { label: 'Perlu konfirmasi ulang', tone: 'warn' }, changed: { label: 'Perlu konfirmasi ulang', tone: 'warn' }
+	} as const)[confirmation.state]);
+	$effect(() => { onStatusChange?.({ identity: identityStatus.tone === 'ok', confirmed: confirmation?.state === 'confirmed' }); });
+	// The customer answers the WhatsApp question on the tablet; the CS records a spoken answer only as a fallback,
+	// folded away, and the fold opens by itself while such an answer is still unsaved.
+	let fallbackOpen = $state(false);
+	$effect(() => { if (consent !== saved.consent) fallbackOpen = true; });
+	const latest = $derived(history[0] ?? null);
 </script>
 
-<section class="identity">
-	<div class="profile-heading"><h3>Profil pelanggan</h3>{#if visits && visits.length}<span class="badge">Pelanggan kembali</span>{/if}{#if version !== null && (!saved.name || !saved.phone)}<span class="badge warn">{name.trim() && phone.trim() ? 'Belum disimpan' : 'Identitas belum lengkap'}</span>{/if}</div>
+<section class="identity" aria-labelledby="identity-heading">
+	<StepHeading {step} title="Identitas pelanggan" id="identity-heading" status={identityStatus}>
+		{#snippet extra()}{#if visits && visits.length}<span class="badge">Pelanggan kembali</span>{/if}{/snippet}
+	</StepHeading>
 	<p>Nama dan nomor HP wajib diisi; NIK opsional. Data ini hanya tersedia bagi CS penanggung jawab sesi. Kunjungan sebelumnya dicocokkan dari NIK atau nomor HP yang sama pada sesi Anda.</p>
 	{#if visits && visits.length}
 		<div class="visits"><strong>Kunjungan sebelumnya</strong><ol>{#each visits.slice(0, 5) as visit (visit.ticket_id)}<li><span class="ticket">{ticketNumber(visit)}</span><span>{serviceDate(visit.service_date)}</span><span>{visit.transaction_intent ? intentLabels[visit.transaction_intent] : 'Keperluan belum dicatat'}{#if visit.cancelled}<span class="cancelled-pill">Dibatalkan</span>{/if}</span><button type="button" class="secondary" disabled={busy} onclick={() => open(visit.ticket_id)} aria-label={`Buka sesi ${ticketNumber(visit)} tanggal ${serviceDate(visit.service_date)}`}>Buka sesi</button></li>{/each}</ol>{#if moreVisits || visits.length > 5}<p>Kunjungan lainnya ada di menu Pelanggan.</p>{/if}</div>
@@ -165,9 +188,29 @@
 			<div class="address"><label>Alamat<textarea bind:value={address} rows="2" maxlength="300" autocomplete="off" disabled={busy || readonly()} aria-describedby="address-help"></textarea></label>
 			<p id="address-help">Opsional. Dicetak pada invoice; tidak ditampilkan di tablet.</p></div>
 		</div>
+	</form>
+	{:else}<button type="button" class="secondary" disabled={busy} onclick={() => load()}>{busy ? 'Memuat…' : 'Coba muat ulang'}</button>{/if}
+</section>
+
+{@render children?.()}
+
+<section class="confirm-step" aria-labelledby="confirm-heading">
+	<StepHeading step={confirmStep} title="Konfirmasi di tablet" id="confirm-heading" status={confirmStatus} />
+	<p>Langkah penutup tab ini. Pelanggan memeriksa nama, nomor HP dan NIK di tablet, lalu menjawab sendiri pertanyaan izin WhatsApp. Konfirmasi ini wajib sebelum persetujuan transaksi dikirim.</p>
+	{#if version !== null}
+		<div class="tablet-confirm" aria-live="polite">
+			<div>
+				<p class:ok={confirmation?.state === 'confirmed'} class:warn={confirmation && confirmation.state !== 'confirmed' && confirmation.state !== 'pending'}>{confirmation ? confirmationText(confirmation) : 'Belum diminta.'}</p>
+				{#if confirmMessage}<p class="note">{confirmMessage}</p>{:else if !readonly() && (!saved.name || !saved.phone)}<p class="note">Simpan identitas pelanggan (nama dan nomor HP) dulu untuk meminta konfirmasi di tablet.</p>{:else if !readonly() && changed()}<p class="note">Simpan perubahan identitas dulu, lalu minta konfirmasi di tablet.</p>{/if}
+			</div>
+			<button type="button" class="secondary" disabled={confirmBusy || busy || readonly() || !saved.name || !saved.phone} onclick={requestConfirmation}>{confirmBusy ? 'Mengirim…' : confirmation?.state === 'pending' ? 'Kirim ulang ke tablet' : 'Minta konfirmasi di tablet'}</button>
+		</div>
+		<p class="wa-now">Izin WhatsApp: <strong>{saved.consent === 'yes' ? 'Bersedia' : saved.consent === 'no' ? 'Tidak bersedia' : 'Belum dijawab'}</strong>{#if saved.consent && latest && latest.consent === (saved.consent === 'yes')}<span>{' · '}{latest.on_tablet ? 'dijawab pelanggan di tablet' : `dicatat ${latest.recorded_by}`}, {recordedAt(latest.recorded_at)}</span>{:else if saved.consent && consentAt}<span>{' · '}dicatat {recordedAt(consentAt)}</span>{/if}</p>
+		<details class="consent-fallback" bind:open={fallbackOpen}>
+			<summary>Catat jawaban WhatsApp secara lisan</summary>
 		<fieldset class="consent" disabled={busy || readonly()}>
 			<legend>Bersedia dihubungi lewat WhatsApp?</legend>
-			<p>Bacakan pertanyaan ini kepada pelanggan, lalu catat jawabannya. Jawaban dicatat beserta waktu, nama CS dan versi kalimat.</p>
+			<p>Pakai hanya bila pelanggan tidak dapat menjawab di tablet. Bacakan pertanyaan ini, catat jawabannya, lalu simpan. Jawaban dicatat beserta waktu, nama CS dan versi kalimat.</p>
 			<blockquote>{whatsappConsentWording.text}</blockquote>
 			<div class="choices"><label><input type="radio" bind:group={consent} value="yes" /> Bersedia</label><label><input type="radio" bind:group={consent} value="no" /> Tidak bersedia</label><label><input type="radio" bind:group={consent} value="" /> Belum ditanyakan</label></div>
 			{#if previousWhatsapp}<p class="previous">Jawaban pada kunjungan sebelumnya ({previousWhatsapp.service_date}): <strong>{previousWhatsapp.consent ? 'Bersedia' : 'Tidak bersedia'}</strong>. Tetap tanyakan dan catat jawaban untuk kunjungan ini.</p>{/if}
@@ -179,30 +222,29 @@
 				</details>
 			{/if}
 		</fieldset>
-	</form>
-		<div class="tablet-confirm" aria-live="polite">
-			<div><strong>Konfirmasi pelanggan di tablet</strong>
-				<p class:ok={confirmation?.state === 'confirmed'} class:warn={confirmation && confirmation.state !== 'confirmed' && confirmation.state !== 'pending'}>{confirmation ? confirmationText(confirmation) : 'Pelanggan belum memeriksa data ini di tablet. Pelanggan juga menjawab izin WhatsApp sendiri di tablet. Konfirmasi ini wajib sebelum persetujuan transaksi dikirim.'}</p>
-				{#if confirmMessage}<p class="note">{confirmMessage}</p>{:else if !readonly() && (!saved.name || !saved.phone)}<p class="note">Simpan profil pelanggan (nama dan nomor HP) dulu untuk meminta konfirmasi di tablet.</p>{:else if !readonly() && changed()}<p class="note">Simpan perubahan profil dulu, lalu minta konfirmasi di tablet.</p>{/if}
-			</div>
-			<button type="button" class="secondary" disabled={confirmBusy || busy || readonly() || !saved.name || !saved.phone} onclick={requestConfirmation}>{confirmBusy ? 'Mengirim…' : confirmation?.state === 'pending' ? 'Kirim ulang ke tablet' : 'Minta konfirmasi di tablet'}</button>
-		</div>
-	{:else}<button type="button" class="secondary" disabled={busy} onclick={() => load()}>{busy ? 'Memuat…' : 'Coba muat ulang'}</button>{/if}
+		</details>
+	{/if}
 </section>
 
 <style>
-	.tablet-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-top: 16px; padding: 14px 16px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; }
-	.tablet-confirm > div { flex: 1 1 280px; } .tablet-confirm p { margin: 4px 0 0; font-size: .9rem; } .tablet-confirm p.ok { color: #22543a; } .tablet-confirm p.warn { color: #7a4b06; } .tablet-confirm .note { color: #3f4b5a; }
-	.identity { container-type: inline-size; margin-top: 24px; padding-top: 20px; border-top: 1px solid #e8e4d8; }
+	/* Both steps are cards like the tab's other steps; what sits inside them is flat or tinted, never another card. */
+	.identity, .confirm-step { margin-top: 24px; padding: 26px; border: 1px solid #e9e1d2; border-radius: 16px; background: #fffcf6; }
+	.identity { container-type: inline-size; }
+	.identity > p, .confirm-step > p { margin: 0 0 14px; }
+	.tablet-confirm { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; padding: 14px 16px; border-radius: 10px; background: #f7f1e3; }
+	.tablet-confirm > div { flex: 1 1 280px; } .tablet-confirm p { margin: 0; color: #3f4b5a; font-weight: 600; } .tablet-confirm p + p { margin-top: 4px; font-weight: 500; font-size: .9rem; }
+	.tablet-confirm p.ok { color: #22543a; } .tablet-confirm p.warn { color: #7a4b06; }
+	.wa-now { margin: 14px 0 0; color: #3f4b5a; } .wa-now strong { color: #182332; } .wa-now span { font-size: .9rem; }
+	.consent-fallback { margin-top: 4px; border-top: 1px solid #e9e1d2; }
+	.consent-fallback summary { min-height: 44px; padding: 12px 0; box-sizing: border-box; color: #182332; font-weight: 650; cursor: pointer; }
+	.consent-fallback summary:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; border-radius: 4px; }
 	/* Nama, nomor HP and NIK share one row on wide screens. */
 	.fields { display: grid; gap: 12px 16px; align-items: start; } .fields > div { display: grid; gap: 6px; } .fields #nik-help { margin: 0; font-size: .85rem; }
 	@container (min-width: 720px) { .fields { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); } .fields .address { grid-column: 1 / -1; } }
 	.fields #address-help { margin: 0; font-size: .85rem; }
 	textarea { width: 100%; min-height: 72px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; resize: vertical; box-sizing: border-box; }
-	h3 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.25rem; }
-	.profile-heading { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-	.badge.warn { background: #f8e2c2; color: #7a4b06; } .req { color: #7a4b06; font-size: .8rem; font-weight: 600; }
-	.consent { display: grid; gap: 8px; margin: 0; padding: 14px 16px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; } .consent legend { padding: 0 4px; font-weight: 700; } .consent p { margin: 0; font-size: .875rem; }
+	.req { color: #7a4b06; font-size: .8rem; font-weight: 600; }
+	.consent { display: grid; gap: 8px; margin: 0 0 4px; padding: 0; border: 0; min-width: 0; } .consent legend { padding: 0 0 6px; font-weight: 700; } .consent p { margin: 0; font-size: .875rem; }
 	.choices { display: flex; flex-wrap: wrap; gap: 8px 20px; } .choices label { display: flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 600; } .choices input { width: 20px; min-height: 0; height: 20px; accent-color: #c89116; } .recorded { color: #526070; } .consent .previous { color: #3f4b5a; }
 	.history summary { min-height: 44px; padding: 12px 0; box-sizing: border-box; color: #182332; font-size: .875rem; font-weight: 650; cursor: pointer; }
 	.history summary:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; border-radius: 4px; }
@@ -212,12 +254,12 @@
 	@media (max-width: 600px) { .history li { grid-template-columns: 1fr; } }
 	.consent blockquote { margin: 0; padding: 10px 14px; border-radius: 8px; background: #f7f1e3; color: #182332; font-size: .95rem; line-height: 1.5; }
 	.badge { padding: 3px 10px; border-radius: 99px; background: #f6e7b4; color: #5c4208; font-size: .78rem; font-weight: 700; }
-	.visits { margin: 0 0 16px; padding: 14px 16px; border: 1px solid #e9e1d2; border-radius: 12px; background: #fffcf6; }
+	.visits { margin: 0 0 16px; padding: 14px 16px; border-radius: 10px; background: #f7f1e3; }
 	.visits strong { font-size: .9rem; } .visits ol { margin: 6px 0 0; padding: 0; list-style: none; } .visits p { margin: 8px 0 0; font-size: .85rem; }
 	.visits li { display: grid; grid-template-columns: 4.5rem 6.5rem minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px dashed #e9e1d2; color: #526070; font-size: .875rem; }
 	.visits .cancelled-pill { margin-left: 8px; padding: 2px 9px; border-radius: 99px; background: #f6dcdc; color: #8e1e1e; font-size: .75rem; font-weight: 700; }
 	.visits .ticket { color: #182332; font-weight: 700; font-variant-numeric: tabular-nums; } .visits button { min-height: 40px; padding: 6px 12px; }
-	@media (max-width: 600px) { .visits li { grid-template-columns: auto 1fr; } .visits li span:nth-child(3) { grid-column: 1 / -1; } }
+	@media (max-width: 600px) { .visits li { grid-template-columns: auto 1fr; } .visits li span:nth-child(3) { grid-column: 1 / -1; } .identity, .confirm-step { padding: 18px; } }
 	p { color: #606060; line-height: 1.5; }
 	form, label { display: grid; gap: 12px; }
 	label { gap: 6px; font-weight: 600; }

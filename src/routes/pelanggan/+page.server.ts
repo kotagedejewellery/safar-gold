@@ -60,11 +60,12 @@ export const actions: Actions = {
 		const [{ tabletState }, { submitServiceReview }, { authPool }] = await Promise.all([import('../../lib/server/customer-tablet'), import('../../lib/server/service-reviews'), import('../../lib/server/auth')]);
 		const state = await tabletState(request.headers);
 		if (state.status !== 'ready') return fail(400, { reviewMessage: 'Tablet belum terhubung. Minta bantuan CS.' });
-		try { await submitServiceReview(authPool, state.token, String(form.get('ticketId') ?? ''), form.get('skip') === 'yes' ? 'skip' : String(form.get('rating') ?? ''), String(form.get('comment') ?? '')); }
+		try { await submitServiceReview(authPool, state.token, String(form.get('ticketId') ?? ''), form.get('skip') === 'yes' ? 'skip'
+			: { service: String(form.get('rating') ?? ''), speed: String(form.get('speed') ?? ''), appearance: String(form.get('appearance') ?? '') }, String(form.get('comment') ?? '')); }
 		catch (error) {
 			const reason = error instanceof Error ? error.message : '';
-			return fail(400, { reviewMessage: reason === 'Rating required' ? 'Pilih nilai 1 sampai 5, lalu kirim lagi.'
-				: reason === 'Comment too long' ? 'Komentar paling banyak 500 karakter.'
+			return fail(400, { reviewMessage: reason === 'Rating required' ? 'Pilih nilai 1 sampai 5 untuk Pelayanan, Kecepatan dan Penampilan, lalu kirim lagi.'
+				: reason === 'Comment too long' ? 'Catatan paling banyak 500 karakter.'
 				: 'Penilaian sudah tidak dapat dikirim untuk pelayanan ini. Terima kasih atas kunjungan Anda.' });
 		}
 		redirect(303, '/pelanggan');

@@ -34,7 +34,7 @@ export async function saveItemPhoto(pool: Pool, ticketId: string, actorId: strin
 	// recording that note.
 	const area = source === 'camera' ? (await client.query(`SELECT d.screen_area FROM inspection_notes n
 		JOIN device_reservations r ON r.ticket_id = $2 AND r.item_id = n.item_id AND r.phase = n.phase AND r.cs_id = $3 AND r.release_reason = 'recorded'
-		JOIN inspection_devices d ON d.id = r.device_id AND d.kind = n.kind AND d.camera_stream IS NOT NULL
+		JOIN inspection_devices d ON d.id = r.device_id AND d.kind = CASE WHEN n.kind = 'weight' THEN 'water' ELSE n.kind END AND d.camera_stream IS NOT NULL
 		WHERE n.id = $1 ORDER BY r.released_at DESC LIMIT 1`, [noteId, ticketId, actorId])).rows[0]?.screen_area ?? null : null;
 	const result = await client.query(`INSERT INTO item_photos (id, item_id, actor_id, content_type, content, note_id, source, screen_area)
 		SELECT $1, i.id, $4, $5, $6, $7::uuid, $8, $9::smallint[] FROM service_items i JOIN service_sessions s ON s.ticket_id = i.ticket_id

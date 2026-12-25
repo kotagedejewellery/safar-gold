@@ -161,6 +161,7 @@ try {
 	setField(cs, 'Keperluan pelanggan', 'customer_sells');
 	cs('fill', '.identity input[maxlength="200"]', 'Pelanggan Perjalanan Uji');
 	cs('fill', '.identity input[type="tel"]', '0812-0000-2222');
+	cs('click', '.consent-fallback summary');
 	cs('click', '.consent input[value="yes"]');
 	cs('wait', '.payout');
 	setField(cs, 'Nama bank', 'BCA');
@@ -171,7 +172,7 @@ try {
 	// A selling customer's items tab is "Cek emas" (it is "Barang" when the customer buys).
 	pressText(cs, '.save-bar', 'Lanjut ke Cek emas');
 	cs('wait', '--fn', 'document.querySelector("#tab-items")?.getAttribute("aria-selected") === "true"', '--timeout', '15000');
-	openTab('customer', 'Profil pelanggan');
+	openTab('customer', 'Identitas pelanggan');
 	cs('wait', '.history summary');
 	cs('click', '.history summary');
 	cs('wait', '--text', 'Riwayat jawaban sesi ini (1)');
@@ -199,8 +200,23 @@ try {
 
 	// 7. CS sends the agreement; the customer ticks the declaration, signs and agrees on the tablet.
 	cs('reload');
-	openTab('draft', 'Persetujuan pelanggan');
-	cs('wait', '--text', `Akad ${marker}`);
+	// Every tab ends in a bottom bar with the work's state and one "Lanjut ke …"; an unfinished checklist warns but never locks.
+	openTab('items', 'Barang dalam sesi');
+	cs('wait', '--fn', `/^\\d dari 1 barang selesai dicek\\./.test(document.querySelector('.tab-panel.active .step-bar p')?.textContent ?? '')`, '--timeout', '15000');
+	expect(read(cs, `document.querySelector('.tab-panel.active .step-bar').classList.contains('warn')`), 'An unfinished checklist must warn in the bar');
+	pressText(cs, '.tab-panel.active .step-bar', 'Lanjut ke Validasi');
+	cs('wait', '--fn', 'document.querySelector("#tab-validation")?.getAttribute("aria-selected") === "true"', '--timeout', '15000');
+	cs('wait', '--fn', `/barang selesai divalidasi/.test(document.querySelector('.tab-panel.active .step-bar p')?.textContent ?? '')`, '--timeout', '15000');
+	pressText(cs, '.tab-panel.active .step-bar', 'Lanjut ke Tinjau & akad');
+	cs('wait', '--fn', 'document.querySelector("#tab-draft")?.getAttribute("aria-selected") === "true"', '--timeout', '15000');
+	cs('wait', '--text', 'Persetujuan pelanggan');
+	cs('wait', '--fn', `(document.querySelector('.tab-panel.active .step-bar p')?.textContent ?? '').startsWith('Tahap pelayanan: ')`, '--timeout', '15000');
+	expect(!read(cs, `Boolean(document.querySelector('.tab-panel.active .step-bar button'))`), 'Tinjau & akad is the last tab and has no next button');
+	// The CS reads the akad in the "Bacakan akad" dialog, as the tablet shows it.
+	pressText(cs, '.agreement', 'Bacakan akad');
+	cs('wait', '--fn', `document.querySelector('.akad-dialog')?.open && document.querySelector('.akad-dialog').innerText.includes(${JSON.stringify(`Akad ${marker}`)})`, '--timeout', '15000');
+	cs('eval', 'document.querySelector(".akad-dialog .akad-close").click()');
+	cs('wait', '--fn', '!document.querySelector(".akad-dialog").open');
 	// The CS chooses how Safar pays: transfer to the recorded account.
 	cs('click', '.agreement input[value="transfer"]');
 	pressText(cs, '.agreement', 'Kirim ke tablet');
@@ -267,7 +283,7 @@ try {
 	// 10. The customer reviews the service on the tablet; the administrator reads it.
 	tablet('wait', '--text', 'Bagaimana pelayanan kami hari ini?');
 	expect(text(tablet).includes(label), 'Ticket number missing on the review card');
-	tablet('click', 'label:has(input[name="rating"][value="5"])');
+	for (const aspect of ['rating', 'speed', 'appearance']) tablet('click', `label:has(input[name="${aspect}"][value="5"])`);
 	tablet('fill', '#review-comment', comment);
 	pressText(tablet, 'main', 'Kirim penilaian');
 	tablet('wait', '--text', 'Penilaian Anda sudah kami terima');
@@ -278,9 +294,9 @@ try {
 	admin('open', new URL('/admin/penilaian-cs', origin).href);
 	admin('wait', '--text', comment);
 
-	const stored = (await pool.query(`SELECT s.completed_at IS NOT NULL AS completed, p.invoice_number, r.rating FROM service_sessions s
+	const stored = (await pool.query(`SELECT s.completed_at IS NOT NULL AS completed, p.invoice_number, r.rating, r.speed_rating, r.appearance_rating FROM service_sessions s
 		JOIN payment_requests p ON p.ticket_id = s.ticket_id JOIN service_reviews r ON r.ticket_id = s.ticket_id WHERE s.ticket_id = $1`, [ticketId])).rows;
-	expect(stored.length === 1 && stored[0].completed && stored[0].invoice_number === invoice && stored[0].rating === 5, `Unexpected stored journey: ${JSON.stringify(stored)}`);
+	expect(stored.length === 1 && stored[0].completed && stored[0].invoice_number === invoice && stored[0].rating === 5 && stored[0].speed_rating === 5 && stored[0].appearance_rating === 5, `Unexpected stored journey: ${JSON.stringify(stored)}`);
 	console.log(`Full journey UI passed: the kiosk issued ${label}, the TV listed it waiting, the CS called it at ${desk} and the TV showed it called to that desk at once and kept it when the session started, the tablet showed what the CS was doing and who served the customer, the CS saved the customer, sale, WhatsApp consent (shown in the session history) and payout account with one save bar, the customer signed the agreement on the tablet, Finance confirmed ${invoice} by transfer, the CS completed the service, the header showed Selesai and the handover record (BAST) opened as a PDF, and the customer's review reached the administrator.`);
 } catch (error) {
 	for (const who of ['cs', 'tablet', 'finance']) console.error(`${who}:`, browser(sessions[who], 'eval', 'document.querySelector("main")?.innerText.slice(0, 1500) ?? ""').output);

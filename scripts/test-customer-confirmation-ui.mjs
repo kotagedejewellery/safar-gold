@@ -28,11 +28,11 @@ try {
 	gql('mutation($id: ID!) { issueTicket(id: $id, lane: lm) { number } }', { id }); gql('mutation($id: ID!) { callTicket(id: $id) { id } }', { id }); gql('mutation($t: ID!) { openServiceSession(ticketId: $t) { ticket_id } }', { t: id });
 	gql('mutation($t: ID!, $i: ID!) { placeSessionAtMyDesk(ticketId: $t, id: $i) { desk_label } }', { t: id, i: randomUUID() });
 	runCs('set', 'viewport', '1280', '900');
-	runCs('open', new URL(`/admin/antrean?sesi=${id}`, origin).href); runCs('wait', '--text', 'Konfirmasi pelanggan di tablet');
+	runCs('open', new URL(`/admin/antrean?sesi=${id}`, origin).href); runCs('wait', '--text', 'Konfirmasi di tablet');
 	let snap = runCs('snapshot', '-i');
 	check(snap.split('\n').some((x) => x.includes('button "Minta konfirmasi di tablet"') && x.includes('disabled')), 'request disabled before identity is saved');
 	runCs('fill', ref(snap, 'textbox "Nama'), 'Budi Pelanggan Uji'); runCs('fill', ref(snap, 'textbox "Nomor HP'), '0812 3456 7890'); runCs('fill', ref(snap, 'textbox "NIK"'), '3401234567890012');
-	runCs('click', ref(runCs('snapshot', '-i'), 'button "Simpan perubahan"')); runCs('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan: profil pelanggan')`);
+	runCs('click', ref(runCs('snapshot', '-i'), 'button "Simpan perubahan"')); runCs('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan: identitas pelanggan')`);
 	snap = runCs('snapshot', '-i'); runCs('click', ref(snap, 'button "Minta konfirmasi di tablet"')); runCs('wait', '--text', 'Menunggu jawaban pelanggan di tablet.');
 	check(true, 'CS sent the request');
 	runTb('set', 'viewport', '1280', '800'); runTb('wait', '--text', 'Periksa data Anda');
@@ -52,7 +52,7 @@ try {
 	check(parse(runTb('eval', 'JSON.stringify(document.querySelector(".tablet-ui").textContent)')).includes('Yang akan kita lakukan'), 'tablet back on the service after the answer');
 	// The CS changes the phone number, then asks again.
 	snap = runCs('snapshot', '-i'); runCs('fill', ref(snap, 'textbox "Nomor HP'), '0812 9999 0000');
-	runCs('click', ref(runCs('snapshot', '-i'), 'button "Simpan perubahan"')); runCs('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan: profil pelanggan')`);
+	runCs('click', ref(runCs('snapshot', '-i'), 'button "Simpan perubahan"')); runCs('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan: identitas pelanggan')`);
 	// The CS asks again; the customer says the name and NIK need fixing, which the tablet requires before sending and the CS reads back.
 	snap = runCs('snapshot', '-i'); runCs('click', ref(snap, 'button "Minta konfirmasi di tablet"')); runCs('wait', '--text', 'Menunggu jawaban pelanggan di tablet.');
 	runTb('wait', '--text', 'Periksa data Anda');

@@ -556,7 +556,7 @@
 	</div>
 </section></main>
 <style>
-	:global(body) { margin: 0; background: var(--video-paper); color: var(--video-ink); font-family: 'Safar Manrope', system-ui, sans-serif; }
+	:global(body) { margin: 0; color: var(--video-ink); font-family: 'Safar Manrope', system-ui, sans-serif; }
 	section { max-width: 1240px; padding: 40px clamp(20px,4vw,48px); } h1, h2 { font-family: 'Safar Playfair', Georgia, serif; text-wrap: balance; } p { line-height: 1.5; color: var(--video-muted); }
 	button { min-height: 44px; padding: 12px 16px; background: var(--video-gold); border: 1px solid var(--video-focus); border-radius: 8px; color: var(--video-ink); font: inherit; cursor: pointer; } button:disabled { opacity: .55; cursor: not-allowed; } button:active { opacity: .8; }
 	button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid var(--video-focus); outline-offset: 3px; } .secondary { background: var(--video-surface); }

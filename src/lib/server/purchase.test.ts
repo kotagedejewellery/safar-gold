@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
 import { yoga } from './graphql';
-import { addServiceItem, saleStockItems } from './service-items';
+import { addServiceItem, listServiceItems, saleStockItems } from './service-items';
 import { openDraftOrder } from './order-drafts';
 import { saveTransactionIntent } from './service-session';
 import { listTransactionVersions, saveTransactionVersion } from './transaction-versions';
@@ -110,11 +110,14 @@ describe.skipIf(!local)('buying logam mulia at Harga acuan prices', () => {
 			expect(await purchasePricing(authPool, ticket, other.id)).toBeNull();
 			expect(pricing!.publication).toMatchObject({ id: publications[0] });
 			expect(new Map(pricing!.items.map((line) => [line.item_id, line]))).toEqual(new Map([
-				[smallItem.id, { item_id: smallItem.id, locked: true, quantity: '2', price: { key: `sell:${small}`, label: 'Jual LM 777,5 gr', per_unit: '1555000000', per_gram: '2000000' }, amount: '3110000000' }],
-				[bigItem.id, { item_id: bigItem.id, locked: true, quantity: '1', price: { key: `sell:${big}`, label: 'Jual LM 7777 gr', per_unit: '14776300000', per_gram: '1900000' }, amount: '14776300000' }],
-				[box, { item_id: box, locked: false, quantity: '1', price: null, amount: null }]]));
+				[smallItem.id, { item_id: smallItem.id, locked: true, quantity: '2', price: { key: `sell:${small}`, label: 'Jual LM 777,5 gr', per_unit: '1555000000', per_gram: '2000000' }, amount: '3110000000', lm_weight: small }],
+				[bigItem.id, { item_id: bigItem.id, locked: true, quantity: '1', price: { key: `sell:${big}`, label: 'Jual LM 7777 gr', per_unit: '14776300000', per_gram: '1900000' }, amount: '14776300000', lm_weight: big }],
+				[box, { item_id: box, locked: false, quantity: '1', price: null, amount: null, lm_weight: null }]]));
+			// The drawn bars: the tablet and the CS list get each logam mulia item's size and keping; other stock has none.
+			expect((await customerView(authPool, token))!.items.map((item: { lm_weight: string | null; quantity: string | null }) => [item.lm_weight, item.quantity])).toEqual(expect.arrayContaining([[small, '2'], [big, '1'], [null, '1']]));
+			expect((await listServiceItems(authPool, ticket, owner.id)).map((item) => item.lm_weight).sort()).toEqual([big, small, null].sort());
 			await openDraftOrder(authPool, ticket, owner.id);
-			const save = (amounts: { itemId: string; amount: string; note?: string }[], version = 0) => saveTransactionVersion(authPool, ticket, owner.id, randomUUID(), version, amounts);
+			const save = (amounts: { itemId: string; amount: string; note?: string }[], version = 0, discount: { amount: string; reason?: string } | null = null) => saveTransactionVersion(authPool, ticket, owner.id, randomUUID(), version, amounts, discount);
 			expect(await save([{ itemId: smallItem.id, amount: '3000000000' }, { itemId: bigItem.id, amount: '14776300000' }, { itemId: box, amount: '50000' }])).toMatchObject({ status: 'price_fixed' });
 			expect(await save([{ itemId: smallItem.id, amount: '3000000000', note: 'Diskon' }, { itemId: bigItem.id, amount: '14776300000' }, { itemId: box, amount: '50000' }])).toMatchObject({ status: 'price_fixed' });
 			expect(await save([{ itemId: smallItem.id, amount: '3110000000' }, { itemId: bigItem.id, amount: '14776300000' }, { itemId: box, amount: '50000' }])).toEqual({ status: 'saved', version: 1 });
@@ -124,11 +127,32 @@ describe.skipIf(!local)('buying logam mulia at Harga acuan prices', () => {
 			expect(lines2.find((line) => line.item_id === smallItem.id)).toEqual({ item_id: smallItem.id, price_key: `sell:${small}`, price_label: 'Jual LM 777,5 gr', per_gram: '2000000', formula: '3110000000' });
 			expect(lines2.find((line) => line.item_id === box)).toMatchObject({ price_key: null, formula: null });
 			expect((await authPool.query('SELECT amount_source, price_publication_id FROM transaction_versions WHERE id = $1', [saved.id])).rows[0]).toEqual({ amount_source: 'formula', price_publication_id: publications[0] });
+			expect(saved).toMatchObject({ discount_rupiah: '0', discount_reason: null });
+
+			// One discount on the whole purchase (owner, 2026-12-24): whole thousands, with a reason, below the subtotal.
+			// The prices per keping stay locked; the total is what the customer pays.
+			const right = [{ itemId: smallItem.id, amount: '3110000000' }, { itemId: bigItem.id, amount: '14776300000' }, { itemId: box, amount: '50000' }];
+			await expect(save(right, 1, { amount: '150500', reason: 'Pelanggan tetap' })).rejects.toThrow('Invalid transaction detail');
+			await expect(save(right, 1, { amount: '150000' })).rejects.toThrow('Invalid transaction detail');
+			await expect(save(right, 1, { amount: '150000', reason: '   ' })).rejects.toThrow('Invalid transaction detail');
+			await expect(save(right, 1, { amount: '0', reason: 'Tanpa diskon' })).rejects.toThrow('Invalid transaction detail');
+			await expect(save(right, 1, { amount: '-1000', reason: 'Pelanggan tetap' })).rejects.toThrow('Invalid transaction detail');
+			expect(await save(right, 1, { amount: '17886350000', reason: 'Gratis' })).toMatchObject({ status: 'discount_too_large' });
+			expect(await save(right, 1, { amount: '150000', reason: '  Pelanggan tetap  ' })).toEqual({ status: 'saved', version: 2 });
+			const discounted = (await listTransactionVersions(authPool, ticket, owner.id))!.versions[0];
+			expect(discounted).toMatchObject({ version: 2, total_rupiah: '17886200000', discount_rupiah: '150000', discount_reason: 'Pelanggan tetap' });
+			// A replay with the same id needs the same discount.
+			const replayId = randomUUID();
+			expect(await saveTransactionVersion(authPool, ticket, owner.id, replayId, 2, right, { amount: '50000', reason: 'Ulang' })).toEqual({ status: 'saved', version: 3 });
+			expect(await saveTransactionVersion(authPool, ticket, owner.id, replayId, 2, right, { amount: '50000', reason: 'Ulang' })).toEqual({ status: 'saved', version: 3 });
+			await expect(saveTransactionVersion(authPool, ticket, owner.id, replayId, 2, right, { amount: '60000', reason: 'Ulang' })).rejects.toThrow('Request identifier already used');
+			// The database keeps the rule too: a discount needs its reason.
+			await expect(authPool.query('UPDATE transaction_versions SET discount_reason = NULL WHERE id = $1', [discounted.id])).rejects.toThrow();
 
 			// A publication without a price for a chosen size cannot price it: nothing is saved.
 			await authPool.query('UPDATE service_sessions SET price_publication_id = $2 WHERE ticket_id = $1', [ticket, publications[1]]);
 			await authPool.query("UPDATE reference_price_publications SET price_table = jsonb_set(price_table, '{sell}', (price_table->'sell') - 1) WHERE id = $1", [publications[1]]);
-			expect(await save([{ itemId: smallItem.id, amount: '3200000000' }, { itemId: bigItem.id, amount: '14776300000' }, { itemId: box, amount: '50000' }], 1)).toMatchObject({ status: 'price_missing' });
+			expect(await save([{ itemId: smallItem.id, amount: '3200000000' }, { itemId: bigItem.id, amount: '14776300000' }, { itemId: box, amount: '50000' }], 3)).toMatchObject({ status: 'price_missing' });
 		} finally {
 			await authPool.query('DELETE FROM transaction_version_items WHERE version_id IN (SELECT id FROM transaction_versions WHERE ticket_id = $1)', [ticket]);
 			await authPool.query('DELETE FROM transaction_versions WHERE ticket_id = $1', [ticket]);

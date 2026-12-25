@@ -2,33 +2,37 @@
 	import { getContext, onMount } from 'svelte';
 	import { sessionCompleted, sessionReadonly } from '../../../lib/session-readonly';
 	import SignatureImage from '#lib/SignatureImage.svelte';
+	import LmTray from '#lib/tablet/LmTray.svelte';
 	import { paymentMethodText, paymentMethods, type PaymentMethod } from '../../../lib/payment-method';
-	import { akadValues, fillAkad, hasAkadPlaceholder, salutations } from '../../../lib/akad';
+	import { akadValues, fillAkad, hasAkadPlaceholder, salutations, type AkadPart } from '../../../lib/akad';
+	import AkadView from '#lib/tablet/AkadView.svelte';
+	import { karatChoiceText } from '../../../lib/karat';
+	import { belowK6 } from '../../../lib/item-price';
 	const readonly = sessionReadonly();
 	const onCompleted = sessionCompleted();
 	const confirmAction = getContext<((message: string) => Promise<boolean>) | undefined>('safar-admin-confirm') ?? (async (message: string) => confirm(message));
 	type Inspection = { phase: 'initial' | 'validation'; kind: 'magnet' | 'weight' | 'water' | 'xrf'; status: 'pending' | 'recorded'; weight_grams: string | null; purity_percent: string | null };
 	type Item = { id: string; description: string; inspections: Inspection[] };
-	type Version = { id: string; version: number; intent: 'customer_buys' | 'customer_sells'; total_rupiah: string; created_at: string; author: string; status: 'current' | 'stale' | 'superseded';
+	type Version = { id: string; version: number; intent: 'customer_buys' | 'customer_sells'; total_rupiah: string; discount_rupiah: string; discount_reason: string | null; created_at: string; author: string; status: 'current' | 'stale' | 'superseded';
 		items: { item_id: string; description: string; amount_rupiah: string; inspections: Inspection[]; weight_grams: string | null; purity_percent: string | null; formula_rupiah: string | null; price_note: string | null }[] };
 	type PaymentEvent = { action: 'confirmed' | 'cancelled'; method: 'cash' | 'transfer' | null; reference: string | null; note: string | null; reason: string | null; actor_name: string; created_at: string };
 	type Payment = { id: string; invoice_number: string; version: number; status: 'pending' | 'paid' | 'outdated' | 'replaced' | 'service_cancelled' | 'payout_changed'; submitted_at: string; completed_at: string | null; last_event: PaymentEvent | null };
-	type AgreementRequest = { id: string; version_id: string; version: number; created_at: string; with_declaration: boolean; decision: 'agree' | 'decline' | null; declared: boolean | null; decided_at: string | null; signature: string | null; connected: boolean; payout_bank: string | null; payout_account_number: string | null; payout_account_name: string | null; payout_current: boolean; payment_method: 'cash' | 'transfer' | null };
-	type Agreement = { akad: { id: string; body: string } | null; declaration: { id: string; body: string } | null; identity_confirmed: boolean; has_payout_account: boolean; payout_bank: string | null; payout_account_name: string | null; request: AgreementRequest | null };
+	type AgreementRequest = { id: string; version_id: string; version: number; created_at: string; with_declaration: boolean; decision: 'agree' | 'decline' | null; declared: boolean | null; decided_at: string | null; signature: string | null; connected: boolean; payout_bank: string | null; payout_account_number: string | null; payout_account_name: string | null; payout_current: boolean; payment_method: 'cash' | 'transfer' | null; akad_text: string | null; akad_parts: AkadPart[][] | null };
+	type Agreement = { akad: { id: string; body: string } | null; declaration: { id: string; body: string } | null; identity_confirmed: boolean; has_payout_account: boolean; payout_bank: string | null; payout_account_name: string | null; customer_name: string | null; request: AgreementRequest | null };
 	type ShareLink = { id: string; kind: 'agreement' | 'invoice'; document_id: string; created_at: string; expires_at: string; expired: boolean; access_count: number; last_accessed_at: string | null; created_by_name: string };
 	type Detail = { ready: boolean; latest_version: number; versions: Version[]; payment: Payment | null; agreement: Agreement | null; sharing: { whatsapp_ready: boolean; links: ShareLink[] } | null };
-	type Pending = { id: string; expectedVersion: number; amounts: { itemId: string; amount: string; note?: string | null }[] };
+	type Pending = { id: string; expectedVersion: number; amounts: { itemId: string; amount: string; note?: string | null }[]; discount?: { amount: string; reason: string } | null };
 	// What Harga acuan gives each item (final weight and purity, otherwise the first check's), from sessionPricing.
-	type Formula = { weight: string | null; purity: string | null; price: { ok: boolean; key?: string | null; label: string | null; karat: number | null; per_gram: string | null; amount: string | null; problem: string | null } };
+	type Formula = { weight: string | null; purity: string | null; karat?: string | null; price: { ok: boolean; key?: string | null; label: string | null; karat: number | null; per_gram: string | null; amount: string | null; problem: string | null } };
 	// When the customer buys, logam mulia from stock is locked to Harga acuan: price per keping × keping (purchasePricing).
-	type BuyLine = { item_id: string; locked: boolean; quantity: string | null; price: { label: string; per_unit: string } | null; amount: string | null };
+	type BuyLine = { item_id: string; locked: boolean; quantity: string | null; price: { label: string; per_unit: string } | null; amount: string | null; lm_weight?: string | null };
 	let { ticketId, intent, items, revision, graphql }: { ticketId: string; intent: 'customer_buys' | 'customer_sells' | null; items: Item[]; revision: number; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
 
-	const query = 'query($ticketId: ID!) { transactionDetail(ticketId: $ticketId) { ready latest_version versions { id version intent total_rupiah created_at author status items { item_id description amount_rupiah weight_grams purity_percent formula_rupiah price_note inspections { phase kind status weight_grams purity_percent } } } payment { id invoice_number version status submitted_at completed_at last_event { action method reference note reason actor_name created_at } } agreement { akad { id body } declaration { id body } identity_confirmed has_payout_account payout_bank payout_account_name request { salutation id version_id version created_at with_declaration decision declared decided_at signature connected payout_bank payout_account_number payout_account_name payout_current payment_method } } sharing { whatsapp_ready links { id kind document_id created_at expires_at expired access_count last_accessed_at created_by_name } } } }';
+	const query = 'query($ticketId: ID!) { transactionDetail(ticketId: $ticketId) { ready latest_version versions { id version intent total_rupiah discount_rupiah discount_reason created_at author status items { item_id description amount_rupiah weight_grams purity_percent formula_rupiah price_note inspections { phase kind status weight_grams purity_percent } } } payment { id invoice_number version status submitted_at completed_at last_event { action method reference note reason actor_name created_at } } agreement { akad { id body } declaration { id body } identity_confirmed has_payout_account payout_bank payout_account_name customer_name request { salutation akad_text akad_parts { text value } id version_id version created_at with_declaration decision declared decided_at signature connected payout_bank payout_account_number payout_account_name payout_current payment_method } } sharing { whatsapp_ready links { id kind document_id created_at expires_at expired access_count last_accessed_at created_by_name } } } }';
 	const submitMutation = 'mutation($ticketId: ID!, $id: ID!, $versionId: ID!) { submitPayment(ticketId: $ticketId, id: $id, versionId: $versionId) { status invoice_number } }';
 	const when = (value: string) => new Date(value).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }) + ' WIB';
 	const method = (value: string | null) => value === 'transfer' ? 'transfer' : 'tunai';
-	const mutation = 'mutation($ticketId: ID!, $id: ID!, $expectedVersion: Int!, $amounts: [TransactionAmountInput!]!) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: $expectedVersion, amounts: $amounts) { status version } }';
+	const mutation = 'mutation($ticketId: ID!, $id: ID!, $expectedVersion: Int!, $amounts: [TransactionAmountInput!]!, $discount: TransactionDiscountInput) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: $expectedVersion, amounts: $amounts, discount: $discount) { status version } }';
 	const statusLabel = { current: 'Terbaru', stale: 'Tidak sesuai data barang terbaru', superseded: 'Digantikan' };
 	const rupiah = (digits: string) => digits ? `Rp ${BigInt(digits).toLocaleString('id-ID')}` : '';
 	const grouped = (digits: string) => digits ? BigInt(digits).toLocaleString('id-ID') : '';
@@ -41,18 +45,29 @@
 	let bought = $state<Record<string, BuyLine>>({});
 	const locked = (itemId: string) => Boolean(bought[itemId]?.locked);
 	const lmSale = $derived(items.length > 0 && items.every((item) => formulas[item.id]?.price.key?.startsWith('buyback:')));
+	// An item below K6 is not bought (owner, 2026-12-24): Rp 0, no amount can be typed, and it must leave the transaction.
+	const rejected = (itemId: string) => Boolean(formulas[itemId] && belowK6(formulas[itemId].price));
+	const anyRejected = $derived(items.some((item) => rejected(item.id)));
 	const formulaAmount = (itemId: string) => formulas[itemId]?.price.ok ? formulas[itemId].price.amount : null;
 	// An amount other than the Harga acuan price needs the CS's reason (P3).
 	const needsReason = (itemId: string) => Boolean(formulaAmount(itemId) && amounts[itemId] && amounts[itemId] !== formulaAmount(itemId));
 	let touched = new Set<string>();
 	let loading = $state(true), busy = $state(false), error = $state(''), message = $state(''), storageError = $state(false);
 	let pending = $state<Pending | null>(null);
-	let total = $derived(items.reduce((sum, item) => sum + (amounts[item.id] ? BigInt(amounts[item.id]) : 0n), 0n));
+	let subtotal = $derived(items.reduce((sum, item) => sum + (amounts[item.id] ? BigInt(amounts[item.id]) : 0n), 0n));
+	// Customer buying (owner, 2026-12-24): one discount on the whole transaction, typed by the CS in whole thousands with a
+	// reason; the prices per keping stay those of Harga acuan. The total is what the customer pays.
+	let discount = $state(''), discountReason = $state(''), discountTouched = false;
+	const discountValue = $derived(intent === 'customer_buys' && discount ? BigInt(discount) : 0n);
+	const discountProblem = $derived(discountValue === 0n ? '' : discountValue % 1000n !== 0n ? 'Diskon harus kelipatan Rp 1.000.'
+		: discountValue >= subtotal ? 'Diskon harus lebih kecil dari subtotal.' : !discountReason.trim() ? 'Isi alasan diskon.' : '');
+	let total = $derived(subtotal - discountValue);
 	let complete = $derived(items.length > 0 && items.every((item) => /^[1-9]\d{0,11}$/.test(amounts[item.id] ?? '') && (!needsReason(item.id) || (notes[item.id] ?? '').trim().length > 0)
-		&& (!locked(item.id) || amounts[item.id] === bought[item.id].amount)));
+		&& (!locked(item.id) || amounts[item.id] === bought[item.id].amount)) && !discountProblem);
 	// Nothing to save when the newest version still matches the session and holds exactly these amounts.
 	let unchanged = $derived(Boolean(detail?.versions[0]?.status === 'current' && detail.versions[0].items.length === items.length &&
-		detail.versions[0].items.every((line) => amounts[line.item_id] === line.amount_rupiah && ((notes[line.item_id] ?? '').trim() || null) === (line.price_note ?? null))));
+		detail.versions[0].items.every((line) => amounts[line.item_id] === line.amount_rupiah && ((notes[line.item_id] ?? '').trim() || null) === (line.price_note ?? null)) &&
+		discountValue.toString() === detail.versions[0].discount_rupiah && (discountValue === 0n || discountReason.trim() === (detail.versions[0].discount_reason ?? ''))));
 	let refreshVersion = 0;
 	// Finance's confirmation locks the amounts; a current version not yet with Finance can be submitted.
 	let paid = $derived(detail?.payment?.status === 'paid');
@@ -75,10 +90,14 @@
 	// The salutation in the akad ({sapaan}); the akad below is filled from the current version as it will be sent.
 	let salutation = $state<string>('Bapak/Ibu');
 	let akadFilled = $derived(agreement?.akad && current && hasAkadPlaceholder(agreement.akad.body) ? fillAkad(agreement.akad.body, akadValues({
-		salutation, total: current.total_rupiah, method: payMethod || null,
+		salutation, name: agreement.customer_name, total: current.total_rupiah, method: payMethod || null,
 		payout: { bank: agreement.payout_bank, name: agreement.payout_account_name }, buys: intent === 'customer_buys',
 		items: current.items.map((line) => ({ description: line.description, weight: line.weight_grams ?? pickBasis(line.inspections, 'weight', 'weight_grams'), purity: line.purity_percent ?? pickBasis(line.inspections, 'xrf', 'purity_percent') }))
 	})) : null);
+	// "Bacakan akad" (owner, 2026-12-24): the CS reads from the same view the tablet shows. Once sent for the current
+	// version, the akad of that request as the server filled it for the tablet; before, the preview of what will be sent.
+	let readDialog = $state<HTMLDialogElement>();
+	let reading = $derived(agreementRequest ? { parts: agreementRequest.akad_parts, text: agreementRequest.akad_text, sent: true } : { parts: akadFilled, text: agreement?.akad?.body ?? null, sent: false });
 	// A purchase paid by transfer goes to the Safar account an admin set (Keuangan → Rekening Safar).
 	let safarAccount = $state<{ bank: string; account_number: string; account_name: string } | null>(null);
 	let transferBlocked = $derived(needsDeclaration ? !agreement?.has_payout_account : intent === 'customer_buys' && !safarAccount);
@@ -197,9 +216,9 @@
 		const version = ++refreshVersion;
 		try {
 			const [result, pricing] = await Promise.all([graphql(query, { ticketId }).then((data) => data.transactionDetail as Detail | null),
-				intent === 'customer_sells' ? graphql(`query($ticketId: ID!) { sessionPricing(ticketId: $ticketId) { publication { published_at } items { item_id basis { weight purity price { ok key label karat per_gram amount problem } } } } }`, { ticketId })
+				intent === 'customer_sells' ? graphql(`query($ticketId: ID!) { sessionPricing(ticketId: $ticketId) { publication { published_at } items { item_id basis { weight purity karat price { ok key label karat per_gram amount problem } } } } }`, { ticketId })
 					.then((data) => data.sessionPricing).catch(() => null)
-				: intent === 'customer_buys' ? graphql(`query($ticketId: ID!) { purchasePricing(ticketId: $ticketId) { publication { published_at } items { item_id locked quantity price { label per_unit } amount } } }`, { ticketId })
+				: intent === 'customer_buys' ? graphql(`query($ticketId: ID!) { purchasePricing(ticketId: $ticketId) { publication { published_at } items { item_id locked quantity price { label per_unit } amount lm_weight } } }`, { ticketId })
 					.then((data) => data.purchasePricing).catch(() => null) : Promise.resolve(null)]);
 			if (intent === 'customer_buys') safarAccount = await graphql('{ safarAccount { bank account_number account_name } }').then((data) => data.safarAccount).catch(() => safarAccount);
 			if (version !== refreshVersion) return;
@@ -215,6 +234,9 @@
 			const latest = result?.versions[0];
 			if (latest) for (const line of latest.items) if (!touched.has(line.item_id) && !amounts[line.item_id]) { amounts[line.item_id] = line.amount_rupiah; if (line.price_note) notes[line.item_id] = line.price_note; }
 			for (const item of items) if (!touched.has(item.id) && !amounts[item.id] && formulaAmount(item.id)) amounts[item.id] = formulaAmount(item.id)!;
+			for (const item of items) if (rejected(item.id)) { amounts[item.id] = ''; notes[item.id] = ''; }
+			// The discount starts from the newest version's until the CS changes it.
+			if (latest && !discountTouched) { discount = latest.discount_rupiah === '0' ? '' : latest.discount_rupiah; discountReason = latest.discount_reason ?? ''; }
 			error = '';
 		} catch { if (version === refreshVersion) error = 'Rincian transaksi tidak dapat dimuat. Periksa koneksi, lalu muat ulang draf.'; }
 		finally { if (version === refreshVersion) loading = false; }
@@ -238,15 +260,17 @@
 		error = ''; message = '';
 		try {
 			if (!pending) {
-				const next = { id: crypto.randomUUID(), expectedVersion: detail!.latest_version, amounts: items.map((item) => ({ itemId: item.id, amount: amounts[item.id], note: (notes[item.id] ?? '').trim() || null })) };
+				const next = { id: crypto.randomUUID(), expectedVersion: detail!.latest_version, amounts: items.map((item) => ({ itemId: item.id, amount: amounts[item.id], note: (notes[item.id] ?? '').trim() || null })),
+					discount: discountValue > 0n ? { amount: discountValue.toString(), reason: discountReason.trim() } : null };
 				sessionStorage.setItem(key, JSON.stringify(next)); pending = next;
 			}
 		} catch { error = 'Penyimpanan browser tidak tersedia. Rincian belum dikirim.'; return; }
 		busy = true;
 		try {
-			const result = (await graphql(mutation, { ticketId, ...pending })).saveTransactionVersion as { status: string; version: number };
-			if (!['saved', 'conflict', 'items_changed', 'not_ready', 'paid', 'reason_required', 'price_fixed', 'price_missing'].includes(result.status)) throw new Error('Invalid result');
+			const result = (await graphql(mutation, { ticketId, discount: null, ...pending })).saveTransactionVersion as { status: string; version: number };
+			if (!['saved', 'conflict', 'items_changed', 'not_ready', 'paid', 'reason_required', 'price_fixed', 'price_missing', 'below_k6', 'discount_too_large'].includes(result.status)) throw new Error('Invalid result');
 			sessionStorage.removeItem(key); pending = null;
+			if (result.status === 'saved') discountTouched = false;
 			await refresh();
 			message = {
 				saved: `Rincian versi ${result.version} tersimpan.`,
@@ -256,7 +280,9 @@
 				paid: 'Pembayaran sudah dikonfirmasi Finance, jadi nominal tidak dapat diubah.',
 				reason_required: 'Harga acuan berubah atau kadar diperbarui. Periksa nominal yang berbeda dari Harga acuan dan isi alasannya, lalu simpan lagi.',
 				price_fixed: 'Nominal logam mulia mengikuti Harga acuan dan sudah diperbarui. Periksa, lalu simpan lagi.',
-				price_missing: 'Harga acuan yang dipakai sesi ini belum memuat harga jual untuk salah satu ukuran logam mulia. Minta admin menerbitkan harganya.'
+				price_missing: 'Harga acuan yang dipakai sesi ini belum memuat harga jual untuk salah satu ukuran logam mulia. Minta admin menerbitkan harganya.',
+				below_k6: 'Ada barang dengan kadar di bawah K6. Safar tidak menerima barang tersebut: keluarkan dari transaksi, lalu simpan lagi.',
+				discount_too_large: 'Diskon harus lebih kecil dari subtotal barang. Periksa diskon, lalu simpan lagi.'
 			}[result.status as 'saved'];
 		} catch { error = 'Hasil penyimpanan belum dapat dipastikan. Gunakan Coba lagi; sistem tidak akan membuat versi ganda.'; }
 		finally { busy = false; }
@@ -302,17 +328,32 @@
 				{#each items as item (item.id)}
 					{@const formula = formulas[item.id]}
 					<li>
-						<div><strong>{item.description}</strong>{#if intent !== 'customer_buys'}<span>{formula && (formula.weight || formula.purity) ? [formula.weight && `${formula.weight.replace('.', ',')} gram`, formula.purity && `kadar ${formula.purity.replace('.', ',')}%`].filter(Boolean).join(' · ') : basis(item.inspections)}</span>
+						<div><strong>{item.description}</strong>{#if intent !== 'customer_buys'}<span>{formula && (formula.weight || formula.purity) ? [formula.weight && `${formula.weight.replace('.', ',')} gram`, (formula.karat ? (formula.karat === 'below' ? karatChoiceText(formula.karat) : karatChoiceText(formula.karat).toLowerCase()) : formula.purity && `kadar ${formula.purity.replace('.', ',')}%`)].filter(Boolean).join(' · ') : basis(item.inspections)}</span>
 							{#if formula?.price.ok}<span class="formula">{formula.price.label} · {rupiah(formula.price.per_gram ?? '')}/gram = {rupiah(formula.price.amount ?? '')}{#if needsReason(item.id) && !readonly() && !paid} <button type="button" class="link" disabled={busy || !!pending} onclick={() => { touched.add(item.id); amounts[item.id] = formula.price.amount!; notes[item.id] = ''; message = ''; }}>Pakai harga acuan</button>{/if}</span>
-							{:else if formula && intent === 'customer_sells'}<span class="formula">Tanpa harga otomatis: {formula.price.problem === 'below_range' ? 'kadar di bawah 25%' : formula.price.problem === 'no_purity' ? 'kadar belum diisi' : formula.price.problem === 'no_weight' ? 'berat belum dicatat' : 'harga golongan ini belum ada'}. Isi nominal manual.</span>{/if}
+							{:else if formula && intent === 'customer_sells' && rejected(item.id)}<span class="formula rejected"><strong>Tidak diterima · Rp 0.</strong> Kadar di bawah K6: keluarkan barang ini dari transaksi di tab Cek emas atau Validasi.</span>
+							{:else if formula && intent === 'customer_sells'}<span class="formula">Tanpa harga otomatis: {formula.price.problem === 'no_purity' ? 'kadar belum diisi' : formula.price.problem === 'no_weight' ? 'berat belum dicatat' : 'harga golongan ini belum ada'}. Isi nominal manual.</span>{/if}
 						{:else if bought[item.id]?.locked}{@const line = bought[item.id]}{#if line.price && line.amount}<span class="formula">{line.price.label} · {rupiah(line.price.per_unit)} per keping × {line.quantity} = {rupiah(line.amount)}</span>{:else}<span class="formula">Harga acuan sesi ini belum memuat harga jual ukuran ini. Minta admin menerbitkan harganya.</span>{/if}{/if}</div>
-						<label><span class="visually-hidden">Nominal {item.description}</span><span class="currency" aria-hidden="true">Rp</span><input inputmode="numeric" autocomplete="off" placeholder="0" value={grouped(amounts[item.id] ?? '')} oninput={(event) => type(item.id, event)} disabled={busy || !!pending || paid || readonly() || locked(item.id)} /></label>
+						<label><span class="visually-hidden">Nominal {item.description}</span><span class="currency" aria-hidden="true">Rp</span><input inputmode="numeric" autocomplete="off" placeholder="0" value={grouped(amounts[item.id] ?? '')} oninput={(event) => type(item.id, event)} disabled={busy || !!pending || paid || readonly() || locked(item.id) || rejected(item.id)} /></label>
 						{#if needsReason(item.id) || (notes[item.id] ?? '').trim()}<label class="reason">Alasan nominal berbeda dari Harga acuan<input maxlength="200" bind:value={notes[item.id]} oninput={() => { touched.add(item.id); message = ''; }} required={needsReason(item.id)} disabled={busy || !!pending || paid || readonly()} placeholder="Contoh: disepakati dengan pelanggan" /></label>{/if}
 					</li>
 				{/each}
 			</ul>
+			{#if intent === 'customer_buys'}
+				<div class="discount-box">
+					<p class="subtotal"><span>Subtotal</span><span>{rupiah(subtotal.toString()) || 'Rp 0'}</span></p>
+					<div class="discount-fields">
+						<label>Diskon<span class="amount-field"><span class="currency" aria-hidden="true">Rp</span><input inputmode="numeric" autocomplete="off" placeholder="0" value={grouped(discount)} aria-describedby="discount-hint-{ticketId}"
+							oninput={(event) => { const digits = event.currentTarget.value.replace(/\D/g, '').replace(/^0+/, '').slice(0, 12); discount = digits; discountTouched = true; message = ''; event.currentTarget.value = grouped(digits); }}
+							disabled={busy || !!pending || paid || readonly()} /></span></label>
+						{#if discountValue > 0n}<label class="reason">Alasan diskon<input maxlength="200" bind:value={discountReason} oninput={() => { discountTouched = true; message = ''; }} required disabled={busy || !!pending || paid || readonly()} placeholder="Contoh: pelanggan tetap, pembelian 5 keping" /></label>{/if}
+					</div>
+					<p class="hint" id="discount-hint-{ticketId}">{discountProblem || 'Diskon untuk seluruh transaksi, kelipatan Rp 1.000. Harga per keping tetap mengikuti Harga acuan; kosongkan bila tidak ada diskon.'}</p>
+					{#if discountValue > 0n && !discountProblem}<p class="subtotal discount"><span>Diskon</span><span>− {rupiah(discountValue.toString())}</span></p>{/if}
+				</div>
+			{/if}
 			<p class="total"><span>Total</span><strong>{rupiah(total.toString()) || 'Rp 0'}</strong></p>
 		{/if}
+		{#if anyRejected && !readonly() && !paid}<p class="hint" role="status">Rincian dapat disimpan setelah barang dengan kadar di bawah K6 dikeluarkan dari transaksi.</p>{/if}
 		{#if !detail.ready && !readonly()}<p class="hint" role="status">{intent === 'customer_sells' ? 'Rincian dapat disimpan setelah jumlah barang mencapai "Barang dibawa" (barang yang dikeluarkan ikut dihitung, kecuali salah catat), setiap barang memiliki hasil validasi ulang, dan tidak ada pemeriksaan tertunda.' : intent === 'customer_buys' ? 'Catat minimal satu barang untuk menyimpan rincian.' : 'Simpan keperluan pelanggan terlebih dahulu.'}</p>{/if}
 		{#if message}<p class="message" role="status">{message}</p>{/if}
 		{#if error}<p class="error" role="alert">{error}{#if pending && !busy} <button type="button" class="secondary" disabled={storageError || readonly()} onclick={save}>Coba lagi</button>{/if}</p>{/if}
@@ -323,12 +364,20 @@
 				<h4>Persetujuan pelanggan</h4>
 				{#if !agreement?.akad}<p class="hint">Naskah {intent === 'customer_buys' ? 'akad pelanggan membeli' : 'akad pelanggan menjual'} belum ditetapkan admin, jadi persetujuan pelanggan belum dapat diminta.</p>
 				{:else}
-					<details open={!agreementRequest}>
-						<summary>Naskah akad untuk dibacakan</summary>
-						{#if akadFilled}<div class="text filled">{#each akadFilled as paragraph, index (index)}<p>{#each paragraph as part, j (j)}{#if part.value}<mark>{part.text}</mark>{:else}{part.text}{/if}{/each}</p>{/each}</div>
-						{:else}<p class="text">{agreement.akad.body}</p>{/if}
-						{#if needsDeclaration && agreement.declaration}<p class="label">Pernyataan asal barang yang dicentang pelanggan</p><p class="text">{agreement.declaration.body}</p>{/if}
-					</details>
+					<div class="read-akad">
+						<button type="button" class="read-open" onclick={() => readDialog?.showModal()}>Bacakan akad</button>
+						<p class="hint">{reading.sent ? 'Tampil sama persis dengan akad di tablet pelanggan.' : 'Pratinjau akad yang akan tampil di tablet; nilainya mengikuti rincian, cara pembayaran dan sapaan yang dipilih.'}</p>
+					</div>
+					<dialog class="akad-dialog" bind:this={readDialog} aria-labelledby="akad-dialog-title-{ticketId}" onclick={(event) => { if (event.target === readDialog) readDialog?.close(); }}>
+						<div class="akad-head">
+							<div><h2 id="akad-dialog-title-{ticketId}">Akad jual beli</h2><p>{reading.sent ? `Versi ${agreementRequest?.version} · sama dengan tampilan tablet pelanggan` : 'Pratinjau · belum dikirim ke tablet'}</p></div>
+							<button type="button" class="akad-close" aria-label="Tutup akad" onclick={() => readDialog?.close()}>✕</button>
+						</div>
+						<div class="akad-body">
+							<AkadView parts={reading.parts ?? null} text={reading.text} />
+							{#if needsDeclaration && agreement.declaration}<div class="akad-declaration"><p class="label">Pernyataan asal barang yang dicentang pelanggan</p><p class="text">{agreement.declaration.body}</p></div>{/if}
+						</div>
+					</dialog>
 					{#if needsDeclaration && !agreement.declaration}<p class="hint">Pernyataan asal barang belum ditetapkan admin. Penjualan barang pelanggan kepada Safar belum dapat ditandatangani.</p>{/if}
 				{/if}
 				{#if agreementRequest?.decision === 'agree'}
@@ -381,6 +430,8 @@
 					<p>Nominal, barang, keperluan dan rekening terkunci. Bila perlu diubah, minta Finance membatalkan konfirmasinya terlebih dahulu.</p>
 					<!-- The tablet tells a customer who agreed to WhatsApp that the invoice comes there; remind the CS until it is sent. -->
 					{#if detail?.sharing?.whatsapp_ready && !detail.sharing.links.some((link) => link.kind === 'invoice' && link.document_id === payment.id)}<p class="hint">Tablet memberi tahu pelanggan bahwa invoice dikirim ke WhatsApp-nya. Kirim invoice lewat WhatsApp sebelum menyelesaikan pelayanan.</p>{/if}
+					{@const handover = intent === 'customer_buys' ? Object.values(bought).filter((line) => line.lm_weight).map((line) => ({ weight: line.lm_weight, quantity: line.quantity })) : []}
+					{#if handover.length}<div class="handover"><h5>Serahkan LM</h5><LmTray lines={handover} scale={2.2} tall={120} tone="ok" lift /><p>Periksa kepingnya bersama pelanggan sesuai rincian, lalu selesaikan pelayanan.</p></div>{/if}
 					{#if !readonly()}<button type="button" class="submit" disabled={completing} onclick={completeService}>{completing ? 'Menyimpan…' : 'Selesaikan pelayanan'}</button>{/if}
 				{/if}
 			{:else if submittedCurrent && payment}
@@ -417,7 +468,7 @@
 					<li>
 						<details>
 							<summary><span class="number">Versi {version.version}</span><strong>{rupiah(version.total_rupiah)}</strong><span class="status {version.status}">{statusLabel[version.status]}</span><span class="meta">{new Date(version.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' })} WIB · {version.author}</span></summary>
-							<ul>{#each version.items as line (line.item_id)}<li><span>{line.description}{#if version.intent !== 'customer_buys'} <small>{basis(line.inspections)}</small>{/if}</span><span>{rupiah(line.amount_rupiah)}</span></li>{/each}</ul>
+							<ul>{#each version.items as line (line.item_id)}<li><span>{line.description}{#if version.intent !== 'customer_buys'} <small>{basis(line.inspections)}</small>{/if}</span><span>{rupiah(line.amount_rupiah)}</span></li>{/each}{#if version.discount_rupiah !== '0'}<li class="discount-line"><span>Diskon <small>{version.discount_reason}</small></span><span>− {rupiah(version.discount_rupiah)}</span></li>{/if}</ul>
 						</details>
 					</li>
 				{/each}
@@ -439,7 +490,7 @@
 	.lines > li { display: grid; grid-template-columns: minmax(0, 1fr) 220px; align-items: center; gap: 8px 16px; padding: 12px 0; border-bottom: 1px solid #ece4d3; }
 	.lines > li > div { display: grid; gap: 2px; overflow-wrap: anywhere; }
 	.lines > li > div span { color: #5d6470; font-size: .85rem; }
-	.lines > li > div span.formula { color: #182332; }
+	.lines > li > div span.formula { color: #182332; } .lines > li > div span.formula.rejected { color: #8e1e1e; }
 	.lines .reason { grid-column: 1 / -1; display: grid; gap: 4px; color: #182332; font-size: .9rem; font-weight: 700; }
 	.lines .reason input { min-height: 40px; padding: 6px 10px; border: 1px solid #cfc5b1; border-radius: 8px; font: inherit; font-weight: 400; }
 	button.link { min-height: 0; padding: 0; border: 0; background: none; color: #8a5f00; font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
@@ -447,6 +498,15 @@
 	.currency { position: absolute; top: 50%; left: 12px; transform: translateY(-50%); color: #5d6470; font-weight: 650; pointer-events: none; }
 	input { width: 100%; min-height: 48px; padding: 10px 12px 10px 42px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; font: inherit; font-variant-numeric: tabular-nums; text-align: right; }
 	input:disabled { background: #f4f1ea; }
+	.discount-box { display: grid; gap: 8px; margin-top: 12px; padding: 12px 14px; border: 1px solid #e9e1d2; border-radius: 10px; background: #fffcf5; }
+	.discount-box .hint { margin: 0; }
+	.subtotal { display: flex; justify-content: space-between; gap: 12px; max-width: none; margin: 0; color: #3d4a5a; font-variant-numeric: tabular-nums; }
+	.subtotal.discount > span:last-child, .discount-line > span:last-child { color: #2f6b45; font-weight: 650; }
+	.discount-fields { display: grid; grid-template-columns: minmax(160px, 220px) 1fr; gap: 10px 14px; align-items: end; }
+	.discount-fields > label { display: grid; gap: 6px; font-size: .875rem; font-weight: 650; color: #202b3a; }
+	.amount-field { position: relative; display: block; }
+	.discount-fields .reason input { padding-left: 12px; text-align: left; font-weight: 400; }
+	@media (max-width: 640px) { .discount-fields { grid-template-columns: 1fr; } }
 	.total { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; max-width: none; padding: 12px 0; color: #182332; }
 	.total strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; }
 	.hint { padding: 10px 14px; border-radius: 8px; background: #f6f1e6; color: #4a4f57; }
@@ -470,6 +530,9 @@
 	details small { margin-left: 6px; color: #5d6470; }
 	details li > span:last-child { flex: none; white-space: nowrap; }
 	.payment { margin-top: 20px; }
+	.handover { display: grid; gap: 10px; max-width: 520px; margin: 12px 0; padding: 16px; border: 1px solid #bcdcc6; border-radius: 12px; background: #eef7f0; }
+	.handover h5 { margin: 0; color: #183f28; font-size: 1rem; }
+	.handover p { margin: 0; color: #24553a; font-size: .9rem; }
 	.pay-status { padding: 10px 14px; border-radius: 8px; color: #182332; max-width: none; }
 	.pay-status.paid { background: #dcefe2; }
 	.pay-status.waiting { background: #f6ecd0; }
@@ -489,12 +552,23 @@
 	.agreement, .report { margin-top: 20px; display: grid; gap: 10px; justify-items: start; }
 	.report > * { margin-top: 0; }
 	.agreement > * { margin-top: 0; }
-	.agreement details { justify-self: stretch; }
-	.agreement details .text, .agreement details .label { margin: 0; padding: 0 14px 12px; }
+	/* "Bacakan akad": the tablet's akad view (AkadView) in a large dialog, with the tablet's colours and type. */
+	.read-akad { display: grid; gap: 4px; justify-items: start; }
+	.agreement button.read-open { min-height: 44px; padding: 8px 18px; }
+	.akad-dialog { --t-ink: #182332; --t-text: #2a3442; --t-muted: #5f6876; --t-line: #e8e1d3; --t-gold: #c89116; --t-gold-soft: #f8efd8; --t-sans: 'Safar Manrope', system-ui, sans-serif;
+		width: min(920px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 48px); margin: auto; padding: 0; border: 1px solid #e2c873; border-radius: 16px; background: #fffcf6; color: var(--t-text); box-shadow: 0 24px 64px rgb(15 23 35 / .28); }
+	.akad-dialog[open] { display: flex; flex-direction: column; }
+	.akad-dialog::backdrop { background: rgb(15 23 35 / .5); }
+	.akad-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 20px 26px 14px; border-bottom: 1px solid #efe6d2; }
+	.akad-head h2 { margin: 0; color: #182332; font: 700 1.45rem 'Safar Playfair', Georgia, serif; }
+	.akad-head p { margin: 4px 0 0; color: #5f6876; font-size: .875rem; }
+	.akad-dialog button.akad-close { flex: none; width: 44px; height: 44px; padding: 0; border: 1px solid #d8ccb3; border-radius: 10px; background: #fff; color: #182332; font-size: 1.1rem; }
+	.akad-body { display: grid; gap: 24px; justify-items: center; padding: 28px 32px 32px; overflow: auto; overscroll-behavior: contain; }
+	.akad-declaration { display: grid; gap: 6px; width: 100%; max-width: 62ch; padding-top: 18px; border-top: 1px solid #efe6d2; }
+	.akad-declaration p { margin: 0; }
+	@media (max-width: 640px) { .akad-dialog { width: 100vw; height: 100dvh; max-height: none; border: 0; border-radius: 0; } .akad-body { padding: 20px; } }
 	.agreement .label { color: #182332; font-weight: 650; }
 	.text { white-space: pre-wrap; overflow-wrap: anywhere; color: #1a1a1a; }
-	.text.filled { display: grid; gap: 10px; white-space: normal; } .text.filled p { margin: 0; }
-	.text.filled mark { padding: 0 3px; border-radius: 4px; background: #f6e7bd; color: #182332; font-weight: 700; }
 	.salutation { display: grid; gap: 4px; max-width: 260px; margin: 8px 0; font-weight: 650; }
 	.salutation select { min-height: 44px; padding: 6px 10px; border: 1px solid #cfc5b1; border-radius: 8px; font: inherit; font-weight: 400; }
 	.saved { display: block; margin-top: 6px; color: #5d6470; font-size: .9rem; }

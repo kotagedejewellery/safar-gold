@@ -40,34 +40,39 @@ describe.skipIf(!local)('service reviews', () => {
 				await authPool.query('INSERT INTO service_desk_assignments (id,ticket_id,desk_label,assigned_by) VALUES ($1,$2,$3,$4)', [desks[i], tickets[i], `Uji ${desks[i]}`, owner]);
 			}
 			const token = tabletToken(tabletUser), otherToken = tabletToken(otherTabletUser);
+			const all = (score: string) => ({ service: score, speed: score, appearance: score });
 			await connectTablet(authPool, desks[0], token, cs);
 			await connectTablet(authPool, desks[1], otherToken, otherCs);
 
 			// During the service the tablet shows the service, not a review request.
 			expect(await customerView(authPool, token)).not.toBeNull();
 			expect(await serviceReviewPrompt(authPool, token)).toBeNull();
-			await expect(submitServiceReview(authPool, token, tickets[0], '5', '')).rejects.toThrow('Review unavailable');
+			await expect(submitServiceReview(authPool, token, tickets[0], all('5'), '')).rejects.toThrow('Review unavailable');
 
 			// After completion the desk is free and only the tablet that served the customer asks for a review.
 			await complete(tickets[0], cs);
 			expect(await customerView(authPool, token)).toBeNull();
 			expect(await serviceReviewPrompt(authPool, token)).toEqual({ review: { ticket_id: tickets[0], lane: 'lm', number, cs_name: 'Penilaian cs 0', reviewed: false, whatsapp: false } });
 			expect(await serviceReviewPrompt(authPool, otherToken)).toBeNull();
-			await expect(submitServiceReview(authPool, otherToken, tickets[0], '5', '')).rejects.toThrow('Review unavailable');
-			await expect(submitServiceReview(authPool, token, tickets[0], '6', '')).rejects.toThrow('Rating required');
-			await expect(submitServiceReview(authPool, token, tickets[0], '', 'Bagus')).rejects.toThrow('Rating required');
-			await expect(submitServiceReview(authPool, token, tickets[0], '4', 'x'.repeat(501))).rejects.toThrow('Comment too long');
+			await expect(submitServiceReview(authPool, otherToken, tickets[0], all('5'), '')).rejects.toThrow('Review unavailable');
+			await expect(submitServiceReview(authPool, token, tickets[0], all('6'), '')).rejects.toThrow('Rating required');
+			await expect(submitServiceReview(authPool, token, tickets[0], all(''), 'Bagus')).rejects.toThrow('Rating required');
+			// All three aspects are needed.
+			await expect(submitServiceReview(authPool, token, tickets[0], { service: '5', speed: '4', appearance: '' }, '')).rejects.toThrow('Rating required');
+			await expect(submitServiceReview(authPool, token, tickets[0], { service: '5', speed: '0', appearance: '4' }, '')).rejects.toThrow('Rating required');
+			await expect(submitServiceReview(authPool, token, tickets[0], all('4'), 'x'.repeat(501))).rejects.toThrow('Comment too long');
 
 			// The tablet form: only the desk tablet's own account, a score is needed, and the review is accepted once.
 			const send = (cookie: string, fields: Record<string, string>) => actions.review!({ request: new Request('http://localhost/pelanggan?/review', { method: 'POST', body: new URLSearchParams(fields), headers: { cookie } }) } as any);
 			expect(await send('', { ticketId: tickets[0], rating: '4' })).toMatchObject({ status: 400 });
 			expect(await send(cookies[4], { ticketId: tickets[0], rating: '4' })).toMatchObject({ status: 400 });
-			expect(await send(cookies[3], { ticketId: tickets[0], comment: 'Ramah' })).toMatchObject({ status: 400, data: { reviewMessage: expect.stringContaining('Pilih nilai') } });
-			await expect(send(cookies[3], { ticketId: tickets[0], rating: '4', comment: '  Ramah dan jelas.  ' })).rejects.toMatchObject({ status: 303, location: '/pelanggan' });
-			expect(await send(cookies[3], { ticketId: tickets[0], rating: '5' })).toMatchObject({ status: 400 });
-			await expect(submitServiceReview(authPool, token, tickets[0], '', '')).rejects.toThrow('Rating required');
+			expect(await send(cookies[3], { ticketId: tickets[0], comment: 'Ramah' })).toMatchObject({ status: 400, data: { reviewMessage: expect.stringContaining('Pelayanan, Kecepatan dan Penampilan') } });
+			expect(await send(cookies[3], { ticketId: tickets[0], rating: '4', speed: '5' })).toMatchObject({ status: 400, data: { reviewMessage: expect.stringContaining('Pilih nilai') } });
+			await expect(send(cookies[3], { ticketId: tickets[0], rating: '4', speed: '5', appearance: '2', comment: '  Ramah dan jelas.  ' })).rejects.toMatchObject({ status: 303, location: '/pelanggan' });
+			expect(await send(cookies[3], { ticketId: tickets[0], rating: '5', speed: '5', appearance: '5' })).toMatchObject({ status: 400 });
+			await expect(submitServiceReview(authPool, token, tickets[0], all(''), '')).rejects.toThrow('Rating required');
 			await expect(submitServiceReview(authPool, token, tickets[0], 'skip', '')).rejects.toThrow('Already reviewed');
-			expect((await authPool.query('SELECT cs_id, rating, comment FROM service_reviews WHERE ticket_id = $1', [tickets[0]])).rows).toEqual([{ cs_id: cs, rating: 4, comment: 'Ramah dan jelas.' }]);
+			expect((await authPool.query('SELECT cs_id, rating, speed_rating, appearance_rating, comment FROM service_reviews WHERE ticket_id = $1', [tickets[0]])).rows).toEqual([{ cs_id: cs, rating: 4, speed_rating: 5, appearance_rating: 2, comment: 'Ramah dan jelas.' }]);
 
 			// A short thank-you follows, then the idle screen.
 			expect((await serviceReviewPrompt(authPool, token))!.review.reviewed).toBe(true);
@@ -79,24 +84,24 @@ describe.skipIf(!local)('service reviews', () => {
 			await authPool.query("UPDATE service_sessions SET completed_at = completed_at - interval '16 minutes' WHERE ticket_id = $1", [tickets[1]]);
 			await authPool.query("UPDATE service_desk_assignments SET released_at = released_at - interval '16 minutes' WHERE id = $1", [desks[1]]);
 			expect(await serviceReviewPrompt(authPool, otherToken)).toBeNull();
-			await expect(submitServiceReview(authPool, otherToken, tickets[1], '3', '')).rejects.toThrow('Review unavailable');
+			await expect(submitServiceReview(authPool, otherToken, tickets[1], all('3'), '')).rejects.toThrow('Review unavailable');
 			await authPool.query("UPDATE service_sessions SET completed_at = completed_at + interval '16 minutes' WHERE ticket_id = $1", [tickets[1]]);
 			await authPool.query("UPDATE service_desk_assignments SET released_at = released_at + interval '16 minutes' WHERE id = $1", [desks[1]]);
 			expect(await serviceReviewPrompt(authPool, otherToken)).not.toBeNull();
 			await expect(send(cookies[4], { ticketId: tickets[1], rating: '2', comment: 'Tidak dihitung', skip: 'yes' })).rejects.toMatchObject({ status: 303 });
-			expect((await authPool.query('SELECT rating, comment FROM service_reviews WHERE ticket_id = $1', [tickets[1]])).rows).toEqual([{ rating: null, comment: null }]);
+			expect((await authPool.query('SELECT rating, speed_rating, appearance_rating, comment FROM service_reviews WHERE ticket_id = $1', [tickets[1]])).rows).toEqual([{ rating: null, speed_rating: null, appearance_rating: null, comment: null }]);
 			expect(await serviceReviewPrompt(authPool, otherToken)).toBeNull();
 
 			// A desk released without completion (e.g. moved or cancelled) asks for nothing.
 			await connectTablet(authPool, desks[2], token, cs);
 			await authPool.query('UPDATE service_desk_assignments SET released_at = now() WHERE id = $1', [desks[2]]);
 			expect(await serviceReviewPrompt(authPool, token)).toBeNull();
-			await expect(submitServiceReview(authPool, token, tickets[2], '5', '')).rejects.toThrow('Review unavailable');
+			await expect(submitServiceReview(authPool, token, tickets[2], all('5'), '')).rejects.toThrow('Review unavailable');
 
 			// The recap: per CS and the latest scored reviews; admins only.
 			const recap = await serviceReviewRecap(authPool);
-			expect(recap.people.find((person) => person.id === cs)).toMatchObject({ recent_count: 1, recent_average: '4.0', total_count: 1, total_average: '4.0', skipped_count: 0, low_count: 0, spread: [0, 0, 0, 1, 0] });
-			expect(recap.people.find((person) => person.id === otherCs)).toMatchObject({ recent_count: 0, recent_average: null, total_count: 0, skipped_count: 1, spread: [0, 0, 0, 0, 0] });
+			expect(recap.people.find((person) => person.id === cs)).toMatchObject({ recent_count: 1, recent_average: '4.0', recent_speed_average: '5.0', recent_appearance_average: '2.0', total_count: 1, total_average: '4.0', skipped_count: 0, low_count: 1, spread: [0, 0, 0, 1, 0] });
+			expect(recap.people.find((person) => person.id === otherCs)).toMatchObject({ recent_count: 0, recent_average: null, recent_speed_average: null, total_count: 0, skipped_count: 1, low_count: 0, spread: [0, 0, 0, 0, 0] });
 			// Completed services in the last 30 days count towards the response rate, reviewed or not.
 			const completedBy = async (id: string) => (await authPool.query("SELECT count(*)::int AS n FROM service_sessions WHERE completed_by = $1 AND completed_at > now() - interval '30 days'", [id])).rows[0].n;
 			expect(recap.people.find((person) => person.id === cs)!.completed_count).toBe(await completedBy(cs));
@@ -107,7 +112,12 @@ describe.skipIf(!local)('service reviews', () => {
 			const older = (await serviceReviewRecap(authPool)).people.find((person) => person.id === cs);
 			expect(older).toMatchObject({ recent_count: 0, recent_average: null, total_count: 1, total_average: '1.0', low_count: 0, spread: [0, 0, 0, 0, 0] });
 			await authPool.query("UPDATE service_reviews SET rating = 4, created_at = now() - interval '3 minutes' WHERE ticket_id = $1", [tickets[0]]);
-			expect(recap.latest.find((entry) => entry.ticket_id === tickets[0])).toMatchObject({ cs_name: 'Penilaian cs 0', rating: 4, comment: 'Ramah dan jelas.' });
+			expect(recap.latest.find((entry) => entry.ticket_id === tickets[0])).toMatchObject({ cs_name: 'Penilaian cs 0', rating: 4, speed_rating: 5, appearance_rating: 2, comment: 'Ramah dan jelas.' });
+			// A review from before the three aspects keeps only its Pelayanan score and is low only by it.
+			await authPool.query('UPDATE service_reviews SET speed_rating = NULL, appearance_rating = NULL WHERE ticket_id = $1', [tickets[0]]);
+			expect((await serviceReviewRecap(authPool)).people.find((person) => person.id === cs)).toMatchObject({ recent_average: '4.0', recent_speed_average: null, recent_appearance_average: null, low_count: 0 });
+			// Aspects without a Pelayanan score are refused by the database.
+			await expect(authPool.query('UPDATE service_reviews SET speed_rating = 3 WHERE ticket_id = $1', [tickets[1]])).rejects.toThrow();
 			expect(recap.latest.some((entry) => entry.ticket_id === tickets[1])).toBe(false);
 			const page = (cookie: string) => recapLoad({ request: new Request('http://localhost/admin/penilaian-cs', { headers: { cookie } }), setHeaders: () => {} } as any);
 			await expect(page(cookies[0])).rejects.toMatchObject({ status: 403 });

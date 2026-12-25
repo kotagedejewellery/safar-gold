@@ -5,17 +5,19 @@
 	import { page } from '$app/state';
 	import { serviceDate } from '../../../lib/customer-format';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
+	// Opening a request stops the Finance alarm for it.
+	const markSeen = getContext<((id: string) => void) | undefined>('safar-finance-seen');
 	let { data } = $props();
 	type Lane = 'lm' | 'perhiasan';
 	type Event = { id?: string; action: 'confirmed' | 'cancelled'; method: 'cash' | 'transfer' | null; reference: string | null; note: string | null; reason: string | null; actor_name: string; created_at: string };
-	type Payment = { agreed_method?: 'cash' | 'transfer' | null; id: string; invoice_number: string; direction: 'receive' | 'pay'; total_rupiah: string; submitted_at: string; lane: Lane; number: number; service_date: string; version: number;
+	type Payment = { agreed_method?: 'cash' | 'transfer' | null; id: string; ticket_id: string; invoice_number: string; direction: 'receive' | 'pay'; total_rupiah: string; discount_rupiah: string; discount_reason: string | null; submitted_at: string; lane: Lane; number: number; service_date: string; version: number;
 		owner_name: string; submitter_name: string; status: 'pending' | 'paid' | 'outdated' | 'replaced' | 'service_cancelled' | 'payout_changed'; completed_at: string | null; cancel_reason?: string | null; customer_name: string | null; last_event: Event | null };
 	type Detail = Payment & { agreed_method: 'cash' | 'transfer' | null; payout_bank: string | null; payout_account_number: string | null; payout_account_name: string | null; payout_version: number | null; safar_account: { bank: string; account_number: string; account_name: string } | null;
 		items: { item_id: string; description: string; amount_rupiah: string; formula_rupiah: string | null; price_note: string | null }[]; events: Event[] };
 	type Summary = { date: string; pending: number; paid: number; receive_cash: string; receive_transfer: string; pay_cash: string; pay_transfer: string };
 
 	const finance = $derived(data.user.role === 'finance');
-	const fields = 'id invoice_number direction total_rupiah submitted_at lane number service_date version owner_name submitter_name status completed_at customer_name agreed_method last_event { action method reference note reason actor_name created_at }';
+	const fields = 'id ticket_id invoice_number direction total_rupiah discount_rupiah discount_reason submitted_at lane number service_date version owner_name submitter_name status completed_at customer_name agreed_method last_event { action method reference note reason actor_name created_at }';
 	const listQuery = `query($status: String, $date: String, $after: ID, $q: String) { financePayments(status: $status, date: $date, after: $after, q: $q) { requests { ${fields} } nextCursor } }`;
 	const detailQuery = `query($id: ID!) { financePayment(id: $id) { ${fields} cancel_reason agreed_method payout_bank payout_account_number payout_account_name payout_version safar_account { bank account_number account_name } items { item_id description amount_rupiah formula_rupiah price_note } events { id action method reference note reason actor_name created_at } } }`;
 	const summaryQuery = 'query($date: String) { financeSummary(date: $date) { date pending paid receive_cash receive_transfer pay_cash pay_transfer } financeCashDay { closed } }';
@@ -67,6 +69,7 @@
 		detail = null; detailError = ''; message = ''; actionError = ''; cancelling = false; actionId = null;
 		method = 'cash'; reference = ''; note = ''; reason = '';
 		sheet.showModal();
+		markSeen?.(payment.id);
 		await reloadDetail(payment.id);
 		// The customer signed for a method: Finance confirms that one. Older agreements carry none; then a payout to a
 		// recorded bank account is usually a transfer, and the Finance officer can still choose cash.
@@ -214,8 +217,15 @@
 					{#if finance}<div><dt>Pelanggan</dt><dd>{detail.customer_name ?? 'Nama belum dicatat'}</dd></div>{/if}
 				</dl>
 				<ul class="lines">{#each detail.items as line (line.item_id)}<li><span>{line.description}{#if line.price_note}<small class="price-note">Harga acuan {line.formula_rupiah ? rupiah(line.formula_rupiah) : '—'}; alasan CS: {line.price_note}</small>{/if}</span><span>{rupiah(line.amount_rupiah)}</span></li>{/each}</ul>
+				<!-- A purchase may carry one discount from the CS: the items' subtotal, the discount with its reason, then the total. -->
+				{#if detail.discount_rupiah !== '0'}
+					<p class="subtotal"><span>Subtotal</span><span>{rupiah((BigInt(detail.total_rupiah) + BigInt(detail.discount_rupiah)).toString())}</span></p>
+					<p class="subtotal discount"><span>Diskon<small>Alasan CS: {detail.discount_reason}</small></span><span>− {rupiah(detail.discount_rupiah)}</span></p>
+				{/if}
 				<p class="total"><span>Total</span><strong>{rupiah(detail.total_rupiah)}</strong></p>
 				<p class="manual">Nominal sesuai rincian versi {detail.version} yang disetujui dan ditandatangani pelanggan.</p>
+				<!-- What a buyback amount rests on: the session's check report, as the CS recorded it. -->
+				{#if finance && detail.direction === 'pay'}<p class="report"><a href="/api/documents/report/{detail.ticket_id}" target="_blank" rel="noopener">Laporan hasil uji (PDF)</a><span>Hasil Magnet, Berat, XRF, Timbangan air dan kadar final tiap barang, beserta fotonya.</span></p>{/if}
 				<!-- A payout the customer agreed to take in cash needs no account. -->
 				{#if finance && detail.direction === 'pay' && detail.agreed_method !== 'cash'}
 					<div class="account"><h3>Rekening tujuan transfer</h3>{#if detail.payout_account_number}<dl class="account-card"><div><dt>Bank</dt><dd>{detail.payout_bank}</dd></div><div><dt>Nomor rekening</dt><dd class="account-number">{detail.payout_account_number}</dd></div><div><dt>Atas nama</dt><dd>{detail.payout_account_name}</dd></div></dl>{:else}<p>Belum dicatat CS. Transfer tidak dapat dikonfirmasi sebelum rekening dicatat.</p>{/if}</div>
@@ -268,7 +278,7 @@
 </main>
 
 <style>
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
+	:global(body) { margin: 0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	:global(*) { box-sizing: border-box; }
 	p { color: #526070; line-height: 1.5; }
 	button { min-height: 44px; padding: 8px 16px; border-radius: 8px; font: inherit; font-weight: 650; cursor: pointer; }
@@ -324,9 +334,16 @@
 	.lines li { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #ece4d3; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 	.lines li span:last-child { flex: none; white-space: nowrap; }
 	.price-note { display: block; margin-top: 2px; color: #6b5a33; font-size: 0.85rem; }
+	.subtotal { display: flex; justify-content: space-between; gap: 12px; margin: 6px 0 0; color: #3d4a5a; font-variant-numeric: tabular-nums; }
+	.subtotal small { display: block; color: #526070; font-size: .8rem; }
+	.subtotal.discount > span:last-child { color: #2f6b45; font-weight: 650; white-space: nowrap; }
 	.total { display: flex; justify-content: space-between; margin: 8px 0 0; color: #182332; }
 	.total strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
 	.manual { margin: 4px 0 0; font-size: .8rem; }
+	.report { display: grid; gap: 2px; margin: 12px 0 0; }
+	.report a { display: inline-flex; align-items: center; justify-self: start; min-height: 44px; color: #6b4e0b; font-weight: 650; text-underline-offset: 3px; }
+	.report a:hover { color: #182332; }
+	.report span { color: #526070; font-size: .8rem; line-height: 1.4; }
 	.account { margin-top: 8px; }
 	.account p { margin: 0; color: #182332; overflow-wrap: anywhere; }
 	.account-card { display: grid; gap: 8px; margin: 0; padding: 14px 16px; border: 1px solid #e2c873; border-radius: 10px; background: #fff; }

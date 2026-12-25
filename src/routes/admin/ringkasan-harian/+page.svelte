@@ -207,7 +207,7 @@
 </main>
 
 <style>
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
+	:global(body) { margin: 0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	:global(*) { box-sizing: border-box; }
 	.note { display: block; margin-top: 4px; color: #6a7482; font-size: .85rem; }
 	p { color: #526070; line-height: 1.5; }

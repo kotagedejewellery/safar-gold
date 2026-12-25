@@ -194,7 +194,7 @@
 
 <style>
 	:global(*) { box-sizing: border-box; }
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
+	:global(body) { margin: 0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	p { color: #526070; line-height: 1.5; overflow-wrap: anywhere; }
 	input:not([type='checkbox']), select { width: 100%; min-height: 48px; padding: 10px 12px; font: inherit; }
 	h3 { margin: 0; color: #182332; font-size: 1.05rem; }

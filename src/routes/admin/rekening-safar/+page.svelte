@@ -72,7 +72,7 @@
 </main>
 
 <style>
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
+	:global(body) { margin: 0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	/* The form and the account in use share the workspace: the form on the left, the account on the right when there is
 	   room, stacked (account first) otherwise. The three fields sit in one row once the form is wide enough. */
 	.layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 24px; }

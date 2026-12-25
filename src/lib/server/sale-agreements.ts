@@ -5,6 +5,7 @@ import { isSessionPaid } from './payment-lock';
 import { lockPublications } from './inspection-consent-drafts';
 import { versionCurrentSql } from './transaction-versions';
 import { parseSignature } from '../signature';
+import { reuseSignature, sessionSignature } from './session-signature';
 import { identityConfirmedSql } from './customer-confirmations';
 import { currentSafarAccount } from './safar-account';
 import { akadText, akadValues, fillAkad, hasAkadPlaceholder, salutations } from '../akad';
@@ -20,23 +21,33 @@ export const payoutMatchSql = (r: string, s: string, v: string) => `(${v}.intent
 	AND ${r}.payout_account_number IS NOT DISTINCT FROM ${s}.payout_account_number AND ${r}.payout_account_name IS NOT DISTINCT FROM ${s}.payout_account_name))`;
 
 // The customer's agreement for the session's CS: the texts in force now and the newest request with its answer.
+// customer_name: the name saved now, read in the akad's preview; the request carries the akad as the tablet shows it
+// (akad_text, akad_parts), filled from its own version, salutation and the name kept when it was sent.
 export async function saleAgreementState(pool: Pool, ticketId: string, ownerId: string) {
 	if (!uuid.test(ticketId)) throw new Error('Invalid session');
 	// The akad in force for the session's intent: buying from Safar has its own text.
 	const result = await pool.query(`SELECT CASE WHEN s.transaction_intent = 'customer_buys' THEN ${latestText('akad_buy')} ELSE ${latestText('akad')} END AS akad, ${latestText('declaration')} AS declaration,
-		${identityConfirmedSql('s')} AS identity_confirmed, s.payout_account_number IS NOT NULL AS has_payout_account, s.payout_bank, s.payout_account_name,
+		${identityConfirmedSql('s')} AS identity_confirmed, s.payout_account_number IS NOT NULL AS has_payout_account, s.payout_bank, s.payout_account_name, NULLIF(btrim(s.customer_name), '') AS customer_name,
 		(SELECT jsonb_build_object('id', r.id, 'version_id', r.version_id, 'version', v.version, 'created_at', r.created_at, 'with_declaration', r.declaration_publication_id IS NOT NULL, 'payment_method', r.payment_method, 'salutation', r.salutation,
 		  'decision', dec.decision, 'declared', dec.declared, 'decided_at', dec.created_at, 'signature', dec.signature,
 		  'payout_bank', r.payout_bank, 'payout_account_number', r.payout_account_number, 'payout_account_name', r.payout_account_name, 'payout_current', ${payoutMatchSql('r', 's', 'v')},
 		  'safar_bank', r.safar_bank, 'safar_account_number', r.safar_account_number, 'safar_account_name', r.safar_account_name,
+		  'akad_name', r.customer_name, 'akad_body', akadp.body, 'intent', v.intent, 'total_rupiah', v.total_rupiah::text,
+		  'items', (SELECT jsonb_agg(jsonb_build_object('description', t.description, 'inspections', t.inspections, 'weight_grams', t.weight_grams::text, 'purity_percent', t.purity_percent::text) ORDER BY t.position) FROM transaction_version_items t WHERE t.version_id = v.id),
 		  'connected', (${placedToday('d')} AND cp.device_hash = r.device_hash AND cp.device_expires_at > now() AND s.owner_id = r.created_by))
 		 FROM sale_agreement_requests r JOIN transaction_versions v ON v.id = r.version_id JOIN service_desk_assignments d ON d.id = r.assignment_id
-		 LEFT JOIN sale_agreement_decisions dec ON dec.request_id = r.id LEFT JOIN customer_pairings cp ON cp.desk_assignment_id = d.id
+		 JOIN inspection_consent_publications akadp ON akadp.id = r.akad_publication_id LEFT JOIN sale_agreement_decisions dec ON dec.request_id = r.id LEFT JOIN customer_pairings cp ON cp.desk_assignment_id = d.id
 		 WHERE r.ticket_id = s.ticket_id ORDER BY r.sequence DESC LIMIT 1) AS request
 		FROM service_sessions s WHERE s.ticket_id = $1 AND s.owner_id = $2`, [ticketId, ownerId]);
 	const row = result.rows[0];
 	if (!row) return null;
-	return { akad: row.akad, declaration: row.declaration, identity_confirmed: row.identity_confirmed, has_payout_account: row.has_payout_account, payout_bank: row.payout_bank, payout_account_name: row.payout_account_name, request: row.request && { ...row.request, signature: row.request.signature ? JSON.stringify(row.request.signature) : null } };
+	let request = null;
+	if (row.request) {
+		const { akad_body: body, items, intent, total_rupiah, ...rest } = row.request;
+		const akad = filledAkad(body, { ...row.request, payout_name: row.request.payout_account_name, safar_name: row.request.safar_account_name, items: items ?? [] });
+		request = { ...rest, signature: rest.signature ? JSON.stringify(rest.signature) : null, akad_text: akad.text, akad_parts: akad.parts };
+	}
+	return { akad: row.akad, declaration: row.declaration, identity_confirmed: row.identity_confirmed, has_payout_account: row.has_payout_account, payout_bank: row.payout_bank, payout_account_name: row.payout_account_name, customer_name: row.customer_name, request };
 }
 
 export type SaleAgreementInput = { id: string; ticketId: string; versionId: string; akadPublicationId: string; declarationPublicationId?: string | null; paymentMethod: string; salutation?: string | null };
@@ -88,8 +99,9 @@ export async function createSaleAgreementRequest(pool: Pool, actor: string, inpu
 		const safar = !sells && method === 'transfer' ? await currentSafarAccount(client) : null;
 		if (!sells && method === 'transfer' && !safar) return done('safar_account_missing');
 		await client.query(`INSERT INTO sale_agreement_requests (id, ticket_id, version_id, akad_publication_id, declaration_publication_id, assignment_id, device_hash, created_by,
-			payout_bank, payout_account_number, payout_account_name, payment_method, salutation, safar_bank, safar_account_number, safar_account_name)
-			SELECT $1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $9 THEN payout_bank END, CASE WHEN $9 THEN payout_account_number END, CASE WHEN $9 THEN payout_account_name END, $10, $11, $12, $13, $14
+			payout_bank, payout_account_number, payout_account_name, payment_method, salutation, safar_bank, safar_account_number, safar_account_name, customer_name)
+			SELECT $1, $2, $3, $4, $5, $6, $7, $8, CASE WHEN $9 THEN payout_bank END, CASE WHEN $9 THEN payout_account_number END, CASE WHEN $9 THEN payout_account_name END, $10, $11, $12, $13, $14,
+				NULLIF(btrim(customer_name), '')
 			FROM service_sessions WHERE ticket_id = $2`, [id, ticketId, versionId, akadId, declarationId, device.rows[0].id, device.rows[0].device_hash, actor, sells && method === 'transfer', method, salutation,
 			safar?.bank ?? null, safar?.account_number ?? null, safar?.account_name ?? null]);
 		return done('sent');
@@ -99,11 +111,11 @@ export async function createSaleAgreementRequest(pool: Pool, actor: string, inpu
 
 // What the desk tablet shows: the newest request from the session's CS to this tablet, while its version is still
 // current or once it has been answered.
-export const saleAgreementViewSql = (d: string, p: string, s: string) => `(SELECT jsonb_build_object('id', r.id, 'intent', v.intent, 'version', v.version, 'total_rupiah', v.total_rupiah::text, 'payment_method', r.payment_method,
+export const saleAgreementViewSql = (d: string, p: string, s: string) => `(SELECT jsonb_build_object('id', r.id, 'intent', v.intent, 'version', v.version, 'total_rupiah', v.total_rupiah::text, 'discount_rupiah', v.discount_rupiah::text, 'payment_method', r.payment_method,
 	'items', (SELECT jsonb_agg(jsonb_build_object('description', t.description, 'amount_rupiah', t.amount_rupiah::text, 'inspections', t.inspections,
-		'weight_grams', t.weight_grams::text, 'purity_percent', t.purity_percent::text, 'price_key', t.price_key, 'price_label', t.price_label, 'per_gram_rupiah', t.per_gram_rupiah::text, 'formula_rupiah', t.formula_rupiah::text) ORDER BY t.position) FROM transaction_version_items t WHERE t.version_id = v.id),
+		'weight_grams', t.weight_grams::text, 'purity_percent', t.purity_percent::text, 'karat', t.karat, 'price_key', t.price_key, 'price_label', t.price_label, 'per_gram_rupiah', t.per_gram_rupiah::text, 'formula_rupiah', t.formula_rupiah::text) ORDER BY t.position) FROM transaction_version_items t WHERE t.version_id = v.id),
 	'akad', akad.body, 'declaration', decl.body, 'decision', dec.decision, 'salutation', r.salutation, 'payout_bank', r.payout_bank, 'payout_name', r.payout_account_name,
-	'safar_bank', r.safar_bank, 'safar_name', r.safar_account_name, 'customer_name', ${s}.customer_name,
+	'safar_bank', r.safar_bank, 'safar_name', r.safar_account_name, 'customer_name', ${s}.customer_name, 'akad_name', r.customer_name,
 	'safar_account', CASE WHEN r.safar_account_number IS NOT NULL THEN jsonb_build_object('bank', r.safar_bank, 'account', r.safar_account_number, 'name', r.safar_account_name) END,
 	'payout', CASE WHEN r.payout_account_number IS NOT NULL THEN jsonb_build_object('bank', r.payout_bank, 'account', '•••• ' || right(r.payout_account_number, 4), 'name', r.payout_account_name) END)
 	FROM (SELECT * FROM sale_agreement_requests WHERE ticket_id = ${d}.ticket_id ORDER BY sequence DESC LIMIT 1) r
@@ -118,8 +130,10 @@ export const saleAgreementViewSql = (d: string, p: string, s: string) => `(SELEC
 // declaration ticked. Only the session's newest request, sent to this tablet, for a version still current.
 export async function decideSaleAgreement(pool: Pool, token: string, requestId: string, decision: string, declared: boolean, signatureInput: unknown) {
 	if (!/^[A-Za-z0-9_-]{43}$/.test(token) || !uuid.test(requestId) || !['agree', 'decline'].includes(decision)) throw new Error('Request unavailable');
-	const signature = decision === 'agree' ? parseSignature(signatureInput) : null;
-	if (decision === 'agree' && !signature) throw new Error('Signature required');
+	// The customer may agree with the signature already drawn in this session on this tablet (reuseSignature).
+	const reuse = decision === 'agree' && signatureInput === reuseSignature;
+	let signature: unknown = decision === 'agree' && !reuse ? parseSignature(signatureInput) : null;
+	if (decision === 'agree' && !reuse && !signature) throw new Error('Signature required');
 	const client = await pool.connect();
 	try {
 		await client.query('BEGIN');
@@ -143,6 +157,7 @@ export async function decideSaleAgreement(pool: Pool, token: string, requestId: 
 		if (decision === 'agree' && current.rows[0].with_declaration && declared !== true) throw new Error('Declaration required');
 		// The identity changed after the request was sent (requests from before this rule have no method and are spared).
 		if (decision === 'agree' && !current.rows[0].identity_confirmed && current.rows[0].payment_method) throw new Error('Identity changed');
+		if (reuse) signature = JSON.parse(await sessionSignature(client, session.rows[0].ticket_id, digest(token)));
 		await client.query('INSERT INTO sale_agreement_decisions (request_id, decision, declared, signature) VALUES ($1, $2, $3, $4)',
 			[requestId, decision, decision === 'agree' && current.rows[0].with_declaration, signature && JSON.stringify(signature)]);
 		await client.query('COMMIT');
@@ -168,15 +183,16 @@ export async function versionAgreed(client: Pool | PoolClient, ticketId: string,
 type AgreementLine = { description: string; inspections: InspectionEntry[]; weight_grams?: string | null; purity_percent?: string | null };
 /**
  * The akad of a request as read and signed: the admin's text with its placeholders filled from the version, the
- * salutation and the way the money moves. A text without placeholders comes back as written.
+ * salutation with the customer's name kept on the request (akad_name) and the way the money moves. A text without
+ * placeholders comes back as written.
  */
-export function filledAkad(body: string, request: { intent?: string | null; salutation: string | null; total_rupiah: string; payment_method: string | null; payout_bank?: string | null; payout_name?: string | null; safar_bank?: string | null; safar_name?: string | null; items: AgreementLine[] }) {
+export function filledAkad(body: string, request: { intent?: string | null; salutation: string | null; akad_name?: string | null; total_rupiah: string; payment_method: string | null; payout_bank?: string | null; payout_name?: string | null; safar_bank?: string | null; safar_name?: string | null; items: AgreementLine[] }) {
 	// When the customer buys, the money goes to the Safar account kept on the request.
 	const buys = request.intent === 'customer_buys';
 	const items = request.items.map((line) => {
 		const basis = inspectionBasis(line.inspections ?? [], { weight: line.weight_grams ?? null, purity: line.purity_percent ?? null });
 		return { description: line.description, weight: basis.weight, purity: basis.purity };
 	});
-	const parts = fillAkad(body, akadValues({ salutation: request.salutation, items, total: request.total_rupiah, method: request.payment_method, payout: buys ? { bank: request.safar_bank ?? null, name: request.safar_name ?? null } : { bank: request.payout_bank ?? null, name: request.payout_name ?? null }, buys }));
+	const parts = fillAkad(body, akadValues({ salutation: request.salutation, name: request.akad_name ?? null, items, total: request.total_rupiah, method: request.payment_method, payout: buys ? { bank: request.safar_bank ?? null, name: request.safar_name ?? null } : { bank: request.payout_bank ?? null, name: request.payout_name ?? null }, buys }));
 	return hasAkadPlaceholder(body) ? { parts, text: akadText(parts) } : { parts: null, text: body };
 }

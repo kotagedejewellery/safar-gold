@@ -1,5 +1,6 @@
 // Formatting for Penilaian CS: Indonesian averages, relative times in WIB and the store-wide 30-day summary.
-type Person = { recent_count: number; skipped_count: number; low_count: number; spread: number[]; completed_count: number };
+type Person = { recent_count: number; skipped_count: number; low_count: number; spread: number[]; completed_count: number; recent_aspect_count?: number; recent_speed_sum?: number; recent_appearance_sum?: number };
+const oneDecimal = (mean: number | null) => mean === null ? '–' : (Math.round(mean * 10) / 10).toFixed(1).replace('.', ',');
 
 const jakartaDay = (value: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(value);
 const clock = (value: Date) => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit' }).format(value);
@@ -19,17 +20,20 @@ export function reviewTime(value: string, now = new Date()) {
 /** Store-wide figures for the last 30 days, from the per-CS rows. */
 export function storeSummary(people: Person[]) {
 	const spread = [0, 0, 0, 0, 0];
-	let skipped = 0, low = 0, completed = 0;
+	let skipped = 0, low = 0, completed = 0, aspects = 0, speed = 0, appearance = 0;
 	for (const person of people) {
 		person.spread.forEach((count, index) => { spread[index] += count; });
 		skipped += person.skipped_count; low += person.low_count; completed += person.completed_count;
+		aspects += person.recent_aspect_count ?? 0; speed += person.recent_speed_sum ?? 0; appearance += person.recent_appearance_sum ?? 0;
 	}
 	const scored = spread.reduce((sum, count) => sum + count, 0);
 	const mean = scored ? spread.reduce((sum, count, index) => sum + count * (index + 1), 0) / scored : null;
 	const answered = scored + skipped;
 	return {
 		scored, skipped, low, completed, answered,
-		average: mean === null ? '–' : (Math.round(mean * 10) / 10).toFixed(1).replace('.', ','),
+		average: oneDecimal(mean),
+		// Kecepatan and Penampilan: only reviews made since the three aspects were introduced carry them.
+		speedAverage: oneDecimal(aspects ? speed / aspects : null), appearanceAverage: oneDecimal(aspects ? appearance / aspects : null),
 		// Reviews can only follow a completed service, so this stays at or below 100% apart from edge timing at the 30-day boundary.
 		responseRate: completed ? `${Math.min(100, Math.round((answered / completed) * 100))}%` : '–'
 	};

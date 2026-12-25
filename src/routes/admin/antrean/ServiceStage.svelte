@@ -2,8 +2,10 @@
 	import { sessionReadonly } from '../../../lib/session-readonly';
 	const readonly = sessionReadonly();
 	import { onMount, untrack } from 'svelte';
-	import { correctionProblem, displayStage, serviceStages, stageName, stageTrack, type Intent, type ServiceStage } from '../../../lib/service-stage';
-	let { ticketId, graphql, revision = 0 }: { ticketId: string; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>; revision?: number } = $props();
+	import { correctionProblem, displayStage, serviceStages, stageName, stageTrack, type DisplayStage, type Intent, type ServiceStage } from '../../../lib/service-stage';
+	let { ticketId, graphql, revision = 0, onStage }: { ticketId: string; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>; revision?: number;
+		/** The stage the track shows, in its own words, for the Tinjau & akad bar (key null before the service starts); null until it is read. */
+		onStage?: (stage: { key: DisplayStage | null; name: string } | null) => void } = $props();
 	type Pending = { id: string; stage: ServiceStage; version: number; reason: string };
 	let stage = $state<ServiceStage | null>(null);
 	let version = $state(0), ready = $state(false), loading = $state(true), busy = $state(false), storageError = $state(false);
@@ -19,6 +21,7 @@
 	const stageKeys = $derived((Object.keys(serviceStages) as ServiceStage[]).filter((key) => trackKeys.includes(key)));
 	const reasonProblem = $derived(reason.trim().length < 3 ? 'Tulis alasan koreksi (minimal 3 karakter).' : reason.trim().length > 200 ? 'Alasan maksimal 200 karakter.' : '');
 	const shown = $derived(displayStage(stage, agreed, completed));
+	$effect(() => { onStage?.(!ready ? null : shown ? { key: shown, name: stageName(shown, intent) } : { key: null, name: 'Belum dimulai' }); });
 	const stageIndex = $derived(shown ? trackKeys.indexOf(shown) : -1);
 	// The stage follows saves from other tabs and automatic advances (desk tablet, items, inspections) by itself; a failed load is the only time a manual reload is offered.
 	async function refresh(quiet = false) {

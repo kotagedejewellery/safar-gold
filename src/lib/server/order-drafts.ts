@@ -1,3 +1,4 @@
+import { checkOrderSql } from '../customer-inspection';
 import { randomUUID } from 'node:crypto';
 import type { Pool } from 'pg';
 import { advanceStageNow } from './service-stage';
@@ -17,7 +18,7 @@ export async function reviewDraftOrder(pool: Pool, ticketId: string, ownerId: st
 	const result = await pool.query(`SELECT o.id, s.transaction_intent AS intent,
 		COALESCE((SELECT jsonb_agg(jsonb_build_object('id', i.id, 'description', i.description, 'inspections',
 			COALESCE((SELECT jsonb_agg(jsonb_build_object('phase', n.phase, 'kind', n.kind, 'status', n.status,
-				'weight_grams', n.weight_grams::text, 'purity_percent', n.purity_percent::text, 'customer_result', n.customer_result) ORDER BY n.phase, n.kind)
+				'weight_grams', n.weight_grams::text, 'purity_percent', n.purity_percent::text, 'customer_result', n.customer_result) ORDER BY n.phase, ${checkOrderSql('n.kind')})
 				FROM (SELECT DISTINCT ON (phase, kind) phase, kind, status, weight_grams, purity_percent, customer_result
 					FROM inspection_notes WHERE item_id = i.id ORDER BY phase, kind, created_at DESC, id DESC) n), '[]'::jsonb)) ORDER BY i.created_at, i.id)
 			FROM service_items i WHERE i.ticket_id = o.ticket_id AND i.removed_at IS NULL), '[]'::jsonb) AS items

@@ -37,27 +37,41 @@ try {
 	run('set', 'viewport', '1200', '900');
 	run('open', new URL('/admin/antrean', base).href);
 	run('wait', '#pemeriksaan-tertunda button:not(:disabled)');
-	// Antrean opens its Pelayanan submenu (Antrean, Pengalihan sesi); close it to measure the full-width layout.
+	// Antrean opens its Pelayanan group (Antrean, Pengalihan sesi) in the full menu; the group button folds it and keeps focus.
 	snapshot = run('snapshot', '-i');
 	if (!snapshot.includes('link "Pengalihan sesi"')) throw new Error('Pelayanan submenu should list Pengalihan sesi');
-	run('click', ref(snapshot, 'button "Tutup submenu"'));
-	if (run('eval', 'document.activeElement.getAttribute("aria-label")').trim().replaceAll('"', '') !== 'Pelayanan') throw new Error('Closing the submenu should return focus to its group button');
+	const evalJson = (code) => { const value = JSON.parse(run('eval', `JSON.stringify(${code})`)); return typeof value === 'string' ? JSON.parse(value) : value; };
+	if (evalJson('document.querySelector("aside").getBoundingClientRect().width') !== 264) throw new Error('Full menu should be 264px wide');
+	run('click', ref(snapshot, 'button "Pelayanan"'));
+	snapshot = run('snapshot', '-i');
+	if (snapshot.includes('link "Pengalihan sesi"')) throw new Error('Pelayanan group did not fold');
+	if (run('eval', 'document.activeElement.dataset.group').trim().replaceAll('"', '') !== 'Pelayanan') throw new Error('Folding a group should keep focus on its button');
+	// Icon mode: a 76px card, the queue gets its two columns back, and a group opens as a flyout beside the card.
+	run('click', ref(snapshot, 'button "Ciutkan menu"'));
+	if (evalJson('document.querySelector("aside").getBoundingClientRect().width') !== 76) throw new Error('Icon mode should be 76px wide');
 	let layout = run('eval', 'getComputedStyle(document.querySelector(\'.page-grid\')).gridTemplateColumns');
-	if (layout.trim().replaceAll('"', '').split(/\s+/).length !== 2) throw new Error('Queue should have two columns with the sidebar collapsed');
+	if (layout.trim().replaceAll('"', '').split(/\s+/).length !== 2) throw new Error('Queue should have two columns in icon mode');
 	snapshot = run('snapshot', '-i');
+	if (snapshot.includes('link "Pengalihan sesi"')) throw new Error('Icon mode should not open a flyout by itself');
 	run('click', ref(snapshot, 'button "Barang & harga"'));
 	snapshot = run('snapshot', '-i');
+	if (!snapshot.includes('link "Harga acuan"')) throw new Error('Icon mode flyout did not open');
 	run('hover', ref(snapshot, 'link "Dashboard"'));
-	const panelState = JSON.parse(run('eval', 'JSON.stringify({activeSubmenu:document.querySelectorAll(".sub-link[aria-current=page]").length,tooltip:getComputedStyle(document.querySelector("a[aria-label=Dashboard] .nav-label")).visibility,tooltipLeft:document.querySelector(".rail-control[aria-label=\'Layar TV\'] .nav-label").getBoundingClientRect().left,panelRight:document.querySelector(".subpanel").getBoundingClientRect().right,closeSize:document.querySelector(".panel-heading button").offsetWidth})'));
-	const panel = typeof panelState === 'string' ? JSON.parse(panelState) : panelState;
-	if (panel.activeSubmenu !== 0 || panel.tooltip !== 'visible' || panel.tooltipLeft < panel.panelRight || panel.closeSize < 44) throw new Error('Open submenu obscures labels or implies an inactive page is active');
-	// The rail and the submenu beside it are both as tall as the screen and end together.
-	const seamResult = JSON.parse(run('eval', 'JSON.stringify((() => { const rail = document.querySelector(".rail"), panel = document.querySelector(".subpanel"), r = rail.getBoundingClientRect(), p = panel.getBoundingClientRect(), rs = getComputedStyle(rail), ps = getComputedStyle(panel); return {gap: p.left - r.right, top: p.top - r.top, bottom: p.bottom - Math.min(r.bottom, innerHeight - 12), railTop: rs.borderTopRightRadius, railBottom: rs.borderBottomRightRadius, panelTop: ps.borderTopLeftRadius, panelBottom: ps.borderBottomLeftRadius}; })())'));
-	const seam = typeof seamResult === 'string' ? JSON.parse(seamResult) : seamResult;
-	if (Math.abs(seam.gap) > 1 || Math.abs(seam.top) > 1 || Math.abs(seam.bottom) > 1 || [seam.railTop, seam.railBottom, seam.panelTop, seam.panelBottom].some(radius => radius !== '0px')) throw new Error('Sidebar and submenu do not form a continuous shell');
+	const flyout = evalJson('(() => { const card = document.querySelector(".rail").getBoundingClientRect(), panel = document.querySelector(".subpanel").getBoundingClientRect(); return { gap: panel.left - card.right, right: panel.right, inner: innerWidth, active: document.querySelectorAll(".sub-link[aria-current=page]").length, tooltip: getComputedStyle(document.querySelector("a[aria-label=Dashboard] .nav-label")).visibility, row: document.querySelector(".sub-link").offsetHeight }; })()');
+	if (flyout.gap < 4 || flyout.right > flyout.inner || flyout.active !== 0 || flyout.tooltip !== 'visible' || flyout.row < 40) throw new Error(`Icon mode flyout or tooltip failed: ${JSON.stringify(flyout)}`);
+	run('press', 'Escape');
+	snapshot = run('snapshot', '-i');
+	if (snapshot.includes('link "Harga acuan"')) throw new Error('Escape did not close the flyout');
+	if (run('eval', 'document.activeElement.dataset.group').trim().replaceAll('"', '') !== 'Barang & harga') throw new Error('Closing the flyout should return focus to its group button');
+	// The choice is kept on this device.
+	run('open', new URL('/admin/antrean', base).href);
+	run('wait', '#pemeriksaan-tertunda button:not(:disabled)');
+	if (evalJson('document.querySelector("aside").getBoundingClientRect().width') !== 76) throw new Error('Icon mode was not kept after reload');
+	snapshot = run('snapshot', '-i');
+	run('click', ref(snapshot, 'button "Lebarkan menu"'));
+	if (evalJson('document.querySelector("aside").getBoundingClientRect().width') !== 264) throw new Error('Lebarkan menu did not restore the full menu');
 	layout = run('eval', 'getComputedStyle(document.querySelector(\'.page-grid\')).gridTemplateColumns');
-	if (layout.trim().replaceAll('"', '').split(/\s+/).length !== 1) throw new Error('Queue should use one column when the submenu narrows the workspace');
-	run('click', ref(snapshot, 'button "Barang & harga"'));
+	if (layout.trim().replaceAll('"', '').split(/\s+/).length !== 1) throw new Error('Queue should use one column beside the full menu at 1200px');
 	run('open', new URL('/admin', base).href);
 	run('set', 'viewport', '1000', '900');
 	snapshot = run('snapshot');
@@ -149,7 +163,7 @@ try {
 			if (!result.panel || result.overflow || result.heading !== 'rgb(24, 35, 50)') throw new Error(`Admin workspace layout failed at ${path} (${width}px)`);
 		}
 	}
-	console.log('Admin UI passed: nested navigation, direct route, sticky header, full-height rail, unsaved price, tablet accordion, Escape, cancelled logout, account page and moved admin pages.');
+	console.log('Admin UI passed: full menu with tree submenus, icon mode with flyout, kept menu choice, direct route, sticky header, full-height menu card, unsaved price, tablet accordion, Escape, cancelled logout, account page and moved admin pages.');
 } finally {
 	browser('close');
 }

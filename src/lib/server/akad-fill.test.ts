@@ -10,6 +10,13 @@ describe('filledAkad', () => {
 		expect(akad.text).toBe('Ibu menjual Gelang kepada Safar Gold, berat bersih 3,55 gram, golongan 17 karat, seharga Rp 4.636.300, dibayar lunas ke rekening BCA atas nama Nissa Rahmawati.\n\nDan saya menerima Gelang Ibu. {tidak_dikenal}\n\nIbu rida dan setuju?');
 		expect(akad.parts![0][0]).toEqual({ text: 'Ibu', value: true });
 	});
+	it('reads the full name kept on the request after the salutation; a request without one reads the salutation alone', () => {
+		const named = filledAkad(template, { salutation: 'Bapak', akad_name: 'Ahmad Fauzi', total_rupiah: '4636000', payment_method: 'cash', items: [ring] });
+		expect(named.text.startsWith('Bapak Ahmad Fauzi menjual Gelang')).toBe(true);
+		expect(named.text.endsWith('Bapak Ahmad Fauzi rida dan setuju?')).toBe(true);
+		expect(named.parts![0][0]).toEqual({ text: 'Bapak Ahmad Fauzi', value: true });
+		expect(filledAkad(template, { salutation: 'Bapak', akad_name: null, total_rupiah: '4636000', payment_method: 'cash', items: [ring] }).text.startsWith('Bapak menjual Gelang')).toBe(true);
+	});
 	it('refers several items to the receipt and reads older versions from their checks', () => {
 		const older = { description: 'Cincin', weight_grams: null, purity_percent: null, inspections: [
 			{ phase: 'initial', kind: 'weight', status: 'recorded', weight_grams: '1.2', purity_percent: null },

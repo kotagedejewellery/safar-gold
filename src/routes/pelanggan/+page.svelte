@@ -5,39 +5,44 @@
 	import QueueIcon from '#lib/QueueIcon.svelte';
 	import PasswordInput from '#lib/PasswordInput.svelte';
 	import SignaturePad from '#lib/SignaturePad.svelte';
+	import SignatureImage from '#lib/SignatureImage.svelte';
 	import CameraStream from '#lib/CameraStream.svelte';
 	import TabletHeader from '#lib/tablet/TabletHeader.svelte';
 	import ItemResults, { type ResultRow } from '#lib/tablet/ItemResults.svelte';
 	import CheckStrip, { type StripCheck } from '#lib/tablet/CheckStrip.svelte';
 	import DevicePanel, { type DeviceState } from '#lib/tablet/DevicePanel.svelte';
 	import TotalCard from '#lib/tablet/TotalCard.svelte';
+	import LmBar from '#lib/LmBar.svelte';
+	import LmTray from '#lib/tablet/LmTray.svelte';
 	import AkadView from '#lib/tablet/AkadView.svelte';
 	import ChoicePanel, { type ChoiceQuestion } from '#lib/tablet/ChoicePanel.svelte';
 	import PurchaseCalculator, { type Purchase } from '#lib/tablet/PurchaseCalculator.svelte';
-	import { checkKinds, inspectionValue, type CustomerInspection } from '../../lib/customer-inspection';
+	import { checkDone, checkKinds, checkRunning, inspectionValue, type CustomerInspection } from '../../lib/customer-inspection';
 	import { displayStage, type ServiceStage } from '../../lib/service-stage';
 	import { tabletStep, tabletSteps } from '../../lib/tablet/tablet-steps';
 	import { discoverySources, goldOrigins, goldOwnerships, legacyDiscoverySources, other, splitChoice, storedDiscoverySources } from '../../lib/intake-options';
 	import { watchCustomerSession } from '../../lib/customer-session-refresh';
 	import { customerNow } from '../../lib/customer-now';
 	import { paymentMethodForCustomer } from '../../lib/payment-method';
-	import { karatOf } from '../../lib/karat';
+	import { karatChoiceText, karatOf } from '../../lib/karat';
 	import type { ActionData, PageData } from './$types';
 	let { data, form }: { data: PageData; form: ActionData } = $props();
-	type Item = { description: string; category?: string | null; active_at?: number; photos: string[]; inspections: CustomerInspection[] };
+	type Item = { description: string; lm_weight?: string | null; quantity?: string | null; category?: string | null; active_at?: number; photos: string[]; inspections: CustomerInspection[] };
 	type Removed = { description: string; reason: string; results: string[] };
 	type View = { desk_label: string; cs_name: string | null; lane: string; number: number; service_date: string; service_stage: ServiceStage | null; agreed: boolean; transaction_intent: 'customer_buys' | 'customer_sells' | null; item_count: number | null;
 		call_name?: string | null; discovery_source?: string | null; gold_ownership?: string | null; gold_origin?: string | null; purchase_place?: string | null; purchase_year?: number | null; items: Item[]; removed?: Removed[]; draft_order: { intent: 'customer_buys' | 'customer_sells' | null } | null; purchase?: Purchase | null;
+		/** The signature already drawn in this session on this tablet, offered for the next document (owner, 2026-12-24). */
+		session_signature?: string | null;
 		inspection_consent_request: { id: string; item_description: string; action_description: string; body: string; decision: 'agree' | 'decline' | null } | null; customer_confirmation: Confirmation; sale_agreement: Agreement | null; device: Device | null;
 		// The desk's place in line for a shared device while all units of that kind are in use.
 		device_queue?: { kind: 'weight' | 'water' | 'xrf'; offered: boolean; position: number; item_index: number } | null;
 		payment: { direction: 'receive' | 'pay'; total_rupiah: string; paid: boolean } | null;
 		// Selling: per item (same order) the purity the CS typed for each phase, its karat and the Harga acuan price.
 		estimates?: { initial: Estimate; validation: Estimate }[] | null };
-	type Estimate = { purity: string | null; karat: number | null; amount: string | null };
+	type Estimate = { purity: string | null; karat: number | null; pure?: boolean; amount: string | null; rejected?: boolean };
 	// The shared device in use for this service: which item and check, and its live camera while the camera is ready.
 	type Device = { item_index: number; phase: string; kind: 'weight' | 'water' | 'xrf'; label: string; camera: 'off' | 'checking' | 'ready' | 'none'; stream: { url: string; name: string; token: string; area?: number[] | null } | null };
-	type Agreement = { id: string; intent: 'customer_buys' | 'customer_sells'; version: number; total_rupiah: string; items: { description: string; amount_rupiah: string; inspections: CustomerInspection[]; weight_grams?: string | null; purity_percent?: string | null; price_key?: string | null; price_label?: string | null; per_gram_rupiah?: string | null; formula_rupiah?: string | null }[]; akad: string; akad_parts?: import('../../lib/akad').AkadPart[][] | null; declaration: string | null; decision: 'agree' | 'decline' | null; payout: { bank: string; account: string; name: string } | null; safar_account?: { bank: string; account: string; name: string } | null; payment_method: 'cash' | 'transfer' | null; customer_name?: string | null };
+	type Agreement = { id: string; intent: 'customer_buys' | 'customer_sells'; version: number; total_rupiah: string; discount_rupiah?: string; items: { description: string; amount_rupiah: string; inspections: CustomerInspection[]; weight_grams?: string | null; purity_percent?: string | null; karat?: string | null; price_key?: string | null; price_label?: string | null; per_gram_rupiah?: string | null; formula_rupiah?: string | null }[]; akad: string; akad_parts?: import('../../lib/akad').AkadPart[][] | null; declaration: string | null; decision: 'agree' | 'decline' | null; payout: { bank: string; account: string; name: string } | null; safar_account?: { bank: string; account: string; name: string } | null; payment_method: 'cash' | 'transfer' | null; customer_name?: string | null };
 	type Confirmation = { id: string; status: 'open'; name: string; phone: string; nik_masked: string | null; wording: string } | { id: string; status: 'answered'; identity_correct: boolean; whatsapp_consent: boolean | null; fix_fields: string[] | null } | null;
 	type Review = { ticket_id: string; lane: string; number: number; cs_name: string; reviewed: boolean; whatsapp: boolean };
 	// The tablet shows the service placed at its desk; with none, the review request for the service just completed there.
@@ -45,8 +50,11 @@
 	const view = $derived(latest && !('review' in latest) ? latest : null);
 	const review = $derived(latest && 'review' in latest ? latest.review : null);
 	const ratings = [[1, 'Sangat kurang'], [2, 'Kurang'], [3, 'Cukup'], [4, 'Baik'], [5, 'Sangat baik']] as const;
-	let rating = $state(''), comment = $state(''), reviewFor = $state('');
-	$effect(() => { const id = review?.ticket_id ?? ''; if (id !== reviewFor) { reviewFor = id; rating = ''; comment = ''; } });
+	// Three aspects, each 1 to 5; the form field of Pelayanan keeps its name "rating".
+	const aspects = [['rating', 'Pelayanan', 'Keramahan dan kejelasan penjelasan petugas'], ['speed', 'Kecepatan', 'Lama pelayanan dari dipanggil sampai selesai'], ['appearance', 'Penampilan', 'Kerapian petugas dan meja layanan']] as const;
+	let scores = $state<Record<string, string>>({}), comment = $state(''), reviewFor = $state('');
+	const scored = $derived(aspects.every(([field]) => scores[field]));
+	$effect(() => { const id = review?.ticket_id ?? ''; if (id !== reviewFor) { reviewFor = id; scores = {}; comment = ''; } });
 	let offline = $state(false);
 	let verifying = $state(false);
 	let reconnecting = $state(false);
@@ -80,20 +88,26 @@
 	const decidedAgreement = $derived(view?.sale_agreement?.decision ? view.sale_agreement : null);
 	// The transaction is read in three steps (details and declaration, the akad, the signature) and sent once.
 	let signature = $state(''), declared = $state(false), agreementFor = $state(''), agreementStep = $state<'details' | 'akad' | 'sign'>('details');
-	$effect(() => { const id = openAgreement?.id ?? ''; if (id !== agreementFor) { agreementFor = id; signature = ''; declared = false; agreementStep = 'details'; if (declining === 'agreement') declining = null; } });
+	// One signature per session: a later document offers the one already drawn here ("Setuju dengan tanda tangan ini");
+	// "Tanda tangan ulang" opens the pad again. The server takes that signature itself, never one from the browser.
+	let resign = $state(false);
+	const reusing = $derived(Boolean(view?.session_signature) && !resign);
+	$effect(() => { const id = openAgreement?.id ?? ''; if (id !== agreementFor) { agreementFor = id; signature = ''; declared = false; agreementStep = 'details'; resign = false; if (declining === 'agreement') declining = null; } });
 	let consentSignature = $state(''), consentFor = $state('');
-	$effect(() => { const id = openConsent?.id ?? ''; if (id !== consentFor) { consentFor = id; consentSignature = ''; if (declining === 'consent') declining = null; } });
+	$effect(() => { const id = openConsent?.id ?? ''; if (id !== consentFor) { consentFor = id; consentSignature = ''; resign = false; if (declining === 'consent') declining = null; } });
 	const rupiah = (digits: string) => `Rp ${BigInt(digits).toLocaleString('id-ID')}`;
 	const decimal = (value: string) => value.replace('.', ',');
 	// The values of one phase of an item's checks, recorded only.
 	const recorded = (inspections: CustomerInspection[], phase: 'initial' | 'validation', k: CustomerInspection['kind']) => inspections.find((entry) => entry.phase === phase && entry.kind === k && entry.status === 'recorded');
 	// What an amount rests on: the latest validated weight and purity, otherwise the first check's.
 	// A version priced from Harga acuan carries the weight and purity it rests on; older ones read their checks.
-	function basisOf(inspections: CustomerInspection[], saved?: { weight_grams?: string | null; purity_percent?: string | null }) {
+	// A Kadar final picked as a karat (saved.karat) is named as that karat, without the percent it was priced from.
+	function basisOf(inspections: CustomerInspection[], saved?: { weight_grams?: string | null; purity_percent?: string | null; karat?: string | null }) {
 		const weight = saved?.weight_grams ?? (recorded(inspections, 'validation', 'weight') ?? recorded(inspections, 'initial', 'weight'))?.weight_grams;
 		const purity = saved?.purity_percent ?? (recorded(inspections, 'validation', 'xrf') ?? recorded(inspections, 'initial', 'xrf'))?.purity_percent;
 		const karat = karatOf(purity);
-		return { weight: weight ?? null, purity: purity ?? null, karat, text: [weight && `${decimal(weight)} gram`, purity && `kadar ${decimal(purity)}%`, karat && `${karat}K`].filter(Boolean).join(' · ') };
+		const picked = saved?.karat ? karatChoiceText(saved.karat) : null;
+		return { weight: weight ?? null, purity: purity ?? null, karat, text: [weight && `${decimal(weight)} gram`, picked ?? (purity && `kadar ${decimal(purity)}%`), !picked && karat && `${karat}K`].filter(Boolean).join(' · ') };
 	}
 	// A logam mulia line rests on its weight and the per-gram price of its buyback category, as on the invoice.
 	function lineBasis(line: Agreement['items'][number]) {
@@ -109,6 +123,8 @@
 	// After the signature: the agreed amount and method, and whether Finance has confirmed the money.
 	const agreedDeal = $derived(view?.agreed && decidedAgreement?.decision === 'agree' ? decidedAgreement : null);
 	const money = $derived(agreedDeal ? { intent: agreedDeal.intent, total: agreedDeal.total_rupiah, method: agreedDeal.payment_method, account: agreedDeal.safar_account ?? null, paid: view?.payment?.paid === true && view.payment.total_rupiah === agreedDeal.total_rupiah } : null);
+	// Buying logam mulia: the bought sizes and keping, drawn as bars on the thank-you screen.
+	const handoverBars = $derived(money?.intent === 'customer_buys' ? (view?.items ?? []).filter((item) => item.lm_weight).map((item) => ({ weight: item.lm_weight, quantity: item.quantity })) : []);
 	const stage = $derived(view ? displayStage(view.service_stage, view.agreed, false) : null);
 	const steps = $derived(tabletSteps(view?.transaction_intent ?? null, view?.lane ?? null));
 	// A logam mulia customer whose purpose is not recorded yet: the welcome names no buying or selling steps.
@@ -125,23 +141,35 @@
 	// The items as the results table: first check, the re-check once there is one, and what is under way.
 	const device = $derived(view?.device ?? null);
 	const waiting = $derived(device ? null : view?.device_queue ?? null);
+	// The check the held device is used for: the water scale gives the dry weight first, then the water test once that
+	// item's weight of the phase is recorded (owner, 2026-12-24).
+	const deviceCheck = $derived<CustomerInspection['kind'] | null>(!device ? null : device.kind !== 'water' ? device.kind
+		: recorded(view?.items[device.item_index]?.inspections ?? [], device.phase === 'validation' ? 'validation' : 'initial', 'weight')?.weight_grams ? 'water' : 'weight');
 	// The device camera shows the enlarged display area when the administrator set one; the customer can see the whole picture.
 	let fullPicture = $state(false);
 	const validationShown = $derived(Boolean(view && (stage === 'validation' || stage === 'review' || stage === 'agreement') && view.items.some((item) => item.inspections.some((entry) => entry.phase === 'validation'))));
-	function itemActive(item: Item, index: number) { return (device?.item_index === index) || item.inspections.some((entry) => entry.status === 'pending'); }
+	// Under way: the device is at the item, or a check waits without a reason (one put off with a reason is not under way).
+	const karatText = (estimate: Estimate | null | undefined) => estimate?.pure ? 'Murni' : estimate?.karat ? `${estimate.karat}K` : null;
+	function itemActive(item: Item, index: number) { return (device?.item_index === index) || item.inspections.some(checkRunning); }
 	const rows = $derived<ResultRow[]>((view?.items ?? []).map((item, index) => {
 		const value = (phase: 'initial' | 'validation', k: 'weight' | 'xrf') => { const entry = recorded(item.inspections, phase, k); return k === 'weight' ? entry?.weight_grams ?? null : entry?.purity_percent ?? null; };
-		// An item counts as checked (or validated) once every check of that phase is recorded, not after the first one.
-		const recordedIn = (phase: 'initial' | 'validation') => item.inspections.filter((entry) => entry.phase === phase && entry.status === 'recorded');
-		const complete = (phase: 'initial' | 'validation') => checkKinds.every((k) => recordedIn(phase).some((entry) => entry.kind === k));
+		// An item counts as checked (or validated) once every check of that phase is done, not after the first one; a check put
+		// off with a reason counts as done, as on the CS checklist.
+		const doneIn = (phase: 'initial' | 'validation') => item.inspections.filter((entry) => entry.phase === phase && checkDone(entry));
+		const complete = (phase: 'initial' | 'validation') => checkKinds.every((k) => doneIn(phase).some((entry) => entry.kind === k));
 		const active = itemActive(item, index);
-		const status: ResultRow['status'] = active ? (stage === 'validation' ? 'validating' : 'checking') : complete('validation') ? 'validated' : recordedIn('validation').length ? 'validating'
-			: complete('initial') ? 'checked' : recordedIn('initial').length ? 'checking' : 'waiting';
+		const status: ResultRow['status'] = active ? (stage === 'validation' ? 'validating' : 'checking') : complete('validation') ? 'validated' : doneIn('validation').length ? 'validating'
+			: complete('initial') ? 'checked' : doneIn('initial').length ? 'checking' : 'waiting';
 		// The purity the CS typed for the item comes first; older sessions show their XRF result.
 		const estimate = view?.estimates?.[index];
-		const price = estimate ? (validationShown ? estimate.validation.amount ?? estimate.initial.amount : estimate.initial.amount) : null;
+		// The phase the price rests on: the validation once it has a price (or is below K6), otherwise the first check.
+		const priced = estimate ? (validationShown && (estimate.validation.amount !== null || estimate.validation.rejected) ? estimate.validation : estimate.initial) : null;
+		// Below K6 Safar does not buy the item (owner, 2026-12-24): Rp 0, marked "Tidak diterima".
+		const price = priced?.rejected ? '0' : priced?.amount ?? null;
 		return { description: item.description, category: item.category ?? null, status, weight: { initial: value('initial', 'weight'), validation: value('validation', 'weight') },
-			purity: { initial: estimate?.initial.purity ?? value('initial', 'xrf'), validation: estimate?.validation.purity ?? value('validation', 'xrf') }, price };
+			purity: { initial: estimate?.initial.purity ?? value('initial', 'xrf'), validation: estimate?.validation.purity ?? value('validation', 'xrf') }, price,
+			// The karat of the latest priced phase: the karat picked as Kadar final, otherwise the one the estimate falls in.
+			karat: priced?.rejected ? 'Di bawah K6' : karatText(estimate && (estimate.validation.karat !== null ? estimate.validation : estimate.initial)), rejected: Boolean(priced?.rejected) };
 	}));
 	// The item in focus: the one at the device, otherwise one with a check under way, otherwise the last recorded.
 	const focusIndex = $derived.by(() => {
@@ -159,29 +187,35 @@
 	const focusPhase = $derived<'initial' | 'validation'>(stage === 'validation' || (device?.phase === 'validation') ? 'validation' : 'initial');
 	const strip = $derived<StripCheck[]>(focus ? checkKinds.map((k) => {
 		const entry = focus.inspections.find((check) => check.phase === focusPhase && check.kind === k);
-		const active = (device?.item_index === focusIndex && device.kind === k) || entry?.status === 'pending';
-		const state: StripCheck['state'] = active ? 'active' : entry?.status === 'recorded' ? 'done' : 'waiting';
-		// The water-scale card shows the weight read from it.
-		const weighed = k === 'water' ? focus.inspections.find((check) => check.phase === focusPhase && check.kind === 'weight' && check.status === 'recorded') : undefined;
-		const shown = entry?.status === 'recorded' ? inspectionValue(weighed ?? entry) : null;
-		return { label: kind[k], state, value: shown === 'Dicatat' ? entry?.customer_result ?? null : shown, device: k === 'xrf' || k === 'water' ? k : null };
+		const active = (device?.item_index === focusIndex && deviceCheck === k) || checkRunning(entry);
+		const state: StripCheck['state'] = active ? 'active' : entry?.status === 'recorded' ? 'done' : entry?.deferred ? 'deferred' : 'waiting';
+		const shown = entry?.status === 'recorded' ? inspectionValue(entry) : null;
+		return { label: kind[k], state, value: shown === 'Dicatat' ? entry?.customer_result ?? null : shown, device: k };
 	}) : []);
-	// XRF and the water scale are drawn at work while the camera does not show them; other devices are not.
-	const drawn = (k: string) => (k === 'xrf' || k === 'water' ? k : null);
+	// With no device at the item, the middle panel says what the item is at in the desk's order: the check under way drawn
+	// at work, otherwise the next check drawn still, otherwise that every check is done.
+	const workState = $derived.by<DeviceState>(() => {
+		const entry = (k: CustomerInspection['kind']) => focus?.inspections.find((check) => check.phase === focusPhase && check.kind === k);
+		const running = checkKinds.find((k) => checkRunning(entry(k)));
+		if (running) return { kind: 'idle', text: `${kind[running]} sedang berjalan. Hasilnya dicatat petugas.`, motion: running };
+		const next = checkKinds.find((k) => !checkDone(entry(k)));
+		if (next) return { kind: 'idle', text: `Berikutnya: ${kind[next]}. Petugas akan memeriksanya untuk barang ini.`, motion: next, still: true };
+		return { kind: 'idle', text: focusPhase === 'validation' ? 'Semua pemeriksaan validasi barang ini selesai.' : 'Semua pemeriksaan barang ini selesai.', done: true };
+	});
+	const drawn = (k: CustomerInspection['kind']) => k;
 	const deviceState = $derived<DeviceState>(!device && waiting?.item_index === focusIndex
 		? waiting.offered ? { kind: 'idle', text: `${kind[waiting.kind]} sudah siap; petugas segera memakainya.` } : { kind: 'queued', position: waiting.position, note: `Semua ${kind[waiting.kind]} sedang dipakai meja lain.` }
-		: !device || device.item_index !== focusIndex ? { kind: 'idle', text: 'Petugas akan memakai alat pemeriksaan untuk barang ini.' }
-		: device.camera === 'ready' && device.stream ? { kind: 'live', note: `${kind[device.kind]} · ${focus?.description ?? ''}` }
-		: device.camera === 'checking' ? { kind: 'idle', text: 'Menyiapkan kamera alat…', motion: drawn(device.kind) }
-		: { kind: 'idle', text: 'Pemeriksaan ini berjalan tanpa kamera. Hasilnya tetap dicatat petugas.', motion: drawn(device.kind) });
-	// The latest fixed result of the item in focus that has an evidence photo, shown with that photo. A water-scale result
-	// without a customer result shows the weight read from that scale (kept as the weight check of the same phase, P13).
+		: !device || device.item_index !== focusIndex ? workState
+		: device.camera === 'ready' && device.stream ? { kind: 'live', note: `${kind[deviceCheck ?? device.kind]} · ${focus?.description ?? ''}` }
+		: device.camera === 'checking' ? { kind: 'idle', text: 'Menyiapkan kamera alat…', motion: drawn(deviceCheck ?? device.kind) }
+		: { kind: 'idle', text: 'Pemeriksaan ini berjalan tanpa kamera. Hasilnya tetap dicatat petugas.', motion: drawn(deviceCheck ?? device.kind) });
+	// The latest fixed result of the item in focus that has an evidence photo, shown with that photo: the later steps of
+	// the desk's order first (water test, XRF, then the weight).
 	const fixed = $derived.by(() => {
 		if (!focus) return null;
-		for (const phase of ['validation', 'initial'] as const) for (const k of ['xrf', 'water', 'weight'] as const) {
+		for (const phase of ['validation', 'initial'] as const) for (const k of ['water', 'xrf', 'weight'] as const) {
 			const entry = recorded(focus.inspections, phase, k);
-			const weighed = k === 'water' ? recorded(focus.inspections, phase, 'weight') : undefined;
-			if (entry?.photo_id) return { title: kind[k], value: inspectionValue(entry) === 'Dicatat' ? (entry.customer_result?.trim() || (weighed ? inspectionValue(weighed) : 'Dicatat')) : inspectionValue(entry), photo: entry.photo_id, area: entry.photo_area ?? null, phase };
+			if (entry?.photo_id) return { title: kind[k], value: inspectionValue(entry) === 'Dicatat' ? (entry.customer_result?.trim() || 'Dicatat') : inspectionValue(entry), photo: entry.photo_id, area: entry.photo_area ?? null, phase };
 		}
 		return null;
 	});
@@ -321,15 +355,17 @@
 					</div>
 					<div class="act card">
 						{#if form?.message}<p class="error" role="alert">{form.message}</p>{/if}
-						<form method="POST" action="?/decide"><input type="hidden" name="requestId" value={request.id} /><input type="hidden" name="signature" value={consentSignature} />
+						<form method="POST" action="?/decide"><input type="hidden" name="requestId" value={request.id} /><input type="hidden" name="signature" value={reusing ? 'session' : consentSignature} />
 							<h2>Tanda tangan Anda</h2>
-							<SignaturePad id="consent-signature-{request.id}" bind:value={consentSignature} />
+							{#if reusing}{@render earlier()}{:else}<SignaturePad id="consent-signature-{request.id}" bind:value={consentSignature} />{/if}
 							{#if declining === 'consent'}
 								<div class="confirm-decline" role="group" aria-labelledby="consent-decline-title"><p id="consent-decline-title"><strong>Yakin tidak setuju?</strong> Tindakan ini tidak akan dilakukan pada barang Anda. Jawaban tidak dapat diubah setelah dikirim.</p>
 									<div class="buttons"><button class="secondary" type="button" onclick={() => { declining = null; }}>Kembali</button><button class="refuse" name="decision" value="decline">Ya, saya tidak setuju</button></div></div>
 							{:else}
-								<div class="buttons"><button class="primary" name="decision" value="agree" disabled={!consentSignature} aria-describedby={consentSignature ? undefined : 'consent-hint'}>Saya setuju</button><button class="secondary" type="button" onclick={() => { declining = 'consent'; }}>Saya tidak setuju</button></div>
-								{#if !consentSignature}<p class="why" id="consent-hint">Bubuhkan tanda tangan untuk mengaktifkan Saya setuju.</p>{/if}
+								<div class="buttons"><button class="primary" name="decision" value="agree" disabled={!reusing && !consentSignature} aria-describedby={reusing || consentSignature ? undefined : 'consent-hint'}>{reusing ? 'Setuju dengan tanda tangan ini' : 'Saya setuju'}</button><button class="secondary" type="button" onclick={() => { declining = 'consent'; }}>Saya tidak setuju</button></div>
+								{#if reusing}<button type="button" class="link" onclick={() => { resign = true; }}>Tanda tangan ulang</button>
+								{:else}{#if !consentSignature}<p class="why" id="consent-hint">Bubuhkan tanda tangan untuk mengaktifkan Saya setuju.</p>{/if}
+									{#if view?.session_signature}<button type="button" class="link" onclick={() => { resign = false; consentSignature = ''; }}>Pakai tanda tangan sebelumnya</button>{/if}{/if}
 							{/if}
 						</form>
 					</div>
@@ -339,10 +375,11 @@
 				{@const sale = agreement.intent === 'customer_sells'}
 				{@const totalLabel = sale ? 'Total dibayarkan ke Anda' : 'Total yang Anda bayar'}
 				{@const count = `${agreement.items.length}${sale ? '' : ' jenis'} barang`}
-				{@const summary = `${count}${sale ? ` · ${agreement.items.map((line) => line.description).join(', ')}` : ''}`}
+				{@const discount = !sale && agreement.discount_rupiah && agreement.discount_rupiah !== '0' ? agreement.discount_rupiah : null}
+				{@const summary = `${count}${sale ? ` · ${agreement.items.map((line) => line.description).join(', ')}` : ''}${discount ? ` · sudah termasuk diskon ${rupiah(discount)}` : ''}`}
 				<form class="agreement" method="POST" action="?/agree">
 					<input type="hidden" name="requestId" value={agreement.id} />
-					<input type="hidden" name="signature" value={signature} />
+					<input type="hidden" name="signature" value={reusing ? 'session' : signature} />
 					{#if declared}<input type="hidden" name="declared" value="yes" />{/if}
 					{#if form?.agreementMessage}<p class="error" role="alert">{form.agreementMessage}</p>{/if}
 					{#if agreementStep === 'details'}
@@ -353,6 +390,8 @@
 								<table class="lines">
 									<thead><tr><th scope="col">Barang</th>{#if sale}<th scope="col">Dasar harga</th>{/if}<th scope="col" class="num">Harga</th></tr></thead>
 									<tbody>{#each agreement.items as line, index (index)}<tr><td class="name">{line.description}</td>{#if sale}<td class="basis">{lineBasis(line) || '—'}</td>{/if}<td class="num">{rupiah(line.amount_rupiah)}{#if sale && line.formula_rupiah && line.formula_rupiah !== line.amount_rupiah}<small class="adjusted">Disesuaikan dari Harga acuan {rupiah(line.formula_rupiah)}</small>{/if}</td></tr>{/each}</tbody>
+									<!-- A purchase may carry one discount from the CS (owner, 2026-12-24): the items, the discount, then what is paid. -->
+									{#if discount}<tfoot><tr><th scope="row">Subtotal</th><td class="num">{rupiah((BigInt(agreement.total_rupiah) + BigInt(discount)).toString())}</td></tr><tr class="discount"><th scope="row">Diskon</th><td class="num">− {rupiah(discount)}</td></tr><tr class="net"><th scope="row">Total yang Anda bayar</th><td class="num">{rupiah(agreement.total_rupiah)}</td></tr></tfoot>{/if}
 								</table>
 								{#if agreement.payment_method}<p class="pay-line">Cara pembayaran: <strong>{paymentMethodForCustomer(agreement.payment_method, sale)}</strong></p>{/if}
 							</section>
@@ -363,7 +402,12 @@
 								{#if sale && agreement.payout}<p class="hint">Rekening diisi petugas. Beri tahu petugas bila ada yang tidak sesuai.</p>{/if}
 								{#if !sale && agreement.safar_account}<p class="hint">Transfer ke rekening Safar Gold ini setelah Anda menandatangani. Rekening ini juga tercantum pada dokumen persetujuan.</p>{/if}
 								{#if agreement.declaration}
-									<label class="declare" class:chosen={declared}><input type="checkbox" bind:checked={declared} /><span>{agreement.declaration}</span></label>
+									<!-- The statement reads in full first; the one tick below it confirms it (owner, 2026-12-24). -->
+									<section class="declaration" aria-labelledby="declaration-title">
+										<h2 id="declaration-title">Pernyataan asal barang</h2>
+										<p>{agreement.declaration}</p>
+										<label class="declare" class:chosen={declared}><input type="checkbox" bind:checked={declared} /><span>Saya menyatakan pernyataan di atas benar.</span></label>
+									</section>
 								{/if}
 								{@render decline('Lanjut ke akad', Boolean(agreement.declaration) && !declared, 'Centang pernyataan untuk melanjutkan.', () => { agreementStep = 'akad'; })}
 							</div>
@@ -383,14 +427,16 @@
 						<div class="sign">
 							<div class="sign-head"><h1>Tanda tangan Anda</h1><p>{sale ? 'Menjual' : 'Membeli'} {count} seharga <strong>{rupiah(agreement.total_rupiah)}</strong></p></div>
 							<div class="pad card">
-								<SignaturePad id="signature-{agreement.id}" bind:value={signature} />
+								{#if reusing}{@render earlier()}{:else}<SignaturePad id="signature-{agreement.id}" bind:value={signature} />{/if}
 								<p class="signer"><strong>{agreement.customer_name ?? openConfirmation?.name ?? greetingName ?? 'Tanda tangan pelanggan'}</strong><span>{longDate(view.service_date)}</span></p>
 							</div>
 							<div class="buttons sign-buttons">
 								<button type="button" class="secondary" onclick={() => { agreementStep = 'akad'; }}>Kembali ke akad</button>
-								<button class="primary" name="decision" value="agree" disabled={!signature || (Boolean(agreement.declaration) && !declared)} aria-describedby={signature ? undefined : 'agreement-hint'}>Setuju dan tanda tangani</button>
+								<button class="primary" name="decision" value="agree" disabled={(!reusing && !signature) || (Boolean(agreement.declaration) && !declared)} aria-describedby={reusing || signature ? undefined : 'agreement-hint'}>{reusing ? 'Setuju dengan tanda tangan ini' : 'Setuju dan tanda tangani'}</button>
 							</div>
-							{#if !signature}<p class="why" id="agreement-hint">Bubuhkan tanda tangan untuk mengaktifkan Setuju dan tanda tangani.</p>{/if}
+							{#if reusing}<button type="button" class="link" onclick={() => { resign = true; }}>Tanda tangan ulang</button>
+							{:else}{#if !signature}<p class="why" id="agreement-hint">Bubuhkan tanda tangan untuk mengaktifkan Setuju dan tanda tangani.</p>{/if}
+								{#if view?.session_signature}<button type="button" class="link" onclick={() => { resign = false; signature = ''; }}>Pakai tanda tangan sebelumnya</button>{/if}{/if}
 						</div>
 					{/if}
 				</form>
@@ -413,7 +459,7 @@
 								<li><strong>Pilih barang</strong><span>Barang dari stok Safar Gold</span></li>
 								<li><strong>Tinjau & akad</strong><span>Rincian, harga dan tanda tangan</span></li>
 							{:else}
-								<li><strong>Cek emas</strong><span>Magnet, timbangan air (berat dan uji air) dan XRF</span></li>
+								<li><strong>Cek emas</strong><span>Magnet, berat, XRF dan uji air</span></li>
 								{#if !lm}<li><strong>Persetujuan potong</strong><span>Bila perhiasan perlu dipotong untuk diperiksa</span></li>{/if}
 								<li><strong>Validasi emas</strong><span>{lm ? 'Pemeriksaan ulang berat dan kadar XRF' : 'Pemeriksaan ulang untuk kadar final'}</span></li>
 								<li><strong>Tinjau & akad</strong><span>Harga final, dokumen dan tanda tangan</span></li>
@@ -424,8 +470,10 @@
 				</div>
 			{:else if money}
 				<div class="done">
-					<span class="done-mark"><QueueIcon name="check" /></span>
-					<h1>{greetingName ? `Terima kasih, ${greetingName}` : 'Terima kasih'}</h1>
+					<!-- Buying logam mulia: the bought bars on a tray; once Finance confirms, they lift and the bars are ready to hand over. -->
+					{#if handoverBars.length}<div class="done-tray"><LmTray lines={handoverBars} scale={3.4} tall={210} tone={money.paid ? 'ok' : 'gold'} lift={money.paid} /></div>
+					{:else}<span class="done-mark"><QueueIcon name="check" /></span>{/if}
+					<h1>{handoverBars.length && money.paid ? 'LM Anda siap diserahkan' : greetingName ? `Terima kasih, ${greetingName}` : 'Terima kasih'}</h1>
 					<p role="status">{[now?.title, now?.detail].filter(Boolean).join(' ')}</p>
 					<ol class="progress">
 						<li class="ok">Rincian disetujui dan ditandatangani{money.method ? ` · ${paymentMethodForCustomer(money.method, money.intent === 'customer_sells')}` : ''}</li>
@@ -448,7 +496,7 @@
 					{@const amounts = view.purchase?.amounts ?? []}
 					{@const priced = view.items.length > 0 && view.items.every((_, index) => amounts[index])}
 					<div class:split={priced}>
-						<ul class="picked">{#each view.items as item, index (index)}<li><span>{index + 1}</span>{item.description}<strong class="price">{amounts[index] ? rupiah(amounts[index]!) : 'Harga dari petugas'}</strong></li>{/each}</ul>
+						<ul class="picked">{#each view.items as item, index (index)}<li>{#if item.lm_weight}<i class="picked-bar"><LmBar weight={item.lm_weight} scale={2} maxHeight={48} /></i>{:else}<span>{index + 1}</span>{/if}{item.description}<strong class="price">{amounts[index] ? rupiah(amounts[index]!) : 'Harga dari petugas'}</strong></li>{/each}</ul>
 						{#if priced}<div class="act"><TotalCard label="Perkiraan yang Anda bayar" amount={amounts.reduce((sum, value) => sum + BigInt(value ?? '0'), 0n).toString()} note={`${view.items.length} jenis barang`} /><p class="hint">Harga mengikuti Harga acuan. Rincian final tampil di layar ini untuk Anda setujui.</p></div>{/if}
 					</div>
 				{/if}
@@ -480,7 +528,7 @@
 								{/if}
 							</DevicePanel>
 							{#if fixed}
-								<DevicePanel title={fixed.title} unit={fixed.phase === 'validation' ? 'Validasi' : 'Pemeriksaan awal'} state={{ kind: 'fixed', value: fixed.value, photo: `/pelanggan/foto/${fixed.photo}`, area: fixed.area }} onPhoto={() => openPhoto(fixed.photo, `Foto saat ditetapkan: ${fixed.title}, ${focus.description}`)} />
+								<DevicePanel title={`Hasil terakhir · ${fixed.title}`} unit={fixed.phase === 'validation' ? 'Validasi' : 'Awal'} state={{ kind: 'fixed', value: fixed.value, photo: `/pelanggan/foto/${fixed.photo}`, area: fixed.area }} onPhoto={() => openPhoto(fixed.photo, `Foto saat ditetapkan: ${fixed.title}, ${focus.description}`)} />
 							{:else}
 								<DevicePanel title="Hasil ditetapkan" state={{ kind: 'idle', text: 'Foto saat hasil ditetapkan tampil di sini.' }} />
 							{/if}
@@ -509,20 +557,22 @@
 				{#if form?.reviewMessage}<p class="error" role="alert">{form.reviewMessage}</p>{/if}
 				<form method="POST" action="?/review">
 					<input type="hidden" name="ticketId" value={review.ticket_id} />
-					<fieldset><legend>Nilai pelayanan</legend>
-						<div class="ratings">
-							{#each ratings as [value, label] (value)}
-								<label class:chosen={rating === String(value)}><input type="radio" name="rating" value={String(value)} bind:group={rating} /><strong>{value}</strong><span>{label}</span></label>
-							{/each}
-						</div>
-					</fieldset>
-					<label class="comment-label" for="review-comment">Komentar (tidak wajib)</label>
+					{#each aspects as [field, name, hint] (field)}
+						<fieldset class="aspect"><legend>{name} <span>{hint}</span></legend>
+							<div class="ratings">
+								{#each ratings as [value, label] (value)}
+									<label class:chosen={scores[field] === String(value)}><input type="radio" name={field} value={String(value)} bind:group={scores[field]} /><strong>{value}</strong><span>{label}</span></label>
+								{/each}
+							</div>
+						</fieldset>
+					{/each}
+					<label class="comment-label" for="review-comment">Catatan</label>
 					<textarea id="review-comment" name="comment" rows="3" maxlength="500" bind:value={comment}></textarea>
 					<div class="buttons">
-						<button class="primary" disabled={!rating} aria-describedby={rating ? undefined : 'rating-hint'}>Kirim penilaian</button>
+						<button class="primary" disabled={!scored} aria-describedby={scored ? undefined : 'rating-hint'}>Kirim penilaian</button>
 						<button class="secondary" name="skip" value="yes" formnovalidate>Lewati</button>
 					</div>
-					{#if !rating}<p class="why" id="rating-hint">Pilih nilai 1 sampai 5 untuk mengirim penilaian.</p>{/if}
+					{#if !scored}<p class="why" id="rating-hint">Pilih nilai 1 sampai 5 untuk Pelayanan, Kecepatan dan Penampilan.</p>{/if}
 				</form>
 			</article>
 		{:else if data.desk}
@@ -539,6 +589,12 @@
 		{/if}
 	</main>
 </div>
+
+{#snippet earlier()}
+	<!-- The signature drawn earlier in this session, shown as it will stand on this document. -->
+	<div class="earlier"><SignatureImage value={view?.session_signature ?? null} label="Tanda tangan Anda di sesi ini" />
+		<p>Tanda tangan yang sudah Anda bubuhkan di sesi ini. Pilih Tanda tangan ulang bila ingin menggantinya.</p></div>
+{/snippet}
 
 {#snippet decline(next: string, blocked: boolean, why: string, go: () => void)}
 	{#if declining === 'agreement'}
@@ -622,6 +678,8 @@
 	.empty-photo { cursor: default; background: repeating-linear-gradient(135deg, #f3eee3 0 12px, #efe8da 12px 24px); color: var(--t-muted); font-weight: 600; }
 	.picked { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 	.picked li { display: flex; align-items: center; gap: 14px; padding: 16px 20px; border: 1px solid var(--t-line); border-radius: var(--t-radius); background: var(--t-card); color: var(--t-ink); font-size: 1.15rem; font-weight: 700; }
+	.picked-bar { display: flex; align-items: flex-end; justify-content: center; width: 52px; height: 60px; padding-bottom: 6px; border-radius: 10px; background: var(--t-tint); font-style: normal; flex: none; }
+	.done-tray { width: min(100%, 640px); }
 	.picked .price { margin-left: auto; color: var(--t-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
 	.picked span { display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--t-tint); color: var(--t-muted); font-size: .9rem; }
 	/* Questions: reading on the left, the decision on the right and held in view. */
@@ -656,18 +714,26 @@
 	.lines .name { color: var(--t-ink); font-weight: 700; overflow-wrap: anywhere; } .lines .basis { color: var(--t-muted); }
 	.lines .adjusted { display: block; margin-top: 2px; color: var(--t-muted); font-size: 0.8em; font-weight: 400; }
 	.lines .num { text-align: right; white-space: nowrap; } .lines td.num { color: var(--t-ink); font-weight: 700; }
+	.lines tfoot th { color: var(--t-ink); font-size: 1rem; font-weight: 600; } .lines tfoot td.num { font-weight: 600; }
+	.lines tfoot .discount th, .lines tfoot .discount td.num { color: #2f6b45; }
+	.lines tfoot .net th, .lines tfoot .net td.num { border-bottom: 0; font-weight: 800; }
 	.pay-line { color: var(--t-muted); } .pay-line strong { color: var(--t-ink); }
 	.akad { padding: 28px 32px; }
-	.declare { display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px; border: 1px solid var(--t-line); border-radius: 12px; background: var(--t-card); line-height: 1.5; cursor: pointer; }
-	.declare span { white-space: pre-wrap; overflow-wrap: anywhere; }
+	.declaration { display: grid; gap: 10px; padding: 16px; border: 1px solid var(--t-line); border-radius: 12px; background: var(--t-card); }
+	.declaration h2 { margin: 0; color: var(--t-ink); font-size: 1rem; font-weight: 700; }
+	.declaration > p { margin: 0; color: var(--t-text); line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
+	.declare { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 10px 14px; border: 1px solid #d8ccb3; border-radius: 10px; background: var(--t-paper); color: var(--t-ink); font-weight: 700; cursor: pointer; }
 	.declare.chosen { border-color: var(--t-ink); box-shadow: inset 0 0 0 1px var(--t-ink); }
-	.declare input { flex: none; width: 24px; height: 24px; margin: 2px 0 0; accent-color: var(--t-gold); }
+	.declare input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: var(--t-gold); }
 	.reading-now { display: flex; align-items: center; gap: 10px; color: var(--t-ok); font-weight: 700; }
 	.pulse { width: 10px; height: 10px; border-radius: 50%; background: var(--t-ok); animation: pulse 1.4s ease-in-out infinite; }
 	.sign { display: grid; gap: 16px; width: 100%; max-width: 1080px; margin: 0 auto; }
 	.sign-head { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px 20px; }
 	.sign-head p { color: var(--t-muted); } .sign-head strong { color: var(--t-ink); }
 	.pad :global(.signature) { max-width: 900px; margin: 0 auto; }
+	.earlier { display: grid; gap: 10px; justify-items: center; }
+	.earlier :global(svg) { width: min(100%, 900px); border-color: var(--t-line); border-radius: 12px; }
+	.earlier p { color: var(--t-muted); text-align: center; }
 	.signer { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--t-line); color: var(--t-muted); } .signer strong { color: var(--t-ink); }
 	.sign-buttons { grid-template-columns: 1fr 2fr; }
 	/* Buttons: gold for the next step, ivory for going back, dark red only to confirm a refusal. */
@@ -700,7 +766,9 @@
 	.progress li.now { color: var(--t-gold-ink); } .progress li.now::before { border-color: var(--t-gold); background: var(--t-gold); animation: pulse 1.4s ease-in-out infinite; }
 	/* Review after the service. */
 	.ratings { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
-	.ratings label { position: relative; display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 104px; padding: 12px 8px; border: 1px solid #d8ccb3; border-radius: 12px; background: var(--t-card); color: var(--t-ink); text-align: center; cursor: pointer; }
+	.aspect + .aspect { margin-top: 18px; }
+	.aspect legend span { display: block; margin-top: 2px; color: var(--t-muted); font-size: .95rem; font-weight: 500; }
+	.ratings label { position: relative; display: grid; justify-items: center; align-content: center; gap: 4px; min-height: 84px; padding: 12px 8px; border: 1px solid #d8ccb3; border-radius: 12px; background: var(--t-card); color: var(--t-ink); text-align: center; cursor: pointer; }
 	.ratings label strong { font-size: clamp(1.8rem, 3vw, 2.4rem); line-height: 1; }
 	.ratings label span { font-size: 1rem; font-weight: 600; }
 	.ratings label.chosen { border-color: var(--t-ink); background: var(--t-ink); color: #fff; }
@@ -724,6 +792,6 @@
 	@media (max-width: 700px) {
 		.work { grid-template-columns: 1fr; }
 		.buttons, .sign-buttons, .choices, .choices.fields { grid-template-columns: 1fr; }
-		.ratings { gap: 8px; } .ratings label { min-height: 88px; } .ratings label span { font-size: .85rem; }
+		.ratings { gap: 8px; } .ratings label { min-height: 76px; } .ratings label span { font-size: .85rem; }
 	}
 </style>

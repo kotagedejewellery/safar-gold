@@ -92,6 +92,13 @@ try {
 	check('getComputedStyle(document.querySelector(".tablet-header nav")).gridRowStart === "2" && document.querySelector(".tablet-header [aria-current=step] .name").textContent === "Validasi emas" && document.querySelector(".tablet-header [aria-current=step] .name").getBoundingClientRect().width > 1 && [...document.querySelectorAll(".tablet-header li:not([aria-current]) .name")].every((n) => n.getBoundingClientRect().width <= 1)', 'Portrait step pills wrong');
 	check('[...document.querySelectorAll(".results td.num")].some((td) => td.textContent.includes("12,44 g") && getComputedStyle(td).whiteSpace === "nowrap")', 'Validated weight may break inside its value');
 	check('document.documentElement.scrollWidth <= 800', 'Horizontal overflow at 800x1280');
+	// Phone-wide tablet: the results table is wider than its box and scrolls inside it; its screen-reader text must not widen the page.
+	run('set', 'viewport', '390', '844'); run('wait', '400');
+	check('document.querySelector(".results").scrollWidth > document.querySelector(".results").clientWidth', 'Results table no longer wider than its box at 390px');
+	check('document.documentElement.scrollWidth <= 390', `Horizontal overflow at 390x844: ${read('document.documentElement.scrollWidth')}`);
+	// Item names wrap between words only: every word of a name sits on one line.
+	const brokenWords = 'Array.from(document.querySelectorAll(".results td.name")).flatMap((cell) => { const text = cell.firstChild; return Array.from(text.data.matchAll(/\\S+/g)).filter((word) => { const range = document.createRange(); range.setStart(text, word.index); range.setEnd(text, word.index + word[0].length); return new Set(Array.from(range.getClientRects()).map((rect) => Math.round(rect.top))).size > 1; }).map((word) => word[0]); })';
+	check(`${brokenWords}.length === 0`, `Item name broken inside a word at 390x844: ${read(brokenWords)}`);
 	run('set', 'viewport', '1280', '800');
 
 	// The review: the send button says why it waits.

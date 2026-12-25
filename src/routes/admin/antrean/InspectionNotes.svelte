@@ -6,13 +6,14 @@
 	import { onMount } from 'svelte';
 	import { latestInspectionNotes, type InspectionNote } from '../../../lib/inspection-summary';
 	import { validPurity } from '../../../lib/purity';
+	import { deviceKindOf } from '../../../lib/customer-inspection';
 	import { preparePhoto, type PreparedPhoto } from '../../../lib/photo-shrink';
 	import { takeFrame } from '../../../lib/camera-pilot';
 	import InspectionDevices, { type Held } from './InspectionDevices.svelte';
 	import ItemChecklist from './ItemChecklist.svelte';
 	type Item = { id: string; description: string; buyback_label?: string | null };
 	type Pending = { id: string; itemId: string; phase: string; kind: string; status: string; note: string; weight_grams?: string | null; customer_result?: string | null; purity_percent?: string | null };
-	let { ticketId, items, graphql, onInspectionChanged, stage = 'initial' }: { ticketId: string; items: Item[]; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>; onInspectionChanged: () => void; stage?: 'initial' | 'validation' } = $props();
+	let { ticketId, items, graphql, onInspectionChanged, stage = 'initial', onProgress, onReject }: { ticketId: string; items: Item[]; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>; onInspectionChanged: () => void; stage?: 'initial' | 'validation'; onProgress?: (progress: { phase: 'initial' | 'validation'; done: number }) => void; onReject?: (itemId: string) => Promise<void> } = $props();
 	let notes = $state<InspectionNote[]>([]);
 	let latest = $derived(latestInspectionNotes(notes));
 	let itemId = $state('');
@@ -48,6 +49,20 @@
 	// The shared device this CS holds for this session; its camera gives the evidence photo when the result is saved.
 	let held = $state<Held | null>(null);
 	let devicePanel: ReturnType<typeof InspectionDevices> | undefined = $state();
+	// Whether saving this result takes the held device's camera frame (the device is held for this item, phase and kind
+	// and its camera is ready). Otherwise a weight, water-scale or XRF result needs a photo of the device screen.
+	// The weight is read from the water scale, so a held water scale gives the photo of the weight too.
+	const cameraFor = (target: string, checkKind: string, checkPhase: string = stage) => Boolean(held?.address && held.itemId === target && held.phase === checkPhase && held.kind === deviceKindOf(checkKind));
+	// The photo of the device screen for the result being saved; it is uploaded as the note's evidence once the note is saved.
+	let screenShot = $state<PreparedPhoto | null>(null);
+	let screenInput: HTMLInputElement | undefined = $state();
+	async function chooseScreen(file: File | undefined) {
+		error = '';
+		if (!file) { screenShot = null; return; }
+		const photo = await preparePhoto(file);
+		if (!photo) { screenShot = null; if (screenInput) screenInput.value = ''; error = 'Foto tidak dapat dibaca. Gunakan foto dari kamera, JPEG atau PNG.'; return; }
+		screenShot = photo;
+	}
 	const photoBase = $derived(`/api/item-photos?ticketId=${encodeURIComponent(ticketId)}`);
 	async function loadEvidence() {
 		try {
@@ -81,14 +96,30 @@
 		finally { evidenceBusy = ''; }
 	}
 
-	// A tick from the checklist card: the same save as the form (retry, device release and camera photo), with no note.
-	async function tick(target: string, tickKind: string, grams?: string) {
-		if (busy || storageError || readonly()) return;
-		if (pending) { error = 'Kirim dulu catatan yang tertunda dengan Coba lagi.'; return; }
-		if ((note || weight || purity || customerResult) && !(await confirmAction('Isian formulir catatan belum disimpan. Kosongkan isian dan simpan centang ini?'))) return;
+	// A water scale just reserved is first used for the dry weight; once the weight of that item and phase is recorded, for the water test.
+	function scaleCheck(use: { itemId: string; phase: string; kind: string }) {
+		if (use.kind !== 'water') return use.kind;
+		return notes.some((n) => n.item_id === use.itemId && n.phase === use.phase && n.kind === 'weight' && n.status === 'recorded' && n.weight_grams) ? 'water' : 'weight';
+	}
+
+	// A tick from the checklist card: the same save as the form (retry, device release, camera photo or the photo of the
+	// device screen), with no note. True once the result is saved.
+	async function tick(target: string, tickKind: string, grams?: string, photo?: File): Promise<boolean> {
+		if (busy || storageError || readonly()) return false;
+		if (pending) { error = 'Kirim dulu catatan yang tertunda dengan Coba lagi.'; return false; }
+		if ((note || weight || purity || customerResult || screenShot) && !(await confirmAction('Isian formulir catatan belum disimpan. Kosongkan isian dan simpan centang ini?'))) return false;
+		error = '';
+		let shotNow: PreparedPhoto | null = null;
+		if (photo) {
+			shotNow = await preparePhoto(photo);
+			if (!shotNow) { error = 'Foto layar alat tidak dapat dibaca. Gunakan foto dari kamera, JPEG atau PNG.'; return false; }
+		}
 		itemId = target; phase = stage; kind = tickKind; status = 'recorded';
-		note = ''; purity = ''; customerResult = ''; weight = grams ?? '';
-		await save();
+		note = ''; purity = ''; customerResult = ''; weight = grams ?? ''; screenShot = shotNow;
+		if (screenInput) screenInput.value = '';
+		const saved = await save();
+		if (!saved && !pending) screenShot = null;
+		return saved;
 	}
 
 	async function continueInspection(entry: InspectionNote) {
@@ -108,28 +139,31 @@
 		finally { loading = false; }
 	}
 
-	async function save() {
-		if (busy || storageError) return;
+	async function save(): Promise<boolean> {
+		if (busy || storageError) return false;
 		error = ''; notice = '';
 		let shot: PreparedPhoto | null = null, shotFailed = false;
 		try {
 			if (!pending) {
-				if (!itemId) { error = 'Pilih barang yang diperiksa.'; return; }
-				if (noteRequired && !note.trim()) { error = 'Isi hasil pemeriksaan atau catatan internal untuk hasil yang dicatat.'; return; }
-				// The water scale also gives the weight (P13); it is saved with the water-scale result.
-				const grams = (kind === 'water' || kind === 'weight') && status === 'recorded' ? weight.trim() : '';
-				if (grams && (!/^\d+[.,]\d{2}$/.test(grams) || !/[1-9]/.test(grams))) { error = 'Isi berat dengan dua angka di belakang koma, misalnya 3,55.'; return; }
+				if (!itemId) { error = 'Pilih barang yang diperiksa.'; return false; }
+				if (noteRequired && !note.trim()) { error = 'Isi hasil pemeriksaan atau catatan internal untuk hasil yang dicatat.'; return false; }
+				// The weight is read dry from the water scale and saved as its own check (owner, 2026-12-24).
+				const grams = kind === 'weight' && status === 'recorded' ? weight.trim() : '';
+				if (kind === 'weight' && status === 'recorded' && !grams) { error = 'Isi berat dari timbangan air dengan dua angka di belakang koma, misalnya 3,55.'; return false; }
+				if (grams && (!/^\d+[.,]\d{2}$/.test(grams) || !/[1-9]/.test(grams))) { error = 'Isi berat dengan dua angka di belakang koma, misalnya 3,55.'; return false; }
 				const percentage = kind === 'xrf' && status === 'recorded' ? purity.trim() : '';
-				if (percentage && !validPurity(percentage)) { error = 'Kadar harus antara 0 dan 100 persen, misalnya 75,5.'; return; }
+				if (percentage && !validPurity(percentage)) { error = 'Kadar harus antara 0 dan 100 persen, misalnya 75,5.'; return false; }
+				// Without the device camera, the photo of the device screen is the evidence the customer tablet shows (UAT poin 4).
+				if (status === 'recorded' && evidenceKinds.includes(kind) && !cameraFor(itemId, kind, phase) && !screenShot) { error = 'Kamera alat tidak tersedia. Ambil foto layar alat dulu sebagai foto bukti.'; return false; }
 				const next = { id: crypto.randomUUID(), itemId, phase, kind, status, note: note.trim(), weight_grams: grams || null, purity_percent: percentage || null, customer_result: status === 'recorded' ? customerResult.trim() || null : null };
 				sessionStorage.setItem(key, JSON.stringify(next));
 				pending = next;
 			}
-		} catch { error = 'Penyimpanan browser tidak tersedia. Catatan belum dikirim.'; return; }
+		} catch { error = 'Penyimpanan browser tidak tersedia. Catatan belum dikirim.'; return false; }
 		busy = true;
 		// A result for the device this CS holds: take the camera's still frame first, while the reservation still opens
 		// the camera (saving the result releases it).
-		const camera = held?.address && pending && pending.status === 'recorded' && held.itemId === pending.itemId && held.phase === pending.phase && held.kind === pending.kind ? held.address : null;
+		const camera = held?.address && pending && pending.status === 'recorded' && cameraFor(pending.itemId, pending.kind, pending.phase) ? held.address : null;
 		if (camera) {
 			try {
 				const blob = await takeFrame(camera, AbortSignal.timeout(5000));
@@ -142,14 +176,19 @@
 			onInspectionChanged();
 			const withEvidence = pending!.status === 'recorded' && evidenceKinds.includes(pending!.kind);
 			const saved = pending!;
-			sessionStorage.removeItem(key); pending = null; note = ''; weight = ''; purity = ''; customerResult = '';
+			const screen = withEvidence && !shot ? screenShot : null;
+			sessionStorage.removeItem(key); pending = null; note = ''; weight = ''; purity = ''; customerResult = ''; screenShot = null;
+			if (screenInput) screenInput.value = '';
 			notice = shot ? 'Catatan pemeriksaan tersimpan dan alat dilepas.'
+				: screen ? 'Catatan pemeriksaan tersimpan. Foto layar alat dikirim sebagai foto bukti.'
 				: shotFailed ? 'Catatan pemeriksaan tersimpan dan alat dilepas. Foto kamera alat tidak dapat diambil; tambahkan foto bukti secara manual.'
 				: withEvidence ? 'Catatan pemeriksaan tersimpan. Tambahkan foto bukti pada catatan terakhir barang ini.' : 'Catatan pemeriksaan tersimpan.';
 			void devicePanel?.load();
 			await refresh();
 			if (shot) { evidencePending = { id: crypto.randomUUID(), noteId: saved.id, itemId: saved.itemId, photo: shot, source: 'camera' }; await sendEvidence(); }
-		} catch { error = 'Hasil belum dapat dipastikan. Gunakan Coba lagi pada tab ini untuk mengirim catatan yang sama.'; }
+			else if (screen) { evidencePending = { id: crypto.randomUUID(), noteId: saved.id, itemId: saved.itemId, photo: screen }; await sendEvidence(); }
+			return true;
+		} catch { error = 'Hasil belum dapat dipastikan. Gunakan Coba lagi pada tab ini untuk mengirim catatan yang sama.'; return false; }
 		finally { busy = false; }
 	}
 
@@ -170,7 +209,7 @@
 	const comma = (value: string) => value.replace('.', ',');
 </script>
 
-<div class="inspection" data-unsaved={Boolean(note || weight || purity || customerResult || pending)}>
+<div class="inspection" data-unsaved={Boolean(note || weight || purity || customerResult || screenShot || pending)}>
 	<h3>{stage === 'validation' ? 'Validasi ulang' : 'Pemeriksaan awal'}</h3>
 	<p>Centang pemeriksaan pada kartu barang. Formulir di bawah untuk pemeriksaan tertunda, catatan internal, hasil untuk pelanggan dan pemakaian alat. Riwayat menyimpan setiap catatan; catatan baru tidak menghapus catatan sebelumnya.</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
@@ -179,7 +218,7 @@
 	{#if evidenceMessage}<p role="status">{evidenceMessage}</p>{/if}
 	{#if evidenceError}<p class="error" role="alert">{evidenceError}</p>{/if}
 	{#if !loading && !listError && items.length}
-		<ItemChecklist {ticketId} {items} {notes} phase={stage} {busy} {graphql} onTick={tick} onChanged={onInspectionChanged} />
+		<ItemChecklist {ticketId} {items} {notes} phase={stage} {busy} {graphql} onTick={tick} {cameraFor} onChanged={onInspectionChanged} {onProgress} {onReject} />
 		<h4>Catatan terakhir per barang</h4>
 		<p>Menampilkan catatan terbaru untuk setiap tahap dan jenis, bukan penilaian kelulusan pemeriksaan.</p>
 		{#each items as item (item.id)}
@@ -200,15 +239,16 @@
 	<h4>Riwayat catatan</h4>
 	{#if loading}<p>Memuat pemeriksaan…</p>{:else if !listError && notes.length === 0}<p>Belum ada catatan pemeriksaan.</p>{:else if !listError}<ul>{#each notes as entry (entry.id)}<li><strong>{items.find((item) => item.id === entry.item_id)?.description ?? (entry.item_description ? `${entry.item_description} (dikeluarkan)` : 'Barang')}</strong> · {entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · {entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}{#if entry.weight_grams != null}{' '}· {comma(entry.weight_grams)} gram{/if}{#if entry.purity_percent != null}{' '}· {comma(entry.purity_percent)}%{/if}{#if entry.customer_result}{' '}· Hasil untuk pelanggan: {entry.customer_result}{/if}{#if entry.note}{' '}· Internal: {entry.note}{/if} <span>({new Date(entry.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB)</span></li>{/each}</ul>{/if}
 	<InspectionDevices bind:this={devicePanel} bind:held {ticketId} {items} {graphql} {itemId} {phase} readonly={readonly()}
-		onreserved={(use) => { if (pending) return; itemId = use.itemId; phase = use.phase; kind = use.kind; status = 'recorded'; notice = 'Alat dipesan. Isi hasil pemeriksaan, lalu simpan catatan.'; }} />
+		onreserved={(use) => { if (pending) return; itemId = use.itemId; phase = use.phase; kind = scaleCheck(use); status = 'recorded'; notice = 'Alat dipesan. Isi hasil pemeriksaan, lalu simpan catatan.'; }} />
 	<form onsubmit={(event) => { event.preventDefault(); void save(); }}>
 		<fieldset disabled={busy || storageError || pending !== null || readonly()}>
 			<label>Barang<select bind:this={itemSelect} bind:value={itemId} required><option value="">Pilih barang</option>{#each items as item (item.id)}<option value={item.id}>{item.description}</option>{/each}</select></label>
 			{#if phase !== stage}<p class="phase-note">Catatan ini untuk tahap {phase === 'initial' ? 'pemeriksaan awal' : 'validasi ulang'}, mengikuti alat atau catatan yang sedang berjalan.</p>{/if}
-			<label>Jenis pemeriksaan<select bind:value={kind}><option value="magnet">Magnet</option>{#if kind === 'weight'}<option value="weight">Berat</option>{/if}<option value="water">Timbangan air (berat dan uji air)</option><option value="xrf">XRF</option></select></label>
+			<label>Jenis pemeriksaan<select bind:value={kind}><option value="magnet">Magnet</option><option value="weight">Berat (timbangan air)</option><option value="xrf">XRF</option><option value="water">Timbangan air (uji air)</option></select></label>
 			<label>Status<select bind:value={status}><option value="pending">Tertunda</option><option value="recorded">Hasil dicatat</option></select></label>
-			{#if (kind === 'water' || kind === 'weight') && status === 'recorded'}<label>Berat dalam gram (opsional)<input type="text" inputmode="decimal" maxlength="100" bind:value={weight} aria-describedby="weight-help" /></label><p id="weight-help">Masukkan berat dari timbangan air dengan dua angka di belakang koma, misalnya 3,55.</p>{/if}
+			{#if kind === 'weight' && status === 'recorded'}<label>Berat dalam gram<input type="text" inputmode="decimal" maxlength="100" bind:value={weight} aria-describedby="weight-help" /></label><p id="weight-help">Masukkan berat dari timbangan air dengan dua angka di belakang koma, misalnya 3,55.</p>{/if}
 			{#if kind === 'xrf' && status === 'recorded'}<label>Kadar XRF dalam persen (opsional)<input type="text" inputmode="decimal" maxlength="100" bind:value={purity} aria-describedby="purity-help" /></label><p id="purity-help">Masukkan hasil manual antara 0 dan 100 persen. Nilai ini terlihat pada tablet pelanggan dan tidak dibulatkan.</p>{/if}
+			{#if status === 'recorded' && evidenceKinds.includes(kind) && !cameraFor(itemId, kind, phase)}<label>Foto layar alat (wajib tanpa kamera alat)<input bind:this={screenInput} type="file" accept="image/*" capture="environment" onchange={(event) => chooseScreen(event.currentTarget.files?.[0])} aria-describedby="screen-help" /></label><p id="screen-help">{screenShot ? 'Foto siap; dikirim sebagai foto bukti setelah catatan tersimpan dan tampil di tablet pelanggan.' : 'Kamera alat tidak dipakai untuk hasil ini. Foto layar alat dengan kamera tablet atau ponsel; foto ini tampil di tablet pelanggan.'}</p>{/if}
 			<label>Catatan internal CS{noteRequired ? '' : ' (opsional)'}<textarea maxlength="1000" rows="3" bind:value={note} required={noteRequired} aria-describedby={status === 'recorded' ? 'note-help' : undefined}></textarea></label>{#if status === 'recorded'}<p id="note-help">Opsional. Tidak tampil di tablet pelanggan maupun di laporan.</p>{/if}
 			{#if status === 'recorded'}<label>Hasil untuk pelanggan (opsional)<textarea maxlength="1000" rows="3" bind:value={customerResult} aria-describedby="customer-result-help"></textarea></label><p id="customer-result-help">Teks ini akan terlihat pada tablet pelanggan yang terhubung.</p>{/if}
 		</fieldset>

@@ -46,7 +46,7 @@ describe.skipIf(!local)('customer buying from stock', () => {
 			// A replay returns the same item; the quantities in the session count against the balance.
 			expect(await addServiceItem(authPool, buys, owner, items[0], '', { itemId: stock, quantity: '2' })).toEqual({ id: items[0], description: `${name}, 2 keping` });
 			await expect(addServiceItem(authPool, buys, owner, items[1], '', { itemId: stock, quantity: '4' })).rejects.toThrow('Stock insufficient');
-			expect(await listServiceItems(authPool, buys, owner)).toEqual([{ id: items[0], description: `${name}, 2 keping`, stock_item_id: stock, quantity: '2', unit: 'keping', buyback_key: null, buyback_label: null }]);
+			expect(await listServiceItems(authPool, buys, owner)).toEqual([{ id: items[0], description: `${name}, 2 keping`, stock_item_id: stock, quantity: '2', unit: 'keping', buyback_key: null, buyback_label: null, lm_weight: null }]);
 			// A seller's session keeps typed items and refuses stock.
 			await expect(addServiceItem(authPool, sells, owner, items[2], '', { itemId: stock, quantity: '1' })).rejects.toThrow('Invalid item');
 			// A logam mulia item the customer sells takes a buyback row of Harga acuan, its label kept; not when buying, and

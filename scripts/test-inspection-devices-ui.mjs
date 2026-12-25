@@ -3,8 +3,8 @@
 // through a small relay because the dev server listens on localhost only) whether the reservation token may open the
 // camera, exactly as on the store's mini PC. Requires Docker. Then:
 // - the fixed CS sees one device held by another desk and reserves the free scale for an item; the camera check passes,
-//   the CS sees the preview and the desk tablet the live picture, with the water-scale check under way (P13: the
-//   water scale also gives the weight; there is no separate digital scale);
+//   the CS sees the preview and the desk tablet the live picture, with the dry weighing under way (the weight is read
+//   from the water scale before XRF; there is no separate digital scale);
 // - the camera refuses requests without a valid token; saving the result takes the camera's still frame as the evidence
 //   photo, frees the scale and the token stops working; the tablet shows the fixed result with that photo;
 // - with the camera server frozen the check fails within 3 seconds and the CS continues without a camera, which the
@@ -159,16 +159,17 @@ try {
 		await sleep(2500);
 	}
 	cs('wait', '.held .camera-stream[data-status=playing]', '--timeout', '20000');
-	expect(read(cs, 'document.querySelector(".inspection form select").value') === itemId && read(cs, '[...document.querySelectorAll(".inspection form select")][1].value') === 'water', 'The form does not follow the reserved device');
+	expect(read(cs, 'document.querySelector(".inspection form select").value') === itemId && read(cs, '[...document.querySelectorAll(".inspection form select")][1].value') === 'weight', 'The form does not follow the reserved device');
 	const reservation = (await pool.query('SELECT id, camera FROM device_reservations WHERE ticket_id = $1 AND released_at IS NULL', [ticketId])).rows[0];
 	expect(reservation?.camera === 'ready', `Camera not marked ready: ${JSON.stringify(reservation)}`);
 	if (shots) { cs('eval', 'document.querySelector(".devices").scrollIntoView({ block: "start" })'); cs('wait', '400'); shot(cs, 'alat-cs-1440.png'); }
 
-	// Tablet: the live picture of the scale in the device panel, the water-scale check under way in the strip.
+	// Tablet: the live picture of the scale in the device panel, the weighing (Berat, on the water scale) under way in the strip.
 	tablet('wait', '.device.live .camera-stream[data-status=playing]', '--timeout', '30000');
 	const live = read(tablet, '({ title: document.querySelector(".device.live h3").textContent.trim(), badge: document.querySelector(".device.live .badge")?.textContent, note: document.querySelector(".device.live .note")?.textContent, active: [...document.querySelectorAll(".strip li.active .label")].map((l) => l.firstChild.textContent.trim()) })');
-	expect(live.title === scaleLabel && live.badge === 'Siaran langsung' && live.note === 'Timbangan air · Cincin alat', `Live panel wrong: ${JSON.stringify(live)}`);
-	expect(JSON.stringify(live.active) === '["Timbangan air"]', `Check under way not shown: ${JSON.stringify(live.active)}`);
+	expect(live.title === scaleLabel && live.badge === 'Siaran langsung' && live.note === 'Berat · Cincin alat', `Live panel wrong: ${JSON.stringify(live)}`);
+	expect(JSON.stringify(live.active) === '["Berat"]', `Check under way not shown: ${JSON.stringify(live.active)}`);
+	expect(read(tablet, 'Boolean(document.querySelector(".strip li.active svg.motion.weight"))'), 'Weighing under way not drawn at work');
 	shot(tablet, 'alat-tablet-1280.png');
 	tablet('set', 'viewport', '390', '844');
 	tablet('wait', '400');
@@ -190,9 +191,9 @@ try {
 	cs('click', '.inspection form .actions button:not(.secondary)');
 	try { cs('wait', '--text', 'Foto kamera alat tersimpan sebagai foto bukti', '--timeout', '20000'); }
 	catch { throw new Error(`Result not saved with the camera photo: ${read(cs, '[...document.querySelectorAll(".inspection [role=status], .inspection [role=alert], .inspection .error, .inspection .notice")].map((e) => e.textContent.trim()).join(" | ")')}`); }
-	// The photo belongs to the water-scale note; the weight read from it is kept as the item's weight note (P13).
+	// The photo belongs to the weight note, read from the water scale; the scale is released by recording the weight.
 	const saved = (await pool.query(`SELECT p.source, p.content_type, n.kind FROM item_photos p JOIN inspection_notes n ON n.id = p.note_id WHERE n.item_id = $1`, [itemId])).rows;
-	expect(saved.length === 1 && saved[0].source === 'camera' && saved[0].content_type === 'image/jpeg' && saved[0].kind === 'water', `Camera evidence not stored: ${JSON.stringify(saved)}`);
+	expect(saved.length === 1 && saved[0].source === 'camera' && saved[0].content_type === 'image/jpeg' && saved[0].kind === 'weight', `Camera evidence not stored: ${JSON.stringify(saved)}`);
 	const weighed = (await pool.query(`SELECT weight_grams::text AS grams FROM inspection_notes WHERE item_id = $1 AND kind = 'weight' AND status = 'recorded'`, [itemId])).rows;
 	expect(weighed.length === 1 && weighed[0].grams === '1.23', `Weight from the water scale not stored: ${JSON.stringify(weighed)}`);
 	expect((await pool.query('SELECT release_reason FROM device_reservations WHERE id = $1', [reservation.id])).rows[0].release_reason === 'recorded', 'Scale not released on record');
@@ -200,10 +201,10 @@ try {
 	tablet('wait', '--fn', '!document.querySelector(".device.live")', '--timeout', '15000');
 	tablet('wait', '.device.fixed .photo img', '--timeout', '15000');
 	const fixed = read(tablet, '({ title: document.querySelector(".device.fixed h3").firstChild.textContent.trim(), badge: document.querySelector(".device.fixed .badge")?.textContent, value: document.querySelector(".device.fixed .result-tag strong")?.textContent, photo: document.querySelector(".device.fixed .photo img").getAttribute("src") })');
-	// The fixed panel carries the photo and, without a customer result, the weight read from the water scale; so does the strip.
-	expect(fixed.title === 'Timbangan air' && fixed.badge === 'Ditetapkan' && fixed.value === '1,23 gram' && fixed.photo?.startsWith('/pelanggan/foto/'), `Fixed result on the tablet wrong: ${JSON.stringify(fixed)}`);
-	const stripWater = read(tablet, '[...document.querySelectorAll(".strip li")].map((li) => [li.className, li.querySelector(".label").firstChild.textContent.trim(), li.querySelector("strong")?.textContent ?? null]).find(([, label]) => label === "Timbangan air")');
-	expect(stripWater?.[0].split(' ').includes('done') && stripWater[2]?.includes('1,23'), `Water-scale weight not on the strip: ${JSON.stringify(stripWater)}`);
+	// The fixed panel carries the photo and the weight read from the water scale; so does the strip's Berat card.
+	expect(fixed.title === 'Hasil terakhir · Berat' && fixed.badge === 'Ditetapkan' && fixed.value === '1,23 gram' && fixed.photo?.startsWith('/pelanggan/foto/'), `Fixed result on the tablet wrong: ${JSON.stringify(fixed)}`);
+	const stripWater = read(tablet, '[...document.querySelectorAll(".strip li")].map((li) => [li.className, li.querySelector(".label").firstChild.textContent.trim(), li.querySelector("strong")?.textContent ?? null]).find(([, label]) => label === "Berat")');
+	expect(stripWater?.[0].split(' ').includes('done') && stripWater[2]?.includes('1,23'), `Weight not on the strip: ${JSON.stringify(stripWater)}`);
 	shot(tablet, 'alat-tablet-recorded-1280.png');
 
 	// Camera server frozen: the check fails within 3 seconds and the CS continues without a camera.
@@ -251,7 +252,7 @@ try {
 	cs('wait', '--text', `${scaleLabel} dilepas admin. Alasan: Alat dipindahkan (uji otomatis). Pakai alat lagi bila masih diperlukan.`, '--timeout', '30000');
 	shot(cs, 'alat-cs-dilepas-admin-1440.png');
 	expect(asked.allowed > 0 && asked.refused > 0, `The camera server did not consult the app: ${JSON.stringify(asked)}`);
-	console.log(`Inspection devices UI passed: the CS sees who holds a device and reserves the free scale; the camera check passes and the CS preview and the tablet live picture play, with the water-scale check under way and 390px fitting; the camera refuses requests without a valid token; saving the result stores the camera still as evidence, frees the scale and voids the token, and the tablet shows the fixed result with its photo; a frozen camera fails the check after ${failedAfter.toFixed(1)} s and the CS continues without a camera, shown on the tablet; the CS releases the scale; an administrator frees the other desk's device with a reason, and the CS is told when the administrator frees the scale in use. Camera server asked the app ${asked.allowed + asked.refused} times.`);
+	console.log(`Inspection devices UI passed: the CS sees who holds a device and reserves the free scale; the camera check passes and the CS preview and the tablet live picture play, with the weighing on the water scale under way and 390px fitting; the camera refuses requests without a valid token; saving the result stores the camera still as evidence, frees the scale and voids the token, and the tablet shows the fixed result with its photo; a frozen camera fails the check after ${failedAfter.toFixed(1)} s and the CS continues without a camera, shown on the tablet; the CS releases the scale; an administrator frees the other desk's device with a reason, and the CS is told when the administrator frees the scale in use. Camera server asked the app ${asked.allowed + asked.refused} times.`);
 } finally {
 	if (paused) quiet('unpause', names.go2rtc);
 	for (const runner of [admin, cs, tablet]) { try { runner('close'); } catch { /* already closed */ } }

@@ -78,7 +78,7 @@ try {
 	run('wait', '.cancel-panel');
 	// The fixed reasons come first, then "Lainnya", which asks for its own text.
 	const reasons = value(`JSON.stringify([...document.querySelectorAll('.cancel-panel input[type=radio]')].map((r) => r.parentElement.textContent.trim()))`);
-	const expectedReasons = ['Harga kurang sesuai', 'Tidak berkenan perhiasan dipotong', 'Hanya cek saja', 'Barang bukan emas', 'Lainnya'];
+	const expectedReasons = ['Harga kurang sesuai', 'Tidak berkenan perhiasan dipotong', 'Hanya cek saja', 'Barang bukan emas', 'Kadar di bawah K6', 'Lainnya'];
 	if (JSON.stringify(JSON.parse(reasons)) !== JSON.stringify(expectedReasons)) throw new Error(`Unexpected cancel reasons: ${reasons}`);
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Batalkan pelayanan"'));

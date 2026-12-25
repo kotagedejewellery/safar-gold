@@ -3,7 +3,8 @@ import { buybackKey, karatKey, lmName, pureKey, type PriceTable } from './refere
 
 // The price of one item a customer sells, from a Harga acuan table (specs/modul-cs-pelanggan.md, bagian 4):
 // jewelry by the karat its purity falls in ("Buyback perhiasan K17"), logam mulia by the buyback row the CS chose.
-// Amount = weight (grams, two decimals) × price per gram, rounded half up to whole rupiah.
+// Amount = weight (grams, two decimals) × price per gram, rounded to the nearest thousand rupiah, a half (Rp500) up
+// (owner, 2026-12-24): Rp1.712.040 → Rp1.712.000, Rp1.712.500 → Rp1.713.000.
 
 export type PriceInput = { weight: string | null; purity: string | null; buybackKey: string | null };
 export type ItemPrice =
@@ -37,15 +38,19 @@ export function itemPrice(input: PriceInput, table: PriceTable | null): ItemPric
 		label = `Buyback perhiasan ${row?.label.trim() ?? `K${karat}`}`; perGram = row?.amount;
 	}
 	if (!perGram || !/^\d+$/.test(perGram) || BigInt(perGram) <= 0n) return { ok: false, problem: 'no_price' };
-	const amount = (weight * BigInt(perGram) + 50n) / 100n;
+	// weight is in hundredths of a gram, so the product is in hundredths of a rupiah; 100.000 of them make Rp1.000.
+	const amount = (weight * BigInt(perGram) + 50000n) / 100000n * 1000n;
 	if (amount <= 0n) return { ok: false, problem: 'no_price' };
 	return { ok: true, key, label, karat, per_gram: perGram, amount: amount.toString() };
 }
+
+/** A jewelry item below K6, which Safar does not buy (owner, 2026-12-24): its price is Rp 0 and it must leave the transaction. */
+export const belowK6 = (price: { ok: boolean; problem?: string | null }) => !price.ok && price.problem === 'below_range';
 
 export const priceProblemText: Record<Exclude<ItemPrice, { ok: true }>['problem'], string> = {
 	no_table: 'Harga acuan yang berlaku belum memuat tabel harga.',
 	no_weight: 'Berat belum dicatat.',
 	no_purity: 'Kadar belum diisi.',
-	below_range: 'Kadar di bawah 25% (di bawah K6): tidak ada harga otomatis.',
+	below_range: 'Kadar di bawah K6: Safar tidak menerima barang ini, harganya Rp 0. Keluarkan barang dari transaksi untuk melanjutkan.',
 	no_price: 'Harga untuk golongan ini belum ada di Harga acuan.'
 };

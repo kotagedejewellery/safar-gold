@@ -17,6 +17,8 @@
 	import CustomerDetailSheet from '../CustomerDetailSheet.svelte';
 	import CustomerSessionSearch from './CustomerSessionSearch.svelte';
 	import CustomerPayout from './CustomerPayout.svelte';
+	import StepHeading, { type StepStatus } from './StepHeading.svelte';
+	import type { DisplayStage } from '../../../lib/service-stage';
 	import { provideSessionCompleted, provideSessionReadonly } from '../../../lib/session-readonly';
 	let { data } = $props();
 	type Lane = 'lm' | 'perhiasan';
@@ -135,6 +137,34 @@
 	}
 	const cancelReason = $derived(cancelChoice === other ? (cancelDetail.trim() ? `${other}: ${cancelDetail.trim()}` : '') : cancelChoice);
 	const customerDirty = $derived(identityDirty || payoutDirty || intakeDirty || intentDirty);
+	// Pelanggan tab steps: their states for the step headings, and the required ones (purpose, identity, tablet
+	// confirmation) counted in the save bar. Identity and confirmation report from the profile panel.
+	const isCs = $derived(data.user.role === 'cs');
+	let payoutShown = $state(false), identityComplete = $state(false), customerConfirmed = $state(false);
+	const intentStatus = $derived<StepStatus>(intentDirty ? { label: 'Belum disimpan', tone: 'warn' } : selected?.transaction_intent ? { label: 'Lengkap', tone: 'ok' } : { label: 'Wajib · belum ditentukan', tone: 'warn' });
+	const intakeStatus = $derived<StepStatus>(intakeDirty ? { label: 'Belum disimpan', tone: 'warn' } : { label: 'Opsional', tone: 'muted' });
+	// Every tab after Pelanggan ends in the same bottom bar: where the work stands and one "Lanjut ke …" to the next tab.
+	// It never locks; an unfinished step only says so (owner decision, UAT 24 December 2026). Tinjau & akad is last and has no next tab.
+	let itemsProgress = $state<{ total: number; done: number | null } | null>(null);
+	let stageNow = $state<{ key: DisplayStage | null; name: string } | null>(null);
+	const itemsNext = $derived<SessionTab>(tab === 'items' && !buying ? 'validation' : 'draft');
+	const itemsBar = $derived.by<{ text: string; warn: boolean }>(() => {
+		if (!itemsProgress) return { text: 'Memuat barang…', warn: false };
+		const { total, done } = itemsProgress;
+		if (buying) return total ? { text: `${total} barang dipilih.`, warn: false } : { text: 'Belum ada barang yang dipilih.', warn: true };
+		if (!total) return { text: 'Belum ada barang yang dicatat.', warn: true };
+		const verb = tab === 'validation' ? 'divalidasi' : 'dicek';
+		if (done === null) return { text: `${total} barang dalam sesi.`, warn: false };
+		return done >= total ? { text: `Semua barang selesai ${verb} (${total} barang).`, warn: false }
+			: { text: `${done} dari ${total} barang selesai ${verb}. Lengkapi checklist setiap barang.`, warn: true };
+	});
+	const draftHints: Partial<Record<DisplayStage, string>> = {
+		review: 'Tinjau rincian bersama pelanggan, lalu kirim persetujuan ke tablet.',
+		agreement: 'Rincian sudah disetujui dan ditandatangani pelanggan. Ajukan ke Finance, lalu selesaikan pelayanan setelah pembayaran dikonfirmasi.',
+		done: 'Pelayanan selesai.'
+	};
+	const draftBar = $derived(!stageNow ? 'Memuat tahap pelayanan…' : `Tahap pelayanan: ${stageNow.name}. ${(stageNow.key && draftHints[stageNow.key]) || (buying ? 'Rincian ditinjau setelah barang dipilih.' : 'Rincian ditinjau setelah pemeriksaan dan validasi selesai.')}`);
+	const requiredDone = $derived(Number(Boolean(selected?.transaction_intent) && !intentDirty) + Number(identityComplete) + Number(customerConfirmed));
 	provideSessionReadonly(() => Boolean(selected?.cancelled_at || selected?.completed_at));
 	provideSessionCompleted((completedAt) => {
 		if (selected) selected = { ...selected, completed_at: completedAt };
@@ -294,15 +324,15 @@
 	// everything is saved.
 	let identityPanel = $state<{ save: () => Promise<'saved' | 'skipped' | 'failed'>; load: (confirmDiscard?: boolean) => Promise<void>; problem: () => string; requestConfirmation: () => Promise<{ sent: boolean; message: string }> } | undefined>();
 	// Tinjau & akad asks the customer to confirm their data through the profile panel, without leaving the tab.
-	setContext('safar-request-confirmation', () => identityPanel?.requestConfirmation() ?? Promise.resolve({ sent: false, message: 'Profil pelanggan belum dimuat. Buka tab Pelanggan.' }));
+	setContext('safar-request-confirmation', () => identityPanel?.requestConfirmation() ?? Promise.resolve({ sent: false, message: 'Identitas pelanggan belum dimuat. Buka tab Pelanggan.' }));
 	let payoutPanel = $state<{ save: () => Promise<'saved' | 'skipped' | 'failed'>; load: (confirmDiscard?: boolean) => Promise<void> } | undefined>();
 	let saveSummary = $state(''), saveFailed = $state(false);
 	async function saveCustomerTab(next: boolean) {
 		if (!selected || intakeBusy) return;
 		intakeBusy = true; saveSummary = ''; saveFailed = false;
 		const sections: [string, () => Promise<'saved' | 'skipped' | 'failed'>][] = [
-			['jenis transaksi', saveIntent], ['profil pelanggan', () => identityPanel?.save() ?? Promise.resolve('skipped')],
-			['data awal', saveIntake], ['rekening', () => payoutPanel?.save() ?? Promise.resolve('skipped')]
+			['jenis transaksi', saveIntent], ['identitas pelanggan', () => identityPanel?.save() ?? Promise.resolve('skipped')],
+			['pertanyaan awal', saveIntake], ['rekening', () => payoutPanel?.save() ?? Promise.resolve('skipped')]
 		];
 		const saved: string[] = [], failed: string[] = [];
 		try {
@@ -315,7 +345,7 @@
 		if (failed.length) {
 			saveFailed = true;
 			// The profile names its reason (such as a short NIK) here; other sections show theirs in place.
-			const reason = failed.includes('profil pelanggan') ? identityPanel?.problem() ?? '' : '';
+			const reason = failed.includes('identitas pelanggan') ? identityPanel?.problem() ?? '' : '';
 			saveSummary = `${saved.length ? `Tersimpan: ${list(saved)}. ` : ''}Belum tersimpan: ${list(failed)}. ${reason || 'Periksa keterangan pada bagian tersebut.'}`;
 			return;
 		}
@@ -708,7 +738,7 @@
 					<div class="session-title"><h1>{number(selected)}</h1><p>{#if selected.call_name}<span class="call-greet">Sapa: <strong>{selected.call_name}</strong>,</span>{/if}{#if customerName}<span><button type="button" class="customer-open" title="Lihat detail pelanggan" onclick={() => customerSheet?.show(selected!.ticket_id)}><strong class="customer">{customerName}</strong><span class="visually-hidden">, lihat detail pelanggan</span></button>,</span>{/if}<span class="lane-dot lane-dot-{selected.lane}" aria-hidden="true"></span>{label(selected.lane)}, {longDate(selected.service_date)}{#if selected.cancelled_at} <span class="cancelled-tag">Dibatalkan</span>{:else if selected.completed_at} <span class="cancelled-tag done-tag">Selesai</span>{/if}</p></div>
 					{#if !selected.cancelled_at && !selected.completed_at && !cancelOpen}<button type="button" class="link" disabled={intakeBusy} onclick={() => { cancelOpen = true; cancelError = ''; }}>Batalkan pelayanan ini</button>{/if}
 				</div>
-				{#key selected.ticket_id}<div class="strips"><DeskAssignment ticketId={selected.ticket_id} onPlaced={() => stageRevision++} /><ServiceStage ticketId={selected.ticket_id} {graphql} revision={stageRevision} /></div>{/key}
+				{#key selected.ticket_id}<div class="strips"><DeskAssignment ticketId={selected.ticket_id} onPlaced={() => stageRevision++} /><ServiceStage ticketId={selected.ticket_id} {graphql} revision={stageRevision} onStage={(value) => stageNow = value} /></div>{/key}
 				<div class="tabs" role="tablist" aria-label="Langkah pelayanan">
 					{#each sessionTabs as item (item.id)}<button type="button" class="secondary tab" role="tab" id="tab-{item.id}" aria-selected={tab === item.id} aria-controls="panel-{item.id === 'validation' ? 'items' : item.id}" tabindex={tab === item.id ? 0 : -1} onclick={() => openTab(item.id)} onkeydown={tabKey}>{item.label}{#if item.id === 'customer' && customerDirty}<span class="unsaved" title="Ada perubahan belum disimpan"><span class="visually-hidden">, ada perubahan belum disimpan</span></span>{/if}</button>{/each}
 				</div>
@@ -720,7 +750,7 @@
 				<h2>Batalkan pelayanan {number(selected)}</h2>
 				<p>Gunakan bila pelanggan tidak melanjutkan pelayanan. Meja dilepas, tablet pelanggan terputus, dan data sesi menjadi hanya-baca. Pembatalan tidak dapat diurungkan.</p>
 				<fieldset class="cancel-reasons" disabled={intakeBusy}><legend>Alasan pembatalan</legend>
-					{#each cancelReasons.filter((reason) => selected?.lane !== 'lm' || reason !== 'Tidak berkenan perhiasan dipotong') as reason (reason)}<label><input type="radio" name="cancel-reason" value={reason} bind:group={cancelChoice} />{reason}</label>{/each}
+					{#each cancelReasons.filter((reason) => selected?.lane !== 'lm' || (reason !== 'Tidak berkenan perhiasan dipotong' && reason !== 'Kadar di bawah K6')) as reason (reason)}<label><input type="radio" name="cancel-reason" value={reason} bind:group={cancelChoice} />{reason}</label>{/each}
 					<label><input type="radio" name="cancel-reason" value={other} bind:group={cancelChoice} />Lainnya</label>
 				</fieldset>
 				{#if cancelChoice === other}<label>Alasan lainnya<input bind:value={cancelDetail} maxlength={maxDetailLength} required placeholder="Contoh: pelanggan tidak jadi menjual" disabled={intakeBusy} /></label>{/if}
@@ -730,19 +760,20 @@
 			<div class="session-layout">
 			<div class="session-main">
 			<div class="tab-panel" class:active={tab === 'customer'} role="tabpanel" id="panel-customer" aria-labelledby="tab-customer">
-			<!-- The first decision of the service, above the profile: the rest of the session follows it. -->
-			<form class="intake purpose" onsubmit={(event) => event.preventDefault()}>
-				<h2>Jenis transaksi</h2>
+			<!-- The tab follows the desk's service order (specs/modul-cs-pelanggan.md, bagian 2): the purpose first, then identity,
+			     the intake questions, the payout account, and the tablet confirmation last. The rest of the session follows the purpose. -->
+			<form class="intake purpose" aria-labelledby="purpose-heading" onsubmit={(event) => event.preventDefault()}>
+				<StepHeading step={1} title="Jenis transaksi" id="purpose-heading" status={intentStatus} />
 				<p>Tentukan lebih dulu: langkah berikutnya mengikuti keperluan ini. Sesi {label(selected.lane)}; pilihan belum mencatat pembayaran atau harga.</p>
 				<label>Keperluan pelanggan<select bind:value={intent} disabled={intakeBusy || Boolean(selected.cancelled_at || selected.completed_at)}><option value="">Belum ditentukan</option>{#if selected.lane !== 'perhiasan' || intent === 'customer_buys'}<option value="customer_buys">Pelanggan membeli</option>{/if}<option value="customer_sells">Pelanggan menjual</option></select></label>
 				{#if intentError}<p class="message" role="alert">{intentError}</p>{/if}
 			</form>
-			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerIdentity bind:this={identityPanel} ticketId={selected.ticket_id} onDirtyChange={(dirty) => identityDirty = dirty} onNameChange={(name) => customerName = name} open={selectSession} onConfirmationRequested={() => stageRevision++} onConfirmationChanged={() => { itemRevision++; stageRevision++; }} />{/key}{/if}
-			<form class="intake" onsubmit={(event) => event.preventDefault()}>
-				<h2>Data awal</h2>
-				<p>{intent === 'customer_buys' ? 'Saat pelanggan membeli, barang dipilih dari stok di tab Barang. Isian ini boleh dikosongkan.' : 'Semua isian boleh dikosongkan jika belum diketahui.'}</p>
+			{#snippet middleSteps(session: Intake)}
+			<form class="intake" aria-labelledby="intake-heading" onsubmit={(event) => event.preventDefault()}>
+				<StepHeading step={isCs ? 3 : 2} title="Pertanyaan awal" id="intake-heading" status={intakeStatus} />
+				<p>{intent === 'customer_buys' ? 'Tanyakan kepada pelanggan; jawabannya tampil di tablet. Saat pelanggan membeli, barang dipilih dari stok di tab Barang. Isian ini boleh dikosongkan.' : 'Tanyakan kepada pelanggan; jawabannya tampil di tablet. Semua isian boleh dikosongkan jika belum diketahui.'}</p>
 				<fieldset disabled={intakeBusy}>
-					<fieldset disabled={Boolean(selected.cancelled_at || selected.completed_at)}>
+					<fieldset disabled={Boolean(session.cancelled_at || session.completed_at)}>
 					<label>Sumber mengenal Safar<select bind:value={sourceChoice}><option value="">Belum diketahui</option>{#each discoverySources as option (option)}<option value={option}>{option}</option>{/each}{#if legacySource}<option value={legacySource}>{legacySource} (daftar lama)</option>{/if}<option value={other}>Lainnya</option></select></label>
 					{#if sourceChoice === other}<label>Sumber lainnya<input maxlength={maxDetailLength} bind:value={sourceDetail} placeholder="Contoh: pameran, brosur" /></label>{/if}
 					{#if intent !== 'customer_buys'}<label>Kepemilikan emas<select bind:value={ownershipChoice}><option value="">Belum diketahui</option>{#each goldOwnerships as option (option)}<option value={option}>{option}</option>{/each}<option value={other}>Lainnya</option></select></label>
@@ -756,9 +787,11 @@
 				</fieldset>
 				{#if intakeSaveError}<p class="message" role="alert">{intakeSaveError}</p>{/if}
 			</form>
-			{#if data.user.role === 'cs'}{#key selected.ticket_id}<CustomerPayout bind:this={payoutPanel} ticketId={selected.ticket_id} sells={intent === 'customer_sells'} onDirtyChange={(dirty) => payoutDirty = dirty} />{/key}{/if}
+			{#if isCs}<CustomerPayout bind:this={payoutPanel} ticketId={session.ticket_id} sells={intent === 'customer_sells'} onDirtyChange={(dirty) => payoutDirty = dirty} step={4} onShownChange={(shown) => payoutShown = shown} />{/if}
+			{/snippet}
+			{#if isCs}{#key selected.ticket_id}<CustomerIdentity bind:this={identityPanel} ticketId={selected.ticket_id} onDirtyChange={(dirty) => identityDirty = dirty} onNameChange={(name) => customerName = name} open={selectSession} onConfirmationRequested={() => stageRevision++} onConfirmationChanged={() => { itemRevision++; stageRevision++; }} step={2} confirmStep={payoutShown ? 5 : 4} onStatusChange={(status) => { identityComplete = status.identity; customerConfirmed = status.confirmed; }}>{@render middleSteps(selected)}</CustomerIdentity>{/key}{:else}{@render middleSteps(selected)}{/if}
 			<div class="save-bar" class:dirty={customerDirty}>
-				<p role="status" class:failed={saveFailed}>{saveSummary || (selected.cancelled_at || selected.completed_at ? 'Sesi ini hanya dapat dilihat.' : customerDirty ? 'Ada perubahan yang belum disimpan.' : 'Semua isian di tab ini sudah tersimpan.')}</p>
+				<p role="status" class:failed={saveFailed}>{saveSummary || (selected.cancelled_at || selected.completed_at ? 'Sesi ini hanya dapat dilihat.' : customerDirty ? 'Ada perubahan yang belum disimpan.' : `Semua isian di tab ini sudah tersimpan.${isCs ? ` ${requiredDone} dari 3 langkah wajib lengkap.` : ''}`)}</p>
 				<div class="save-actions">
 					<!-- One next step at a time: save the changes, then move on. Discarding reloads the saved data after a confirmation. -->
 					{#if customerDirty && !(selected.cancelled_at || selected.completed_at)}
@@ -770,8 +803,13 @@
 				</div>
 			</div>
 			</div>
-			{#key selected.ticket_id}<div class="tab-panel" class:active={tab === 'items' || tab === 'validation'} role="tabpanel" id="panel-items" aria-labelledby={tab === 'validation' ? 'tab-validation' : 'tab-items'}><ServiceItems onCloseSession={openCancel} stage={tab === 'validation' ? 'validation' : 'initial'} ticketId={selected.ticket_id} lane={selected.lane} intent={selected.transaction_intent as 'customer_buys' | 'customer_sells' | null} {graphql} onItemsChanged={() => { itemRevision++; stageRevision++; }} onInspectionChanged={() => { itemRevision++; stageRevision++; void loadPendingInspections([null]); }} /></div>
-			<div class="tab-panel" class:active={tab === 'draft'} role="tabpanel" id="panel-draft" aria-labelledby="tab-draft"><OrderDraft ticketId={selected.ticket_id} intent={selected.transaction_intent} revision={itemRevision} {graphql} /></div>{/key}
+			{#key selected.ticket_id}<div class="tab-panel" class:active={tab === 'items' || tab === 'validation'} role="tabpanel" id="panel-items" aria-labelledby={tab === 'validation' ? 'tab-validation' : 'tab-items'}><ServiceItems onCloseSession={openCancel} stage={tab === 'validation' ? 'validation' : 'initial'} ticketId={selected.ticket_id} lane={selected.lane} intent={selected.transaction_intent as 'customer_buys' | 'customer_sells' | null} {graphql} onItemsChanged={() => { itemRevision++; stageRevision++; }} onInspectionChanged={() => { itemRevision++; stageRevision++; void loadPendingInspections([null]); }} onProgress={(value) => itemsProgress = value} />
+				<div class="step-bar" class:warn={itemsBar.warn}>
+					<p role="status">{itemsBar.text}</p>
+					<div class="save-actions"><button type="button" onclick={() => openTab(itemsNext)}>Lanjut ke {sessionTabs.find((item) => item.id === itemsNext)?.label} <span aria-hidden="true">→</span></button></div>
+				</div></div>
+			<div class="tab-panel" class:active={tab === 'draft'} role="tabpanel" id="panel-draft" aria-labelledby="tab-draft"><OrderDraft ticketId={selected.ticket_id} intent={selected.transaction_intent} revision={itemRevision} {graphql} />
+				<div class="step-bar"><p role="status">{draftBar}</p></div></div>{/key}
 			</div>
 			<aside class="session-side" aria-label="Ringkasan pelayanan">
 				<dl class="summary"><div><dt>Keperluan</dt><dd>{selected.transaction_intent === 'customer_buys' ? 'Pelanggan membeli' : selected.transaction_intent === 'customer_sells' ? 'Pelanggan menjual' : 'Belum ditentukan'}</dd></div>{#if selected.transaction_intent !== 'customer_buys'}<div><dt>Barang dibawa</dt><dd>{selected.item_count ?? 'Belum dicatat'}</dd></div>{/if}</dl>
@@ -785,7 +823,7 @@
 </main>
 
 <style>
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
+	:global(body) { margin: 0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	:global(*) { box-sizing: border-box; }
 	section { max-width: 1050px; margin: auto; padding: 36px clamp(20px, 4vw, 48px); }
 	h1, h2 { font-family: 'Safar Playfair', Georgia, serif; }
@@ -933,13 +971,13 @@
 	.tab-panel { display: none; } .tab-panel.active { display: block; }
 	.tab-panel > :global(:first-child), .session-side > :global(:first-child) { margin-top: 0; }
 	/* One save for the Pelanggan tab, kept in view at the bottom while the CS fills the sections. */
-	.save-bar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-top: 24px; padding: 14px 18px; border: 1px solid #e9e1d2; border-radius: 14px; background: #fffcf6; box-shadow: 0 -6px 18px rgb(32 43 58 / .08); }
-	.save-bar.dirty { border-color: #c7a65d; }
-	.save-bar p { margin: 0; color: #526070; }
-	.save-bar.dirty p { color: #5c3a04; font-weight: 600; }
+	.save-bar, .step-bar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-top: 24px; padding: 14px 18px; border: 1px solid #e9e1d2; border-radius: 14px; background: #fffcf6; box-shadow: 0 -6px 18px rgb(32 43 58 / .08); }
+	.save-bar.dirty, .step-bar.warn { border-color: #c7a65d; }
+	.save-bar p, .step-bar p { margin: 0; color: #526070; }
+	.save-bar.dirty p, .step-bar.warn p { color: #5c3a04; font-weight: 600; }
 	.save-bar p.failed { color: #8e1e1e; font-weight: 600; }
 	.save-actions { display: flex; flex-wrap: wrap; gap: 10px; }
-	@media (max-width: 600px) { .save-bar { gap: 8px; padding: 10px 12px; } .save-bar p { font-size: .9rem; } .save-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .save-actions button { width: 100%; min-height: 44px; padding: 8px 12px; } .save-actions button:only-child { grid-column: 1 / -1; } }
+	@media (max-width: 600px) { .save-bar, .step-bar { gap: 8px; padding: 10px 12px; } .save-bar p, .step-bar p { font-size: .9rem; } .save-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .save-actions button { width: 100%; min-height: 44px; padding: 8px 12px; } .save-actions button:only-child { grid-column: 1 / -1; } }
 	.summary { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0; padding: 18px 20px; border: 1px solid #e9e1d2; border-radius: 16px; background: #fffcf6; }
 	.summary dt { color: #526070; font-size: .8rem; } .summary dd { margin: 2px 0 0; color: #182332; font-weight: 700; }
 	.cancelled-banner { margin-top: 0; margin-bottom: 16px; }
@@ -949,7 +987,7 @@
 		.session-side { position: sticky; top: calc(var(--head-top) + var(--bar-h, 0px) + 84px); }
 	}
 	/* Covers the few pixels between the sticky top bar and the sticky session header. */
-	.session-bar::before { content: ''; position: absolute; top: -9px; left: -1px; right: -1px; height: 8px; background: #f8f6f0; pointer-events: none; }
+	.session-bar::before { content: ''; position: absolute; top: -9px; left: -1px; right: -1px; height: 8px; background: #efe8da; pointer-events: none; }
 	@media (max-width: 900px) { .session { --head-top: 88px; } }
 	@media (max-width: 600px) { .session-bar, .tabs { position: static; } .session-bar, .strips, .tabs { padding-inline: 12px; } .session-bar { padding-top: 12px; } .admin-workspace.admin-workspace .session-title h1 { font-size: 1.6rem; } }
 	/* Desk and stage share one row on wide screens; each keeps its own controls. */

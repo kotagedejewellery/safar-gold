@@ -23,7 +23,8 @@ export const heldStockSql = (ticket: string, except: string | null = null) => `C
 export async function listServiceItems(pool: Pool, ticketId: string, ownerId: string) {
 	if (!uuid.test(ticketId)) throw new Error('Invalid ticket identifier');
 	const result = await pool.query(
-		`SELECT i.id, i.description, i.stock_item_id, i.quantity::text AS quantity, k.unit, i.buyback_key, i.buyback_label FROM service_items i JOIN service_sessions s ON s.ticket_id = i.ticket_id
+		`SELECT i.id, i.description, i.stock_item_id, i.quantity::text AS quantity, k.unit, i.buyback_key, i.buyback_label,
+		 CASE WHEN k.catalog_key LIKE 'lm:%' THEN substr(k.catalog_key, 4) END AS lm_weight FROM service_items i JOIN service_sessions s ON s.ticket_id = i.ticket_id
 		 LEFT JOIN stock_items k ON k.id = i.stock_item_id
 		 WHERE i.ticket_id = $1 AND s.owner_id = $2 AND i.removed_at IS NULL ORDER BY i.created_at, i.id`, [ticketId, ownerId]
 	);

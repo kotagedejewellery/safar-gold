@@ -1,12 +1,13 @@
 import { tabletPurchase } from './purchase';
 import { priceItems } from './item-pricing';
-import type { ItemPrice } from '../item-price';
+import { belowK6, type ItemPrice } from '../item-price';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { placedToday } from './desk-day';
 import { confirmationViewSql, tabletConfirmation } from './customer-confirmations';
 import { agreedSql, filledAkad, saleAgreementViewSql } from './sale-agreements';
 import { parseSignature } from '../signature';
+import { reuseSignature, sessionSignature, sessionSignatureSql } from './session-signature';
 import { tabletDevice } from './inspection-devices';
 import { tabletQueue } from './device-queue';
 
@@ -59,6 +60,8 @@ export async function customerView(pool: Pool, token: string) {
 		  WHERE r.assignment_id = d.id AND r.device_hash = p.device_hash AND r.created_by = s.owner_id) AS inspection_consent_request,
 		 ${confirmationViewSql('d', 'p', 's')} AS customer_confirmation,
 		 ${saleAgreementViewSql('d', 'p', 's')} AS sale_agreement,
+		 -- The signature the customer already drew in this session on this tablet, offered for the next document.
+		 ${sessionSignatureSql('d.ticket_id', 'p.device_hash')} AS session_signature,
 		 -- Where the money stands for the customer: the newest request to Finance and whether it was confirmed.
 		 (SELECT jsonb_build_object('direction', q.direction, 'total_rupiah', q.total_rupiah::text,
 		   'paid', COALESCE((SELECT e.action FROM payment_events e WHERE e.request_id = q.id ORDER BY e.sequence DESC LIMIT 1) = 'confirmed', false))
@@ -66,6 +69,8 @@ export async function customerView(pool: Pool, token: string) {
 		 CASE WHEN EXISTS (SELECT 1 FROM order_drafts o WHERE o.ticket_id = d.ticket_id)
 		 THEN jsonb_build_object('intent', s.transaction_intent) ELSE NULL END AS draft_order,
 		 COALESCE((SELECT jsonb_agg(jsonb_build_object('description', i.description, 'category', i.buyback_label,
+		   -- A logam mulia size from stock: its weight and keping, so the tablet draws the bars (null for anything else).
+		   'lm_weight', (SELECT substr(k.catalog_key, 4) FROM stock_items k WHERE k.id = i.stock_item_id AND k.catalog_key LIKE 'lm:%'), 'quantity', trim_scale(i.quantity)::text,
 		   -- The latest moment the CS worked on the item (added, checked or photographed): the tablet shows that item.
 		   'active_at', extract(epoch FROM GREATEST(i.created_at, (SELECT max(n.created_at) FROM inspection_notes n WHERE n.item_id = i.id),
 		     (SELECT max(ph.created_at) FROM item_photos ph WHERE ph.item_id = i.id)))::float8,
@@ -73,10 +78,12 @@ export async function customerView(pool: Pool, token: string) {
 		   'inspections',
 		   COALESCE((SELECT jsonb_agg(jsonb_build_object('phase', n.phase, 'kind', n.kind,
 		     'status', n.status, 'weight_grams', n.weight_grams::text, 'customer_result', n.customer_result, 'purity_percent', n.purity_percent::text,
+		     -- Waiting with a reason (the CS's internal note, never sent): the check is put off, not under way.
+		     'deferred', n.status = 'pending' AND btrim(n.note) <> '',
 		     'photo_id', (SELECT ph.id FROM item_photos ph WHERE ph.note_id = n.id ORDER BY ph.created_at DESC, ph.id DESC LIMIT 1),
 		     'photo_source', (SELECT ph.source FROM item_photos ph WHERE ph.note_id = n.id ORDER BY ph.created_at DESC, ph.id DESC LIMIT 1),
 		     'photo_area', (SELECT to_jsonb(ph.screen_area) FROM item_photos ph WHERE ph.note_id = n.id ORDER BY ph.created_at DESC, ph.id DESC LIMIT 1)) ORDER BY n.phase, n.kind)
-		     FROM (SELECT DISTINCT ON (phase, kind) id, phase, kind, status, weight_grams, customer_result, purity_percent
+		     FROM (SELECT DISTINCT ON (phase, kind) id, phase, kind, status, note, weight_grams, customer_result, purity_percent
 		       FROM inspection_notes WHERE item_id = i.id ORDER BY phase, kind, created_at DESC, id DESC) n), '[]'::jsonb))
 		   ORDER BY i.created_at, i.id) FROM service_items i WHERE i.ticket_id = d.ticket_id AND i.removed_at IS NULL), '[]'::jsonb) AS items,
 		 -- Items the customer sells that were taken out (Bukan emas, …) with the results shown to the customer; a wrong entry
@@ -103,12 +110,16 @@ export async function customerView(pool: Pool, token: string) {
 	return { ...row, customer_confirmation: tabletConfirmation(row.customer_confirmation), device: await tabletDevice(pool, ticketId), device_queue: await tabletQueue(pool, ticketId), estimates: await tabletEstimates(pool, ticketId, row.transaction_intent), purchase: await tabletPurchase(pool, ticketId, row.transaction_intent) };
 }
 
-// When the customer sells: per item, in the order of items, the purity the CS typed for each phase with its karat and
+// When the customer sells: per item, in the order of items, the purity the CS set for each phase with its karat and
 // the price Harga acuan gives (the preview before cutting, the final price after validation). Null otherwise.
 async function tabletEstimates(pool: Pool, ticketId: string, intent: string | null) {
 	if (intent !== 'customer_sells') return null;
 	const { items } = await priceItems(pool, ticketId);
-	const phase = (entry: { purity: string | null; price: ItemPrice }) => ({ purity: entry.purity, karat: entry.price.ok ? entry.price.karat : null, amount: entry.price.ok ? entry.price.amount : null });
+	// A Kadar final picked as a karat sends no percent (its price reads the range's lower bound, which nobody measured).
+	// The picked karat shows even while Harga acuan has no price for it. rejected: below K6, not bought (Rp 0).
+	const phase = (entry: { purity: string | null; karat: string | null; price: ItemPrice }) => ({ purity: entry.karat ? null : entry.purity,
+		karat: entry.karat && entry.karat !== 'below' ? (entry.karat === 'pure' ? 24 : Number(entry.karat.slice(1))) : entry.price.ok ? entry.price.karat : null,
+		pure: entry.karat === 'pure', amount: entry.price.ok ? entry.price.amount : null, rejected: belowK6(entry.price) });
 	return items.map((item) => ({ initial: phase(item.initial), validation: phase(item.validation) }));
 }
 
@@ -122,11 +133,13 @@ export async function tabletPhoto(pool: Pool, token: string, photoId: string) {
 	return result.rows[0] ?? null;
 }
 
-// Agreeing to an inspection action needs the customer's drawn signature; declining does not.
+// Agreeing to an inspection action needs the customer's drawn signature, or the one already drawn in this session on
+// this tablet (reuseSignature); declining does not.
 export async function decideInspectionConsent(pool: Pool, token: string, requestId: string, decision: string, signatureInput?: unknown) {
 	if (!/^[A-Za-z0-9_-]{43}$/.test(token) || !uuid.test(requestId) || !['agree', 'decline'].includes(decision)) throw new Error('Request unavailable');
-	const signature = decision === 'agree' ? parseSignature(signatureInput) : null;
-	if (decision === 'agree' && !signature) throw new Error('Signature required');
+	const reuse = decision === 'agree' && signatureInput === reuseSignature;
+	let signature: unknown = decision === 'agree' && !reuse ? parseSignature(signatureInput) : null;
+	if (decision === 'agree' && !reuse && !signature) throw new Error('Signature required');
 	const client = await pool.connect();
 	try {
 		await client.query('BEGIN');
@@ -141,6 +154,7 @@ export async function decideInspectionConsent(pool: Pool, token: string, request
 			AND r.id = (SELECT latest.id FROM inspection_consent_requests latest WHERE latest.ticket_id = r.ticket_id ORDER BY latest.sequence DESC LIMIT 1)
 			FOR SHARE OF d, p`, [requestId, session.rows[0].ticket_id, digest(token)]);
 		if (!current.rowCount) throw new Error('Request unavailable');
+		if (reuse) signature = JSON.parse(await sessionSignature(client, session.rows[0].ticket_id, digest(token)));
 		const result = await client.query(`INSERT INTO inspection_consent_decisions (request_id, decision, signature) VALUES ($1, $2, $3)
 			ON CONFLICT (request_id) DO UPDATE SET decision = inspection_consent_decisions.decision
 			WHERE inspection_consent_decisions.decision = EXCLUDED.decision RETURNING decision`, [requestId, decision, signature && JSON.stringify(signature)]);

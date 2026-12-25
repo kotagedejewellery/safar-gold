@@ -105,7 +105,7 @@
 </main>
 
 <style>
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
+	:global(body) { margin: 0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	/* The form and the profile share the workspace width: side by side when there is room, stacked otherwise. The three
 	   password fields sit in one row once the form is wide enough, so no field stretches across the screen. */
 	.account-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; margin-top: 24px; }

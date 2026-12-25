@@ -16,9 +16,11 @@ import { getServiceStage } from './service-stage';
 import { actions } from '../../routes/pelanggan/+page.server';
 import { inflateSync } from 'node:zlib';
 import { PDFDocument } from 'pdf-lib';
-import { agreementPdf, handoverPdf, invoicePdf, needsStamp, reportPdf } from './documents';
+import { agreementPdf, financeReportPdf, handoverPdf, invoicePdf, needsStamp, reportPdf } from './documents';
 import { createDocumentLink, documentSharing, openSharedDocument } from './document-links';
 import { GET as openLink } from '../../routes/dokumen/[token]/+server';
+import { discountReport } from './discount-report';
+import { load as discountLoad } from '../../routes/admin/diskon/+page.server';
 
 // The text drawn in a PDF: its content streams inflated, with text shown as hex; hex(text) finds a phrase in it.
 function pdfContent(bytes: Uint8Array) {
@@ -114,6 +116,8 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			const buyInvoice = pdfContent((await invoicePdf(authPool, requestId, owner.id))!.bytes);
 			for (const text of ['Jumlah', 'Harga satuan', 'LM 1 gram', '1 keping', 'Rp 2.813.000']) expect(buyInvoice, text).toContain(hex(text));
 			for (const text of ['Harga per gram', 'Berat bersih', 'LM 1 gram, 1 keping']) expect(buyInvoice, text).not.toContain(hex(text));
+			// A purchase from stock has no checks: Finance gets no check report for it.
+			expect(await financeReportPdf(authPool, buys)).toBeNull();
 
 			// While paid: no new amounts, no new submission, no session cancellation.
 			expect(await saveTransactionVersion(authPool, buys, owner.id, randomUUID(), 1, [{ itemId: items[0], amount: '1' }])).toEqual({ status: 'paid', version: 1 });
@@ -144,7 +148,8 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect(await getPayment(authPool, requestId, 'finance')).toMatchObject({ status: 'service_cancelled', cancel_reason: 'Harga kurang sesuai' });
 			expect(await confirmPayment(authPool, requestId, finance.id, randomUUID(), { method: 'cash' })).toEqual({ status: 'service_cancelled' });
 			await authPool.query('UPDATE service_sessions SET cancelled_at = NULL, cancelled_by = NULL, cancel_reason = NULL WHERE ticket_id = $1', [buys]);
-			expect(await saveTransactionVersion(authPool, buys, owner.id, randomUUID(), 1, [{ itemId: items[0], amount: '2813000' }, { itemId: items[1], amount: '5600000' }])).toEqual({ status: 'saved', version: 2 });
+			// Version 2 carries a discount from the CS: the request and its documents use the amount after it.
+			expect(await saveTransactionVersion(authPool, buys, owner.id, randomUUID(), 1, [{ itemId: items[0], amount: '2813000' }, { itemId: items[1], amount: '5600000' }], { amount: '13000', reason: 'Pembelian dua barang' })).toEqual({ status: 'saved', version: 2 });
 			const v2 = await version(buys);
 			// The customer's agreement to version 1 does not carry over to version 2.
 			expect(await submitPayment(authPool, buys, owner.id, randomUUID(), v2.id)).toMatchObject({ status: 'agreement_required' });
@@ -152,13 +157,30 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			const second = await submitPayment(authPool, buys, owner.id, randomUUID(), v2.id);
 			expect(second.invoice_number).not.toBe(submitted.invoice_number);
 			expect((await getPayment(authPool, requestId, 'finance'))!.status).toBe('replaced');
+			expect(await getPayment(authPool, second.request_id!, 'finance')).toMatchObject({ total_rupiah: '8400000', discount_rupiah: '13000', discount_reason: 'Pembelian dua barang' });
 			expect(await confirmPayment(authPool, second.request_id!, finance.id, randomUUID(), { method: 'transfer', reference: 'TRF-001' })).toEqual({ status: 'confirmed' });
+			const discountedInvoice = pdfContent((await invoicePdf(authPool, second.request_id!, owner.id))!.bytes);
+			for (const phrase of ['Subtotal', 'Rp 8.413.000', 'Diskon', '- Rp 13.000', 'Total dibayar pelanggan', 'Rp 8.400.000']) expect(discountedInvoice, phrase).toContain(hex(phrase));
+			// The admin Diskon page: the confirmed purchase counts today under the CS who saved the version; the replaced request does not.
+			const jakartaDay = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Jakarta' });
+			const discounts = await discountReport(authPool, { from: jakartaDay, to: jakartaDay, cs: owner.id });
+			expect(discounts.entries).toEqual([expect.objectContaining({ id: second.request_id, status: 'paid', cs_id: owner.id, subtotal: '8413000', discount: '13000', reason: 'Pembelian dua barang' })]);
+			expect(discounts.people.find((person) => person.id === owner.id)).toMatchObject({ sales: 1, gross: '8413000', discounted: 1, discount: '13000', discounted_gross: '8413000', pending: 0 });
+			expect((await discountReport(authPool, { from: jakartaDay, to: jakartaDay, cs: other.id })).entries).toEqual([]);
+			await expect(discountReport(authPool, { from: jakartaDay, to: '2000-01-01' })).rejects.toThrow('Invalid range');
+			await expect(discountReport(authPool, { from: jakartaDay, to: jakartaDay, cs: "x' OR 1=1" })).rejects.toThrow('Invalid CS');
+			const discountPage = (cookie: string) => discountLoad({ request: new Request('http://localhost/admin/diskon', { headers: { cookie } }), url: new URL(`http://localhost/admin/diskon?dari=${jakartaDay}&sampai=${jakartaDay}`), setHeaders: () => {} } as any);
+			await expect(discountPage(owner.cookie)).rejects.toMatchObject({ status: 403 });
+			await expect(discountPage(finance.cookie)).rejects.toMatchObject({ status: 403 });
+			expect(((await discountPage(admin.cookie)) as { report: Awaited<ReturnType<typeof discountReport>> }).report.entries.some((entry) => entry.id === second.request_id)).toBe(true);
 
 			// Customer selling: a transfer to the customer needs the bank account Finance saw.
 			await saveTransactionIntent(authPool, sells, owner.id, 'customer_sells', 0);
 			await openDraftOrder(authPool, sells, owner.id);
 			await addServiceItem(authPool, sells, owner.id, items[2], 'Cincin uji');
 			await addInspectionNote(authPool, sells, owner.id, { id: randomUUID(), itemId: items[2], phase: 'validation', kind: 'magnet', status: 'recorded', note: 'Dicatat' });
+			// Only a purchase can carry a discount.
+			await expect(saveTransactionVersion(authPool, sells, owner.id, randomUUID(), 0, [{ itemId: items[2], amount: '1500000', note: 'Disepakati dengan pelanggan' }], { amount: '10000', reason: 'Diskon' })).rejects.toThrow('Invalid transaction detail');
 			expect(await saveTransactionVersion(authPool, sells, owner.id, randomUUID(), 0, [{ itemId: items[2], amount: '1500000', note: 'Disepakati dengan pelanggan' }])).toEqual({ status: 'saved', version: 1 });
 			await agree(sells, (await version(sells)).id);
 			const payout = await submitPayment(authPool, sells, owner.id, randomUUID(), (await version(sells)).id);
@@ -181,7 +203,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect((await listPayments(authPool, { status: 'all' }, 'finance')).requests.find((request) => request.id === requestId)).toMatchObject({ status: 'replaced' });
 			await expect(listPayments(authPool, { status: 'unknown' }, 'finance')).rejects.toThrow('Invalid filter');
 			const summary = await paymentSummary(authPool);
-			expect(BigInt(summary.receive_transfer)).toBeGreaterThanOrEqual(8413000n);
+			expect(BigInt(summary.receive_transfer)).toBeGreaterThanOrEqual(8400000n);
 			expect(BigInt(summary.pay_transfer)).toBeGreaterThanOrEqual(1500000n);
 
 			// Search by invoice number or queue number, across dates.
@@ -403,6 +425,9 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			// Agreeing needs this tablet, a real signature and the declaration ticked.
 			await expect(decideSaleAgreement(authPool, otherToken, input.id, 'agree', true, signature)).rejects.toThrow('Request unavailable');
 			await expect(decideSaleAgreement(authPool, token, input.id, 'agree', true, '[[[0,0],[10,0]]]')).rejects.toThrow('Signature required');
+			// Nothing signed yet in this session on this tablet: there is no signature to agree with.
+			expect((await customerView(authPool, token)).session_signature).toBeNull();
+			await expect(decideSaleAgreement(authPool, token, input.id, 'agree', true, 'session')).rejects.toThrow('Signature required');
 			await expect(decideSaleAgreement(authPool, token, input.id, 'agree', false, signature)).rejects.toThrow('Declaration required');
 			// An identity changed after sending can no longer be signed for.
 			await authPool.query('UPDATE service_sessions SET identity_version = identity_version + 1 WHERE ticket_id = $1', [sells]);
@@ -430,8 +455,15 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect(await submitPayment(authPool, sells, owner.id, randomUUID(), v.id)).toMatchObject({ status: 'agreement_required' });
 			await authPool.query("UPDATE service_sessions SET payout_account_number = '1234567890' WHERE ticket_id = $1", [sells]);
 			expect(await getServiceStage(authPool, sells, owner.id)).toMatchObject({ agreed: true });
+			// Finance opens a buyback's check report only once it came to Finance as a payment request.
+			expect(await financeReportPdf(authPool, sells)).toBeNull();
 			const sale = await submitPayment(authPool, sells, owner.id, randomUUID(), v.id);
 			expect(sale).toMatchObject({ status: 'submitted' });
+			const financeReport = await financeReportPdf(authPool, sells);
+			expect(financeReport!.filename).toBe(`laporan-hasil-uji-P-${String(number).padStart(3, '0')}.pdf`);
+			for (const phrase of ['Laporan hasil uji', 'Cincin uji']) expect(pdfContent(financeReport!.bytes), phrase).toContain(hex(phrase));
+			expect(await financeReportPdf(authPool, randomUUID())).toBeNull();
+			expect(await financeReportPdf(authPool, 'bukan-id')).toBeNull();
 			// An account changed after the request went to Finance holds it: Finance cannot pay an account the customer did not sign.
 			await authPool.query("UPDATE service_sessions SET payout_account_number = '9999999999', payout_version = payout_version + 1 WHERE ticket_id = $1", [sells]);
 			const held = (await getPayment(authPool, sale.request_id!, 'finance'))!;
@@ -463,13 +495,37 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			const invoiceDoc = await invoicePdf(authPool, sale.request_id!, owner.id);
 			expect(invoiceDoc!.filename).toBe(`invoice-${sale.invoice_number}.pdf`);
 			const invoiceText = pdfContent(invoiceDoc!.bytes);
-			for (const phrase of ['Invoice pelanggan', sale.invoice_number!, 'Total dibayarkan Safar kepada pelanggan', 'Rp 1.500.000', 'Lunas', 'Transfer, ref. TRF-UJI-1', 'Barang dan golongan', 'Cincin uji', 'Alamat', 'Jl. Uji Nomor 2, Bantul', 'Rekening tujuan', 'BCA 1234567890', 'Pernyataan asal barang', 'Pelanggan mencentang pernyataan ini pada persetujuan transaksi.', 'Disetujui oleh (pelanggan)', 'Dibayar oleh (Safar Gold)', 'Diperiksa oleh']) expect(invoiceText, phrase).toContain(hex(phrase));
+			for (const phrase of ['Invoice pelanggan', sale.invoice_number!, 'Total dibayarkan Safar kepada pelanggan', 'Rp 1.500.000', 'Lunas', 'Transfer, ref. TRF-UJI-1', 'Barang dan karat', 'Cincin uji', 'Alamat', 'Jl. Uji Nomor 2, Bantul', 'Rekening tujuan', 'BCA 1234567890', 'Pernyataan asal barang', 'Pelanggan mencentang pernyataan ini pada persetujuan transaksi.', 'Disetujui oleh (pelanggan)', 'Dibayar oleh (Safar Gold)', 'Diperiksa oleh']) expect(invoiceText, phrase).toContain(hex(phrase));
 			expect(await invoicePdf(authPool, sale.request_id!, other.id)).toBeNull();
 			// An amount agreed apart from the Harga acuan price is named under the table; an amount equal to it is not.
 			expect(invoiceText).not.toContain(hex('disesuaikan menjadi'));
 			await authPool.query("UPDATE transaction_version_items SET formula_rupiah = 1500500, per_gram_rupiah = 1260000, price_key = 'buyback:perhiasan_k18', price_label = 'Buyback perhiasan K18', price_note = 'Disepakati' WHERE version_id = $1", [v.id]);
 			const adjustedText = pdfContent((await invoicePdf(authPool, sale.request_id!, owner.id))!.bytes);
 			for (const phrase of ['Harga acuan Rp 1.500.500', 'disesuaikan menjadi Rp 1.500.000']) expect(adjustedText, phrase).toContain(hex(phrase));
+			// Every page is numbered, and one item always fits one page: even with the full identity, the longest address and
+			// purchase place, a long item name, a 1.000-character declaration and the meterai place of an amount above Rp5.000.000.
+			expect(invoiceText).toContain(hex('Halaman 1 dari 1'));
+			const before = (await authPool.query('SELECT customer_nik, customer_address, gold_ownership, gold_origin, purchase_place, purchase_year FROM service_sessions WHERE ticket_id = $1', [sells])).rows[0];
+			const declarationBody = (await authPool.query('SELECT body FROM inspection_consent_publications WHERE id = $1', [declaration])).rows[0].body;
+			const itemName = (await authPool.query('SELECT description FROM transaction_version_items WHERE version_id = $1', [v.id])).rows[0].description;
+			await authPool.query("UPDATE service_sessions SET customer_nik = '3404012345678901', customer_address = $2, gold_ownership = 'Milik pribadi', gold_origin = 'Beli', purchase_place = $3, purchase_year = 2015 WHERE ticket_id = $1",
+				[sells, 'Jl. Alamat Panjang Uji Nomor 12, '.repeat(10).slice(0, 300), 'Toko Emas Uji Kotagede '.repeat(5).slice(0, 100)]);
+			await authPool.query('UPDATE inspection_consent_publications SET body = $2 WHERE id = $1', [declaration, 'Saya menyatakan barang ini milik saya yang sah dan tidak dalam sengketa. '.repeat(14).slice(0, 1000)]);
+			await authPool.query('UPDATE transaction_version_items SET description = $2 WHERE version_id = $1', [v.id, 'Cincin uji dengan nama barang yang cukup panjang '.repeat(4).slice(0, 180)]);
+			await authPool.query('UPDATE payment_requests SET total_rupiah = 7500000 WHERE id = $1', [sale.request_id]);
+			const fullInvoice = (await invoicePdf(authPool, sale.request_id!, owner.id))!.bytes;
+			expect((await PDFDocument.load(fullInvoice)).getPageCount()).toBe(1);
+			for (const phrase of ['Halaman 1 dari 1', 'NIK', 'Asal usul perolehan', 'Disetujui oleh (pelanggan)', 'Tempelkan meterai']) expect(pdfContent(fullInvoice), phrase).toContain(hex(phrase));
+			// A declaration at its 6.000-character limit continues on a second page; each page says which one it is.
+			await authPool.query('UPDATE inspection_consent_publications SET body = $2 WHERE id = $1', [declaration, 'Saya menyatakan barang ini milik saya yang sah dan tidak dalam sengketa. '.repeat(90).slice(0, 6000)]);
+			const longInvoice = (await invoicePdf(authPool, sale.request_id!, owner.id))!.bytes;
+			expect((await PDFDocument.load(longInvoice)).getPageCount()).toBe(2);
+			for (const phrase of ['Halaman 1 dari 2', 'Halaman 2 dari 2']) expect(pdfContent(longInvoice), phrase).toContain(hex(phrase));
+			await authPool.query('UPDATE service_sessions SET customer_nik = $2, customer_address = $3, gold_ownership = $4, gold_origin = $5, purchase_place = $6, purchase_year = $7 WHERE ticket_id = $1',
+				[sells, before.customer_nik, before.customer_address, before.gold_ownership, before.gold_origin, before.purchase_place, before.purchase_year]);
+			await authPool.query('UPDATE inspection_consent_publications SET body = $2 WHERE id = $1', [declaration, declarationBody]);
+			await authPool.query('UPDATE transaction_version_items SET description = $2 WHERE version_id = $1', [v.id, itemName]);
+			await authPool.query('UPDATE payment_requests SET total_rupiah = 1500000 WHERE id = $1', [sale.request_id]);
 			// No e-Meterai text any more; a physical meterai place only above Rp5.000.000 (Safar bears its cost).
 			for (const phrase of ['e-Meterai', 'Tempelkan meterai']) expect(invoiceText, phrase).not.toContain(hex(phrase));
 			expect([needsStamp('5000000'), needsStamp('5000001'), needsStamp('1500000')]).toEqual([false, true, false]);
@@ -477,6 +533,8 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			const handoverDoc = await handoverPdf(authPool, sale.request_id!, owner.id);
 			expect(handoverDoc!.filename).toBe(`bast-P-${String(number).padStart(3, '0')}-${sale.invoice_number}.pdf`);
 			const handoverText = pdfContent(handoverDoc!.bytes);
+			// The invoice and the BAST print the customer's tablet signature in the customer's box (one signature per session).
+			for (const text of [invoiceText, handoverText]) expect(text).toContain(hex('Ditandatangani di tablet,'));
 			for (const phrase of ['Berita acara serah terima barang', sale.invoice_number!, 'Yang menyerahkan', 'Pelanggan Uji ?', 'Yang menerima', 'Safar Gold', 'Cincin uji', 'persetujuan transaksi versi 1', 'Yang menyerahkan (pelanggan)', 'Yang menerima (Safar Gold)', 'Nama dan tanda tangan', 'belum memakai templat resmi Safar'])
 				expect(handoverText, phrase).toContain(hex(phrase));
 			expect(handoverText).not.toContain(hex('Rp 1.500.000'));
@@ -562,7 +620,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			expect(await saleAgreementState(authPool, buys, owner.id)).toMatchObject({ request: { id: byTransfer.id, safar_bank: 'BCA', safar_account_number: '1234567890', safar_account_name: 'PT Safar Uji' } });
 			await decideSaleAgreement(authPool, otherToken, byTransfer.id, 'agree', false, signature);
 			const transferPdf = pdfContent((await agreementPdf(authPool, byTransfer.id, owner.id))!.bytes);
-			for (const text of ['Rekening tujuan pembayaran', 'BCA 1234567890', 'Atas nama PT Safar Uji']) expect(transferPdf).toContain(hex(text));
+			for (const text of ['Rekening tujuan pembayaran', 'BCA 1234567890', 'Atas nama PT Safar Uji', 'Akad pembelian uji: Bapak/Ibu Pelanggan Uji membeli']) expect(transferPdf).toContain(hex(text));
 			// Finance sees the Safar account the customer signed to transfer to, not the one in force now.
 			const viaTransfer = await submitPayment(authPool, buys, owner.id, randomUUID(), b1.id);
 			expect(viaTransfer).toMatchObject({ status: 'submitted' });
@@ -570,7 +628,15 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			const buy = { id: randomUUID(), ticketId: buys, versionId: b1.id, akadPublicationId: purchase, declarationPublicationId: declaration, paymentMethod: 'cash' };
 			requests.push(buy.id);
 			expect(await createSaleAgreementRequest(authPool, owner.id, buy)).toEqual({ status: 'sent' });
-			expect((await customerView(authPool, otherToken)).sale_agreement).toMatchObject({ id: buy.id, intent: 'customer_buys', declaration: null, akad: expect.stringMatching(/^Akad pembelian uji: Bapak\/Ibu membeli .+ seharga Rp [0-9.]+, dibayar lunas secara tunai\.$/) });
+			expect((await customerView(authPool, otherToken)).sale_agreement).toMatchObject({ id: buy.id, intent: 'customer_buys', declaration: null, akad: expect.stringMatching(/^Akad pembelian uji: Bapak\/Ibu Pelanggan Uji membeli .+ seharga Rp [0-9.]+, dibayar lunas secara tunai\.$/) });
+			// The akad names the customer in full, kept on the request when sent (owner, 2026-12-24): the CS reads the same
+			// filled akad as the tablet, and a name changed later leaves it as sent while the preview follows the new name.
+			const sentState = (await saleAgreementState(authPool, buys, owner.id))!;
+			expect(sentState.request).toMatchObject({ id: buy.id, akad_name: 'Pelanggan Uji', akad_text: (await customerView(authPool, otherToken)).sale_agreement.akad });
+			expect(sentState.request!.akad_parts![0]).toContainEqual({ text: 'Bapak/Ibu Pelanggan Uji', value: true });
+			await authPool.query("UPDATE service_sessions SET customer_name = 'Nama Berubah' WHERE ticket_id = $1", [buys]);
+			expect(await saleAgreementState(authPool, buys, owner.id)).toMatchObject({ customer_name: 'Nama Berubah', request: { akad_name: 'Pelanggan Uji', akad_text: sentState.request!.akad_text } });
+			await authPool.query("UPDATE service_sessions SET customer_name = 'Pelanggan Uji' WHERE ticket_id = $1", [buys]);
 			await fromStock(owner.id, buys, items[2], 'LM 2 gram');
 			expect((await customerView(authPool, otherToken)).sale_agreement).toBeNull();
 			await expect(decideSaleAgreement(authPool, otherToken, buy.id, 'agree', false, signature)).rejects.toThrow('Version changed');

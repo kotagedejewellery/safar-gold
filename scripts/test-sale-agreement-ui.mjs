@@ -1,7 +1,8 @@
 // Browser check of the customer's signatures on the desk tablet. First the cutting consent: the CS asks about one item
 // and the customer can only agree after signing. Then the agreement: an administrator publishes an akad and a declaration
 // on Naskah persetujuan; the CS sends the saved transaction to the tablet; the customer first declines, the CS sends
-// it again, the customer ticks the declaration, draws a signature and agrees; the CS then sees the signature and may
+// it again, the customer ticks the declaration and agrees with the signature already drawn for the consent (one signature
+// per session; signing again opens the pad and can be undone); the CS then sees the signature and may
 // submit to Finance (not pressed, so no invoice number is used). Uses the fixed local accounts, desk and tablet from
 // `npm run seed:local-accounts`, issues one queue number and cancels that session at the end. The texts it
 // publishes and the agreement rows of its own session are removed by id afterwards.
@@ -82,6 +83,16 @@ function publish(kind, body) {
 }
 const openDraft = () => { cs('reload'); cs('wait', '#tab-draft'); cs('click', '#tab-draft'); cs('wait', '--text', 'Persetujuan pelanggan'); };
 const csAgreement = () => read(cs, 'document.querySelector(".detail .agreement")?.innerText ?? ""');
+// "Bacakan akad" opens the akad as the tablet shows it in a dialog; returns its text and closes it again.
+function readAkad(screenshot) {
+	cs('eval', '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === "Bacakan akad").click()');
+	cs('wait', '--fn', 'document.querySelector(".akad-dialog")?.open && document.querySelector(".akad-dialog .basmalah")');
+	const shown = read(cs, 'document.querySelector(".akad-dialog").innerText');
+	if (screenshot && shots) cs('screenshot', join(shots, screenshot));
+	cs('eval', 'document.querySelector(".akad-dialog .akad-close").click()');
+	cs('wait', '--fn', '!document.querySelector(".akad-dialog").open');
+	return shown;
+}
 const tabletText = () => read(tablet, 'document.querySelector("main").innerText');
 // Draws a short signature with the mouse inside one of the tablet's signature pads.
 function sign(pad = '.signature svg') {
@@ -105,7 +116,8 @@ try {
 	if (JSON.stringify(headings) !== JSON.stringify(['Persetujuan pemeriksaan barang', 'Akad pelanggan menjual', 'Akad pelanggan membeli', 'Pernyataan asal barang'])) throw new Error(`Unexpected sections: ${JSON.stringify(headings)}`);
 	admin('wait', '--fn', '[...document.querySelectorAll(".dashboard-tool")].every((t) => !t.textContent.includes("Memuat draf"))');
 	publish('inspection', `Persetujuan pemeriksaan ${marker}. Bukan redaksi resmi Safar.`);
-	publish('akad', `Akad ${marker}. Bukan redaksi resmi Safar.`);
+	// The akad names the customer: {sapaan} reads the salutation and the full name saved in the Pelanggan tab.
+	publish('akad', `Akad ${marker}. {sapaan} menjual {barang}. Bukan redaksi resmi Safar.`);
 	publish('declaration', `Pernyataan ${marker}. Bukan redaksi resmi Safar.`);
 	if (shots) admin('screenshot', '--full', join(shots, 'naskah-persetujuan-1440.png'));
 
@@ -168,7 +180,8 @@ try {
 	cs('click', '.agreement input[value="transfer"]');
 	cs('wait', '--fn', '![...document.querySelectorAll(".agreement button")].find((b) => b.textContent.startsWith("Kirim ke tablet")).disabled');
 	let panel = csAgreement();
-	if (!panel.includes(`Akad ${marker}`) || !panel.includes(`Pernyataan ${marker}`)) throw new Error(`CS does not see the texts to read: ${panel}`);
+	const preview = readAkad('cs-akad-preview-1440.png');
+	if (!preview.includes(`Akad ${marker}. Bapak/Ibu Pelanggan Uji menjual Cincin uji akad.`) || !preview.includes(`Pernyataan ${marker}`) || !preview.includes('Pratinjau · belum dikirim ke tablet')) throw new Error(`CS does not see the texts to read: ${preview}`);
 	if (!read(cs, 'document.querySelector(".payment button.submit")?.disabled')) throw new Error('Finance submission offered before the customer signed');
 	if (!read(cs, 'document.querySelector(".payment").innerText').includes('Dapat diajukan setelah pelanggan menyetujui dan menandatangani versi 1')) throw new Error('Submission hint missing');
 	cs('eval', '[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.startsWith("Kirim ke tablet")).click()');
@@ -203,18 +216,36 @@ try {
 	tablet('wait', '--text', 'Rincian transaksi');
 	tablet('eval', 'document.querySelector(".declare").scrollIntoView({ block: "center" })');
 	tablet('wait', '300');
+	// The statement reads in full first, the one tick below it (owner, 2026-12-24).
+	const declaration = read(tablet, '(() => { const s = document.querySelector(".declaration"); return { text: s.querySelector("p").textContent, tick: s.querySelector(".declare").textContent.trim(), below: s.querySelector("p").getBoundingClientRect().bottom <= s.querySelector(".declare").getBoundingClientRect().top }; })()');
+	if (!declaration.text.includes(`Pernyataan ${marker}`) || declaration.tick !== 'Saya menyatakan pernyataan di atas benar.' || !declaration.below) throw new Error(`Declaration layout wrong: ${JSON.stringify(declaration)}`);
+	if (shots) tablet('screenshot', join(shots, 'tablet-declaration-1280.png'));
 	tablet('check', '.declare input');
 	tablet('wait', '--fn', `!${agreementButton('Lanjut ke akad')}.disabled`);
 	tablet('eval', `${agreementButton('Lanjut ke akad')}.click()`);
 	tablet('wait', '--text', 'Petugas sedang membacakan akad');
-	if (!tabletText().includes(`Akad ${marker}`)) throw new Error(`The akad step misses the published akad: ${tabletText()}`);
+	const tabletAkad = read(tablet, 'document.querySelector(".agreement .akad").innerText.trim()');
+	if (!tabletAkad.includes(`Akad ${marker}. Bapak/Ibu Pelanggan Uji menjual Cincin uji akad.`)) throw new Error(`The akad step misses the published akad with the full name: ${tabletAkad}`);
+	// The CS reads exactly what the tablet shows.
+	const sentAkad = readAkad('cs-akad-sent-1440.png');
+	const flat = (value) => value.replace(/\s+/g, ' ').trim();
+	if (!flat(sentAkad).includes(flat(tabletAkad)) || !sentAkad.includes('sama dengan tampilan tablet pelanggan')) throw new Error(`CS akad differs from the tablet: ${sentAkad}`);
+	if (shots) tablet('screenshot', join(shots, 'tablet-akad-1280.png'));
 	tablet('eval', `${agreementButton('Saya setuju, lanjut tanda tangan')}.click()`);
 	tablet('wait', '.agreement .sign');
-	if (!read(tablet, `${agreementButton('Setuju dan tanda tangani')}.disabled`)) throw new Error('Agree enabled before signing');
+	// One signature per session: the consent signature drawn on this tablet is offered; signing again opens the pad.
+	tablet('wait', '.agreement .earlier svg path');
+	if (read(tablet, `${agreementButton('Setuju dengan tanda tangan ini')}.disabled`)) throw new Error('Agree with the session signature not offered');
+	if (shots) tablet('screenshot', '--full', join(shots, 'tablet-agreement-reuse-1280.png'));
+	tablet('eval', `${agreementButton('Tanda tangan ulang')}.click()`);
+	tablet('wait', '.agreement .signature svg');
+	if (!read(tablet, `${agreementButton('Setuju dan tanda tangani')}.disabled`)) throw new Error('Agree enabled before signing again');
 	sign('.agreement .signature svg');
 	tablet('wait', '--text', 'Tanda tangan siap dikirim.');
 	tablet('wait', '--fn', `!${agreementButton('Setuju dan tanda tangani')}.disabled`);
 	if (shots) tablet('screenshot', '--full', join(shots, 'tablet-agreement-1280.png'));
+	tablet('eval', `${agreementButton('Pakai tanda tangan sebelumnya')}.click()`);
+	tablet('wait', '.agreement .earlier svg path');
 	tablet('set', 'viewport', '390', '844');
 	tablet('wait', '400');
 	const narrow = Number(tablet('eval', 'document.documentElement.scrollWidth').trim());
@@ -222,7 +253,7 @@ try {
 	if (shots) tablet('screenshot', '--full', join(shots, 'tablet-agreement-390.png'));
 	tablet('set', 'viewport', '1280', '800');
 	tablet('wait', '300');
-	tablet('eval', `${agreementButton('Setuju dan tanda tangani')}.click()`);
+	tablet('eval', `${agreementButton('Setuju dengan tanda tangan ini')}.click()`);
 	tablet('wait', '--text', 'Rincian disetujui dan ditandatangani');
 	if (read(tablet, 'Boolean(document.querySelector(".agreement"))')) throw new Error('The answered agreement still asks the customer');
 	// The header steps move to Tinjau & akad, and the screen says who pays whom, how much and how.
@@ -313,6 +344,10 @@ try {
 	const stored = (await pool.query(`SELECT d.decision, d.declared, jsonb_array_length(d.signature) AS strokes FROM sale_agreement_requests r JOIN sale_agreement_decisions d ON d.request_id = r.id
 		WHERE r.ticket_id = $1 ORDER BY r.sequence`, [ticketId])).rows;
 	if (JSON.stringify(stored) !== JSON.stringify([{ decision: 'decline', declared: false, strokes: null }, { decision: 'agree', declared: true, strokes: 1 }])) throw new Error(`Unexpected stored answers: ${JSON.stringify(stored)}`);
+	// The agreement was signed with the consent signature: the same strokes are kept on both decisions.
+	const same = (await pool.query(`SELECT (SELECT d.signature FROM sale_agreement_requests r JOIN sale_agreement_decisions d ON d.request_id = r.id WHERE r.ticket_id = $1 AND d.decision = 'agree')
+		= (SELECT d.signature FROM inspection_consent_requests r JOIN inspection_consent_decisions d ON d.request_id = r.id WHERE r.ticket_id = $1 AND d.decision = 'agree') AS same`, [ticketId])).rows[0].same;
+	if (same !== true) throw new Error('The agreement does not carry the consent signature');
 	console.log('Sale agreement UI passed: the cutting consent is agreed only after a drawn signature and the CS sees it stored, admin publishes akad and declaration in their own sections, CS reads them and cannot submit before signing, tablet shows lines, total, akad and declaration, decline is reported, a resent request needs the tick and a drawn signature, 390px fits, CS sees the signature and the agreed account, opens the test report PDF and the agreement PDF (refused without a session), sends it on WhatsApp only with consent through a private link that opens without signing in and may submit to Finance.');
 } finally {
 	try { if (ticketId) graphql('mutation($ticketId: ID!, $reason: String!) { cancelServiceSession(ticketId: $ticketId, reason: $reason) { cancelled_at } }', { ticketId, reason: 'Uji otomatis persetujuan transaksi' }); } catch { /* the session may not exist */ }

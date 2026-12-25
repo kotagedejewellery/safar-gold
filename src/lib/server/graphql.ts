@@ -14,7 +14,7 @@ import { currentReferenceFormula, currentReferencePrices, publishFormulaPrices, 
 import type { FormulaInputs, FormulaParameters } from '../reference-price-formula';
 import { marketPrices, refreshMarketSource } from './market-prices';
 import { getServiceStage, saveServiceStage } from './service-stage';
-import { listTransactionVersions, saveTransactionVersion, type TransactionAmount } from './transaction-versions';
+import { listTransactionVersions, saveTransactionVersion, type TransactionAmount, type TransactionDiscount } from './transaction-versions';
 import { applyPurchasePick, purchasePricing, sessionPurchasePick } from './purchase';
 import { listRemovedItems, removeServiceItem } from './item-removal';
 import { saveItemPurity, sessionPricing, useLatestPrices, type PurityInput } from './item-pricing';
@@ -125,15 +125,15 @@ export const yoga = createYoga({
 			extend type Query { inspectionDeviceQueue: DeviceQueueState! }
 			extend type Mutation { requestInspectionDevice(id: ID!, kind: String!, ticketId: ID!, itemId: ID!, phase: String!): DeviceRequestResult!, claimDeviceOffer(entryId: ID!, reservationId: ID!): DeviceRequestResult!, touchDeviceQueue(id: ID!): Boolean!, leaveDeviceQueue(id: ID!): Boolean! }
 			type PriceView { ok: Boolean!, key: String, label: String, karat: Int, per_gram: String, amount: String, problem: String }
-			type ItemPhasePrice { weight: String, purity: String, checklist_complete: Boolean, price: PriceView! }
+			type ItemPhasePrice { weight: String, purity: String, karat: String, checklist_complete: Boolean, price: PriceView! }
 			type ItemPricing { item_id: ID!, description: String!, buyback_key: String, initial: ItemPhasePrice!, validation: ItemPhasePrice!, basis: ItemPhasePrice! }
 			type PricePublicationRef { id: ID!, published_at: String! }
 			type SessionPricing { publication: PricePublicationRef, fixed: Boolean!, newer: Boolean!, items: [ItemPricing!]! }
-			input ItemPurityInput { id: ID!, itemId: ID!, phase: InspectionPhase!, purity: String! }
-			type ItemPurityResult { status: String!, id: ID!, item_id: ID!, phase: InspectionPhase!, purity_percent: String, created_at: String }
+			input ItemPurityInput { id: ID!, itemId: ID!, phase: InspectionPhase!, purity: String, karat: String }
+			type ItemPurityResult { status: String!, id: ID!, item_id: ID!, phase: InspectionPhase!, purity_percent: String, karat: String, created_at: String }
 			extend type Query { sessionPricing(ticketId: ID!): SessionPricing }
 			type LmPrice { key: String!, label: String!, per_unit: String!, per_gram: String! }
-			type PurchaseLine { item_id: ID!, locked: Boolean!, quantity: String, price: LmPrice, amount: String }
+			type PurchaseLine { item_id: ID!, locked: Boolean!, quantity: String, price: LmPrice, amount: String, lm_weight: String }
 			type PurchasePricing { publication: PricePublicationRef, items: [PurchaseLine!]! }
 			type PurchasePickLine { key: String!, label: String!, quantity: Int!, per_unit: String, amount: String }
 			type PurchasePick { id: ID!, created_at: String!, applied: Boolean!, lines: [PurchasePickLine!]!, total: String! }
@@ -165,11 +165,12 @@ export const yoga = createYoga({
 			type DraftOrderReviewInspection { phase: InspectionPhase!, kind: InspectionKind!, status: InspectionStatus!, weight_grams: String, purity_percent: String, customer_result: String }
 			type DraftOrderReviewItem { id: ID!, description: String!, inspections: [DraftOrderReviewInspection!]! }
 			type DraftOrderReview { id: ID!, intent: TransactionIntent, items: [DraftOrderReviewItem!]! }
-			type TransactionVersionItem { item_id: ID!, description: String!, inspections: [DraftOrderReviewInspection!]!, amount_rupiah: String!, weight_grams: String, purity_percent: String, price_label: String, per_gram_rupiah: String, formula_rupiah: String, price_note: String }
-			type TransactionVersion { id: ID!, version: Int!, intent: TransactionIntent!, amount_source: String!, price_published_at: String, total_rupiah: String!, created_at: String!, author: String!, status: String!, items: [TransactionVersionItem!]! }
+			type TransactionVersionItem { item_id: ID!, description: String!, inspections: [DraftOrderReviewInspection!]!, amount_rupiah: String!, weight_grams: String, purity_percent: String, karat: String, price_label: String, per_gram_rupiah: String, formula_rupiah: String, price_note: String }
+			type TransactionVersion { id: ID!, version: Int!, intent: TransactionIntent!, amount_source: String!, price_published_at: String, total_rupiah: String!, discount_rupiah: String!, discount_reason: String, created_at: String!, author: String!, status: String!, items: [TransactionVersionItem!]! }
 			type AgreementText { id: ID!, body: String! }
-			type SaleAgreementRequest { id: ID!, version_id: ID!, version: Int!, created_at: String!, with_declaration: Boolean!, decision: String, declared: Boolean, decided_at: String, signature: String, connected: Boolean!, payout_bank: String, payout_account_number: String, payout_account_name: String, payout_current: Boolean!, payment_method: String, salutation: String, safar_bank: String, safar_account_number: String, safar_account_name: String }
-			type SaleAgreementState { akad: AgreementText, declaration: AgreementText, identity_confirmed: Boolean!, has_payout_account: Boolean!, payout_bank: String, payout_account_name: String, request: SaleAgreementRequest }
+			type SaleAgreementRequest { id: ID!, version_id: ID!, version: Int!, created_at: String!, with_declaration: Boolean!, decision: String, declared: Boolean, decided_at: String, signature: String, connected: Boolean!, payout_bank: String, payout_account_number: String, payout_account_name: String, payout_current: Boolean!, payment_method: String, salutation: String, safar_bank: String, safar_account_number: String, safar_account_name: String, akad_name: String, akad_text: String, akad_parts: [[AkadPart!]!] }
+			type AkadPart { text: String!, value: Boolean }
+			type SaleAgreementState { akad: AgreementText, declaration: AgreementText, identity_confirmed: Boolean!, has_payout_account: Boolean!, payout_bank: String, payout_account_name: String, customer_name: String, request: SaleAgreementRequest }
 			type SaleAgreementResult { status: String! }
 			type DocumentShareLink { id: ID!, kind: String!, document_id: ID!, created_at: String!, expires_at: String!, expired: Boolean!, access_count: Int!, last_accessed_at: String, created_by_name: String! }
 			type DocumentSharing { whatsapp_ready: Boolean!, links: [DocumentShareLink!]! }
@@ -177,7 +178,7 @@ export const yoga = createYoga({
 			type TransactionDetail { ready: Boolean!, latest_version: Int!, versions: [TransactionVersion!]!, payment: PaymentRequest, agreement: SaleAgreementState, sharing: DocumentSharing }
 			type PaymentEvent { id: ID, action: String!, method: String, reference: String, note: String, reason: String, actor_name: String!, created_at: String! }
 			type PaymentSafarAccount { bank: String!, account_number: String!, account_name: String! }
-			type PaymentRequest { id: ID!, ticket_id: ID!, invoice_number: String!, direction: String!, total_rupiah: String!, submitted_at: String!, lane: QueueLane!, number: Int!, service_date: String!, version: Int!, submitter_name: String!, owner_name: String!, status: String!, completed_at: String, cancel_reason: String, agreed_method: String, customer_name: String, payout_bank: String, payout_account_number: String, payout_account_name: String, payout_version: Int, safar_account: PaymentSafarAccount, last_event: PaymentEvent, earlier: Boolean, waiting_minutes: Int, items: [TransactionVersionItem!], events: [PaymentEvent!] }
+			type PaymentRequest { id: ID!, ticket_id: ID!, invoice_number: String!, direction: String!, total_rupiah: String!, discount_rupiah: String!, discount_reason: String, submitted_at: String!, lane: QueueLane!, number: Int!, service_date: String!, version: Int!, submitter_name: String!, owner_name: String!, status: String!, completed_at: String, cancel_reason: String, agreed_method: String, customer_name: String, payout_bank: String, payout_account_number: String, payout_account_name: String, payout_version: Int, safar_account: PaymentSafarAccount, last_event: PaymentEvent, earlier: Boolean, waiting_minutes: Int, items: [TransactionVersionItem!], events: [PaymentEvent!] }
 			type PaymentPage { requests: [PaymentRequest!]!, nextCursor: ID }
 			type PaymentSummary { date: String!, pending: Int!, paid: Int!, receive_cash: String!, receive_transfer: String!, pay_cash: String!, pay_transfer: String! }
 			type PaymentSubmitResult { status: String!, request_id: ID, invoice_number: String }
@@ -202,6 +203,7 @@ export const yoga = createYoga({
 			extend type Query { financePayments(status: String, date: String, after: ID, q: String): PaymentPage!, financePayment(id: ID!): PaymentRequest, financeSummary(date: String): PaymentSummary!, financeCashDay(date: String): CashDay!, financeCashClosings: [CashDay!]!, financeDashboard: FinanceDashboard!, paidUnfinishedServices: [PaymentRequest!]! }
 			extend type Mutation { createDocumentLink(ticketId: ID!, kind: String!, documentId: ID!): DocumentLinkResult!, createSaleAgreementRequest(id: ID!, ticketId: ID!, versionId: ID!, akadPublicationId: ID!, declarationPublicationId: ID, paymentMethod: String!, salutation: String): SaleAgreementResult!, submitPayment(ticketId: ID!, id: ID!, versionId: ID!): PaymentSubmitResult!, confirmPayment(requestId: ID!, id: ID!, method: String!, reference: String, note: String, expectedPayoutVersion: Int): PaymentActionResult!, cancelPaymentConfirmation(requestId: ID!, id: ID!, reason: String!): PaymentActionResult!, closeCashDay(id: ID!, date: String!, note: String): CashClosingResult!, completeServiceSession(ticketId: ID!): ServiceCompletionResult! }
 			input TransactionAmountInput { itemId: ID!, amount: String!, note: String }
+			input TransactionDiscountInput { amount: String!, reason: String }
 			type TransactionVersionResult { status: String!, version: Int! }
 			type ReferencePriceEntry { name: String!, unit: String!, amount: String! }
 			input ReferencePriceInput { name: String!, unit: String!, amount: String! }
@@ -244,7 +246,7 @@ export const yoga = createYoga({
 			type ServiceIntake { ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, call_name: String, discovery_source: String, gold_ownership: String, gold_origin: String, purchase_place: String, purchase_year: Int, item_count: Int, intake_version: Int!, transaction_intent: TransactionIntent, cancelled_at: String, cancel_reason: String, completed_at: String }
 			type SavedTransactionIntent { transaction_intent: TransactionIntent, intake_version: Int! }
 			type SavedIntake { ticket_id: ID!, discovery_source: String, gold_ownership: String, gold_origin: String, purchase_place: String, purchase_year: Int, item_count: Int, intake_version: Int! }
-			type ServiceItem { id: ID!, description: String!, stock_item_id: ID, quantity: String, unit: String, buyback_key: String, buyback_label: String }
+			type ServiceItem { id: ID!, description: String!, stock_item_id: ID, quantity: String, unit: String, buyback_key: String, buyback_label: String, lm_weight: String }
 			type SaleStockItem { id: ID!, name: String!, unit: String!, balance: String!, catalog_key: String, price: String }
 			enum InspectionPhase { initial validation }
 			enum InspectionKind { magnet weight water xrf }
@@ -293,7 +295,7 @@ export const yoga = createYoga({
 			type StockCorrectionPreview { current_balance: String!, resulting_balance: String!, original_quantity: String!, direction: String!, version: String!, allowed: Boolean! }
 			type StockAdjustmentPreview { current_balance: String!, resulting_balance: String!, version: String!, allowed: Boolean! }
 			extend type Query { draftOrderReview(ticketId: ID!): DraftOrderReview, transactionDetail(ticketId: ID!): TransactionDetail, adminStockItems(after: ID): StockItemPage!, adminStockItem(id: ID!): StockItem, adminStockHistory(itemId: ID!, after: ID, kind: String): StockMovementPage!, adminStockCorrectionPreview(itemId: ID!, originalId: ID!, quantity: String!): StockCorrectionPreview, adminStockAdjustmentPreview(itemId: ID!, direction: String!, quantity: String!): StockAdjustmentPreview }
-			extend type Mutation { saveTransactionVersion(ticketId: ID!, id: ID!, expectedVersion: Int!, amounts: [TransactionAmountInput!]!): TransactionVersionResult!, createStockItem(id: ID!, name: String!, unit: String!): StockItem!, adjustStock(id: ID!, itemId: ID!, direction: String!, quantity: String!, reason: String!, expectedVersion: String): StockAdjustment!, resolveStockMovement(id: ID!, itemId: ID!): String!, correctStockMovement(input: StockCorrectionInput!): StockCorrection!, resolveStockCorrection(id: ID!, itemId: ID!): String! }
+			extend type Mutation { saveTransactionVersion(ticketId: ID!, id: ID!, expectedVersion: Int!, amounts: [TransactionAmountInput!]!, discount: TransactionDiscountInput): TransactionVersionResult!, createStockItem(id: ID!, name: String!, unit: String!): StockItem!, adjustStock(id: ID!, itemId: ID!, direction: String!, quantity: String!, reason: String!, expectedVersion: String): StockAdjustment!, resolveStockMovement(id: ID!, itemId: ID!): String!, correctStockMovement(input: StockCorrectionInput!): StockCorrection!, resolveStockCorrection(id: ID!, itemId: ID!): String! }
 			type IntakeFix { reason: String!, actor_name: String!, created_at: String! }
 			type IntakeItem { item_id: ID!, source_label: String!, lane: QueueLane!, ticket_id: ID!, completed_at: String!, cs_name: String!, description: String!, amount_rupiah: String!, weight_grams: String, purity_percent: String, estimate_grams: String, recorded_weight: String, recorded_purity: String, fix: IntakeFix, buyback_key: String, buyback_label: String }
 			type StockIntake { items: [IntakeItem!]!, truncated: Boolean! }
@@ -448,7 +450,7 @@ export const yoga = createYoga({
 				saveInspectionConsentDraft: async (_: unknown, args: { id: string; body: string; kind?: string | null }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return saveInspectionConsentDraft(pool, actorId, args.id, args.body, args.kind); },
 				resolveSessionTransfer: async (_: unknown, args: { id: string; ticketId: string; previousOwnerId: string; newOwnerId: string; expectedVersion: number }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return resolveTransfer(pool, actorId, args.id, args.ticketId, args.previousOwnerId, args.newOwnerId, args.expectedVersion); },
 				transferServiceSession: async (_: unknown, args: { id: string; ticketId: string; previousOwnerId: string; newOwnerId: string; expectedVersion: number }, { request }: { request: Request }) => { const { pool, actorId } = await adminAccess(request); return transferSession(pool, actorId, args.id, args.ticketId, args.previousOwnerId, args.newOwnerId, args.expectedVersion); },
-				saveTransactionVersion: async (_parent: unknown, { ticketId, id, expectedVersion, amounts }: { ticketId: string; id: string; expectedVersion: number; amounts: TransactionAmount[] }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return saveTransactionVersion(pool, ticketId, actorId, id, expectedVersion, amounts); },
+				saveTransactionVersion: async (_parent: unknown, { ticketId, id, expectedVersion, amounts, discount }: { ticketId: string; id: string; expectedVersion: number; amounts: TransactionAmount[]; discount?: TransactionDiscount | null }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return saveTransactionVersion(pool, ticketId, actorId, id, expectedVersion, amounts, discount); },
 				saveServiceStage: async (_parent: unknown, { ticketId, id, stage, version, reason }: { ticketId: string; id: string; stage: string; version: number; reason: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return saveServiceStage(pool, ticketId, actorId, id, stage, version, reason); },
 				publishReferencePrices: async (_parent: unknown, { id, expectedId, entries }: { id: string; expectedId?: string | null; entries: { name: string; unit: string; amount: string }[] }, { request }: { request: Request }) => {
 					const { pool, actorId } = await adminAccess(request);

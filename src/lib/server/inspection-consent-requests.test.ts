@@ -14,7 +14,7 @@ describe.skipIf(!local)('inspection consent request', () => {
 		const accounts: string[] = [];
 		const tickets = [randomUUID(), randomUUID()], items = [randomUUID(), randomUUID()], desks = [randomUUID(), randomUUID()], transferredDesk = randomUUID();
 		const draft = randomUUID(), publication = randomUUID(), id = randomUUID(), raceId = randomUUID(), nextId = randomUUID(), simultaneousId = randomUUID(), transferRequestId = randomUUID(), transferId = randomUUID(), afterTransferId = randomUUID(), replacementId = randomUUID();
-		const historyIds: string[] = [];
+		const historyIds: string[] = [], reuseId = randomUUID(), reuseFreshId = randomUUID();
 		try {
 			if ((await authPool.query("SELECT 1 FROM inspection_consent_publications WHERE kind = 'inspection' LIMIT 1")).rowCount) skip();
 			const cookies: string[] = [];
@@ -82,6 +82,14 @@ describe.skipIf(!local)('inspection consent request', () => {
 			expect(JSON.parse((await inspectionConsentContext(authPool, tickets[0], accounts[0])).request.signature)).toEqual(JSON.parse(signature));
 			expect(JSON.parse((await inspectionConsentHistory(authPool, tickets[0], accounts[0], null)).entries[0].signature)).toEqual(JSON.parse(signature));
 			expect((await customerView(authPool, token)).inspection_consent_request.decision).toBe('agree');
+			// One signature per session (owner, 2026-12-24): the next request on the same tablet may be agreed with the
+			// signature already drawn there; the server copies it, and another tablet never sees or uses it.
+			expect(JSON.parse((await customerView(authPool, token)).session_signature)).toEqual(JSON.parse(signature));
+			expect((await customerView(authPool, otherToken)).session_signature).toBeNull();
+			await createInspectionConsentRequest(authPool, accounts[0], { ...input, id: reuseId });
+			await expect(decideInspectionConsent(authPool, otherToken, reuseId, 'agree', 'session')).rejects.toThrow();
+			await decideInspectionConsent(authPool, token, reuseId, 'agree', 'session');
+			expect(JSON.parse((await inspectionConsentContext(authPool, tickets[0], accounts[0])).request.signature)).toEqual(JSON.parse(signature));
 			for (let i = 0; i < 10; i++) { const historyId = randomUUID(); historyIds.push(historyId); await createInspectionConsentRequest(authPool, accounts[0], { ...input, id: historyId }); }
 			const page = await inspectionConsentHistory(authPool, tickets[0], accounts[0], null);
 			expect(page.entries).toHaveLength(10);
@@ -106,6 +114,10 @@ describe.skipIf(!local)('inspection consent request', () => {
 			await expect(decideInspectionConsent(authPool, freshToken, id, 'decline')).rejects.toThrow();
 			expect(await customerView(authPool, token)).toBeNull();
 			expect((await customerView(authPool, freshToken)).inspection_consent_request).toBeNull();
+			// A newly paired tablet has no signature of its own yet, so it cannot reuse the old tablet's.
+			expect((await customerView(authPool, freshToken)).session_signature).toBeNull();
+			await createInspectionConsentRequest(authPool, accounts[0], { ...input, id: reuseFreshId });
+			await expect(decideInspectionConsent(authPool, freshToken, reuseFreshId, 'agree', 'session')).rejects.toThrow('Signature required');
 			await createInspectionConsentRequest(authPool, accounts[0], { ...input, id: simultaneousId });
 			const competing = await Promise.allSettled([decideInspectionConsent(authPool, freshToken, simultaneousId, 'agree', signature), decideInspectionConsent(authPool, freshToken, simultaneousId, 'decline')]);
 			expect(competing.filter(result => result.status === 'fulfilled')).toHaveLength(1);
@@ -137,7 +149,7 @@ describe.skipIf(!local)('inspection consent request', () => {
 			expect(finalHistory.entries.find((entry: { id: string }) => entry.id === afterTransferId).decision).toBe(replaceRace[0].status === 'fulfilled' ? 'decline' : null);
 		} finally {
 			if (accounts[0] && accounts[1]) await authPool.query('UPDATE service_sessions SET owner_id=$2 WHERE ticket_id=$1 AND owner_id=$3', [tickets[0], accounts[0], accounts[1]]);
-			for (const requestId of [id, raceId, nextId, simultaneousId, transferRequestId, afterTransferId, replacementId, ...historyIds]) {
+			for (const requestId of [id, raceId, nextId, reuseId, reuseFreshId, simultaneousId, transferRequestId, afterTransferId, replacementId, ...historyIds]) {
 				await authPool.query('DELETE FROM inspection_consent_decisions WHERE request_id=$1', [requestId]);
 				await authPool.query('DELETE FROM inspection_consent_request_cancellations WHERE id=$1 AND actor_id=$2', [requestId, accounts[0] ?? '']);
 				await authPool.query('DELETE FROM inspection_consent_requests WHERE id=$1 AND ticket_id=$2 AND created_by = ANY($3::text[])', [requestId, tickets[0], accounts]);

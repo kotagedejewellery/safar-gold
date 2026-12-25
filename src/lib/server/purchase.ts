@@ -31,7 +31,7 @@ export function lmSellPrice(table: PriceTable | null | undefined, weight: string
 	return { key: sellKey(weight), label: `Jual LM ${weightName(weight)}`, per_unit: perUnit, per_gram: perGram === '0' ? '1' : perGram };
 }
 
-export type PurchaseLine = { item_id: string; locked: boolean; quantity: string | null; price: LmPrice | null; amount: string | null };
+export type PurchaseLine = { item_id: string; locked: boolean; quantity: string | null; price: LmPrice | null; amount: string | null; lm_weight?: string | null };
 /**
  * Each item of a buying session with the amount Harga acuan sets for it: a logam mulia size from stock is locked to
  * its sell price × quantity (amount null while the publication has no price for that size); any other stock item
@@ -45,9 +45,9 @@ export async function purchaseLines(client: Queryable, ticketId: string) {
 		publication,
 		items: items.map((item): PurchaseLine => {
 			const weight = item.catalog_key?.startsWith('lm:') ? item.catalog_key.slice(3) : null;
-			if (!weight || !item.quantity) return { item_id: item.id, locked: false, quantity: item.quantity, price: null, amount: null };
+			if (!weight || !item.quantity) return { item_id: item.id, locked: false, quantity: item.quantity, price: null, amount: null, lm_weight: weight };
 			const price = lmSellPrice(publication?.price_table, weight);
-			return { item_id: item.id, locked: true, quantity: item.quantity, price, amount: price ? lineRupiah(price.per_unit, item.quantity) : null };
+			return { item_id: item.id, locked: true, quantity: item.quantity, price, amount: price ? lineRupiah(price.per_unit, item.quantity) : null, lm_weight: weight };
 		})
 	};
 }

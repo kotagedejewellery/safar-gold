@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { itemPrice } from './item-price';
+import { belowK6, itemPrice } from './item-price';
 import type { PriceTable } from './reference-price-formula';
 
 const table: PriceTable = {
@@ -15,8 +15,16 @@ const table: PriceTable = {
 
 describe('itemPrice', () => {
 	it('prices jewelry by the karat of its purity (the reference receipt: 3,55 gr K17)', () => {
-		expect(itemPrice({ weight: '3.55', purity: '71.05', buybackKey: null }, table)).toEqual({ ok: true, key: 'jewelry:K17', label: 'Buyback perhiasan K17', karat: 17, per_gram: '1306000', amount: '4636300' });
+		expect(itemPrice({ weight: '3.55', purity: '71.05', buybackKey: null }, table)).toEqual({ ok: true, key: 'jewelry:K17', label: 'Buyback perhiasan K17', karat: 17, per_gram: '1306000', amount: '4636000' });
 		expect(itemPrice({ weight: '3,55', purity: '74,99', buybackKey: null }, table)).toMatchObject({ key: 'jewelry:K17' });
+	});
+	it('rounds every price to the nearest thousand rupiah, a half up (owner, 2026-12-24)', () => {
+		// 3,55 × 1.306.000 = 4.636.300 → 4.636.000; 1,50 × 461.000 = 691.500 → 692.000; 1,49 × 461.000 = 686.890 → 687.000.
+		expect(itemPrice({ weight: '1.50', purity: '25.00', buybackKey: null }, table)).toMatchObject({ key: 'jewelry:K6', amount: '692000' });
+		expect(itemPrice({ weight: '1.49', purity: '25.00', buybackKey: null }, table)).toMatchObject({ amount: '687000' });
+		expect(itemPrice({ weight: '0.01', purity: '25.00', buybackKey: null }, table)).toMatchObject({ amount: '5000' });
+		// Below Rp500 the nearest thousand is nothing, so there is no price.
+		expect(itemPrice({ weight: '0.01', purity: '25.00', buybackKey: null }, { ...table, jewelry: [{ ...table.jewelry[3], amount: '40000' }] })).toEqual({ ok: false, problem: 'no_price' });
 	});
 	it('uses the K24 99,99% row from 99,99% and the K24 row just below it', () => {
 		expect(itemPrice({ weight: '1.00', purity: '99.99', buybackKey: null }, table)).toMatchObject({ key: 'jewelry:pure', karat: 24, amount: '2000000' });
@@ -28,14 +36,16 @@ describe('itemPrice', () => {
 	});
 	it('gives no automatic price below K6, without a purity, weight, table or price row', () => {
 		expect(itemPrice({ weight: '1.00', purity: '24.99', buybackKey: null }, table)).toEqual({ ok: false, problem: 'below_range' });
+		expect(belowK6(itemPrice({ weight: '1.00', purity: '24.99', buybackKey: null }, table))).toBe(true);
+		expect(belowK6(itemPrice({ weight: '1.00', purity: null, buybackKey: null }, table))).toBe(false);
 		expect(itemPrice({ weight: '1.00', purity: null, buybackKey: null }, table)).toEqual({ ok: false, problem: 'no_purity' });
 		expect(itemPrice({ weight: null, purity: '71', buybackKey: null }, table)).toEqual({ ok: false, problem: 'no_weight' });
 		expect(itemPrice({ weight: '1', purity: '71', buybackKey: null }, null)).toEqual({ ok: false, problem: 'no_table' });
 		expect(itemPrice({ weight: '1', purity: '101', buybackKey: null }, table)).toEqual({ ok: false, problem: 'no_purity' });
 	});
-	it('prices logam mulia by its buyback row, rounding half up to whole rupiah', () => {
-		// 3,55 × 1.850.001 = 6.567.503,55
-		expect(itemPrice({ weight: '3.55', purity: null, buybackKey: 'rm-3-5' }, table)).toEqual({ ok: true, key: 'buyback:rm-3-5', label: 'Buyback LM RM 3-5 gr', karat: null, per_gram: '1850001', amount: '6567504' });
+	it('prices logam mulia by its buyback row, rounded to the nearest thousand rupiah', () => {
+		// 3,55 × 1.850.001 = 6.567.503,55 → 6.568.000
+		expect(itemPrice({ weight: '3.55', purity: null, buybackKey: 'rm-3-5' }, table)).toEqual({ ok: true, key: 'buyback:rm-3-5', label: 'Buyback LM RM 3-5 gr', karat: null, per_gram: '1850001', amount: '6568000' });
 		expect(itemPrice({ weight: '3.55', purity: null, buybackKey: 'retro' }, table)).toMatchObject({ ok: false, problem: 'no_price' });
 	});
 });

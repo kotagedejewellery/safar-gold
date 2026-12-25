@@ -110,6 +110,10 @@ describe.skipIf(!local)('shared inspection devices', () => {
 		expect((await state(ani, scale.id)).reservation?.id).toBe(weighing);
 		await addInspectionNote(authPool, a.ticketId, ani, { id: randomUUID(), itemId: a.itemIds[0], phase: 'validation', kind: 'water', status: 'recorded', note: 'Ditimbang', weight_grams: '2.50' });
 		expect((await authPool.query('SELECT release_reason FROM device_reservations WHERE id = $1', [weighing])).rows[0].release_reason).toBe('recorded');
+		// The weight is read from the water scale (owner, 2026-12-24): recording the weight releases the scale too.
+		const dry = (await reserve(ani, scale.id, a.ticketId, a.itemIds[0], 'validation')).reservation!.id;
+		await addInspectionNote(authPool, a.ticketId, ani, { id: randomUUID(), itemId: a.itemIds[0], phase: 'validation', kind: 'weight', status: 'recorded', note: '', weight_grams: '2,50' });
+		expect((await authPool.query('SELECT release_reason FROM device_reservations WHERE id = $1', [dry])).rows[0].release_reason).toBe('recorded');
 
 		// A cancelled session no longer holds the device.
 		const cancelled = (await reserve(budi, scale.id, b.ticketId, b.itemIds[0])).reservation!.id;

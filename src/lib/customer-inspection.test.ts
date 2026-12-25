@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkStatus, inspectionComparison, inspectionValue, type CustomerInspection } from './customer-inspection';
+import { checkOrderSql, checkStatus, deviceKindOf, inspectionComparison, inspectionValue, type CustomerInspection } from './customer-inspection';
 
 describe('customer inspection comparison', () => {
 	it('pairs the recorded phases by kind and distinguishes missing and pending results', () => {
@@ -17,6 +17,17 @@ describe('customer inspection comparison', () => {
 		expect(rows[1].initial?.customer_result).toBe('Hasil awal');
 		expect(inspectionValue(rows[1].validation)).toBe('Tertunda');
 		expect(inspectionComparison([])).toEqual([]);
+	});
+});
+
+describe('check order', () => {
+	it('lists magnet, weight, XRF, then the water test, and measures the weight on the water scale', () => {
+		const base = { weight_grams: null, purity_percent: null, customer_result: null, status: 'recorded' as const, phase: 'initial' as const };
+		const kinds = (['water', 'xrf', 'weight', 'magnet'] as const).map((kind) => ({ ...base, kind }));
+		expect(inspectionComparison(kinds).map((row) => row.kind)).toEqual(['magnet', 'weight', 'xrf', 'water']);
+		expect(checkOrderSql('n.kind')).toBe("array_position(ARRAY['magnet','weight','xrf','water']::text[], n.kind::text)");
+		expect(deviceKindOf('weight')).toBe('water');
+		expect(deviceKindOf('xrf')).toBe('xrf');
 	});
 });
 

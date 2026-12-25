@@ -1,5 +1,6 @@
 import type { Pool, PoolClient } from 'pg';
 import { itemPrice, type ItemPrice } from '../item-price';
+import { isKaratChoice, karatChoices } from '../karat';
 import type { PriceTable } from '../reference-price-formula';
 import { advanceStage } from './service-stage';
 import { refuseWhenPaid } from './payment-lock';
@@ -19,25 +20,32 @@ type Queryable = Pool | PoolClient;
 type Phase = 'initial' | 'validation';
 const latestNoteSql = (item: string, phase: string, kind: string) => `(SELECT jsonb_build_object('status', n.status, 'note', n.note, 'weight_grams', n.weight_grams::text, 'purity_percent', n.purity_percent::text)
 	FROM inspection_notes n WHERE n.item_id = ${item} AND n.phase = ${phase} AND n.kind = '${kind}' ORDER BY n.created_at DESC, n.id DESC LIMIT 1)`;
-const latestPuritySql = (item: string, phase: string) => `(SELECT a.purity_percent::text FROM item_purity_assessments a WHERE a.item_id = ${item} AND a.phase = ${phase} ORDER BY a.created_at DESC, a.id DESC LIMIT 1)`;
+// A karat picked as Kadar final reads as the lower bound of its range for the price (karatChoices), and is kept apart.
+const karatLowSql = (column: string) => `CASE ${column} ${karatChoices.map((choice) => `WHEN '${choice.value}' THEN '${choice.low}'`).join(' ')} END`;
+const latestAssessmentSql = (item: string, phase: string, value: string) => `(SELECT ${value} FROM item_purity_assessments a WHERE a.item_id = ${item} AND a.phase = ${phase} ORDER BY a.created_at DESC, a.id DESC LIMIT 1)`;
 type Note = { status: string; note: string; weight_grams: string | null; purity_percent: string | null } | null;
-type PhaseRow = { magnet: Note; weight: Note; water: Note; xrf: Note; purity: string | null };
+type PhaseRow = { magnet: Note; weight: Note; water: Note; xrf: Note; purity: string | null; karat?: string | null };
 
 /** The checklist of one phase is complete: every check recorded or waiting with a reason, and the weight recorded with its grams. */
 export function checklistComplete(row: PhaseRow) {
 	const done = (note: Note) => note !== null && (note.status === 'recorded' || note.note.trim().length > 0);
 	return done(row.magnet) && done(row.water) && done(row.xrf) && row.weight?.status === 'recorded' && row.weight.weight_grams !== null;
 }
-/** Weight and purity of one phase: the recorded weight, and the purity typed for the item, otherwise its XRF result. */
+/**
+ * Weight and purity of one phase: the recorded weight, and the purity set for the item, otherwise its XRF result.
+ * karat: the karat picked as Kadar final, whose lower bound is the purity; null for a percent.
+ */
 function phaseBasis(row: PhaseRow) {
 	return {
 		weight: row.weight?.status === 'recorded' ? row.weight.weight_grams : null,
-		purity: row.purity ?? (row.xrf?.status === 'recorded' ? row.xrf.purity_percent : null)
+		purity: row.purity ?? (row.xrf?.status === 'recorded' ? row.xrf.purity_percent : null),
+		karat: row.purity !== null ? row.karat ?? null : null
 	};
 }
 
 const phaseSql = (item: string, phase: string) => `jsonb_build_object('magnet', ${latestNoteSql(item, phase, 'magnet')}, 'weight', ${latestNoteSql(item, phase, 'weight')},
-	'water', ${latestNoteSql(item, phase, 'water')}, 'xrf', ${latestNoteSql(item, phase, 'xrf')}, 'purity', ${latestPuritySql(item, phase)})`;
+	'water', ${latestNoteSql(item, phase, 'water')}, 'xrf', ${latestNoteSql(item, phase, 'xrf')},
+	'purity', ${latestAssessmentSql(item, phase, `COALESCE(a.purity_percent::text, ${karatLowSql('a.karat')})`)}, 'karat', ${latestAssessmentSql(item, phase, 'a.karat')})`;
 async function sessionItems(client: Queryable, ticketId: string) {
 	return (await client.query(`SELECT i.id, i.description, i.buyback_key, ${phaseSql('i.id', "'initial'")} AS initial, ${phaseSql('i.id', "'validation'")} AS validation
 		FROM service_items i WHERE i.ticket_id = $1 AND i.removed_at IS NULL ORDER BY i.created_at, i.id`, [ticketId])).rows as { id: string; description: string; buyback_key: string | null; initial: PhaseRow; validation: PhaseRow }[];
@@ -46,7 +54,7 @@ async function sessionItems(client: Queryable, ticketId: string) {
 /** The weight and purity an item's amount rests on: the final (validation) values, otherwise the first check's, each on its own. */
 export function priceBasis(item: { initial: PhaseRow; validation: PhaseRow }) {
 	const first = phaseBasis(item.initial), final = phaseBasis(item.validation);
-	return { weight: final.weight ?? first.weight, purity: final.purity ?? first.purity };
+	return { weight: final.weight ?? first.weight, purity: final.purity ?? first.purity, karat: final.purity !== null ? final.karat : first.karat };
 }
 
 type Publication = { id: string; published_at: string; price_table: PriceTable | null };
@@ -94,7 +102,7 @@ export async function sessionPricing(pool: Pool, ticketId: string, ownerId: stri
 	if (!session.rowCount) return null;
 	const [{ publication, items }, latest] = await Promise.all([priceItems(pool, ticketId), latestPublication(pool)]);
 	const view = (price: ItemPrice) => price.ok ? { ...price, problem: null } : { ok: false, key: null, label: null, karat: null, per_gram: null, amount: null, problem: price.problem };
-	const phase = (entry: { weight: string | null; purity: string | null; price: ItemPrice; checklist_complete?: boolean }) => ({ ...entry, price: view(entry.price) });
+	const phase = (entry: { weight: string | null; purity: string | null; karat: string | null; price: ItemPrice; checklist_complete?: boolean }) => ({ ...entry, price: view(entry.price) });
 	return {
 		publication: publication && { id: publication.id, published_at: publication.published_at },
 		fixed: session.rows[0].price_publication_id !== null,
@@ -103,34 +111,39 @@ export async function sessionPricing(pool: Pool, ticketId: string, ownerId: stri
 	};
 }
 
-export type PurityInput = { id: string; itemId: string; phase: string; purity: string };
+export type PurityInput = { id: string; itemId: string; phase: string; purity?: string | null; karat?: string | null };
 
 /**
- * Saves an item's purity for a phase ("Estimasi kadar awal" or "Kadar final"). It needs that phase's checklist done
+ * Saves an item's purity for a phase ("Estimasi kadar awal" or "Kadar final"): a percent, or for the Kadar final of a
+ * jewelry item the karat picked from Harga acuan's rows (never both). It needs that phase's checklist done
  * first (P14): magnet, water and XRF recorded or waiting with a reason, and the weight recorded. The first purity of
  * a session fixes the Harga acuan publication its prices come from. A replayed request (same id) returns the saved purity.
  */
 export async function saveItemPurity(pool: Pool, ticketId: string, actorId: string, input: PurityInput) {
-	if (!uuid.test(ticketId) || !input || !uuid.test(input.id) || !uuid.test(input.itemId) || !['initial', 'validation'].includes(input.phase) || !validItemPurity(input.purity)) throw new Error('Invalid purity');
-	const phase = input.phase as Phase, purity = input.purity.replace(',', '.');
+	if (!uuid.test(ticketId) || !input || !uuid.test(input.id) || !uuid.test(input.itemId) || !['initial', 'validation'].includes(input.phase)) throw new Error('Invalid purity');
+	const karat = input.karat ?? null;
+	if (karat !== null ? !isKaratChoice(karat) || input.purity != null || input.phase !== 'validation' : !validItemPurity(input.purity)) throw new Error('Invalid purity');
+	const phase = input.phase as Phase, purity = karat === null ? input.purity!.replace(',', '.') : null;
 	const client = await pool.connect();
 	try {
 		await client.query('BEGIN');
 		const owned = await client.query(`SELECT transaction_intent FROM service_sessions WHERE ticket_id = $1 AND owner_id = $2 AND cancelled_at IS NULL AND completed_at IS NULL FOR NO KEY UPDATE`, [ticketId, actorId]);
 		if (!owned.rowCount || owned.rows[0].transaction_intent === 'customer_buys') throw new Error('Inspection unavailable');
-		const saved = await client.query('SELECT item_id, actor_id, phase, purity_percent::text AS purity_percent, created_at::text AS created_at FROM item_purity_assessments WHERE id = $1', [input.id]);
+		const saved = await client.query('SELECT item_id, actor_id, phase, purity_percent::text AS purity_percent, karat, created_at::text AS created_at FROM item_purity_assessments WHERE id = $1', [input.id]);
 		if (saved.rowCount) {
 			const row = saved.rows[0];
-			if (row.item_id !== input.itemId.toLowerCase() || row.actor_id !== actorId || row.phase !== phase || Number(row.purity_percent) !== Number(purity)) throw new Error('Request identifier already used');
+			if (row.item_id !== input.itemId.toLowerCase() || row.actor_id !== actorId || row.phase !== phase || row.karat !== karat || (purity !== null && Number(row.purity_percent) !== Number(purity))) throw new Error('Request identifier already used');
 			await client.query('COMMIT');
-			return { status: 'saved', id: input.id, item_id: row.item_id, phase, purity_percent: row.purity_percent, created_at: row.created_at };
+			return { status: 'saved', id: input.id, item_id: row.item_id, phase, purity_percent: row.purity_percent, karat: row.karat, created_at: row.created_at };
 		}
 		await refuseWhenPaid(client, ticketId);
-		const item = (await client.query(`SELECT i.id, ${phaseSql('i.id', '$2')} AS checks FROM service_items i WHERE i.id = $1 AND i.ticket_id = $3 AND i.removed_at IS NULL`, [input.itemId, phase, ticketId])).rows[0];
+		const item = (await client.query(`SELECT i.id, i.buyback_key, ${phaseSql('i.id', '$2')} AS checks FROM service_items i WHERE i.id = $1 AND i.ticket_id = $3 AND i.removed_at IS NULL`, [input.itemId, phase, ticketId])).rows[0];
 		if (!item) throw new Error('Inspection unavailable');
-		if (!checklistComplete(item.checks)) { await client.query('COMMIT'); return { status: 'checklist_incomplete', id: input.id, item_id: item.id, phase, purity_percent: null, created_at: null }; }
-		const row = (await client.query(`INSERT INTO item_purity_assessments (id, item_id, actor_id, phase, purity_percent) VALUES ($1, $2, $3, $4, $5::numeric)
-			RETURNING purity_percent::text AS purity_percent, created_at::text AS created_at`, [input.id, item.id, actorId, phase, purity])).rows[0];
+		// Logam mulia is priced by its buyback category: its purity stays the XRF percent.
+		if (karat !== null && item.buyback_key) throw new Error('Invalid purity');
+		if (!checklistComplete(item.checks)) { await client.query('COMMIT'); return { status: 'checklist_incomplete', id: input.id, item_id: item.id, phase, purity_percent: null, karat: null, created_at: null }; }
+		const row = (await client.query(`INSERT INTO item_purity_assessments (id, item_id, actor_id, phase, purity_percent, karat) VALUES ($1, $2, $3, $4, $5::numeric, $6)
+			RETURNING purity_percent::text AS purity_percent, karat, created_at::text AS created_at`, [input.id, item.id, actorId, phase, purity, karat])).rows[0];
 		await fixSessionPublication(client, ticketId);
 		await advanceStage(client, ticketId, actorId, phase === 'validation' ? 'validation' : 'inspection');
 		await client.query('COMMIT');
