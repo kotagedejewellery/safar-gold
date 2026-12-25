@@ -3372,9 +3372,9 @@
     "semantic_hash": ""
   },
   "migrations/097_cs_queue_availability.sql": {
-    "mtime": 1798169627.8890226,
-    "seen": 1798171721.6785653,
-    "ast_hash": "03b943f938f710c00dc65298311c6e08",
+    "mtime": 1798184343.0205212,
+    "seen": 1798184465.4186962,
+    "ast_hash": "3b52a36606519910108f66bb34e489fb",
     "semantic_hash": ""
   },
   "scripts/test-queue-assign-ui.mjs": {
