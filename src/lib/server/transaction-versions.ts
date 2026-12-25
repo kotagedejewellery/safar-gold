@@ -23,7 +23,7 @@ const latestInspectionsSql = (item: string) => `COALESCE((SELECT jsonb_agg(jsonb
 		FROM inspection_notes WHERE item_id = ${item} ORDER BY phase, kind, created_at DESC, id DESC) n), '[]'::jsonb)`;
 
 // A new version may be saved (and a saved one stays current) only while the session is ready: when the customer buys,
-// once an item is recorded; when the customer sells, with the same readiness as Tinjau informasi.
+// once an item is recorded; when the customer sells, with the same readiness as Tinjau & akad.
 export const transactionReadySql = (s: string) => `((${s}.transaction_intent = 'customer_buys' AND EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id AND i.removed_at IS NULL))
 	OR (${s}.transaction_intent = 'customer_sells' AND ${reviewReadySql(s)}))`;
 
@@ -35,7 +35,7 @@ export const versionCurrentSql = (v: string, s: string) => `(${v}.version = (SEL
 // The session's versions, newest first. A version is "current" only while it is the newest one, the session's
 // items, inspection notes and intent are still those it was saved from and the session is still ready; otherwise
 // "stale" (newest) or "superseded".
-// ready: a new version may be saved now (customer selling: the same readiness as Tinjau informasi).
+// ready: a new version may be saved now (customer selling: the same readiness as Tinjau & akad).
 export async function listTransactionVersions(pool: Pool, ticketId: string, ownerId: string) {
 	if (!uuid.test(ticketId)) throw new Error('Invalid session');
 	const session = await pool.query(`SELECT s.transaction_intent AS intent, s.cancelled_at IS NOT NULL AS cancelled, ${basisSql('s.ticket_id')} AS basis,

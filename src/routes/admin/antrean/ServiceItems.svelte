@@ -6,6 +6,7 @@
 	import ItemPhotos from './ItemPhotos.svelte';
 	import LmBar from '#lib/LmBar.svelte';
 	import { barsFor } from '../../../lib/lm-bar';
+	import SectionCard from './SectionCard.svelte';
 	import InspectionConsentRequest from './InspectionConsentRequest.svelte';
 	import TemporarySignedNotes from './TemporarySignedNotes.svelte';
 	import { belowK6Reason, jewelleryKinds, joinChoice, joinItemName, maxDetailLength, other, pmvMismatchReason, removalReasons, splitItemName } from '../../../lib/intake-options';
@@ -187,6 +188,20 @@
 		finally { busy = false; }
 	}
 
+	// The customer's newest answer to the cut, per item (jewellery the customer sells): shown at the consent step and,
+	// before the second check, on Validasi (UAT 2026-12-25, T2). While an answer is awaited it is read again by itself.
+	let consents = $state<Record<string, string>>({});
+	async function loadConsents() {
+		try { consents = Object.fromEntries(((await graphql('query($ticketId: ID!) { inspectionConsentContext(ticketId: $ticketId) { items { item_id status } } }', { ticketId })).inspectionConsentContext?.items ?? []).map((row: { item_id: string; status: string }) => [row.item_id, row.status])); }
+		catch { /* the next read tries again */ }
+	}
+	$effect(() => { void items; void stage; if (!buys && !sellsLm) void loadConsents(); });
+	const awaiting = $derived(Object.values(consents).includes('waiting'));
+	$effect(() => { if (!awaiting || readonly()) return; const timer = setInterval(() => { if (!document.hidden) void loadConsents(); }, 5000); return () => clearInterval(timer); });
+	const consentText: Record<string, { label: string; tone: string }> = { agree: { label: 'Setuju dipotong', tone: 'agree' }, decline: { label: 'Tidak setuju dipotong', tone: 'decline' }, waiting: { label: 'Menunggu jawaban di tablet', tone: 'waiting' }, none: { label: 'Belum diminta', tone: 'waiting' } };
+	const consentStep = $derived(items.length > 0 && items.every((item) => consents[item.id] === 'agree') ? { label: 'Disetujui', tone: 'ok' as const } : { label: 'Periksa sebelum memotong', tone: 'warn' as const });
+	const itemsStep = $derived(!items.length ? { label: buys ? 'Belum dipilih' : 'Belum ada barang', tone: 'warn' as const } : { label: `${items.length} barang`, tone: 'ok' as const });
+
 	onMount(() => {
 		try {
 			const saved = sessionStorage.getItem(key);
@@ -206,12 +221,12 @@
 </script>
 
 <div class="items" data-unsaved={Boolean(description || kindChoice || itemNote || pending || (buys && stockItemId) || (sellsLm && buybackKey))}>
-	<h3>{buys ? 'Barang yang dibeli' : 'Barang dalam sesi'}</h3>
-	<p>{stage === 'validation' ? ('Ulangi pemeriksaan setiap barang (setelah dipotong bila pelanggan menyetujuinya), lalu catat kadar final. Barang ditambah di tab Cek emas.') : buys ? 'Pilih barang dari stok beserta jumlahnya. Stok berkurang saat pelayanan diselesaikan setelah pembayaran dikonfirmasi Finance.' : 'Jumlah pada data awal adalah keterangan pelanggan; catat setiap barang secara terpisah di sini.'}</p>
+<SectionCard step={1} id="items-title-{ticketId}" title={buys ? 'Barang yang dibeli' : stage === 'validation' ? 'Persetujuan potong' : 'Barang'} status={loading && !items.length ? { label: 'Memuat', tone: 'muted' } : stage === 'validation' && !buys ? consentStep : itemsStep}>
+	<p>{stage === 'validation' ? 'Potong hanya barang yang disetujui pelanggan. Persetujuan diminta di tab Cek emas; barang juga ditambah dan dikeluarkan di sana.' : buys ? 'Pilih barang dari stok beserta jumlahnya. Stok berkurang saat pelayanan diselesaikan setelah pembayaran dikonfirmasi Finance.' : 'Catat setiap barang secara terpisah.'}</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if listError}<p class="error" role="alert">{listError}</p>{/if}
 	{#if notice}<p role="status">{notice}</p>{/if}
-	{#if loading}<p>Memuat barang…</p>{:else if !listError && items.length === 0}<p>{buys ? 'Belum ada barang yang dipilih.' : 'Belum ada barang yang dicatat.'}</p>{:else if !listError}<ul class="item-list">{#each items as item (item.id)}<li class:lm-row={buys && item.lm_weight} class:fresh={fresh.has(item.id)}><div class="item-row"><span class="item-name">{#if buys && item.lm_weight}<i class="lm-thumb"><LmBar weight={item.lm_weight} scale={2} maxHeight={40} /></i>{/if}{item.description}{#if item.buyback_label}<span class="category">{' '}· {item.buyback_label}</span>{/if}</span>{#if stage === 'initial' && !readonly() && confirming !== item.id}<button type="button" class="secondary small" disabled={removing} onclick={() => startRemoval(item.id)} aria-label="Hapus {item.description}">Hapus</button>{/if}</div>
+	{#if loading}<p>Memuat barang…</p>{:else if !listError && items.length === 0}<p>{buys ? 'Belum ada barang yang dipilih.' : 'Belum ada barang yang dicatat.'}</p>{:else if !listError}<ul class="item-list">{#each items as item (item.id)}<li class:lm-row={buys && item.lm_weight} class:fresh={fresh.has(item.id)}><div class="item-row"><span class="item-name">{#if buys && item.lm_weight}<i class="lm-thumb"><LmBar weight={item.lm_weight} scale={2} maxHeight={40} /></i>{/if}{item.description}{#if item.buyback_label}<span class="category">{' '}· {item.buyback_label}</span>{/if}</span>{#if stage === 'validation' && !buys}{@const answer = consentText[consents[item.id] ?? 'none']}<span class="consent {answer.tone}">{answer.label}</span>{/if}{#if stage === 'initial' && !readonly() && confirming !== item.id}<button type="button" class="secondary small" disabled={removing} onclick={() => startRemoval(item.id)} aria-label="Hapus {item.description}">Hapus</button>{/if}</div>
 		{#if stage === 'initial' && !readonly() && confirming === item.id}<div class="remove-confirm">
 			{#if buys}<span>Hapus barang ini?</span>
 			{:else}<fieldset class="remove-reasons" disabled={removing}><legend>Alasan barang dikeluarkan</legend>{#each removalReasons.filter((reason) => reason !== (sellsLm ? belowK6Reason : pmvMismatchReason)) as reason (reason)}<label><input type="radio" name="remove-reason-{item.id}" value={reason} bind:group={reasonChoice} />{reason}</label>{/each}<label><input type="radio" name="remove-reason-{item.id}" value={other} bind:group={reasonChoice} />{other}</label></fieldset>
@@ -273,21 +288,22 @@
 		{/if}
 		<div class="actions"><button disabled={busy || storageError || readonly() || (buys && !pending && (!stockItemId || !quantityValid || overBalance)) || (sellsLm && !pending && !buybackKey) || (jewellery && !pending && !typedName)}>{pending ? 'Coba lagi' : buys ? 'Tambah ke pembelian' : 'Tambah barang'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={() => { void refresh(); if (buys) void loadStock(); }}>Muat ulang barang</button></div>
 	</form>{/if}
-	<!-- In the order of the work: photo, the checklist, then the cut consent before validation; the nota copy is rarely needed. -->
+</SectionCard>
+	<!-- In the order of the work: photo, the checklist, then the cut consent before validation; the notes and the nota copy are rarely needed. -->
 	{#if !buys}
-		{#if stage === 'initial'}<ItemPhotos {ticketId} {items} />{/if}
-		<InspectionNotes {ticketId} {items} {graphql} {onInspectionChanged} {stage} single={sellsLm} onProgress={(value) => checked = value} onReject={(itemId) => remove(itemId, sellsLm ? pmvMismatchReason : belowK6Reason)} />
-		{#if stage === 'initial'}
-			<InspectionConsentRequest {ticketId} {items} {graphql} />
-			<TemporarySignedNotes {ticketId} />
-		{/if}
+		{#if stage === 'initial'}<ItemPhotos {ticketId} {items} step={2} />{/if}
+		<InspectionNotes {ticketId} {items} {graphql} {onInspectionChanged} {stage} single={sellsLm} step={stage === 'initial' ? 3 : 2} {consents} between={stage === 'initial' ? consentSection : undefined} onProgress={(value) => checked = value} onReject={(itemId) => remove(itemId, sellsLm ? pmvMismatchReason : belowK6Reason)} />
+		{#if stage === 'initial'}<TemporarySignedNotes {ticketId} />{/if}
 	{/if}
 </div>
 
+{#snippet consentSection()}{#if !sellsLm}<InspectionConsentRequest {ticketId} {items} {graphql} step={4} {consents} onAnswered={loadConsents} />{/if}{/snippet}
+
 <style>
-	.items { margin-top: 24px; padding: 20px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
-	h3 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.25rem; }
-	p, li { color: #606060; line-height: 1.5; }
+	.items > :global(:first-child) { margin-top: 0; }
+	.consent { padding: 3px 10px; border-radius: 99px; font-size: .82rem; font-weight: 700; }
+	.consent.agree { background: #e3f0e6; color: #22543a; } .consent.waiting { background: #f8e2c2; color: #7a4b06; } .consent.decline { background: #f6dede; color: #6e1a1a; }
+	p, li { color: #526070; line-height: 1.5; }
 	form, label { display: grid; gap: 12px; }
 	label { gap: 6px; font-weight: 600; }
 	input, select { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; font: inherit; }
@@ -296,7 +312,7 @@
 	.pick + p { margin: -4px 0 0; font-size: .85rem; } .pick + p.invalid { color: #8e1e1e; font-weight: 600; }
 	/* Jenis barang, its own name for Lainnya, then the note: side by side while they fit, one column on narrow screens. */
 	.kind-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 12px 16px; align-items: end; }
-	.unit, .category { color: #526070; font-weight: 500; } .hint { margin: 0; font-size: .9rem; }
+	.unit, .category { color: #526070; font-weight: 500; } .hint { margin: 0; font-size: .9rem; } .hint + form, .item-list + form { margin-top: 16px; }
 	.price-ref { margin: 0; padding: 10px 12px; border-radius: 8px; background: #f6efe0; color: #4d3808; font-size: .9rem; } .price-ref strong { color: #182332; font-variant-numeric: tabular-nums; }
 	@media (max-width: 600px) { .pick { grid-template-columns: 1fr; } }
 	.actions { display: flex; flex-wrap: wrap; gap: 12px; }
@@ -318,13 +334,13 @@
 	.remove-reasons { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; } .remove-reasons legend { margin-bottom: 6px; color: #1a1a1a; }
 	.remove-reasons label { display: flex; align-items: center; gap: 8px; min-height: 36px; color: #1a1a1a; font-weight: 500; } .remove-reasons input { width: 20px; min-height: 20px; }
 	.detail { color: #1a1a1a; }
-	.removed { display: grid; gap: 8px; margin: 16px 0; padding: 14px 16px; border: 1px solid #e8e4d8; border-radius: 10px; background: #faf8f3; }
+	.removed { display: grid; gap: 8px; margin: 16px 0; padding: 14px 0; border-block: 1px solid #ece6d8; }
 	.removed h4 { margin: 0; color: #182332; font-size: 1rem; } .removed ul { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; } .removed li { display: grid; gap: 2px; }
 	.removed li strong { color: #1a1a1a; font-weight: 600; } .removed li span { font-size: .9rem; } .removed p { margin: 0; }
 	.small { min-height: 44px; padding: 8px 14px; }
 	.items .item-list button.danger { min-height: 44px; padding: 8px 14px; border-color: #a32020; background: #a32020; color: #fff; } .items .item-list button.danger:hover:not(:disabled) { border-color: #8a1a1a; background: #8a1a1a; }
 	button:focus-visible, input:focus-visible, select:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
-	.customer-pick { display: grid; gap: 10px; margin: 16px 0; padding: 16px; border: 1px solid #e3d3a6; border-radius: 10px; background: #fffaf0; }
+	.customer-pick { display: grid; gap: 10px; margin: 16px 0; padding: 16px; border-radius: 10px; background: #f9f0d9; }
 	.customer-pick h4 { margin: 0; color: #182332; font-size: 1rem; } .customer-pick p { margin: 0; }
 	.pick-lines { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; } .pick-lines li { display: flex; justify-content: space-between; gap: 12px; color: #1a1a1a; }
 	.pick-total { display: flex; justify-content: space-between; gap: 12px; padding-top: 8px; border-top: 1px solid #e8e4d8; } .pick-total strong { color: #182332; }

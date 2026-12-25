@@ -85,7 +85,7 @@ try {
 	cs('open', new URL(`/admin/antrean?sesi=${ticketId}`, origin).href);
 	cs('wait', '#tab-items');
 	expect(read(cs, '[...document.querySelectorAll("[role=tab]")].map((e) => e.textContent.trim())').join('|') === 'Pelanggan|Cek emas|Tinjau & akad', 'CS tabs wrong');
-	expect(!read(cs, '[...document.querySelectorAll(".stage .track .name")].map((e) => e.textContent)').includes('Validasi ulang'), 'Stage strip still has Validasi ulang');
+	expect(!read(cs, '[...document.querySelectorAll(".stage .track .name")].map((e) => e.textContent)').includes('Validasi emas'), 'Stage strip still has Validasi emas');
 
 	// The customer checks the data: the account in full, and "Rekening" can be marked as wrong.
 	const post = (js) => cs('eval', `(async () => { ${js} })()`);
@@ -120,7 +120,7 @@ try {
 		set(`${label('Kategori buyback')}.querySelector("select")`, 'rm-3-5', 'change');
 		until(cs, `!${addButton}.disabled`);
 		post(`${addButton}.click()`);
-		until(cs, `[...document.querySelectorAll('.card h5')].some((e) => e.textContent.includes(${q(name)}))`);
+		until(cs, `[...document.querySelectorAll('.checklists .card h5')].some((e) => e.textContent.includes(${q(name)}))`);
 	}
 	const card = (index) => `document.querySelectorAll('section[aria-label="Checklist pemeriksaan logam mulia"] .card')[${index}]`;
 	const row = (index, name) => `[...${card(index)}.querySelectorAll(".checks li")].find((li) => li.querySelector(".name").textContent === ${q(name)})`;
@@ -158,17 +158,16 @@ try {
 	tablet('set', 'viewport', '1280', '800'); tablet('wait', '300');
 	shot(tablet, 'lm-tablet-rejected-1280.png');
 	const stageOf = async () => (await pool.query('SELECT service_stage FROM service_sessions WHERE ticket_id = $1', [ticketId])).rows[0].service_stage;
-	expect(await stageOf() === 'inspection', 'A rejected bar reached Tinjau informasi');
+	expect(await stageOf() === 'inspection', 'A rejected bar reached Tinjau & akad');
 	post(`${card(1)}.querySelector(".rejected button").click()`);
 	until(cs, `${card(1)}.querySelector(".reject-actions")`);
 	post(`${card(1)}.querySelector(".reject-actions .danger").click()`);
 	cs('wait', '--text', 'Barang dikeluarkan dari transaksi.');
-	expect(await stageOf() === 'review', 'The remaining bar did not reach Tinjau informasi');
+	expect(await stageOf() === 'review', 'The remaining bar did not reach Tinjau & akad');
 	tablet('wait', '--text', 'Hasil PMV tidak sesuai');
 	expect(read(cs, 'document.querySelector(".tab-panel.active .step-bar button").textContent').includes('Tinjau & akad'), 'Cek emas does not lead to Tinjau & akad');
 	post('document.querySelector(".tab-panel.active .step-bar button").click()');
-	until(cs, '[...document.querySelectorAll("#panel-draft button")].some((b) => b.textContent.trim() === "Siapkan draf order")');
-	post('[...document.querySelectorAll("#panel-draft button")].find((b) => b.textContent.trim() === "Siapkan draf order").click()');
+	// The draft is prepared by itself once the tab opens.
 	const saveButton = '[...document.querySelectorAll(".detail button")].find((b) => b.textContent.startsWith("Simpan rincian"))';
 	until(cs, `${saveButton}?.disabled === false`);
 	expect(read(cs, 'document.querySelector(".detail .lines input[inputmode=numeric]").value') === '10.500.000', 'Amount is not weight × category price');

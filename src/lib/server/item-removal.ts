@@ -39,7 +39,7 @@ export async function removeServiceItem(pool: Pool, ticketId: string, ownerId: s
 				WHERE latest.item_id = $1 AND NOT EXISTS (SELECT 1 FROM inspection_consent_decisions d WHERE d.request_id = latest.id)) AS busy`, [itemId, ticketId]);
 		if (busy.rows[0].busy) return done('busy');
 		await client.query('UPDATE service_items SET removed_at = now(), removed_by = $2, removal_reason = $3 WHERE id = $1', [itemId, ownerId, reason]);
-		// The stage follows the remaining items: back from an automatic Tinjau informasi, or on to it once ready.
+		// The stage follows the remaining items: back from an automatic Tinjau & akad, or on to it once ready.
 		await advanceStage(client, ticketId, ownerId, null);
 		return done('removed');
 	} catch (error) { await client.query('ROLLBACK').catch(() => {}); throw error; }

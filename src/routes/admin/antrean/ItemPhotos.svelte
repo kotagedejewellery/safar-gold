@@ -2,8 +2,9 @@
 	import { sessionReadonly } from '../../../lib/session-readonly';
 	const readonly = sessionReadonly();
 	import { onMount } from 'svelte';
+	import SectionCard from './SectionCard.svelte';
 	import { preparePhoto, type PreparedPhoto } from '../../../lib/photo-shrink';
-	let { ticketId, items }: { ticketId: string; items: { id: string; description: string }[] } = $props();
+	let { ticketId, items, step }: { step: number; ticketId: string; items: { id: string; description: string }[] } = $props();
 	type Pending = { id: string; itemId: string; hash: string; type: string };
 	let all = $state<{ id: string; item_id: string; note_id: string | null; created_at: string }[]>([]);
 	// Evidence photos of the checks are listed with their check under Catatan pemeriksaan.
@@ -11,6 +12,8 @@
 	// The chosen file made ready for upload once, so "Coba lagi" sends the same bytes.
 	let prepared: { file: File; photo: PreparedPhoto } | null = null;
 	let itemId = $state('');
+	// With one item there is nothing to choose.
+	$effect(() => { if (!pending && items.length === 1 && itemId !== items[0].id) itemId = items[0].id; });
 	let file = $state<File | null>(null);
 	let fileInput: HTMLInputElement;
 	let pending = $state<Pending | null>(null);
@@ -80,24 +83,24 @@
 </script>
 
 <div class="photos" data-unsaved={Boolean(file || pending)}>
-	<h3>Foto barang</h3>
-	<p>Foto disimpan untuk sesi ini dan juga tampil di tablet pelanggan selama sesi tampil di meja. Ambil dari kamera atau pilih foto; foto besar dikecilkan otomatis.</p>
+<SectionCard {step} id="photos-title-{ticketId}" title="Foto barang" status={photos.length ? { label: `${photos.length} foto`, tone: 'ok' } : { label: 'Opsional', tone: 'muted' }}>
+	<p>Foto barang sebelum diperiksa. Tampil di tablet pelanggan selama sesi berlangsung.</p>
 	{#if message}<p role="status">{message}</p>{/if}
 	{#if listError}<p role="alert">{listError}</p>{:else if loading}<p>Memuat foto…</p>{:else if photos.length === 0}<p>Belum ada foto barang.</p>{:else}
 		<ul>{#each photos as photo (photo.id)}<li><a href={`${base}&id=${photo.id}`} target="_blank" rel="noopener">Lihat foto {items.find((item) => item.id === photo.item_id)?.description ?? 'barang'} · {new Date(photo.created_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</a></li>{/each}</ul>
 	{/if}
 	<form onsubmit={(event) => { event.preventDefault(); void upload(); }}>
-		<label>Barang<select bind:value={itemId} required disabled={busy || storageError || pending !== null || readonly()}><option value="">Pilih barang</option>{#each items as item (item.id)}<option value={item.id}>{item.description}</option>{/each}</select></label>
-		<label>Foto<input type="file" accept="image/*" required bind:this={fileInput} disabled={busy || storageError || readonly()} onchange={(event) => { file = event.currentTarget.files?.[0] ?? null; }} /></label>
+		<div class="fields"><label>Barang<select bind:value={itemId} required disabled={busy || storageError || pending !== null || readonly()}><option value="">Pilih barang</option>{#each items as item (item.id)}<option value={item.id}>{item.description}</option>{/each}</select></label>
+		<label>Foto<input type="file" accept="image/*" required bind:this={fileInput} disabled={busy || storageError || readonly()} onchange={(event) => { file = event.currentTarget.files?.[0] ?? null; }} /></label></div>
 		{#if pending}<p>Pilih foto yang sama untuk mencoba lagi. Jika foto tidak tersedia, periksa hasil dan hentikan permintaan yang belum tersimpan.</p><button type="button" class="secondary" disabled={busy || storageError} onclick={resolve}>Periksa hasil unggah</button>{/if}
 		<div class="actions"><button disabled={busy || storageError || !items.length || readonly()}>{pending ? 'Coba lagi' : 'Simpan foto'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang foto</button></div>
 	</form>
+</SectionCard>
 </div>
 
 <style>
-	.photos { margin-top: 24px; padding-top: 20px; border-top: 1px solid #e8e4d8; }
-	h3 { margin: 0; font-family: 'Safar Playfair', Georgia, serif; font-size: 1.25rem; }
-	p, li { color: #606060; line-height: 1.5; overflow-wrap: anywhere; }
+	.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 12px 16px; }
+	p, li { color: #526070; line-height: 1.5; overflow-wrap: anywhere; }
 	form, label { display: grid; gap: 12px; }
 	label { gap: 6px; font-weight: 600; }
 	select, input { width: 100%; min-height: 48px; padding: 10px 12px; border: 1px solid #c9c5bb; border-radius: 8px; font: inherit; }

@@ -24,7 +24,11 @@ export async function inspectionConsentContext(pool: Pool, ticketId: string, act
 		  'created_at', r.created_at, 'decision', decision.decision, 'decided_at', decision.created_at, 'signature', decision.signature::text, 'connected', (${placedToday('d')} AND cp.device_hash = r.device_hash AND cp.device_expires_at > now() AND s.owner_id = r.created_by))
 		 FROM inspection_consent_requests r JOIN service_desk_assignments d ON d.id = r.assignment_id
 		 LEFT JOIN inspection_consent_decisions decision ON decision.request_id = r.id
-		 LEFT JOIN customer_pairings cp ON cp.desk_assignment_id = d.id WHERE r.ticket_id = s.ticket_id ORDER BY r.sequence DESC LIMIT 1) AS request
+		 LEFT JOIN customer_pairings cp ON cp.desk_assignment_id = d.id WHERE r.ticket_id = s.ticket_id ORDER BY r.sequence DESC LIMIT 1) AS request,
+		-- The newest answer per item, so the desk sees before cutting which items the customer agreed to (UAT 2026-12-25, T2).
+		COALESCE((SELECT jsonb_agg(jsonb_build_object('item_id', i.id, 'status', CASE WHEN r.id IS NULL THEN 'none' ELSE COALESCE(dec.decision, 'waiting') END) ORDER BY i.created_at, i.id)
+		 FROM service_items i LEFT JOIN LATERAL (SELECT q.id FROM inspection_consent_requests q WHERE q.item_id = i.id ORDER BY q.sequence DESC LIMIT 1) r ON true
+		 LEFT JOIN inspection_consent_decisions dec ON dec.request_id = r.id WHERE i.ticket_id = s.ticket_id AND i.removed_at IS NULL), '[]'::jsonb) AS items
 		FROM service_sessions s JOIN queue_tickets t ON t.id = s.ticket_id WHERE s.ticket_id = $1 AND s.owner_id = $2`, [ticketId, actor]);
 	return result.rows[0] ?? null;
 }

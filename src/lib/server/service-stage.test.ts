@@ -4,7 +4,9 @@ import { auth, authPool } from './auth';
 import { addServiceItem } from './service-items';
 import { addInspectionNote } from './inspection';
 import { saveServiceIntake } from './service-session';
+import { saveItemPurity } from './item-pricing';
 import { advanceStageNow, getServiceStage, saveServiceStage } from './service-stage';
+import { validateItem } from './validated-item.fixture';
 
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 
@@ -25,7 +27,7 @@ describe.skipIf(!local)('automatic service stage', () => {
 			await authPool.query("INSERT INTO service_sessions (ticket_id,owner_id,cancelled_at,cancel_reason,cancelled_by) VALUES ($1,$2,now(),'Uji tahap',$2)", [tickets[1], owner]);
 			const state = () => getServiceStage(authPool, tickets[0], owner);
 			const note = (itemId: string, phase: 'initial' | 'validation', kind: 'magnet' | 'weight' | 'water' | 'xrf', status: 'pending' | 'recorded' = 'recorded') =>
-				addInspectionNote(authPool, tickets[0], owner, { id: randomUUID(), itemId, phase, kind, status, note: status === 'recorded' ? 'Dicatat' : '' });
+				addInspectionNote(authPool, tickets[0], owner, { id: randomUUID(), itemId, phase, kind, status, note: status === 'recorded' ? 'Dicatat' : '', weight_grams: kind === 'weight' && status === 'recorded' ? '1.10' : null });
 			const intake = async (count: number) => {
 				const version = (await authPool.query('SELECT intake_version FROM service_sessions WHERE ticket_id = $1', [tickets[0]])).rows[0].intake_version;
 				await saveServiceIntake(authPool, tickets[0], owner, { discovery_source: null, gold_ownership: null, item_count: count, intake_version: version });
@@ -51,47 +53,58 @@ describe.skipIf(!local)('automatic service stage', () => {
 			await addServiceItem(authPool, tickets[0], owner, items[1], 'Gelang uji');
 			expect(await state()).toMatchObject({ stage: 'validation', version: 3 });
 
-			// Both items validated, nothing pending: Tinjau informasi by itself.
+			// One check is not a validation (UAT 2026-12-25, T1): every check and the Kadar final of every item are needed.
 			await note(items[1], 'validation', 'magnet');
+			expect(await state()).toMatchObject({ stage: 'validation', version: 3, review_ready: false });
+			await validateItem(tickets[0], owner, items[0]);
+			for (const kind of ['weight', 'xrf', 'water'] as const) await note(items[1], 'validation', kind);
+			expect(await state()).toMatchObject({ stage: 'validation', version: 3, review_ready: false });
+			expect((await saveServiceStage(authPool, tickets[0], owner, randomUUID(), 'review', 3, 'Koreksi uji')).status).toBe('not_allowed');
+
+			// The last Kadar final completes it: Tinjau informasi by itself.
+			await saveItemPurity(authPool, tickets[0], owner, { id: randomUUID(), itemId: items[1], phase: 'validation', karat: 'K18' });
 			expect(await state()).toMatchObject({ stage: 'review', version: 4, auto: true });
 
 			// New item work steps an automatic review back to the step it belongs to, and on again once done.
 			await addServiceItem(authPool, tickets[0], owner, items[2], 'Liontin uji');
 			expect(await state()).toMatchObject({ stage: 'inspection', version: 5, auto: true });
 			await note(items[2], 'validation', 'weight');
-			expect(await state()).toMatchObject({ stage: 'review', version: 6 });
+			expect(await state()).toMatchObject({ stage: 'validation', version: 6 });
+			await validateItem(tickets[0], owner, items[2]);
+			expect(await state()).toMatchObject({ stage: 'review', version: 7 });
 			await note(items[2], 'validation', 'xrf', 'pending');
-			expect(await state()).toMatchObject({ stage: 'validation', version: 7 });
+			expect(await state()).toMatchObject({ stage: 'validation', version: 8 });
 			await note(items[2], 'validation', 'xrf');
-			expect(await state()).toMatchObject({ stage: 'review', version: 8 });
+			expect(await state()).toMatchObject({ stage: 'review', version: 9 });
 
 			// A higher declared count waits for the missing item; correcting it brings the review back.
 			await intake(4);
-			expect(await state()).toMatchObject({ stage: 'validation', version: 9 });
+			expect(await state()).toMatchObject({ stage: 'validation', version: 10 });
 			await intake(3);
-			expect(await state()).toMatchObject({ stage: 'review', version: 10 });
+			expect(await state()).toMatchObject({ stage: 'review', version: 11 });
 			// A refused intake save (stale version) moves neither the count nor the stage.
-			await expect(saveServiceIntake(authPool, tickets[0], owner, { discovery_source: null, gold_ownership: null, item_count: 9, intake_version: 0 })).rejects.toThrow('Session unavailable or changed');
-			expect(await state()).toMatchObject({ stage: 'review', version: 10 });
+			await expect(saveServiceIntake(authPool, tickets[0], owner, { discovery_source: null, gold_ownership: null, item_count: 9, intake_version: 1 })).rejects.toThrow('Session unavailable or changed');
+			expect(await state()).toMatchObject({ stage: 'review', version: 11 });
 			expect((await authPool.query('SELECT item_count FROM service_sessions WHERE ticket_id = $1', [tickets[0]])).rows[0].item_count).toBe(3);
 
 			// A review the CS chose stays when new work arrives; a replayed request is not new work.
-			expect((await saveServiceStage(authPool, tickets[0], owner, randomUUID(), 'review', 10, 'Koreksi uji')).status).toBe('saved');
+			expect((await saveServiceStage(authPool, tickets[0], owner, randomUUID(), 'review', 11, 'Koreksi uji')).status).toBe('saved');
 			await addServiceItem(authPool, tickets[0], owner, items[3], 'Bros uji');
 			await addServiceItem(authPool, tickets[0], owner, items[3], 'Bros uji');
-			expect(await state()).toMatchObject({ stage: 'review', version: 11, auto: false });
+			expect(await state()).toMatchObject({ stage: 'review', version: 12, auto: false });
 
 			// An earlier step the CS chose moves forward again with the next activity.
-			expect((await saveServiceStage(authPool, tickets[0], owner, randomUUID(), 'welcome', 11, 'Koreksi uji')).status).toBe('saved');
+			expect((await saveServiceStage(authPool, tickets[0], owner, randomUUID(), 'welcome', 12, 'Koreksi uji')).status).toBe('saved');
 			await note(items[3], 'initial', 'weight');
-			expect(await state()).toMatchObject({ stage: 'inspection', version: 13, auto: true });
+			expect(await state()).toMatchObject({ stage: 'inspection', version: 14, auto: true });
 			expect((await authPool.query('SELECT source FROM service_stage_events WHERE ticket_id = $1 ORDER BY result_version', [tickets[0]])).rows.map((row) => row.source))
-				.toEqual(['auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'manual', 'manual', 'auto']);
+				.toEqual(['auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'auto', 'manual', 'manual', 'auto']);
 
 			// A cancelled session keeps its stage.
 			await advanceStageNow(authPool, tickets[1], owner, 'validation');
 			expect(await getServiceStage(authPool, tickets[1], owner)).toMatchObject({ stage: null, version: 0 });
 		} finally {
+			await authPool.query('DELETE FROM item_purity_assessments WHERE item_id = ANY($1::uuid[])', [items]);
 			await authPool.query('DELETE FROM inspection_notes WHERE item_id = ANY($1::uuid[])', [items]);
 			await authPool.query('DELETE FROM service_items WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM service_stage_events WHERE ticket_id = ANY($1::uuid[])', [tickets]);

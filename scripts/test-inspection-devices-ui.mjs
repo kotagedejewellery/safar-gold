@@ -69,6 +69,8 @@ function docker(...args) {
 	return result.stdout.trim();
 }
 const quiet = (...args) => spawnSync('docker', args, { encoding: 'utf8', windowsHide: true });
+// The manual form with the per-unit buttons is folded until the CS opens it.
+const openNotes = () => cs('eval', 'document.querySelector(".inspection details.folded:has(form)").open = true; true');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const clickText = (runner, scope, text) => runner('eval', `(() => { const b = [...document.querySelectorAll(${JSON.stringify(scope)})].find((x) => x.textContent.trim() === ${JSON.stringify(text)} && !x.disabled); if (!b) throw new Error('Button not found: ${text}'); b.click(); return true; })()`);
 
@@ -147,9 +149,10 @@ try {
 	cs('wait', '.devices li');
 	const list = read(cs, 'document.querySelector(".devices").innerText');
 	expect(list.includes(`${xrfLabel}`) && list.includes(`Dipakai Meja 9 · ${adminUser.name}`), `Holder of the XRF not shown: ${list}`);
-	expect(!read(cs, `[...document.querySelectorAll('.devices li')].find((li) => li.textContent.includes(${JSON.stringify(xrfLabel)})).querySelector('button')`), 'A held device offers Pakai alat');
-	cs('select', '.inspection form select', itemId);
-	cs('click', `.devices button[aria-label^="Pakai ${scaleLabel}"]`);
+	expect(!read(cs, `Boolean([...document.querySelectorAll('.device-units li, .device-units button')].find((el) => el.textContent.includes(${JSON.stringify(xrfLabel)}) && (el.matches('button') || el.querySelector('button'))))`), 'A held device offers Pakai alat');
+	openNotes();
+	cs('select', '.inspection details.folded form select', itemId);
+	cs('click', `.device-units button[aria-label^="Pakai ${scaleLabel}"]`);
 	try { cs('wait', '--text', `Anda memakai ${scaleLabel}`, '--timeout', '15000'); }
 	catch { throw new Error(`Scale not reserved: ${read(cs, 'document.querySelector(".devices").innerText')}`); }
 	// The camera check may need a second try while the test picture starts.
@@ -159,7 +162,7 @@ try {
 		await sleep(2500);
 	}
 	cs('wait', '.held .camera-stream[data-status=playing]', '--timeout', '20000');
-	expect(read(cs, 'document.querySelector(".inspection form select").value') === itemId && read(cs, '[...document.querySelectorAll(".inspection form select")][1].value') === 'weight', 'The form does not follow the reserved device');
+	expect(read(cs, 'document.querySelector(".inspection details.folded form select").value') === itemId && read(cs, '[...document.querySelectorAll(".inspection details.folded form select")][1].value') === 'weight', 'The form does not follow the reserved device');
 	const reservation = (await pool.query('SELECT id, camera FROM device_reservations WHERE ticket_id = $1 AND released_at IS NULL', [ticketId])).rows[0];
 	expect(reservation?.camera === 'ready', `Camera not marked ready: ${JSON.stringify(reservation)}`);
 	if (shots) { cs('eval', 'document.querySelector(".devices").scrollIntoView({ block: "start" })'); cs('wait', '400'); shot(cs, 'alat-cs-1440.png'); }
@@ -186,9 +189,9 @@ try {
 	expect(await frame(validToken) === 200, 'Camera refused the valid token');
 
 	// Saving the result takes the camera's still frame as evidence and frees the scale; the token stops working.
-	cs('fill', '.inspection form input[inputmode=decimal]', '1,23');
-	cs('fill', '.inspection form textarea', 'Ditimbang dengan kamera');
-	cs('click', '.inspection form .actions button:not(.secondary)');
+	cs('fill', '.inspection details.folded form input[inputmode=decimal]', '1,23');
+	cs('fill', '.inspection details.folded form textarea', 'Ditimbang dengan kamera');
+	cs('click', '.inspection details.folded form .actions button:not(.secondary)');
 	try { cs('wait', '--text', 'Foto kamera alat tersimpan sebagai foto bukti', '--timeout', '20000'); }
 	catch { throw new Error(`Result not saved with the camera photo: ${read(cs, '[...document.querySelectorAll(".inspection [role=status], .inspection [role=alert], .inspection .error, .inspection .notice")].map((e) => e.textContent.trim()).join(" | ")')}`); }
 	// The photo belongs to the weight note, read from the water scale; the scale is released by recording the weight.
@@ -202,7 +205,7 @@ try {
 	tablet('wait', '.device.fixed .photo img', '--timeout', '15000');
 	const fixed = read(tablet, '({ title: document.querySelector(".device.fixed h3").firstChild.textContent.trim(), badge: document.querySelector(".device.fixed .badge")?.textContent, value: document.querySelector(".device.fixed .result-tag strong")?.textContent, photo: document.querySelector(".device.fixed .photo img").getAttribute("src") })');
 	// The fixed panel carries the photo and the weight read from the water scale; so does the strip's Berat card.
-	expect(fixed.title === 'Hasil terakhir · Berat' && fixed.badge === 'Ditetapkan' && fixed.value === '1,23 gram' && fixed.photo?.startsWith('/pelanggan/foto/'), `Fixed result on the tablet wrong: ${JSON.stringify(fixed)}`);
+	expect(fixed.title === 'Hasil pemeriksaan awal · Berat' && fixed.badge === 'Tercatat' && fixed.value === '1,23 gram' && fixed.photo?.startsWith('/pelanggan/foto/'), `Fixed result on the tablet wrong: ${JSON.stringify(fixed)}`);
 	const stripWater = read(tablet, '[...document.querySelectorAll(".strip li")].map((li) => [li.className, li.querySelector(".label").firstChild.textContent.trim(), li.querySelector("strong")?.textContent ?? null]).find(([, label]) => label === "Berat")');
 	expect(stripWater?.[0].split(' ').includes('done') && stripWater[2]?.includes('1,23'), `Weight not on the strip: ${JSON.stringify(stripWater)}`);
 	shot(tablet, 'alat-tablet-recorded-1280.png');
@@ -210,8 +213,9 @@ try {
 	// Camera server frozen: the check fails within 3 seconds and the CS continues without a camera.
 	docker('pause', names.go2rtc);
 	paused = true;
-	cs('select', '.inspection form select', itemId);
-	cs('click', `.devices button[aria-label^="Pakai ${scaleLabel}"]`);
+	openNotes();
+	cs('select', '.inspection details.folded form select', itemId);
+	cs('click', `.device-units button[aria-label^="Pakai ${scaleLabel}"]`);
 	const started = Date.now();
 	cs('wait', '--text', 'Kamera tidak menjawab dalam 3 detik.', '--timeout', '15000');
 	const failedAfter = (Date.now() - started) / 1000;
@@ -241,8 +245,9 @@ try {
 	const freed = (await pool.query('SELECT release_reason, release_note FROM device_reservations WHERE id = $1', [heldId])).rows[0];
 	expect(freed.release_reason === 'admin' && freed.release_note === 'Uji otomatis melepas alat', `Admin release not stored: ${JSON.stringify(freed)}`);
 	// The administrator frees the scale the CS is using; the CS screen says so, with the reason.
-	cs('select', '.inspection form select', itemId);
-	cs('click', `.devices button[aria-label^="Pakai ${scaleLabel}"]`);
+	openNotes();
+	cs('select', '.inspection details.folded form select', itemId);
+	cs('click', `.device-units button[aria-label^="Pakai ${scaleLabel}"]`);
 	cs('wait', '--text', `Anda memakai ${scaleLabel}`, '--timeout', '15000');
 	admin('wait', `button[aria-label="Lepaskan ${scaleLabel}"]`, '--timeout', '30000');
 	admin('click', `button[aria-label="Lepaskan ${scaleLabel}"]`);

@@ -124,7 +124,9 @@
 			const result = (await graphql(mutation, { r: detail.id, id: actionId, ...variables }))[field] as { status: string };
 			actionId = null;
 			if (result.status === 'confirmed' || result.status === 'cancelled') { reference = ''; note = ''; reason = ''; cancelling = false; }
-			message = results[result.status] ?? 'Status pembayaran berubah. Periksa rincian terbaru.';
+			// Only a recorded result reads as success; a refusal is an error (UAT 2026-12-25, T13).
+			const text = results[result.status] ?? 'Status pembayaran berubah. Periksa rincian terbaru.';
+			if (result.status === 'confirmed' || result.status === 'cancelled') message = text; else actionError = text;
 			await reloadDetail(detail.id);
 			void load();
 		} catch { actionError = 'Hasilnya belum dapat dipastikan. Tekan tombol yang sama sekali lagi; sistem tidak akan mencatatnya dua kali.'; }

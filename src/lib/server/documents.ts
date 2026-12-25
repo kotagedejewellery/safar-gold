@@ -125,12 +125,13 @@ class Writer {
 	}
 	space(height: number) { this.y -= height; }
 	rule() { this.room(8); this.y -= 6; this.page.drawLine({ start: { x: this.margin, y: this.y }, end: { x: this.margin + this.width, y: this.y }, thickness: 0.6, color: rgb(0.8, 0.77, 0.7) }); this.y -= 6; }
-	// A row with wrapped text on the left and a value on the right.
-	row(left: string, right: string, { size = 10, bold = false, note = '' } = {}) {
+	// A row with wrapped text on the left and a value on the right. keep: the height of what follows it (its photo), so
+	// both stay on one page.
+	row(left: string, right: string, { size = 10, bold = false, note = '', keep = 0 } = {}) {
 		const font = bold ? this.bold : this.font;
 		const value = this.clean(right), valueWidth = font.widthOfTextAtSize(value, size);
 		const lines = this.wrap(left, size, font, this.width - valueWidth - 24), notes = note ? this.wrap(note, size - 1, this.font, this.width - valueWidth - 24) : [];
-		this.room((lines.length + notes.length) * size * 1.4 + 4);
+		this.room((lines.length + notes.length) * size * 1.4 + 4 + keep);
 		lines.forEach((line, index) => {
 			this.y -= size * 1.4;
 			this.page.drawText(line, { x: this.margin, y: this.y, size, font });
@@ -406,7 +407,7 @@ export async function invoicePdf(pool: Pool, paymentId: string, ownerId: string 
 // The handover record (BAST) of a paid transaction, for the session's CS: who hands the items over to whom, the items
 // of the paid version and the signed agreement it rests on. The customer's box carries the signature drawn on the
 // tablet for that agreement (one signature per session, owner 2026-12-24); Safar's box is signed by hand when printed. Neutral layout: Safar's
-// official BAST template has not been provided.
+// official BAST template has not been provided (the document does not say so).
 export async function handoverPdf(pool: Pool, paymentId: string, ownerId: string | null) {
 	if (!uuid.test(paymentId)) return null;
 	const result = await pool.query(`SELECT r.id, r.invoice_number, r.direction, r.version_id, v.version, t.lane, t.number, s.customer_name, u.name AS cs_name,
@@ -438,7 +439,6 @@ export async function handoverPdf(pool: Pool, paymentId: string, ownerId: string
 		: `Tidak ada persetujuan bertanda tangan di tablet untuk rincian versi ${row.version}.`}`, { size: 10 });
 	out.space(16);
 	out.signBoxes([sells ? 'Yang menyerahkan (pelanggan)' : 'Yang menyerahkan (Safar Gold)', sells ? 'Yang menerima (Safar Gold)' : 'Yang menerima (pelanggan)'], null, tabletSigned(row, sells ? 0 : 1));
-	out.text('Tata letak ini belum memakai templat resmi Safar.', { size: 9 });
 	return { bytes: await out.done(), filename: `bast-${ticket}-${row.invoice_number}.pdf` };
 }
 
@@ -486,6 +486,8 @@ export async function reportPdf(pool: Pool, ticketId: string, ownerId: string | 
 	out.row('CS', row.cs_name);
 	out.row('Dibuat', wib(new Date()));
 	for (const item of items) {
+		// The item's name stays with its photos (or its first line).
+		out.room(item.photos.length ? 204 : 60);
 		out.rule();
 		out.text(item.description, { bold: true, size: 12, gap: 6 });
 		if (item.photos.length) out.photos(await Promise.all(item.photos.map(async (id: string, index: number) => ({ image: await image(id), caption: `Foto barang ${index + 1}` }))));
@@ -512,7 +514,7 @@ export async function reportPdf(pool: Pool, ticketId: string, ownerId: string | 
 				: check.kind === 'pmv' ? check.customer_result
 				: 'Dicatat';
 			const note = [check.kind === 'pmv' ? '' : check.customer_result, check.status === 'recorded' ? `Dicatat ${check.actor}, ${wib(check.created_at)}` : ''].filter(Boolean).join('. ');
-			out.row(`${once ? 'Pemeriksaan' : check.phase === 'initial' ? 'Pemeriksaan awal' : 'Validasi ulang'}: ${kinds[check.kind]}${once && check.kind === 'weight' ? ' (kemasan atau sertifikat)' : ''}`, value, { note });
+			out.row(`${once ? 'Pemeriksaan' : check.phase === 'initial' ? 'Pemeriksaan awal' : 'Validasi ulang'}: ${kinds[check.kind]}${once && check.kind === 'weight' ? ' (kemasan atau sertifikat)' : ''}`, value, { note, keep: check.photo_id ? 132 : 0 });
 			if (check.photo_id) out.photos([{ image: await image(check.photo_id), caption: `${check.photo_source === 'camera' ? 'Foto kamera alat' : 'Foto unggahan CS'}: ${kinds[check.kind]}` }], 110);
 		}
 		purityRow(item.checks[item.checks.length - 1].phase);

@@ -29,9 +29,11 @@ const call = (body) => run('eval', `(async () => {
 	const ticketId = document.querySelector('.stage [id^="stage-title-"]').id.slice('stage-title-'.length);
 	${body}
 })()`);
-const note = (itemId, kind) => `await call('mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id } }', { ticketId, input: { id: crypto.randomUUID(), itemId: ${itemId}, phase: 'validation', kind: '${kind}', status: 'recorded', note: 'Uji rincian' } });`;
-// The sticky session header may cover the button at this viewport, so it is pressed from the DOM.
-const reloadDraft = () => run('eval', '[...document.querySelectorAll("#panel-draft button")].find((b) => b.textContent.trim() === "Muat ulang draf").click()');
+const note = (itemId, kind) => `await call('mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id } }', { ticketId, input: { id: crypto.randomUUID(), itemId: ${itemId}, phase: 'validation', kind: '${kind}', status: 'recorded', note: 'Uji rincian'${kind === 'weight' ? ", weight_grams: '1.10'" : ''} } });`;
+// The amounts are typed by hand here, away from Harga acuan, so each needs its reason.
+const purity = (itemId) => `await call('mutation($ticketId: ID!, $input: ItemPurityInput!) { saveItemPurity(ticketId: $ticketId, input: $input) { status } }', { ticketId, input: { id: crypto.randomUUID(), itemId: ${itemId}, phase: 'validation', karat: 'K8' } });`;
+// The draft follows by itself; a reload reads what was recorded outside the page. The version history is folded.
+const reloadDraft = () => { run('reload'); run('wait', '#tab-draft'); run('click', '#tab-draft'); run('wait', '.detail .lines li'); run('wait', '1500'); run('eval', 'const f = document.querySelector(".detail details.folded:has(.versions)"); if (f) f.open = true; true'); };
 try {
 	run('open', new URL('/login', base).href);
 	waitForLoginHydration(run);
@@ -54,10 +56,10 @@ try {
 	run('wait', '#tab-draft');
 	run('click', '#tab-draft');
 	run('wait', '--text', 'Rincian transaksi');
-	if (!text('document.querySelector(".detail")?.textContent ?? ""').includes('setiap barang memiliki hasil validasi ulang')) throw new Error('Readiness hint missing before validation');
+	if (!text('document.querySelector(".detail")?.textContent ?? ""').includes('kadar final')) throw new Error('Readiness hint missing before validation');
 	if (!text('[...document.querySelectorAll(".detail button")].find((b) => b.textContent.startsWith("Simpan rincian"))?.disabled ?? false')) throw new Error('Save enabled before the session is ready');
 	call(`const { serviceItems } = await call('query($ticketId: ID!) { serviceItems(ticketId: $ticketId) { id } }', { ticketId });
-		for (const item of serviceItems) { const itemId = item.id; ${note('itemId', 'magnet')} }`);
+		for (const item of serviceItems) { const itemId = item.id; ${['magnet', 'weight', 'xrf', 'water'].map((kind) => note('itemId', kind)).join(' ')} ${purity('itemId')} }`);
 	reloadDraft();
 	// Only the readiness hint (role=status) must go; the WhatsApp note in the test report stays while consent is missing.
 	run('wait', '--fn', '!document.querySelector(".detail .hint[role=status]")');
@@ -66,10 +68,12 @@ try {
 	snapshot = run('snapshot', '-i');
 	run('fill', ref(snapshot, 'textbox "Nominal Cincin uji rincian"'), '1500000');
 	run('fill', ref(snapshot, 'textbox "Nominal Gelang uji rincian"'), '2250000');
+	run('eval', '(() => { for (const label of document.querySelectorAll(".detail .lines label")) { const input = label.textContent.includes("Alasan nominal") && label.querySelector("input, textarea"); if (input) { input.value = "Uji rincian"; input.dispatchEvent(new Event("input", { bubbles: true })); } } return true; })()');
 	if (text('document.querySelector(".detail .total strong").textContent') !== 'Rp 3.750.000') throw new Error('Total is not the sum of the amounts');
 	snapshot = run('snapshot', '-i');
 	run('click', ref(snapshot, 'button "Simpan rincian (versi 1)"'));
 	run('wait', '--text', 'Rincian versi 1 tersimpan.');
+	run('eval', 'document.querySelector(".detail details.folded:has(.versions)").open = true; true');
 	if (!text('document.querySelector(".versions li .status")?.textContent ?? ""').includes('Terbaru')) throw new Error('Version 1 is not marked current');
 	if (!text('[...document.querySelectorAll(".detail button")].find((b) => b.textContent.startsWith("Simpan rincian"))?.disabled ?? false')) throw new Error('Save stays enabled with the amounts of the current version');
 

@@ -46,8 +46,11 @@
 	type Confirmation = { id: string; status: 'open'; name: string; phone: string; nik_masked: string | null; payout?: { bank: string; account: string; name: string } | null; wording: string } | { id: string; status: 'answered'; identity_correct: boolean; whatsapp_consent: boolean | null; fix_fields: string[] | null } | null;
 	type Review = { ticket_id: string; lane: string; number: number; cs_name: string; reviewed: boolean; whatsapp: boolean };
 	// The tablet shows the service placed at its desk; with none, the review request for the service just completed there.
-	let latest = $state<View | { review: Review } | null>(untrack(() => data.view as View | { review: Review } | null));
-	const view = $derived(latest && !('review' in latest) ? latest : null);
+	// After a cancelled service it says goodbye for a moment instead of going straight to the idle screen (UAT 2026-12-25, T11).
+	type Idle = { review: Review } | { cancelled: { lane: string; number: number } };
+	let latest = $state<View | Idle | null>(untrack(() => data.view as View | Idle | null));
+	const view = $derived(latest && !('review' in latest) && !('cancelled' in latest) ? latest : null);
+	const cancelled = $derived(latest && 'cancelled' in latest ? latest.cancelled : null);
 	const review = $derived(latest && 'review' in latest ? latest.review : null);
 	const ratings = [[1, 'Sangat kurang'], [2, 'Kurang'], [3, 'Cukup'], [4, 'Baik'], [5, 'Sangat baik']] as const;
 	// Three aspects, each 1 to 5; the form field of Pelayanan keeps its name "rating".
@@ -59,8 +62,8 @@
 	let verifying = $state(false);
 	let reconnecting = $state(false);
 	// How the customer gets the invoice and handover record (BAST): the CS sends them by WhatsApp only with consent.
-	// Only the invoice is shared by WhatsApp; the handover form is printed and signed at the desk.
-	const documentsNote = (whatsapp: boolean) => whatsapp ? 'Invoice dikirim CS ke WhatsApp Anda. Berita acara serah terima ditandatangani di meja.' : 'Minta salinan cetak invoice kepada CS. Berita acara serah terima ditandatangani di meja.';
+	// Only the invoice is shared by WhatsApp; the handover form is printed at the desk, with the customer's tablet signature on it.
+	const documentsNote = (whatsapp: boolean) => whatsapp ? 'Invoice akan dikirim CS ke WhatsApp Anda; bila belum masuk, beri tahu CS. Berita acara serah terima dicetak di meja.' : 'Minta salinan cetak invoice kepada CS. Berita acara serah terima dicetak di meja.';
 	function ticketNumber(lane: string, number: number) { return `${lane === 'lm' ? 'LM' : 'P'}-${String(number).padStart(3, '0')}`; }
 	const kind = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF', pmv: 'PMV' };
 	const dateFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
@@ -168,8 +171,10 @@
 		const priced = estimate ? (validationShown && (estimate.validation.amount !== null || estimate.validation.rejected) ? estimate.validation : estimate.initial) : null;
 		// Below K6 Safar does not buy the item (owner, 2026-12-24): Rp 0, marked "Tidak diterima".
 		const price = priced?.rejected ? '0' : priced?.amount ?? null;
+		// During validation an item without its Kadar final still shows the first check's estimate, named as such (T6).
+		const estimated = !lm && Boolean(price) && !priced?.rejected && validationShown && priced === estimate?.initial;
 		return { description: item.description, category: item.category ?? null, status, weight: { initial: value('initial', 'weight'), validation: value('validation', 'weight') },
-			purity: { initial: estimate?.initial.purity ?? value('initial', 'xrf'), validation: estimate?.validation.purity ?? value('validation', 'xrf') }, price,
+			purity: { initial: estimate?.initial.purity ?? value('initial', 'xrf'), validation: estimate?.validation.purity ?? value('validation', 'xrf') }, price, estimated,
 			// The karat of the latest priced phase: the karat picked as Kadar final, otherwise the one the estimate falls in.
 			karat: priced?.rejected && !lm ? 'Di bawah K6' : karatText(estimate && (estimate.validation.karat !== null ? estimate.validation : estimate.initial)), rejected: Boolean(priced?.rejected), pmv: recorded(item.inspections, 'initial', 'pmv')?.customer_result ?? null };
 	}));
@@ -213,6 +218,9 @@
 		: { kind: 'idle', text: 'Pemeriksaan ini berjalan tanpa kamera. Hasilnya tetap dicatat petugas.', motion: drawn(deviceCheck ?? device.kind) });
 	// The latest fixed result of the item in focus that has an evidence photo, shown with that photo: the later steps of
 	// the desk's order first (water test, PMV, XRF, then the weight).
+	// The first check is not the last word: its results are named as such, only validation (or the single logam mulia
+	// check) speaks of a fixed result (owner, UAT 2026-12-25).
+	const phaseResult = (phase: 'initial' | 'validation') => phase === 'validation' ? 'Hasil validasi' : lm ? 'Hasil pemeriksaan' : 'Hasil pemeriksaan awal';
 	const fixed = $derived.by(() => {
 		if (!focus) return null;
 		for (const phase of ['validation', 'initial'] as const) for (const k of ['water', 'pmv', 'xrf', 'weight'] as const) {
@@ -268,7 +276,7 @@
 	onMount(() => {
 		lastUpdate = clock = clockTime.format(new Date());
 		const tick = setInterval(() => { clock = clockTime.format(new Date()); }, 15000);
-		const stop = watchCustomerSession<View | { review: Review }>((state) => {
+		const stop = watchCustomerSession<View | Idle>((state) => {
 			latest = state.view; offline = state.offline; verifying = state.verifying; reconnecting = state.reconnecting;
 			if (!state.offline && !state.verifying && !state.reconnecting) lastUpdate = clockTime.format(new Date());
 		});
@@ -520,7 +528,7 @@
 				{:else}
 					<ItemResults {rows} {lm} validation={validationShown} current={stage === 'review' ? -1 : focusIndex} />
 					{#if stage === 'review'}
-						<p class="note" role="status">{declinedAgreement ? `Jawaban Anda tercatat: tidak setuju atas rincian versi ${declinedAgreement.version}. Transaksi belum dilanjutkan; petugas akan membahasnya kembali bersama Anda.` : 'Petugas sedang menyiapkan rincian harga. Rinciannya tampil di layar ini untuk Anda setujui.'}</p>
+						<p class="note" role="status">{declinedAgreement ? `Jawaban Anda tercatat: tidak setuju atas rincian versi ${declinedAgreement.version}. Transaksi belum dilanjutkan; petugas akan membahasnya kembali bersama Anda.` : rows.every((row) => row.rejected) ? 'Barang ini tidak dapat Safar beli. Petugas akan menjelaskan hasilnya dan langkah berikutnya.' : 'Petugas sedang menyiapkan rincian harga. Rinciannya tampil di layar ini untuk Anda setujui.'}</p>
 					{:else if focus}
 						<CheckStrip item={focus.description} checks={strip} />
 						<div class="work">
@@ -530,16 +538,16 @@
 									<button type="button" class="photo-fill" onclick={() => openPhoto(focus.photos[0], `Foto ${focus.description}`)} aria-label="Perbesar foto {focus.description}"><img src="/pelanggan/foto/{focus.photos[0]}" alt="" /></button>
 								{:else}<div class="photo-fill empty-photo"><span>Foto belum diambil</span></div>{/if}
 							</section>
-							<DevicePanel title={device && device.item_index === focusIndex ? device.label : waiting && waiting.item_index === focusIndex ? kind[waiting.kind] : 'Alat pemeriksaan'} state={deviceState}>
+							<DevicePanel title={device && device.item_index === focusIndex ? device.label : waiting && waiting.item_index === focusIndex ? kind[waiting.kind] : 'Alat pemeriksaan'} state={deviceState} bar={lm}>
 								{#if device?.stream}
 									<CameraStream address={{ base: device.stream.url, name: device.stream.name, token: device.stream.token }} area={fullPicture ? null : device.stream.area ?? null} label={`Siaran langsung ${device.label}`} />
 									{#if device.stream.area}<button type="button" class="picture-toggle" aria-pressed={fullPicture} onclick={() => (fullPicture = !fullPicture)}>{fullPicture ? 'Perbesar layar alat' : 'Lihat gambar penuh'}</button>{/if}
 								{/if}
 							</DevicePanel>
 							{#if fixed}
-								<DevicePanel title={`Hasil terakhir · ${fixed.title}`} unit={fixed.phase === 'validation' ? 'Validasi' : lm ? null : 'Awal'} state={{ kind: 'fixed', value: fixed.value, photo: `/pelanggan/foto/${fixed.photo}`, area: fixed.area, refused: fixed.value === pmvMismatch }} onPhoto={() => openPhoto(fixed.photo, `Foto saat ditetapkan: ${fixed.title}, ${focus.description}`)} />
+								<DevicePanel title={`${phaseResult(fixed.phase)} · ${fixed.title}`} state={{ kind: 'fixed', settled: lm || fixed.phase === 'validation', value: fixed.value, photo: `/pelanggan/foto/${fixed.photo}`, area: fixed.area, refused: fixed.value === pmvMismatch }} onPhoto={() => openPhoto(fixed.photo, `Foto hasil: ${fixed.title}, ${focus.description}`)} />
 							{:else}
-								<DevicePanel title="Hasil ditetapkan" state={{ kind: 'idle', text: 'Foto saat hasil ditetapkan tampil di sini.' }} />
+								<DevicePanel title={phaseResult(focusPhase)} state={{ kind: 'idle', text: 'Hasil dan fotonya tampil di sini setelah dicatat petugas.' }} />
 							{/if}
 						</div>
 					{/if}
@@ -584,6 +592,11 @@
 					{#if !scored}<p class="why" id="rating-hint">Pilih nilai 1 sampai 5 untuk Pelayanan, Kecepatan dan Penampilan.</p>{/if}
 				</form>
 			</article>
+		{:else if cancelled}
+			<div class="notice">
+				<h1>Terima kasih telah berkunjung</h1>
+				<p role="status">Pelayanan nomor {ticketNumber(cancelled.lane, cancelled.number)} tidak dilanjutkan. Pastikan semua barang Anda sudah Anda terima kembali sebelum meninggalkan meja.</p>
+			</div>
 		{:else if data.desk}
 			<div class="notice idle">
 				<h1>Selamat datang di Safar Gold</h1>

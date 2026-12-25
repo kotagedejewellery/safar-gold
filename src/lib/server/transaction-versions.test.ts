@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
 import { addServiceItem } from './service-items';
+import { validateItem } from './validated-item.fixture';
 import { adjustStock, createStockItem } from './manual-stock';
 import { addInspectionNote } from './inspection';
 import { openDraftOrder } from './order-drafts';
@@ -45,6 +46,10 @@ describe.skipIf(!local)('transaction detail versions', () => {
 			await note(items[1], 'xrf', 'pending');
 			expect(await save(sells, 0, [{ itemId: items[0], amount: '1500000' }, { itemId: items[1], amount: '2250000' }])).toEqual({ status: 'not_ready', version: 0 });
 			await note(items[1], 'xrf');
+			// A check recorded for each item is not enough: the whole validation and the Kadar final of each are (UAT T1).
+			expect(await save(sells, 0, [{ itemId: items[0], amount: '1500000' }, { itemId: items[1], amount: '2250000' }])).toEqual({ status: 'not_ready', version: 0 });
+			await validateItem(sells, owner, items[0]);
+			await validateItem(sells, owner, items[1]);
 
 			// Amounts are whole rupiah from 1 up to 12 digits, one per recorded item.
 			for (const amount of ['0', '-5', '1500000.5', '1.500.000', '1000000000000', '']) await expect(save(sells, 0, [{ itemId: items[0], amount }, { itemId: items[1], amount: '1' }])).rejects.toThrow('Invalid transaction detail');
@@ -62,7 +67,7 @@ describe.skipIf(!local)('transaction detail versions', () => {
 			expect(detail!.versions).toHaveLength(1);
 			expect(detail!.versions[0]).toMatchObject({ version: 1, intent: 'customer_sells', amount_source: 'manual', total_rupiah: '3750000', status: 'current', author: 'Rincian Test' });
 			expect(detail!.versions[0].items.map((item: { description: string; amount_rupiah: string }) => [item.description, item.amount_rupiah])).toEqual([['Cincin uji', '1500000'], ['Gelang uji', '2250000']]);
-			expect(detail!.versions[0].items[1].inspections).toEqual([expect.objectContaining({ phase: 'validation', kind: 'xrf', status: 'recorded' })]);
+			expect(detail!.versions[0].items[1].inspections).toContainEqual(expect.objectContaining({ phase: 'validation', kind: 'xrf', status: 'recorded' }));
 			const savedId = winner ?? detail!.versions[0].id;
 			expect(await save(sells, 0, amounts, savedId)).toEqual({ status: 'saved', version: 1 });
 			await expect(save(sells, 0, [{ itemId: items[0], amount: '1' }, { itemId: items[1], amount: '1' }], savedId)).rejects.toThrow('Request identifier already used');
@@ -104,6 +109,7 @@ describe.skipIf(!local)('transaction detail versions', () => {
 			await authPool.query('DELETE FROM transaction_version_items WHERE version_id IN (SELECT id FROM transaction_versions WHERE ticket_id = ANY($1::uuid[]))', [tickets]);
 			await authPool.query('DELETE FROM transaction_versions WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM order_drafts WHERE ticket_id = ANY($1::uuid[])', [tickets]);
+			await authPool.query('DELETE FROM item_purity_assessments WHERE item_id = ANY($1::uuid[])', [items]);
 			await authPool.query('DELETE FROM inspection_notes WHERE item_id = ANY($1::uuid[])', [items]);
 			await authPool.query('DELETE FROM service_items WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM stock_movements WHERE item_id = $1', [stock]);

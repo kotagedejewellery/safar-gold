@@ -79,7 +79,7 @@ export async function saveTransactionIntent(pool: Pool, ticketId: string, ownerI
 			 RETURNING transaction_intent, intake_version`, [ticketId, ownerId, intent, version]
 		);
 		if (!result.rows.length) throw new Error('Session unavailable or changed');
-		// The intent decides when Tinjau informasi is ready.
+		// The intent decides when Tinjau & akad is ready.
 		await advanceStage(client, ticketId, ownerId, null);
 		await client.query('COMMIT');
 		return result.rows[0];

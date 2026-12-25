@@ -87,7 +87,7 @@ try {
 	cs('open', new URL(`/admin/antrean?sesi=${ticketId}`, origin).href);
 	cs('wait', '#tab-validation');
 	cs('click', '#tab-validation');
-	cs('wait', '--text', 'Checklist validasi ulang');
+	cs('wait', 'section[aria-label="Checklist validasi"]');
 	const card = 'document.querySelector(\'section[aria-label="Checklist validasi"] .card\')';
 	cs('wait', '--fn', `${card}?.querySelector(".purity select:not([disabled])")`, '--timeout', '15000');
 	const options = read(cs, `[...${card}.querySelectorAll(".purity select option")].map((o) => o.textContent)`);

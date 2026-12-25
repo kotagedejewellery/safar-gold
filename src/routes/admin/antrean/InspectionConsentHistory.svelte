@@ -16,8 +16,7 @@
 	onMount(() => { void load([null]); });
 </script>
 
-<section aria-label="Riwayat penjelasan pemeriksaan">
-	<h4>Riwayat penjelasan pemeriksaan</h4>
+<section aria-label="Riwayat permintaan persetujuan potong">
 	<p>Riwayat menunjukkan keputusan untuk setiap permintaan, bukan izin otomatis untuk tindakan baru.</p>
 	{#if error}<p role="alert">{error}</p>{:else if loading}<p>Memuat riwayat…</p>{:else if entries.length === 0}<p>Belum ada permintaan pemeriksaan.</p>{:else}
 		<ol>{#each entries as entry (entry.id)}<li>
@@ -32,7 +31,6 @@
 </section>
 
 <style>
-	section { margin-top: 24px; border-top: 1px solid #e8e4d8; padding-top: 16px; }
-	h4 { margin: 0; font: 1.15rem 'Safar Playfair', Georgia, serif; } p, span { color: #606060; line-height: 1.5; } ol { padding-left: 24px; } li { padding: 10px 0; overflow-wrap: anywhere; } li p { margin: 6px 0; } summary { cursor: pointer; font-weight: 600; } .body { white-space: pre-wrap; color: #1a1a1a; }
+	p, span { color: #526070; line-height: 1.5; } ol { padding-left: 24px; } li { padding: 10px 0; overflow-wrap: anywhere; } li p { margin: 6px 0; } summary { cursor: pointer; font-weight: 600; } .body { white-space: pre-wrap; color: #1a1a1a; }
 	.actions { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; } button { min-height: 48px; padding: 10px 16px; border: 1px solid #c9c5bb; border-radius: 8px; background: #fff; color: #1a1a1a; font: inherit; cursor: pointer; } button:disabled { opacity: .55; cursor: not-allowed; } button:focus-visible, summary:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 </style>

@@ -10,6 +10,7 @@ import { openDraftOrder } from './order-drafts';
 import { addServiceItem } from './service-items';
 import { adjustStock, createStockItem } from './manual-stock';
 import { addInspectionNote } from './inspection';
+import { validateItem } from './validated-item.fixture';
 import { removeServiceItem } from './item-removal';
 import { connectTablet, customerView, tabletToken } from './customer-pairing';
 import { assignDesk, releaseDesk, renameDesk, selectMyDesk, setDeskTablet } from './service-desks';
@@ -746,8 +747,8 @@ describe.skipIf(!local)('queue GraphQL access', () => {
 		// Transaction detail: only the session's CS reads and saves versions; Finance has no access yet.
 		const detailQuery = 'query($ticketId: ID!) { transactionDetail(ticketId: $ticketId) { ready latest_version versions { version status total_rupiah amount_source items { item_id amount_rupiah } } } }';
 		const saveDetail = 'mutation($ticketId: ID!, $id: ID!, $expectedVersion: Int!, $amounts: [TransactionAmountInput!]!) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: $expectedVersion, amounts: $amounts) { status version } }';
-		// The seller's version needs a validation result for every item.
-		await addInspectionNote(authPool, id, actor!.user.id, { id: randomUUID(), itemId, phase: 'validation', kind: 'weight', status: 'recorded', note: 'Validasi', weight_grams: '1.10' });
+		// The seller's version needs the whole validation and the Kadar final of every item.
+		for (const item of [itemId, addedId]) await validateItem(id, actor!.user.id, item);
 		const detailVars = { ticketId: id, id: randomUUID(), expectedVersion: 0, amounts: [{ itemId, amount: '2813000' }, { itemId: addedId, amount: '1407000' }] };
 		for (const cookie of ['', other, finance]) expect((await graphql(saveDetail, detailVars, cookie)).errors).toBeDefined();
 		expect((await graphql(saveDetail, detailVars, owner)).data.saveTransactionVersion).toEqual({ status: 'saved', version: 1 });

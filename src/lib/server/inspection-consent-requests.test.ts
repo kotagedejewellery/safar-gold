@@ -68,6 +68,8 @@ describe.skipIf(!local)('inspection consent request', () => {
 			await expect(decideInspectionConsent(authPool, token, id, 'agree', signature)).rejects.toThrow();
 			expect((await customerView(authPool, token)).inspection_consent_request.decision).toBe('decline');
 			expect((await inspectionConsentContext(authPool, tickets[0], accounts[0])).request.decision).toBe('decline');
+			// Each item says where its answer stands, from its newest request.
+			expect((await inspectionConsentContext(authPool, tickets[0], accounts[0])).items).toContainEqual({ item_id: input.itemId, status: 'decline' });
 			expect(await resolveInspectionConsentRequest(authPool, accounts[0], id, tickets[0])).toBe('saved');
 			const race = await Promise.allSettled([createInspectionConsentRequest(authPool, accounts[0], { ...input, id: raceId }), resolveInspectionConsentRequest(authPool, accounts[0], raceId, tickets[0])]);
 			if (race[1].status !== 'fulfilled') throw race[1].reason;

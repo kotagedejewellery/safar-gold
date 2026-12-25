@@ -28,6 +28,17 @@ export async function serviceReviewPrompt(pool: Pool, token: string) {
 	return result.rows[0] ? { review: result.rows[0] as { ticket_id: string; lane: string; number: number; cs_name: string; reviewed: boolean; whatsapp: boolean } } : null;
 }
 
+// A short goodbye after a cancelled service, as long as the thank-you: cancelling releases the desk at the same moment.
+export async function cancelledServicePrompt(pool: Pool, token: string) {
+	if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
+	const result = await pool.query(
+		`SELECT t.lane, t.number FROM customer_pairings p JOIN service_desk_assignments d ON d.id = p.desk_assignment_id
+		 JOIN service_sessions s ON s.ticket_id = d.ticket_id AND d.released_at = s.cancelled_at JOIN queue_tickets t ON t.id = s.ticket_id
+		 WHERE ${onTablet} AND s.cancelled_at > now() - make_interval(mins => $2) ORDER BY s.cancelled_at DESC LIMIT 1`, [digest(token), thanksMinutes]
+	);
+	return result.rows[0] ? { cancelled: result.rows[0] as { lane: string; number: number } } : null;
+}
+
 export type ReviewScores = { service: string; speed: string; appearance: string };
 // The customer rates the completed service once from the tablet it was served at, on three aspects (Pelayanan,
 // Kecepatan, Penampilan; each 1 to 5, all needed), or skips. A comment (Catatan) needs the scores.

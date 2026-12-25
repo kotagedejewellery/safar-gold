@@ -45,7 +45,7 @@ export async function openDraftOrder(pool: Pool, ticketId: string, ownerId: stri
 		ON CONFLICT (ticket_id) DO UPDATE SET ticket_id = order_drafts.ticket_id
 		RETURNING id, ticket_id, created_at::text AS created_at`, [randomUUID(), ticketId, ownerId]);
 	if (!result.rows.length) throw new Error('Draft unavailable');
-	// When the customer buys, a prepared draft with a chosen item is Tinjau informasi.
+	// When the customer buys, a prepared draft with a chosen item is Tinjau & akad.
 	await advanceStageNow(pool, ticketId, ownerId, null);
 	return result.rows[0];
 }

@@ -276,7 +276,8 @@ export const yoga = createYoga({
 			type InspectionConsentPublication { id: ID!, draft_id: ID!, body: String!, published_at: String!, publisher: String! }
 			type InspectionConsentRequest { id: ID!, item_description: String!, action_description: String!, created_at: String!, connected: Boolean, decision: String, decided_at: String, signature: String }
 			type InspectionConsentText { id: ID!, body: String! }
-			type InspectionConsentContext { lane: QueueLane!, publication: InspectionConsentText, request: InspectionConsentRequest }
+			type InspectionConsentItem { item_id: ID!, status: String! }
+			type InspectionConsentContext { lane: QueueLane!, publication: InspectionConsentText, request: InspectionConsentRequest, items: [InspectionConsentItem!]! }
 			type InspectionConsentRequestCreated { id: ID! }
 			type InspectionConsentHistoryEntry { id: ID!, item_description: String!, action_description: String!, created_at: String!, body: String!, actor_name: String!, decision: String, decided_at: String, signature: String }
 			type InspectionConsentHistoryPage { entries: [InspectionConsentHistoryEntry!]!, nextCursor: ID }

@@ -3,11 +3,14 @@ import type { Pool, PoolClient } from 'pg';
 import { correctionProblem, serviceStages, type ServiceStage } from '../service-stage';
 import { pmvMatch, pmvMismatch } from '../customer-inspection';
 import { agreedSql } from './sale-agreements';
+import { paidSql } from './payment-lock';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-// Tinjau informasi is reached when the customer buys, once an item is chosen and the draft order is prepared; otherwise
-// when the declared items are all recorded, each has a validation result and none of the latest results is pending.
+// Tinjau & akad is reached when the customer buys, once an item is chosen and the draft order is prepared; otherwise
+// when the declared items are all recorded, each item's validation is complete (the four checks recorded, the weight in
+// grams, and its Kadar final; UAT 2026-12-25, T1) and none of the latest results is pending. A paid or completed session
+// keeps the rule it was paid under (one validation result per item), so its version and documents do not change.
 // Logam mulia the customer sells is checked once (owner, 2026-12-25): each item needs its weight, its XRF percent and a
 // PMV that matches. An item validated under the rule before that stays ready, so older sessions keep their version.
 const lmNoteSql = (kind: string, field: string) => `(SELECT ${field} FROM inspection_notes n WHERE n.item_id = i.id AND n.phase = 'initial' AND n.kind = '${kind}' ORDER BY n.created_at DESC, n.id DESC LIMIT 1)`;
@@ -15,18 +18,22 @@ const lmItemReadySql = `(${lmNoteSql('pmv', 'n.customer_result')} IS DISTINCT FR
 	(COALESCE(${lmNoteSql('weight', 'n.weight_grams IS NOT NULL')}, false) AND COALESCE(${lmNoteSql('xrf', 'n.purity_percent IS NOT NULL')}, false) AND COALESCE(${lmNoteSql('pmv', 'n.customer_result')}, '') = '${pmvMatch}')
 	OR (EXISTS (SELECT 1 FROM inspection_notes n WHERE n.item_id = i.id AND n.phase = 'validation')
 		AND NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (n.phase, n.kind) n.status FROM inspection_notes n WHERE n.item_id = i.id ORDER BY n.phase, n.kind, n.created_at DESC, n.id DESC) latest WHERE latest.status = 'pending'))))`;
+const jewelleryItemReadySql = (s: string) => `(((SELECT count(*) FROM (SELECT DISTINCT ON (n.kind) n.kind, n.status, n.weight_grams FROM inspection_notes n WHERE n.item_id = i.id AND n.phase = 'validation' ORDER BY n.kind, n.created_at DESC, n.id DESC) latest
+	WHERE latest.status = 'recorded' AND latest.kind IN ('magnet', 'weight', 'xrf', 'water') AND (latest.kind <> 'weight' OR latest.weight_grams IS NOT NULL)) = 4
+	AND EXISTS (SELECT 1 FROM item_purity_assessments a WHERE a.item_id = i.id AND a.phase = 'validation'))
+	OR ((${s}.completed_at IS NOT NULL OR ${paidSql(`${s}.ticket_id`)}) AND EXISTS (SELECT 1 FROM inspection_notes n WHERE n.item_id = i.id AND n.phase = 'validation')))`;
 const laneSql = (s: string) => `(SELECT t.lane FROM queue_tickets t WHERE t.id = ${s}.ticket_id)`;
 export const reviewReadySql = (s: string) => `(CASE WHEN ${s}.transaction_intent = 'customer_buys' THEN EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id AND i.removed_at IS NULL)
 	AND EXISTS (SELECT 1 FROM order_drafts o WHERE o.ticket_id = ${s}.ticket_id) ELSE (EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id AND i.removed_at IS NULL)
 	AND (${s}.item_count IS NULL OR (SELECT count(*) FROM service_items i WHERE i.ticket_id = ${s}.ticket_id AND (i.removed_at IS NULL OR i.removal_reason IS DISTINCT FROM 'Salah catat')) >= ${s}.item_count)
 	AND CASE WHEN ${laneSql(s)} = 'lm' THEN NOT EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id AND i.removed_at IS NULL AND NOT ${lmItemReadySql})
-	ELSE NOT EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id AND i.removed_at IS NULL AND NOT EXISTS (SELECT 1 FROM inspection_notes n WHERE n.item_id = i.id AND n.phase = 'validation'))
+	ELSE NOT EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id AND i.removed_at IS NULL AND NOT ${jewelleryItemReadySql(s)})
 	AND NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (n.item_id, n.phase, n.kind) n.status FROM inspection_notes n JOIN service_items i ON i.id = n.item_id
 	  WHERE i.ticket_id = ${s}.ticket_id AND i.removed_at IS NULL ORDER BY n.item_id, n.phase, n.kind, n.created_at DESC, n.id DESC) latest WHERE latest.status = 'pending') END) END)`;
 const latestAutoSql = (s: string) => `COALESCE((SELECT e.source = 'auto' FROM service_stage_events e WHERE e.ticket_id = ${s}.ticket_id ORDER BY e.result_version DESC, e.created_at DESC LIMIT 1), false)`;
 
 // auto: the latest change was made automatically (otherwise the CS corrected it). agreed and completed add the two
-// steps shown after Tinjau informasi (see displayStage); neither is stored in service_stage. intent, has_item and
+// steps shown after Tinjau & akad (see displayStage); neither is stored in service_stage. intent, has_item and
 // review_ready tell the correction which steps the session has reached (see correctionProblem).
 export async function getServiceStage(pool: Pool, ticketId: string, actorId: string) {
 	if (!uuid.test(ticketId)) throw new Error('Invalid session');
@@ -41,7 +48,7 @@ type Trigger = 'welcome' | 'inspection' | 'validation' | null;
 const stageOrder = Object.keys(serviceStages);
 const position = (stage: string | null) => (stage === null ? -1 : stageOrder.indexOf(stage));
 // Follows the CS's activity inside the caller's transaction. Forward: to the step the activity belongs to, or to
-// Tinjau informasi once the review is ready; never past a step the CS chose further on. Back: only from a Tinjau
+// Tinjau & akad once the review is ready; never past a step the CS chose further on. Back: only from a Tinjau
 // informasi set automatically, when new item work makes the review not ready any more. A null trigger only
 // re-checks the review (the declared item count changed). Cancelled sessions are left alone.
 export async function advanceStage(client: PoolClient, ticketId: string, actorId: string, trigger: Trigger) {
@@ -72,8 +79,8 @@ export async function advanceStageNow(pool: Pool, ticketId: string, actorId: str
 	finally { client.release(); }
 }
 
-// A correction by hand names its reason and only picks a step the session has reached: Validasi ulang (never when the
-// customer buys or for logam mulia) needs an item, Tinjau informasi a ready review. Otherwise the result is "not_allowed".
+// A correction by hand names its reason and only picks a step the session has reached: Validasi emas (never when the
+// customer buys or for logam mulia) needs an item, Tinjau & akad a ready review. Otherwise the result is "not_allowed".
 export async function saveServiceStage(pool: Pool, ticketId: string, actorId: string, id: string, stage: string, version: number, reason: string) {
 	if (!uuid.test(ticketId) || !uuid.test(id) || !Object.hasOwn(serviceStages, stage) || !Number.isInteger(version) || version < 0 || version >= 2147483647 ||
 		typeof reason !== 'string' || reason.trim().length < 3 || reason.trim().length > 200) throw new Error('Invalid stage request');

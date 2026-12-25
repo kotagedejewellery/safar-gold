@@ -86,9 +86,9 @@
 				{#if screen === 'antre'}
 					<DevicePanel title="Timbangan air" state={{ kind: 'queued', position: 1, note: 'Kedua unit sedang dipakai Meja 1 dan Meja 3' }} />
 				{:else if validation}
-					<DevicePanel title="XRF" unit="Unit 2" state={{ kind: 'live', note: 'Penembakan titik 2 dari 3' }}>{@render lcd('69,58%')}</DevicePanel>
+					<DevicePanel title="XRF Unit 2" state={{ kind: 'live', note: 'Penembakan titik 2 dari 3' }}>{@render lcd('69,58%')}</DevicePanel>
 				{:else}
-					<DevicePanel title="Timbangan air" unit="Unit 1" state={{ kind: 'live', note: 'Menimbang dalam air' }}>{@render lcd('0,09 g')}</DevicePanel>
+					<DevicePanel title="Timbangan air Unit 1" state={{ kind: 'live', note: 'Menimbang dalam air' }}>{@render lcd('0,09 g')}</DevicePanel>
 				{/if}
 				{#if validation}
 					<DevicePanel title="Timbangan digital" state={{ kind: 'fixed', value: '1,32 gram', photo: null }} />

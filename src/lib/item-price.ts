@@ -52,5 +52,5 @@ export const priceProblemText: Record<Exclude<ItemPrice, { ok: true }>['problem'
 	no_weight: 'Berat belum dicatat.',
 	no_purity: 'Kadar belum diisi.',
 	below_range: 'Kadar di bawah K6: Safar tidak menerima barang ini, harganya Rp 0. Keluarkan barang dari transaksi untuk melanjutkan.',
-	no_price: 'Harga untuk golongan ini belum ada di Harga acuan.'
+	no_price: 'Harga untuk karat ini belum ada di Harga acuan.'
 };

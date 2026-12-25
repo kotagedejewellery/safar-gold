@@ -11,6 +11,8 @@
 		karat?: string | null;
 		/** Logam mulia: the PMV verdict (Sesuai or Tidak sesuai) once recorded. */
 		pmv?: string | null;
+		/** Still the first check's estimate while the item is being validated. */
+		estimated?: boolean;
 		/** Below K6, or refused by PMV: Safar does not buy the item, its price is Rp 0 (owner, 2026-12-24). */
 		rejected?: boolean;
 	};
@@ -61,7 +63,7 @@
 					{#if !validation}{@render pair(percent(row.purity.initial), null)}{/if}
 					{#if lm}<td class="num"><strong class:quiet={!row.pmv} class:refused-value={row.rejected}>{row.pmv ?? '—'}</strong></td>{/if}
 					<td class="num">{#if row.category}<span class="karat">{row.category}</span>{:else if karat}<span class="karat" class:rejected={row.rejected}>{karat}</span>{:else}<span class="quiet">—</span>{/if}</td>
-					{#if showPrice}<td class="num"><strong>{row.price ? rupiah(row.price) : '—'}</strong>{#if row.rejected}<small class="refused">Tidak diterima</small>{/if}</td>{/if}
+					{#if showPrice}<td class="num"><strong>{row.price ? rupiah(row.price) : '—'}</strong>{#if row.rejected}<small class="refused">Tidak diterima</small>{:else if row.estimated}<small class="estimate">Perkiraan</small>{/if}</td>{/if}
 				</tr>
 			{/each}
 		</tbody>
@@ -93,6 +95,7 @@
 	.karat { display: inline-block; min-width: 44px; padding: 3px 10px; border-radius: 999px; background: var(--t-ink); color: #fff; font-size: .85rem; font-weight: 700; text-align: center; }
 	.karat.rejected { background: #f6e3df; color: #8e1e1e; }
 	.refused-value { color: #8e1e1e; }
+	.estimate { display: block; margin-top: 2px; color: var(--t-muted); font-size: .8rem; font-weight: 600; }
 	.refused { display: block; margin-top: 2px; color: #8e1e1e; font-size: .8rem; font-weight: 700; }
 	@keyframes blink { 50% { opacity: .3; } }
 </style>

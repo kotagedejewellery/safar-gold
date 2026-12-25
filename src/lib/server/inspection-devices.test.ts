@@ -175,6 +175,19 @@ describe.skipIf(!local)('shared inspection devices', () => {
 		await expect(save(null, null, ` ${label.toUpperCase()} `)).rejects.toThrow('Device label taken');
 	}, 30000);
 
+	it('hands out a unit with a camera before one without, whatever their names', async () => {
+		await authPool.query("UPDATE inspection_devices SET active = false WHERE kind = 'xrf'");
+		const admin = await user('admin'), ani = await user('cs'), budi = await user('cs');
+		const plain = randomUUID(), filmed = randomUUID();
+		await saveInspectionDevice(authPool, admin, { id: plain, label: `A ${plain.slice(0, 8)}`, kind: 'xrf', cameraUrl: null, cameraStream: null, active: true });
+		await saveInspectionDevice(authPool, admin, { id: filmed, label: `B ${filmed.slice(0, 8)}`, kind: 'xrf', cameraUrl: 'https://kamera.example.test', cameraStream: `cam${filmed.slice(0, 6)}`, active: true });
+		const a = await session(ani), b = await session(budi);
+		const ask = (cs: string, s: { ticketId: string; itemIds: string[] }) => requestInspectionDevice(authPool, cs, { id: randomUUID(), kind: 'xrf', ticketId: s.ticketId, itemId: s.itemIds[0], phase: 'initial' });
+		expect(await ask(ani, a)).toMatchObject({ status: 'reserved', reservation: { device_id: filmed, camera: 'checking' } });
+		// With the filmed unit taken, the other one still serves (its photo is then taken by hand).
+		expect(await ask(budi, b)).toMatchObject({ status: 'reserved', reservation: { device_id: plain, camera: 'off' } });
+	}, 30000);
+
 	it('queues CS per kind when every unit is busy, offers a freed unit to the first in line and passes a missed offer on', async () => {
 		// Only this file makes devices; the units left by earlier tests are set aside so this kind has exactly one.
 		await authPool.query("UPDATE inspection_devices SET active = false WHERE kind = 'xrf'");

@@ -10,6 +10,7 @@ import { purchaseOptions } from './purchase';
 import { addInspectionNote, listPendingInspections } from './inspection';
 import { listRemovedItems, removeServiceItem } from './item-removal';
 import { getServiceStage, reviewReadySql } from './service-stage';
+import { validateItem } from './validated-item.fixture';
 
 const local = ['postgresql://safar_system_local:safar_system_local_only@127.0.0.1:55441/safar_system_local'].includes(process.env.DATABASE_URL ?? '');
 // A size no real price list has, so stock and prices of other tests do not meet it.
@@ -99,7 +100,7 @@ describe.skipIf(!local)('removing an item before the customer agrees', () => {
 			await addServiceItem(authPool, sells, owner.id, bracelet, 'Gelang uji');
 			await addServiceItem(authPool, sells, owner.id, typo, 'Salah ketik');
 			expect(await removeServiceItem(authPool, sells, owner.id, typo, 'Salah catat')).toEqual({ status: 'removed' });
-			await addInspectionNote(authPool, sells, owner.id, { id: randomUUID(), itemId: bracelet, phase: 'validation', kind: 'magnet', status: 'recorded', note: '' });
+			await validateItem(sells, owner.id, bracelet);
 			const ready = async (count: number) => { await authPool.query('UPDATE service_sessions SET item_count = $2 WHERE ticket_id = $1', [sells, count]);
 				return (await authPool.query(`SELECT ${reviewReadySql('s')} AS ready FROM service_sessions s WHERE s.ticket_id = $1`, [sells])).rows[0].ready; };
 			expect(await ready(2)).toBe(true);
@@ -114,6 +115,7 @@ describe.skipIf(!local)('removing an item before the customer agrees', () => {
 			await authPool.query('DELETE FROM transaction_versions WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM order_drafts WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM device_queue_entries WHERE ticket_id = ANY($1::uuid[])', [tickets]);
+			await authPool.query('DELETE FROM item_purity_assessments WHERE item_id IN (SELECT id FROM service_items WHERE ticket_id = ANY($1::uuid[]))', [tickets]);
 			await authPool.query('DELETE FROM inspection_notes WHERE item_id IN (SELECT id FROM service_items WHERE ticket_id = ANY($1::uuid[]))', [tickets]);
 			await authPool.query('DELETE FROM service_items WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM service_stage_events WHERE ticket_id = ANY($1::uuid[])', [tickets]);

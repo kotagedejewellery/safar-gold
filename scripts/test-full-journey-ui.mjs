@@ -133,8 +133,8 @@ try {
 	cs('set', 'viewport', '1440', '1000');
 	cs('wait', '#my-desk');
 	cs('eval', `(() => { const s = document.querySelector('#my-desk'); const o = [...s.options].find((x) => x.textContent.trim().startsWith(${JSON.stringify(desk)})); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-	cs('click', '.mydesk button');
-	cs('wait', '--text', `Anda bekerja di ${desk}.`);
+	// The desk may still be the CS's from an earlier service; Simpan meja is then already done.
+	if (read(cs, 'document.querySelector(".mydesk button").disabled') !== true) { cs('click', '.mydesk button'); cs('wait', '--text', `Anda bekerja di ${desk}.`); }
 	cs('open', new URL('/admin/antrean', origin).href);
 	cs('wait', `button[aria-label="Panggil ${label}"]`);
 	cs('click', `button[aria-label="Panggil ${label}"]`);
@@ -197,22 +197,24 @@ try {
 	graphql('mutation($ticketId: ID!) { openDraftOrder(ticketId: $ticketId) { id } }', { ticketId });
 	// P13: the weight is read from the water scale, typed with two decimals, and kept as the item's weight check.
 	for (const phase of ['initial', 'validation']) graphql('mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id } }', { ticketId, input: { id: randomUUID(), itemId, phase, kind: 'water', status: 'recorded', weight_grams: '5.13', note: marker, customer_result: 'Berat 5,13 gram' } });
-	const saved = graphql('mutation($ticketId: ID!, $id: ID!, $amounts: [TransactionAmountInput!]!) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: 0, amounts: $amounts) { status } }', { ticketId, id: randomUUID(), amounts: [{ itemId, amount: '6250000' }] });
+	for (const kind of ['magnet', 'weight', 'xrf']) graphql('mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id } }', { ticketId, input: { id: randomUUID(), itemId, phase: 'validation', kind, status: 'recorded', note: marker, ...(kind === 'weight' ? { weight_grams: '5.13' } : {}) } });
+	graphql('mutation($ticketId: ID!, $input: ItemPurityInput!) { saveItemPurity(ticketId: $ticketId, input: $input) { status } }', { ticketId, input: { id: randomUUID(), itemId, phase: 'validation', karat: 'K18' } });
+	const saved = graphql('mutation($ticketId: ID!, $id: ID!, $amounts: [TransactionAmountInput!]!) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: 0, amounts: $amounts) { status } }', { ticketId, id: randomUUID(), amounts: [{ itemId, amount: '6250000', note: marker }] });
 	expect(saved.saveTransactionVersion.status === 'saved', `Version not saved: ${saved.saveTransactionVersion.status}`);
 
 	// 7. CS sends the agreement; the customer ticks the declaration, signs and agrees on the tablet.
 	cs('reload');
 	// Every tab ends in a bottom bar with the work's state and one "Lanjut ke …"; an unfinished checklist warns but never locks.
-	openTab('items', 'Barang dalam sesi');
+	openTab('items', 'Pemeriksaan awal');
 	cs('wait', '--fn', `/^\\d dari 1 barang selesai dicek\\./.test(document.querySelector('.tab-panel.active .step-bar p')?.textContent ?? '')`, '--timeout', '15000');
 	expect(read(cs, `document.querySelector('.tab-panel.active .step-bar').classList.contains('warn')`), 'An unfinished checklist must warn in the bar');
 	pressText(cs, '.tab-panel.active .step-bar', 'Lanjut ke Validasi');
 	cs('wait', '--fn', 'document.querySelector("#tab-validation")?.getAttribute("aria-selected") === "true"', '--timeout', '15000');
-	cs('wait', '--fn', `/barang selesai divalidasi/.test(document.querySelector('.tab-panel.active .step-bar p')?.textContent ?? '')`, '--timeout', '15000');
+	cs('wait', '--fn', `/selesai divalidasi/.test(document.querySelector('.tab-panel.active .step-bar p')?.textContent ?? '')`, '--timeout', '15000');
 	pressText(cs, '.tab-panel.active .step-bar', 'Lanjut ke Tinjau & akad');
 	cs('wait', '--fn', 'document.querySelector("#tab-draft")?.getAttribute("aria-selected") === "true"', '--timeout', '15000');
 	cs('wait', '--text', 'Persetujuan pelanggan');
-	cs('wait', '--fn', `(document.querySelector('.tab-panel.active .step-bar p')?.textContent ?? '').startsWith('Tahap pelayanan: ')`, '--timeout', '15000');
+	cs('wait', '--fn', `(document.querySelector('.tab-panel.active .step-bar p')?.textContent ?? '').startsWith('Bacakan akad')`, '--timeout', '15000');
 	expect(!read(cs, `Boolean(document.querySelector('.tab-panel.active .step-bar button'))`), 'Tinjau & akad is the last tab and has no next button');
 	// The CS reads the akad in the "Bacakan akad" dialog, as the tablet shows it.
 	pressText(cs, '.agreement', 'Bacakan akad');
@@ -294,7 +296,7 @@ try {
 	pressText(tablet, 'main', 'Kirim penilaian');
 	tablet('wait', '--text', 'Penilaian Anda sudah kami terima');
 	// Only the invoice goes by WhatsApp; the handover record is signed at the desk.
-	expect(text(tablet).includes('Invoice dikirim CS ke WhatsApp Anda. Berita acara serah terima ditandatangani di meja.'), 'The thank-you screen does not say how the documents reach the customer');
+	expect(text(tablet).includes('Invoice akan dikirim CS ke WhatsApp Anda; bila belum masuk, beri tahu CS. Berita acara serah terima dicetak di meja.'), 'The thank-you screen does not say how the documents reach the customer');
 	shot(tablet, 'journey-tablet-thanks.png');
 	login(admin, accounts.admin, '/admin');
 	admin('open', new URL('/admin/penilaian-cs', origin).href);

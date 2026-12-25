@@ -3,7 +3,8 @@
 </script>
 
 <script lang="ts">
-	// A small line drawing of a check at work, in the desk's order (owner, 2026-12-24). Magnet: the magnet comes down to
+	// A small line drawing of a check at work for the check strip; the large picture is DeviceScene. In the desk's order
+	// (owner, 2026-12-24). Magnet: the magnet comes down to
 	// the piece and back while its field pulses; the piece stays still (no result is implied). Berat: the piece comes
 	// down onto the water scale's pan, the pan dips and settles, the display blinks. XRF: a beam goes down from the head
 	// to the piece and the reading comes back up in three short waves. PMV: the probe rests on the bar and its signal goes

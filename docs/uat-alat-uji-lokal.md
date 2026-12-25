@@ -104,7 +104,7 @@ Semua perintah dijalankan di PowerShell dari folder proyek. Perlu Docker Desktop
 | B6 | Isi kadar `101`, lalu `75,5`, lalu simpan | Nilai 101 ditolak (batas 0–100). Nilai 75,5 tersimpan, ditampilkan di tablet apa adanya tanpa pembulatan, dan alat dilepas. | Belum diuji |
 | B7 | Pakai XRF 2, lalu **Lepas alat tanpa hasil** | Alat kembali Siap tanpa catatan baru. Siaran di tablet berhenti. | Belum diuji |
 | B8 | Simpan satu pemeriksaan dengan status **Tertunda**, lalu lanjutkan sampai Hasil dicatat | Riwayat catatan menunjukkan Tertunda, lalu hasilnya. Tablet menandai pemeriksaan berjalan, lalu selesai. | Belum diuji |
-| B9 | Teruskan sampai **Validasi ulang** (setelah persetujuan potong di tablet), lalu pakai Timbangan air 2 lagi | Formulir dan tablet menyebut tahap validasi ulang. Hasil validasi tersimpan terpisah dari hasil awal. | Belum diuji |
+| B9 | Teruskan sampai **Validasi emas** (setelah persetujuan potong di tablet), lalu pakai Timbangan air 2 lagi | Formulir dan tablet menyebut tahap validasi. Hasil validasi tersimpan terpisah dari hasil awal. | Belum diuji |
 
 ### C. Kamera bermasalah
 

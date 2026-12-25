@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
 import { connectTablet, customerView, tabletToken } from './customer-pairing';
-import { serviceReviewPrompt, serviceReviewRecap, submitServiceReview } from './service-reviews';
+import { cancelledServicePrompt, serviceReviewPrompt, serviceReviewRecap, submitServiceReview } from './service-reviews';
 import { actions } from '../../routes/pelanggan/+page.server';
 import { load as recapLoad } from '../../routes/admin/penilaian-cs/+page.server';
 
@@ -97,6 +97,15 @@ describe.skipIf(!local)('service reviews', () => {
 			await authPool.query('UPDATE service_desk_assignments SET released_at = now() WHERE id = $1', [desks[2]]);
 			expect(await serviceReviewPrompt(authPool, token)).toBeNull();
 			await expect(submitServiceReview(authPool, token, tickets[2], all('5'), '')).rejects.toThrow('Review unavailable');
+
+			// A cancelled service releases the desk at the same moment: its tablet says goodbye for two minutes, no one else's.
+			expect(await cancelledServicePrompt(authPool, token)).toBeNull();
+			await authPool.query("WITH s AS (UPDATE service_sessions SET cancelled_at = now(), cancelled_by = $2, cancel_reason = 'Uji batal' WHERE ticket_id = $1) UPDATE service_desk_assignments SET released_at = now() WHERE id = $3", [tickets[2], cs, desks[2]]);
+			expect(await cancelledServicePrompt(authPool, token)).toEqual({ cancelled: { lane: 'lm', number: number + 2 } });
+			expect(await cancelledServicePrompt(authPool, otherToken)).toBeNull();
+			expect(await serviceReviewPrompt(authPool, token)).toBeNull();
+			await authPool.query("WITH s AS (UPDATE service_sessions SET cancelled_at = cancelled_at - interval '3 minutes' WHERE ticket_id = $1) UPDATE service_desk_assignments SET released_at = released_at - interval '3 minutes' WHERE id = $2", [tickets[2], desks[2]]);
+			expect(await cancelledServicePrompt(authPool, token)).toBeNull();
 
 			// The recap: per CS and the latest scored reviews; admins only.
 			const recap = await serviceReviewRecap(authPool);

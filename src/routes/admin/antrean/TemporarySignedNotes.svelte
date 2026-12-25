@@ -2,6 +2,7 @@
 	import { sessionReadonly } from '../../../lib/session-readonly';
 	const readonly = sessionReadonly();
 	import { onMount } from 'svelte';
+	import SectionCard from './SectionCard.svelte';
 	let { ticketId }: { ticketId: string } = $props();
 	type Pending = { id: string; hash: string; type: string };
 	let notes = $state<{ id: string; created_at: string }[]>([]), pending = $state<Pending | null>(null), file = $state<File | null>(null);
@@ -45,8 +46,7 @@
 	});
 </script>
 
-<section data-unsaved={Boolean(file || pending)}>
-	<h3>Salinan nota sementara</h3>
+<SectionCard folded data-unsaved={Boolean(file || pending)} id="nota-title-{ticketId}" title="Salinan nota sementara" status={notes.length ? { label: `${notes.length} salinan`, tone: 'muted' } : { label: 'Bila perlu', tone: 'muted' }}>
 	<p>Unggah foto atau hasil pindai nota bertanda tangan basah. Salinan ini privat dan belum membuktikan transaksi final. JPEG, PNG, atau PDF maksimal 1 MB.</p>
 	{#if message}<p role="status">{message}</p>{/if}
 	{#if listError}<p role="alert">{listError}</p>{:else if loading}<p>Memuat dokumen…</p>{:else if notes.length === 0}<p>Belum ada salinan.</p>{:else}<ul>{#each notes as note (note.id)}<li><a href={`${base}&id=${note.id}`}>Unduh salinan · {new Date(note.created_at).toLocaleString('id-ID', { timeZone:'Asia/Jakarta' })} WIB</a></li>{/each}</ul>{/if}
@@ -56,9 +56,9 @@
 		{#if pending}<p>Pilih berkas yang sama untuk mencoba lagi atau periksa hasil unggah.</p><button type="button" class="secondary" disabled={busy || storageError} onclick={resolve}>Periksa hasil unggah</button>{/if}
 		<div class="actions"><button disabled={busy || storageError || readonly()}>{pending ? 'Coba lagi' : 'Simpan salinan'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={() => refresh()}>Muat ulang</button></div>
 	</form>
-</section>
+</SectionCard>
 <style>
-	section { margin-top:24px; padding-top:20px; border-top:1px solid #e8e4d8; } h3 { margin:0; font:1.25rem 'Safar Playfair', Georgia, serif; } p,li { color:#606060; line-height:1.5; overflow-wrap:anywhere; }
+	p,li { color:#526070; line-height:1.5; overflow-wrap:anywhere; }
 	form,label { display:grid; gap:12px; } label { gap:6px; font-weight:600; } input { width:100%; min-height:48px; padding:10px 12px; border:1px solid #c9c5bb; border-radius:8px; font:inherit; }
 	.actions { display:flex; flex-wrap:wrap; gap:12px; } button { min-height:48px; padding:10px 18px; border:0; border-radius:8px; background:#c89116; color:#1a1a1a; font:inherit; font-weight:650; cursor:pointer; } button:disabled { opacity:.55; cursor:not-allowed; } .secondary { background:#fff; border:1px solid #c9c5bb; } button:focus-visible,input:focus-visible,a:focus-visible { outline:3px solid #9b7110; outline-offset:2px; }
 	/* File field: the same bordered picker button as Video TV. */

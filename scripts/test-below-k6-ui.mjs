@@ -93,7 +93,7 @@ try {
 	cs('open', new URL(`/admin/antrean?sesi=${ticketId}`, origin).href);
 	cs('wait', '#tab-validation');
 	cs('click', '#tab-validation');
-	cs('wait', '--text', 'Checklist validasi ulang');
+	cs('wait', 'section[aria-label="Checklist validasi"]');
 	const card = 'document.querySelectorAll(\'section[aria-label="Checklist validasi"] .card\')[1]';
 	cs('wait', '--fn', `${card}?.querySelector(".purity select:not([disabled])")`, '--timeout', '15000');
 	cs('eval', `(() => { const s = ${card}.querySelector(".purity select"); s.value = "below"; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);

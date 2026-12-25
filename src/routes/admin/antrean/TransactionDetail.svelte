@@ -1,5 +1,12 @@
+<script lang="ts" module>
+	/** Where the transaction stands, for the hint at the bottom of the tab (UAT 2026-12-25, T8). */
+	export type TransactionState = 'not_ready' | 'unsaved' | 'ask_customer' | 'waiting_customer' | 'declined' | 'submit' | 'waiting_finance' | 'account_changed' | 'paid' | 'done';
+</script>
+
 <script lang="ts">
 	import { getContext, onMount } from 'svelte';
+	import SectionCard from './SectionCard.svelte';
+	import type { StepStatus } from './StepHeading.svelte';
 	import { sessionCompleted, sessionReadonly } from '../../../lib/session-readonly';
 	import SignatureImage from '#lib/SignatureImage.svelte';
 	import LmTray from '#lib/tablet/LmTray.svelte';
@@ -26,7 +33,7 @@
 	type Formula = { weight: string | null; purity: string | null; karat?: string | null; price: { ok: boolean; key?: string | null; label: string | null; karat: number | null; per_gram: string | null; amount: string | null; problem: string | null } };
 	// When the customer buys, logam mulia from stock is locked to Harga acuan: price per keping × keping (purchasePricing).
 	type BuyLine = { item_id: string; locked: boolean; quantity: string | null; price: { label: string; per_unit: string } | null; amount: string | null; lm_weight?: string | null };
-	let { ticketId, lane = null, intent, items, revision, graphql }: { ticketId: string; lane?: string | null; intent: 'customer_buys' | 'customer_sells' | null; items: Item[]; revision: number; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
+	let { ticketId, lane = null, intent, items, revision, graphql, onState }: { onState?: (state: TransactionState | null) => void; ticketId: string; lane?: string | null; intent: 'customer_buys' | 'customer_sells' | null; items: Item[]; revision: number; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
 
 	const query = 'query($ticketId: ID!) { transactionDetail(ticketId: $ticketId) { ready latest_version versions { id version intent total_rupiah discount_rupiah discount_reason created_at author status items { item_id description amount_rupiah weight_grams purity_percent formula_rupiah price_note inspections { phase kind status weight_grams purity_percent } } } payment { id invoice_number version status submitted_at completed_at last_event { action method reference note reason actor_name created_at } } agreement { akad { id body } declaration { id body } identity_confirmed has_payout_account payout_bank payout_account_name customer_name request { salutation akad_text akad_parts { text value } id version_id version created_at with_declaration decision declared decided_at signature connected payout_bank payout_account_number payout_account_name payout_current payment_method } } sharing { whatsapp_ready links { id kind document_id created_at expires_at expired access_count last_accessed_at created_by_name } } } }';
 	const submitMutation = 'mutation($ticketId: ID!, $id: ID!, $versionId: ID!) { submitPayment(ticketId: $ticketId, id: $id, versionId: $versionId) { status invoice_number } }';
@@ -83,6 +90,22 @@
 	let agreementRequest = $derived(agreement?.request && current && agreement.request.version_id === current.id && agreement.request.payout_current ? agreement.request : null);
 	let payoutChanged = $derived(Boolean(agreement?.request && current && agreement.request.version_id === current.id && !agreement.request.payout_current));
 	let agreedCurrent = $derived(agreementRequest?.decision === 'agree');
+	// The steps' states: each card's chip and the hint at the bottom of the tab read the same one.
+	const progress = $derived.by<TransactionState | null>(() => {
+		if (!detail) return null;
+		if (detail.payment?.completed_at) return 'done';
+		if (paid) return 'paid';
+		if (!current) return detail.ready ? 'unsaved' : 'not_ready';
+		if (detail.payment?.status === 'payout_changed') return 'account_changed';
+		if (submittedCurrent) return 'waiting_finance';
+		if (agreementRequest?.decision === 'agree') return 'submit';
+		if (agreementRequest?.decision === 'decline') return 'declined';
+		return agreementRequest ? 'waiting_customer' : 'ask_customer';
+	});
+	$effect(() => { onState?.(progress); });
+	const detailStatus = $derived<StepStatus>(!detail ? { label: 'Memuat', tone: 'muted' } : current || paid ? { label: `Versi ${detail.latest_version} tersimpan`, tone: 'ok' } : progress === 'not_ready' ? { label: 'Belum siap', tone: 'warn' } : { label: 'Belum disimpan', tone: 'warn' });
+	const agreementStatus = $derived<StepStatus>(agreedCurrent ? { label: 'Ditandatangani', tone: 'ok' } : progress === 'waiting_customer' ? { label: 'Menunggu pelanggan', tone: 'warn' } : progress === 'declined' ? { label: 'Tidak setuju', tone: 'warn' } : current ? { label: 'Belum diminta', tone: 'warn' } : { label: 'Menunggu rincian', tone: 'muted' });
+	const paymentStatus = $derived<StepStatus>(progress === 'done' ? { label: 'Pelayanan selesai', tone: 'ok' } : paid ? { label: 'Dibayar', tone: 'ok' } : progress === 'waiting_finance' ? { label: 'Menunggu Finance', tone: 'warn' } : progress === 'account_changed' ? { label: 'Ditahan', tone: 'warn' } : agreedCurrent ? { label: 'Siap diajukan', tone: 'warn' } : { label: 'Menunggu persetujuan', tone: 'muted' });
 	let needsDeclaration = $derived(current?.intent === 'customer_sells');
 	let textsReady = $derived(Boolean(agreement?.akad && (!needsDeclaration || agreement.declaration)));
 	// The agreement names how the money moves; the CS chooses it with the customer before sending, and Finance confirms
@@ -183,7 +206,10 @@
 	let completing = $state(false);
 	async function completeService() {
 		if (!detail?.payment || completing || readonly()) return;
-		if (!(await confirmAction(`Selesaikan pelayanan ${detail.payment.invoice_number}? Sesi menjadi hanya-baca, meja dan tablet pelanggan dilepas, dan konfirmasi Finance tidak dapat dibatalkan lagi.${intent === 'customer_buys' ? ' Stok barang yang dibeli berkurang sesuai jumlahnya.' : ''}`))) return;
+		// The tablet told the customer how the documents arrive: say so while the invoice was not sent yet (UAT 2026-12-25, T5).
+		const unsent = !detail.sharing?.links.some((link) => link.kind === 'invoice' && link.document_id === detail!.payment!.id);
+		const invoice = !unsent ? '' : detail.sharing?.whatsapp_ready ? 'Invoice belum dikirim lewat WhatsApp. Pilih Batal untuk mengirimnya dulu. ' : 'Pastikan invoice sudah diserahkan kepada pelanggan. ';
+		if (!(await confirmAction(`${invoice}Selesaikan pelayanan ${detail.payment.invoice_number}? Sesi menjadi hanya-baca, meja dan tablet pelanggan dilepas, dan konfirmasi Finance tidak dapat dibatalkan lagi.${intent === 'customer_buys' ? ' Stok barang yang dibeli berkurang sesuai jumlahnya.' : ''}`))) return;
 		completing = true; paymentMessage = ''; paymentError = '';
 		try {
 			const result = (await graphql('mutation($ticketId: ID!) { completeServiceSession(ticketId: $ticketId) { status completed_at short_items } }', { ticketId })).completeServiceSession as { status: string; completed_at: string | null; short_items: string[] | null };
@@ -315,12 +341,10 @@
 	</div>
 {/snippet}
 
-<section class="detail" aria-labelledby="detail-title-{ticketId}">
-	<div class="head">
-		<h3 id="detail-title-{ticketId}">Rincian transaksi</h3>
-		<span class="manual">{intent === 'customer_sells' || (intent === 'customer_buys' && items.length > 0 && items.every((item) => locked(item.id))) ? 'Harga acuan' : intent === 'customer_buys' && items.some((item) => locked(item.id)) ? 'Harga acuan dan nominal CS' : 'Nominal manual'}</span>
-	</div>
-	<p>{intent === 'customer_sells' ? `Nominal terisi dari Harga acuan${pricedAt ? ` terbitan ${when(pricedAt)}` : ''}: ${lmSale ? "berat × harga buyback per gram kategori logam mulianya (kadar XRF dan hasil PMV dicatat sebagai bukti, tidak mengubah harga)" : "berat × harga per gram golongan kadarnya (kadar final, bila belum ada kadar awal)"}. Nominal lain perlu alasan.` : intent === 'customer_buys' ? `Nominal logam mulia mengikuti Harga acuan${pricedAt ? ` terbitan ${when(pricedAt)}` : ''}: harga jual per keping × jumlah keping, tanpa nominal lain. Barang stok lainnya diisi CS.` : 'Nominal diisi CS per barang.'} Setiap simpan menjadi versi baru yang tidak dapat diubah; versi ini belum berarti persetujuan pelanggan atau pembayaran.</p>
+<div class="detail">
+<SectionCard step={1} id="detail-title-{ticketId}" title="Rincian transaksi" status={detailStatus}>
+	{#snippet extra()}<span class="manual">{intent === 'customer_sells' || (intent === 'customer_buys' && items.length > 0 && items.every((item) => locked(item.id))) ? 'Harga acuan' : intent === 'customer_buys' && items.some((item) => locked(item.id)) ? 'Harga acuan dan nominal CS' : 'Nominal manual'}</span>{/snippet}
+	<p>{intent === 'customer_sells' ? `Nominal terisi dari Harga acuan${pricedAt ? ` terbitan ${when(pricedAt)}` : ''}: ${lmSale ? "berat × harga buyback per gram kategori logam mulianya (kadar XRF dan hasil PMV dicatat sebagai bukti, tidak mengubah harga)" : "berat × harga per gram sesuai karatnya (memakai kadar final)"}. Nominal lain perlu alasan.` : intent === 'customer_buys' ? `Nominal logam mulia mengikuti Harga acuan${pricedAt ? ` terbitan ${when(pricedAt)}` : ''}: harga jual per keping × jumlah keping, tanpa nominal lain. Barang stok lainnya diisi CS.` : 'Nominal diisi CS per barang.'} Setiap simpan menjadi versi baru yang tidak dapat diubah; versi ini belum berarti persetujuan pelanggan atau pembayaran.</p>
 	{#if intent}<p class="direction">{intent === 'customer_sells' ? 'Pelanggan menjual: Safar membayar pelanggan.' : 'Pelanggan membeli: pelanggan membayar Safar.'}</p>{/if}
 	{#if loading}<p>Memuat rincian…</p>
 	{:else if detail}
@@ -333,7 +357,7 @@
 						<div><strong>{item.description}</strong>{#if intent !== 'customer_buys'}<span>{formula && (formula.weight || formula.purity) ? [formula.weight && `${formula.weight.replace('.', ',')} gram`, (formula.karat ? (formula.karat === 'below' ? karatChoiceText(formula.karat) : karatChoiceText(formula.karat).toLowerCase()) : formula.purity && `kadar ${formula.purity.replace('.', ',')}%`)].filter(Boolean).join(' · ') : basis(item.inspections)}</span>
 							{#if formula?.price.ok && !refusedByPmv(item.id)}<span class="formula">{formula.price.label} · {rupiah(formula.price.per_gram ?? '')}/gram = {rupiah(formula.price.amount ?? '')}{#if needsReason(item.id) && !readonly() && !paid} <button type="button" class="link" disabled={busy || !!pending} onclick={() => { touched.add(item.id); amounts[item.id] = formula.price.amount!; notes[item.id] = ''; message = ''; }}>Pakai harga acuan</button>{/if}</span>
 							{:else if formula && intent === 'customer_sells' && rejected(item.id)}<span class="formula rejected"><strong>Tidak diterima · Rp 0.</strong> {refusedByPmv(item.id) ? 'Hasil PMV tidak sesuai: keluarkan barang ini dari transaksi di tab Cek emas.' : 'Kadar di bawah K6: keluarkan barang ini dari transaksi di tab Cek emas atau Validasi.'}</span>
-							{:else if formula && intent === 'customer_sells'}<span class="formula">Tanpa harga otomatis: {formula.price.problem === 'no_purity' ? 'kadar belum diisi' : formula.price.problem === 'no_weight' ? 'berat belum dicatat' : 'harga golongan ini belum ada'}. Isi nominal manual.</span>{/if}
+							{:else if formula && intent === 'customer_sells'}<span class="formula">Tanpa harga otomatis: {formula.price.problem === 'no_purity' ? 'kadar belum diisi' : formula.price.problem === 'no_weight' ? 'berat belum dicatat' : 'harga karat ini belum ada'}. Isi nominal manual.</span>{/if}
 						{:else if bought[item.id]?.locked}{@const line = bought[item.id]}{#if line.price && line.amount}<span class="formula">{line.price.label} · {rupiah(line.price.per_unit)} per keping × {line.quantity} = {rupiah(line.amount)}</span>{:else}<span class="formula">Harga acuan sesi ini belum memuat harga jual ukuran ini. Minta admin menerbitkan harganya.</span>{/if}{/if}</div>
 						<label><span class="visually-hidden">Nominal {item.description}</span><span class="currency" aria-hidden="true">Rp</span><input inputmode="numeric" autocomplete="off" placeholder="0" value={grouped(amounts[item.id] ?? '')} oninput={(event) => type(item.id, event)} disabled={busy || !!pending || paid || readonly() || locked(item.id) || rejected(item.id)} /></label>
 						{#if needsReason(item.id) || (notes[item.id] ?? '').trim()}<label class="reason">Alasan nominal berbeda dari Harga acuan<input maxlength="200" bind:value={notes[item.id]} oninput={() => { touched.add(item.id); message = ''; }} required={needsReason(item.id)} disabled={busy || !!pending || paid || readonly()} placeholder="Contoh: disepakati dengan pelanggan" /></label>{/if}
@@ -356,14 +380,18 @@
 			<p class="total"><span>Total</span><strong>{rupiah(total.toString()) || 'Rp 0'}</strong></p>
 		{/if}
 		{#if anyRejected && !readonly() && !paid}<p class="hint" role="status">Rincian dapat disimpan setelah {pmvRejected.length ? 'barang yang tidak sesuai menurut PMV' : 'barang dengan kadar di bawah K6'} dikeluarkan dari transaksi.</p>{/if}
-		{#if !detail.ready && !readonly()}<p class="hint" role="status">{intent === 'customer_sells' ? 'Rincian dapat disimpan setelah jumlah barang mencapai "Barang dibawa" (barang yang dikeluarkan ikut dihitung, kecuali salah catat), ' + (lane === 'lm' ? 'dan setiap barang memiliki berat, kadar XRF dan hasil PMV yang sesuai.' : 'setiap barang memiliki hasil validasi ulang, dan tidak ada pemeriksaan tertunda.') : intent === 'customer_buys' ? 'Catat minimal satu barang untuk menyimpan rincian.' : 'Simpan keperluan pelanggan terlebih dahulu.'}</p>{/if}
+		{#if !detail.ready && !readonly()}<p class="hint" role="status">{intent === 'customer_sells' ? 'Rincian dapat disimpan setelah jumlah barang mencapai "Barang dibawa" (barang yang dikeluarkan ikut dihitung, kecuali salah catat), ' + (lane === 'lm' ? 'dan setiap barang memiliki berat, kadar XRF dan hasil PMV yang sesuai.' : 'keempat pemeriksaan validasi dan kadar final setiap barang sudah dicatat, dan tidak ada pemeriksaan tertunda.') : intent === 'customer_buys' ? 'Catat minimal satu barang untuk menyimpan rincian.' : 'Simpan keperluan pelanggan terlebih dahulu.'}</p>{/if}
 		{#if message}<p class="message" role="status">{message}</p>{/if}
 		{#if error}<p class="error" role="alert">{error}{#if pending && !busy} <button type="button" class="secondary" disabled={storageError || readonly()} onclick={save}>Coba lagi</button>{/if}</p>{/if}
 		{#if !readonly() && !paid}<button type="button" disabled={busy || !!pending || !detail.ready || !complete || unchanged} onclick={save}>{busy ? 'Menyimpan…' : `Simpan rincian (versi ${detail.latest_version + 1})`}</button>{#if unchanged && !busy}<span class="saved">Nominal sama dengan versi {detail.latest_version}.</span>{/if}{/if}
 
-		{#if current && !paid}
+	{/if}
+</SectionCard>
+	{#if detail}
+		<SectionCard step={2} id="agreement-title-{ticketId}" title="Persetujuan pelanggan" status={agreementStatus}>
+		{#if !current}<p>Simpan rincian transaksi pada langkah 1, lalu bacakan akad dan kirim ke tablet pelanggan.</p>
+		{:else}
 			<div class="agreement" aria-live="polite">
-				<h4>Persetujuan pelanggan</h4>
 				{#if !agreement?.akad}<p class="hint">Naskah {intent === 'customer_buys' ? 'akad pelanggan membeli' : 'akad pelanggan menjual'} belum ditetapkan admin, jadi persetujuan pelanggan belum dapat diminta.</p>
 				{:else}
 					<div class="read-akad">
@@ -396,7 +424,7 @@
 					{#if !agreementRequest.connected}<p class="hint">Tablet yang menerima permintaan ini tidak lagi terhubung ke sesi. Kirim ulang setelah tablet terhubung.</p>{/if}
 				{:else if payoutChanged}<p>Rekening pelanggan berubah setelah persetujuan versi {agreement?.request?.version} dikirim, jadi persetujuan itu tidak berlaku. Kirim ulang agar pelanggan melihat dan menandatangani rekening terbaru.</p>
 				{:else if agreement?.request}<p>Persetujuan sebelumnya untuk versi {agreement.request.version} tidak berlaku untuk rincian terbaru.</p>{/if}
-				{#if !readonly() && !agreedCurrent && textsReady}
+				{#if !readonly() && !paid && !agreedCurrent && textsReady}
 					<fieldset class="method">
 						<legend>Cara pembayaran</legend>
 						{#each paymentMethods as value (value)}
@@ -417,16 +445,17 @@
 				{#if agreementError}<p class="error" role="alert">{agreementError}</p>{/if}
 			</div>
 		{/if}
+		</SectionCard>
 
 		{@const payment = detail.payment}
+		<SectionCard step={3} id="payment-title-{ticketId}" title="Pembayaran" status={paymentStatus}>
 		<div class="payment" aria-live="polite">
-			<h4>Pembayaran</h4>
 			{#if payment?.status === 'paid' && payment.last_event}
 				<p class="pay-status paid"><strong>Dibayar {method(payment.last_event.method)}</strong> · {payment.invoice_number} · dikonfirmasi {payment.last_event.actor_name}, {when(payment.last_event.created_at)}{#if payment.last_event.reference}{' · '}Ref. {payment.last_event.reference}{/if}</p>
 				<a class="doc" href="/api/documents/invoice/{payment.id}" target="_blank" rel="noopener">Buka invoice pelanggan (PDF)</a>
 				{@render whatsapp('invoice', payment.id)}
 				<a class="doc" href="/api/documents/bast/{payment.id}" target="_blank" rel="noopener">Buka berita acara serah terima (PDF)</a>
-				<p>Cetak untuk ditandatangani basah oleh pihak yang menyerahkan dan yang menerima. Tata letak belum memakai templat resmi Safar.</p>
+				<p>Tanda tangan pelanggan dari tablet sudah tercetak pada berita acara. Cetak untuk ditandatangani petugas Safar.</p>
 				{#if payment.completed_at}<p class="pay-status done"><strong>Pelayanan selesai</strong> · {when(payment.completed_at)}</p>
 				{:else}
 					<p>Nominal, barang, keperluan dan rekening terkunci. Bila perlu diubah, minta Finance membatalkan konfirmasinya terlebih dahulu.</p>
@@ -450,21 +479,23 @@
 			{#if paymentMessage}<p class="message" role="status">{paymentMessage}</p>{/if}
 			{#if paymentError}<p class="error" role="alert">{paymentError}</p>{/if}
 		</div>
+		</SectionCard>
 
 		<!-- A purchase from stock has no checks, so there is no test report. -->
 		{#if items.length && intent !== 'customer_buys'}
+			<SectionCard step={4} id="report-title-{ticketId}" title="Laporan hasil uji" status={items.some((item) => item.inspections.some((check) => check.status === 'recorded')) ? { label: 'Tersedia', tone: 'ok' } : { label: 'Belum tersedia', tone: 'muted' }}>
 			<div class="report">
-				<h4>Laporan hasil uji</h4>
 				<p>Barang, foto, dan hasil pemeriksaan yang dicatat untuk pelanggan, beserta foto saat ditetapkan. Catatan internal CS tidak ikut.</p>
 				{#if items.some((item) => item.inspections.some((check) => check.status === 'recorded'))}
 					<a class="doc" href="/api/documents/report/{ticketId}" target="_blank" rel="noopener">Buka laporan hasil uji (PDF)</a>
 					{@render whatsapp('report', ticketId)}
 				{:else}<p>Laporan tersedia setelah ada hasil pemeriksaan yang dicatat.</p>{/if}
 			</div>
+			</SectionCard>
 		{/if}
 
 		{#if detail.versions.length}
-			<h4>Riwayat versi</h4>
+			<SectionCard folded id="versions-title-{ticketId}" title="Riwayat versi" status={{ label: `${detail.versions.length} versi`, tone: 'muted' }}>
 			<ol class="versions">
 				{#each detail.versions as version (version.id)}
 					<li>
@@ -475,16 +506,14 @@
 					</li>
 				{/each}
 			</ol>
+			</SectionCard>
 		{/if}
 	{/if}
-</section>
+</div>
 
 <style>
-	/* A section of the draft, separated by a rule rather than a nested card. */
-	.detail { margin-top: 24px; padding-top: 20px; border-top: 1px solid #e9e1d2; }
-	.head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
-	h3 { margin: 0; font-size: 1.1rem; color: #182332; }
-	h4 { margin: 24px 0 8px; font-size: .95rem; color: #182332; }
+	/* Each step of the tab is its own card (SectionCard). */
+	.detail > :global(:first-child) { margin-top: 0; }
 	p { margin: 8px 0 0; color: #5d6470; line-height: 1.5; max-width: 72ch; }
 	.manual { padding: 2px 10px; border-radius: 999px; background: #f8e2c2; color: #5c3a04; font-size: .78rem; font-weight: 700; }
 	.direction { color: #182332; font-weight: 650; }
@@ -519,7 +548,7 @@
 	.secondary { margin: 0 0 0 6px; min-height: 36px; padding: 4px 12px; background: #fff; border: 1px solid #c9c5bb; }
 	button:focus-visible, input:focus-visible, summary:focus-visible { outline: 3px solid #9b7110; outline-offset: 2px; }
 	.versions { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-	details { border: 1px solid #e9e1d2; border-radius: 10px; background: #fff; }
+	details { border-bottom: 1px solid #ece4d3; }
 	summary { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 48px; padding: 10px 14px; cursor: pointer; }
 	summary strong { font-variant-numeric: tabular-nums; }
 	.number { font-weight: 700; color: #182332; }
@@ -531,7 +560,6 @@
 	details li { display: flex; justify-content: space-between; gap: 12px; padding: 6px 0; border-top: 1px solid #f0ebe0; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 	details small { margin-left: 6px; color: #5d6470; }
 	details li > span:last-child { flex: none; white-space: nowrap; }
-	.payment { margin-top: 20px; }
 	.handover { display: grid; gap: 10px; max-width: 520px; margin: 12px 0; padding: 16px; border: 1px solid #bcdcc6; border-radius: 12px; background: #eef7f0; }
 	.handover h5 { margin: 0; color: #183f28; font-size: 1rem; }
 	.handover p { margin: 0; color: #24553a; font-size: .9rem; }
@@ -551,7 +579,7 @@
 	.method legend { padding: 0 4px; font-weight: 650; }
 	.method label { display: flex; align-items: center; gap: 10px; min-height: 40px; font-weight: 600; } .method input { width: 18px; height: 18px; margin: 0; accent-color: #182332; }
 	.method .hint { margin: 0; }
-	.agreement, .report { margin-top: 20px; display: grid; gap: 10px; justify-items: start; }
+	.agreement, .report { margin-top: 12px; display: grid; gap: 10px; justify-items: start; }
 	.report > * { margin-top: 0; }
 	.agreement > * { margin-top: 0; }
 	/* "Bacakan akad": the tablet's akad view (AkadView) in a large dialog, with the tablet's colours and type. */

@@ -11,6 +11,8 @@
 		if (lane === 'lm') return intent === 'customer_sells' ? lm : sell || lm;
 		return true;
 	};
+	const jakartaDay = (value: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(value);
+	const today = (value: string) => jakartaDay(new Date(value)) === jakartaDay(new Date());
 	type Prices = { published_at: string; entries: { name: string; amount: string; unit: string }[] };
 	let prices = $state<Prices | null>(null);
 	let priceState = $state<'loading' | 'ready' | 'offline'>('loading');
@@ -57,6 +59,7 @@
 	{:else if priceState === 'offline'}<p role="alert">Harga belum dapat diperbarui. Periksa koneksi; sistem akan mencoba kembali.</p>
 	{:else if !prices}<p>Harga acuan belum dipublikasikan.</p>
 	{:else}
+		{#if !today(prices.published_at)}<p class="stale" role="alert"><strong>Belum diperbarui hari ini.</strong> Pastikan harganya ke admin sebelum menyebut harga kepada pelanggan.</p>{/if}
 		<p>Diterbitkan {new Date(prices.published_at).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' })} WIB</p>
 		{@const shown = prices.entries.some((entry) => relevant(entry.name)) ? prices.entries.filter((entry) => relevant(entry.name)) : prices.entries}
 		{#if shown.length < prices.entries.length}<p class="scope">Sesuai keperluan sesi ini. Harga lain ada di tabel lengkap.</p>{/if}
@@ -91,6 +94,7 @@
 </div>
 
 <style>
+	.prices .stale { padding: 10px 12px; border-radius: 8px; background: #f8e2c2; color: #5c3a04; }
 	.prices { margin-top: 24px; padding: 20px; border: 1px solid #e8e4d8; border-radius: 12px; background: #fff; }
 	h2 { margin: 0; font: 1.25rem 'Safar Playfair', Georgia, serif; }
 	p { color: #606060; line-height: 1.5; }

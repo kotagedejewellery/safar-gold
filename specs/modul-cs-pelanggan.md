@@ -10,7 +10,7 @@ Dokumen ini melengkapi [inspection-consent.md](inspection-consent.md) dan [safar
 |---|---|---|
 | K1 | Rumus preview harga | Memakai Harga acuan yang berlaku. |
 | K2 | Setelah barang dipotong | CS mengulang checklist dan mengisi **kadar final**. |
-| K3 | Foto hasil berat, XRF dan timbangan air | **Opsional.** Tidak menghalangi langkah berikutnya. |
+| K3 | Foto hasil berat, XRF dan timbangan air | Semula opsional. Diubah pemilik 25 Desember 2026: **kamera alat diutamakan**; foto manual layar alat boleh bila alat tidak tersedia atau bermasalah (bagian 3). |
 | K4 | Pernyataan asal barang dan e-meterai | Pernyataan asal barang tetap seperti sekarang. Nanti ada **satu e-meterai untuk keseluruhan dokumen**, belum sekarang. Diubah 18 Desember 2026: tanpa e-meterai; invoice dicetak dan ditempeli meterai fisik (P11). |
 | K5 | "Gelang (checklist)" | Hanya contoh barang. Nama barang tetap diisi bebas. |
 | K6 | Pengisian data | Semua data diisi CS. Tablet pelanggan menampilkan pertanyaan dan pilihannya agar pelanggan ikut melihat. |
@@ -49,9 +49,18 @@ Berlaku untuk pemeriksaan awal dan validasi ulang perhiasan; logam mulia dijelas
 | Pemeriksaan | Isian CS | Foto |
 |---|---|---|
 | Magnet | Centang | Tidak ada |
-| Berat (ditimbang kering pada timbangan air) | Isi berat gram dengan **tepat 2 angka di belakang koma** (contoh `3,55`), lalu "Simpan berat" | Otomatis dari kamera alat; tanpa kamera alat wajib foto layar alat |
-| XRF | Centang | Otomatis dari kamera alat; tanpa kamera alat wajib foto layar alat |
-| Timbangan air (uji air) | Centang | Otomatis dari kamera alat; tanpa kamera alat wajib foto layar alat |
+| Berat (ditimbang kering pada timbangan air) | Isi berat gram dengan **tepat 2 angka di belakang koma** (contoh `3,55`), lalu "Simpan berat" | Utama dari kamera alat ("Pakai …"); foto manual layar alat bila alat tidak tersedia atau bermasalah |
+| XRF | Centang | Utama dari kamera alat ("Pakai …"); foto manual layar alat bila alat tidak tersedia atau bermasalah |
+| Timbangan air (uji air) | Centang | Utama dari kamera alat ("Pakai …"); foto manual layar alat bila alat tidak tersedia atau bermasalah |
+
+Revisi pemilik setelah UAT (2026-12-25):
+
+- Bila ada beberapa alat sejenis yang siap, alat yang berkamera dipinjamkan lebih dulu.
+- Rincian transaksi perhiasan baru dapat disimpan setelah keempat pemeriksaan validasi dan kadar final setiap barang lengkap.
+- Hasil pada pemeriksaan awal disebut "Hasil pemeriksaan awal" di tablet dan ditandai belum final; hasil pada tahap validasi disebut "Hasil validasi".
+- Setiap langkah pada tab Cek emas, Validasi emas, dan Tinjau & akad berada di kartunya sendiri, seperti tab Pelanggan.
+- Bila pelayanan dibatalkan, tablet menampilkan ucapan terima kasih selama 2 menit, lalu kembali ke layar awal.
+- Nama tahap di layar CS: Sambutan, Cek emas, Validasi emas, Tinjau & akad, Tanda tangan, Selesai.
 
 Urutan butir mengikuti urutan kerja di meja (keputusan pemilik 2026-12-24): Magnet → Berat → XRF → Timbangan air. Urutan yang sama dipakai pada tablet pelanggan, formulir catatan, draf pesanan, detail transaksi dan dokumen PDF.
 

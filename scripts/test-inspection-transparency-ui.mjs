@@ -148,8 +148,8 @@ try {
 	const motions = () => read(tablet, '[...document.querySelectorAll(".strip li")].map((li) => li.querySelector("svg.motion")?.getAttribute("class").replace(/ ?svelte-\\S+/g, "") ?? "dot").join(",")');
 	const middle = () => read(tablet, '(() => { const p = document.querySelectorAll(".work .device")[0]; return { text: p.querySelector(".center p")?.textContent ?? "", motion: p.querySelector("svg.motion")?.getAttribute("class").replace(/ ?svelte-\\S+/g, "") ?? "" }; })()');
 	const watchOnce = (k) => tablet('eval', `window.__once = false; window.__watch?.disconnect(); window.__watch = new MutationObserver(() => { if (document.querySelector(".strip li.done svg.motion.once.${k}")) window.__once = true; }); window.__watch.observe(document.body, { subtree: true, childList: true, attributes: true })`);
-	const setForm = (target, kind, status) => cs('eval', `(() => { const s = document.querySelectorAll(".inspection form select"); const set = (el, v) => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); }; set(s[0], ${JSON.stringify(target)}); set(s[1], "${kind}"); set(s[2], "${status}"); })()`);
-	const saveForm = () => cs('eval', 'document.querySelector(".inspection form .actions button:not(.secondary)").click()');
+	const setForm = (target, kind, status) => cs('eval', `(() => { const s = document.querySelectorAll(".inspection details.folded form select"); const set = (el, v) => { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); }; set(s[0], ${JSON.stringify(target)}); set(s[1], "${kind}"); set(s[2], "${status}"); })()`);
+	const saveForm = () => cs('eval', 'document.querySelector(".inspection details.folded form .actions button:not(.secondary)").click()');
 	login(tablet, accounts.tablet, '/pelanggan');
 	tablet('set', 'viewport', '1280', '800');
 	tablet('wait', '--text', 'Cincin transparansi');
@@ -159,14 +159,14 @@ try {
 	// The XRF under way is drawn at work (beam and waves) in place of the dot; the other checks keep their dots.
 	expect(motions() === 'dot,dot,motion xrf,dot', 'XRF under way not drawn at work');
 	expect(read(tablet, 'getComputedStyle(document.querySelector(".strip svg.motion .beam")).animationName') !== 'none', 'XRF beam does not move');
-	expect(JSON.stringify(middle()) === JSON.stringify({ text: 'XRF sedang berjalan. Hasilnya dicatat petugas.', motion: 'motion xrf' }), `Middle panel wrong: ${JSON.stringify(middle())}`);
-	expect(read(tablet, 'document.querySelector(".device.fixed h3")?.firstChild.textContent.trim() ?? ""') === 'Hasil terakhir · Berat' && read(tablet, 'document.querySelector(".device.fixed .result-tag strong")?.textContent ?? ""') === '1,32 gram', 'Weighing result missing in the fixed panel');
+	expect(JSON.stringify(middle()) === JSON.stringify({ text: 'XRF sedang berjalan. Hasilnya dicatat petugas.', motion: 'motion scene xrf' }), `Middle panel wrong: ${JSON.stringify(middle())}`);
+	expect(read(tablet, 'document.querySelector(".device.fixed h3")?.firstChild.textContent.trim() ?? ""') === 'Hasil pemeriksaan awal · Berat' && read(tablet, 'document.querySelector(".device.fixed .result-tag strong")?.textContent ?? ""') === '1,32 gram', 'Weighing result missing in the fixed panel');
 	tablet('eval', 'document.querySelector(".strip").scrollIntoView({ block: "start" })');
 	tablet('wait', '300');
 	shot(tablet, 'transparency-tablet-1280.png');
 	tablet('click', '.device.fixed button.photo');
 	tablet('wait', '--fn', 'document.querySelector("dialog.photo-view")?.open && document.querySelector("dialog.photo-view img")?.complete && document.querySelector("dialog.photo-view img").naturalWidth > 0');
-	expect(read(tablet, 'document.querySelector("dialog.photo-view img").alt') === 'Foto saat ditetapkan: Berat, Cincin transparansi', 'Large photo not labelled');
+	expect(read(tablet, 'document.querySelector("dialog.photo-view img").alt') === 'Foto hasil: Berat, Cincin transparansi', 'Large photo not labelled');
 	shot(tablet, 'transparency-tablet-photo-1280.png');
 	tablet('eval', '[...document.querySelectorAll("dialog.photo-view button")].find((b) => b.textContent.trim() === "Tutup").click()');
 	tablet('wait', '--fn', '!document.querySelector("dialog.photo-view").open');
@@ -188,10 +188,10 @@ try {
 	// No device camera (UAT poin 4): the XRF row asks for a photo of the device screen, refuses the tick without it,
 	// and saves it as the XRF note's evidence, which the tablet then shows with the fixed result. Magnet needs none.
 	const xrfRow = row(0, 3);
-	expect(read(cs, `${xrfRow}.querySelector(".screen-state")?.textContent ?? ""`) === 'Wajib', 'XRF row does not ask for a photo of the device screen');
+	expect(read(cs, `${xrfRow}.querySelector(".screen")?.firstChild.textContent ?? ""`) === 'Foto manual', 'XRF row does not offer a manual photo of the device screen');
 	expect(!read(cs, `Boolean(${row(0, 1)}.querySelector(".screen"))`), 'Magnet row asks for a photo of the device screen');
 	cs('eval', 'document.querySelector(\'button[aria-label="Centang XRF untuk Cincin transparansi"]\').click()');
-	cs('wait', '--text', 'Kamera alat tidak tersedia. Ambil foto layar alat dulu sebagai foto bukti.');
+	cs('wait', '--fn', `/foto manual/i.test(${xrfRow}.querySelector(".row-error")?.textContent ?? "")`);
 	expect(!(await pool.query("SELECT 1 FROM inspection_notes WHERE item_id = $1 AND kind = 'xrf' AND status = 'recorded'", [itemId])).rowCount, 'XRF saved without a photo of the device screen');
 	cs('upload', 'input[aria-label="Foto layar alat XRF untuk Cincin transparansi"]', screenImage);
 	cs('wait', '--fn', `${xrfRow}.querySelector(".screen-state")?.textContent === "Foto siap"`);
@@ -203,7 +203,7 @@ try {
 	const rowLines = () => read(cs, `[...document.querySelectorAll(".checklists .checks li")].filter((li) => li.querySelector(".actions")).map((li) => {
 		const mid = (el) => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; };
 		const parts = [...li.querySelector(".actions").children].map(mid);
-		return { together: Math.max(...parts) - Math.min(...parts) < 8, right: Math.abs(li.querySelector(".actions").getBoundingClientRect().right - li.getBoundingClientRect().right) < 2 };
+		return { together: Math.max(...parts) - Math.min(...parts) < 8, right: Math.abs(li.querySelector(".actions").getBoundingClientRect().right - (li.getBoundingClientRect().right - parseFloat(getComputedStyle(li).paddingRight))) < 2 };
 	})`);
 	expect(rowLines().every((line) => line.together && line.right), `Checklist row controls split at 1440: ${JSON.stringify(rowLines())}`);
 	cs('set', 'viewport', '390', '844');
@@ -221,11 +221,11 @@ try {
 	cs('wait', '--fn', 'document.querySelectorAll(".evidence a").length === 2 && !document.querySelector(".evidence-add.disabled")', '--timeout', '20000');
 	const screenPhoto = (await pool.query("SELECT p.source, p.content_type FROM item_photos p JOIN inspection_notes n ON n.id = p.note_id WHERE n.item_id = $1 AND n.kind = 'xrf' AND n.status = 'recorded'", [itemId])).rows;
 	expect(screenPhoto.length === 1 && screenPhoto[0].source === 'upload' && ['image/jpeg', 'image/png'].includes(screenPhoto[0].content_type), `Screen photo not stored as the XRF evidence: ${JSON.stringify(screenPhoto)}`);
-	tablet('wait', '--fn', 'document.querySelector(".device.fixed h3")?.firstChild.textContent.trim() === "Hasil terakhir · XRF" && document.querySelector(".device.fixed .photo img")?.complete && document.querySelector(".device.fixed .photo img").naturalWidth > 0', '--timeout', '20000');
+	tablet('wait', '--fn', 'document.querySelector(".device.fixed h3")?.firstChild.textContent.trim() === "Hasil pemeriksaan awal · XRF" && document.querySelector(".device.fixed .photo img")?.complete && document.querySelector(".device.fixed .photo img").naturalWidth > 0', '--timeout', '20000');
 	expect(read(tablet, 'window.__once') === true, 'XRF just recorded did not play its motion once');
 	tablet('wait', '--fn', '!document.querySelector(".strip svg.motion.once")', '--timeout', '5000');
 	// Nothing under way: the middle panel names the next check, the water test, drawn at rest.
-	expect(JSON.stringify(middle()) === JSON.stringify({ text: 'Berikutnya: Timbangan air. Petugas akan memeriksanya untuk barang ini.', motion: 'motion water still' }), `Middle panel wrong after XRF: ${JSON.stringify(middle())}`);
+	expect(JSON.stringify(middle()) === JSON.stringify({ text: 'Berikutnya: Timbangan air. Petugas akan memeriksanya untuk barang ini.', motion: 'motion scene water still' }), `Middle panel wrong after XRF: ${JSON.stringify(middle())}`);
 	expect(read(tablet, 'getComputedStyle(document.querySelectorAll(".work .device")[0].querySelector(".surface")).animationName') === 'none', 'Next check drawn moving');
 	shot(tablet, 'transparency-tablet-screen-photo-1280.png');
 
@@ -251,13 +251,14 @@ try {
 	// The second item: its magnet put off with a reason shows "Ditunda" (no motion, the reason never shown) and counts as
 	// done, so the next check is the weight; started again without a reason it is drawn at work, and ticked it plays once.
 	setForm(secondItem, 'magnet', 'pending');
-	cs('fill', '.inspection form textarea', 'Magnet dipakai meja lain');
+	cs('eval', 'document.querySelector(".inspection details.folded:has(form)").open = true; true');
+	cs('fill', '.inspection details.folded form textarea', 'Magnet dipakai meja lain');
 	saveForm();
 	tablet('wait', '--fn', 'document.querySelector(".strip")?.getAttribute("aria-label") === "Pemeriksaan Gelang transparansi"', '--timeout', '20000');
 	expect(JSON.stringify(strip()) === JSON.stringify(['deferred:Magnet:Ditunda', 'waiting:Berat:', 'waiting:XRF:', 'waiting:Timbangan air:']), `Deferred strip wrong: ${JSON.stringify(strip())}`);
 	expect(motions() === 'dot,dot,dot,dot', 'Deferred magnet drawn at work');
 	expect(!read(tablet, 'document.body.innerText.includes("Magnet dipakai meja lain")'), 'Internal reason shown on the tablet');
-	expect(JSON.stringify(middle()) === JSON.stringify({ text: 'Berikutnya: Berat. Petugas akan memeriksanya untuk barang ini.', motion: 'motion weight still' }), `Middle panel wrong for the deferred magnet: ${JSON.stringify(middle())}`);
+	expect(JSON.stringify(middle()) === JSON.stringify({ text: 'Berikutnya: Berat. Petugas akan memeriksanya untuk barang ini.', motion: 'motion scene weight still' }), `Middle panel wrong for the deferred magnet: ${JSON.stringify(middle())}`);
 	cs('wait', '--fn', `${row(1, 2)}.querySelector(".next")?.textContent === "Berikutnya"`, '--timeout', '10000');
 	shot(tablet, 'transparency-tablet-deferred-1280.png');
 	setForm(secondItem, 'magnet', 'pending');

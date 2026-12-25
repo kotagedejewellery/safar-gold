@@ -4,6 +4,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { auth, authPool } from './auth';
 import { addServiceItem } from './service-items';
 import { addInspectionNote, type InspectionInput } from './inspection';
+import { validateItem } from './validated-item.fixture';
 import { openDraftOrder } from './order-drafts';
 import { saveTransactionIntent } from './service-session';
 import { getServiceStage, saveServiceStage } from './service-stage';
@@ -112,6 +113,8 @@ describe.skipIf(!local)('logam mulia buyback: one check, XRF and PMV', () => {
 		await check(ring, 'xrf');
 		expect(await stage()).toMatchObject({ stage: 'inspection', review_ready: false, lane: 'perhiasan' });
 		await check(ring, 'xrf', { phase: 'validation' });
+		expect(await stage()).toMatchObject({ stage: 'validation', review_ready: false });
+		await validateItem(ticket, owner, ring);
 		expect(await stage()).toMatchObject({ stage: 'review' });
 	});
 });

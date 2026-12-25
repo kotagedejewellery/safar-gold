@@ -5,6 +5,7 @@ import { yoga } from './graphql';
 import { addServiceItem } from './service-items';
 import { adjustStock, createStockItem } from './manual-stock';
 import { addInspectionNote } from './inspection';
+import { validateItem } from './validated-item.fixture';
 import { openDraftOrder } from './order-drafts';
 import { cancelServiceSession, completeServiceSession, saveServiceIntake, saveTransactionIntent } from './service-session';
 import { listTransactionVersions, saveTransactionVersion } from './transaction-versions';
@@ -178,7 +179,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			await saveTransactionIntent(authPool, sells, owner.id, 'customer_sells', 0);
 			await openDraftOrder(authPool, sells, owner.id);
 			await addServiceItem(authPool, sells, owner.id, items[2], 'Cincin uji');
-			await addInspectionNote(authPool, sells, owner.id, { id: randomUUID(), itemId: items[2], phase: 'validation', kind: 'magnet', status: 'recorded', note: 'Dicatat' });
+			await validateItem(sells, owner.id, items[2]);
 			// Only a purchase can carry a discount.
 			await expect(saveTransactionVersion(authPool, sells, owner.id, randomUUID(), 0, [{ itemId: items[2], amount: '1500000', note: 'Disepakati dengan pelanggan' }], { amount: '10000', reason: 'Diskon' })).rejects.toThrow('Invalid transaction detail');
 			expect(await saveTransactionVersion(authPool, sells, owner.id, randomUUID(), 0, [{ itemId: items[2], amount: '1500000', note: 'Disepakati dengan pelanggan' }])).toEqual({ status: 'saved', version: 1 });
@@ -314,6 +315,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			await authPool.query('DELETE FROM transaction_version_items WHERE version_id IN (SELECT id FROM transaction_versions WHERE ticket_id = ANY($1::uuid[]))', [tickets]);
 			await authPool.query('DELETE FROM transaction_versions WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM order_drafts WHERE ticket_id = ANY($1::uuid[])', [tickets]);
+			await authPool.query('DELETE FROM item_purity_assessments WHERE item_id = ANY($1::uuid[])', [items]);
 			await authPool.query('DELETE FROM inspection_notes WHERE item_id = ANY($1::uuid[])', [items]);
 			await authPool.query('DELETE FROM service_items WHERE ticket_id = ANY($1::uuid[])', [tickets]);
 			await authPool.query('DELETE FROM stock_movements WHERE item_id = ANY($1::uuid[])', [stocks]);
@@ -367,7 +369,9 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			await saveTransactionIntent(authPool, sells, owner.id, 'customer_sells', 0);
 			await openDraftOrder(authPool, sells, owner.id);
 			await addServiceItem(authPool, sells, owner.id, items[0], 'Cincin uji');
+			await validateItem(sells, owner.id, items[0]);
 			await addInspectionNote(authPool, sells, owner.id, { id: randomUUID(), itemId: items[0], phase: 'validation', kind: 'magnet', status: 'recorded', note: 'Catatan internal uji', customer_result: 'Tidak menempel' });
+
 			await saveTransactionVersion(authPool, sells, owner.id, randomUUID(), 0, [{ itemId: items[0], amount: '1500000' }]);
 			const v = await version(sells);
 			await saveTransactionIntent(authPool, buys, owner.id, 'customer_buys', 0);
@@ -535,9 +539,9 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			const handoverText = pdfContent(handoverDoc!.bytes);
 			// The invoice and the BAST print the customer's tablet signature in the customer's box (one signature per session).
 			for (const text of [invoiceText, handoverText]) expect(text).toContain(hex('Ditandatangani di tablet,'));
-			for (const phrase of ['Berita acara serah terima barang', sale.invoice_number!, 'Yang menyerahkan', 'Pelanggan Uji ?', 'Yang menerima', 'Safar Gold', 'Cincin uji', 'persetujuan transaksi versi 1', 'Yang menyerahkan (pelanggan)', 'Yang menerima (Safar Gold)', 'Nama dan tanda tangan', 'belum memakai templat resmi Safar'])
+			for (const phrase of ['Berita acara serah terima barang', sale.invoice_number!, 'Yang menyerahkan', 'Pelanggan Uji ?', 'Yang menerima', 'Safar Gold', 'Cincin uji', 'persetujuan transaksi versi 1', 'Yang menyerahkan (pelanggan)', 'Yang menerima (Safar Gold)', 'Nama dan tanda tangan'])
 				expect(handoverText, phrase).toContain(hex(phrase));
-			expect(handoverText).not.toContain(hex('Rp 1.500.000'));
+			for (const phrase of ['Rp 1.500.000', 'templat resmi']) expect(handoverText, phrase).not.toContain(hex(phrase));
 			expect(await handoverPdf(authPool, sale.request_id!, other.id)).toBeNull();
 			expect(await handoverPdf(authPool, 'bukan-id', owner.id)).toBeNull();
 

@@ -17,6 +17,9 @@ const entryInForceSql = (q: string) => `(${q}.ended_at IS NULL AND ${q}.heartbea
 	AND EXISTS (SELECT 1 FROM service_sessions qs WHERE qs.ticket_id = ${q}.ticket_id AND qs.owner_id = ${q}.cs_id AND qs.cancelled_at IS NULL AND qs.completed_at IS NULL))`;
 const offerLiveSql = (q: string) => `(${q}.offered_at > now() - interval '${offerSeconds} seconds')`;
 
+// A unit with a camera goes first: it fixes the evidence photo by itself, the manual photo is the fallback (owner, UAT 2026-12-25).
+const cameraFirstSql = (d: string) => `(${d}.camera_stream IS NULL), lower(${d}.label), ${d}.id`;
+
 /** Settles one kind's line inside the caller's transaction: ends lapsed entries and missed offers, then offers each free unit to the next in line. */
 async function settle(client: PoolClient, kind: string) {
 	await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [`safar-device-queue:${kind}`]);
@@ -26,7 +29,7 @@ async function settle(client: PoolClient, kind: string) {
 		WHERE q.kind = $1 AND q.ended_at IS NULL AND NOT ${entryInForceSql('q')}`, [kind]);
 	await client.query(`UPDATE device_queue_entries q SET ended_at = now(), end_reason = 'missed' WHERE q.kind = $1 AND q.ended_at IS NULL AND q.offered_at IS NOT NULL AND NOT ${offerLiveSql('q')}`, [kind]);
 	await client.query(`WITH free AS (
-			SELECT d.id, row_number() OVER (ORDER BY lower(d.label), d.id) AS n FROM inspection_devices d
+			SELECT d.id, row_number() OVER (ORDER BY ${cameraFirstSql('d')}) AS n FROM inspection_devices d
 			WHERE d.kind = $1 AND d.active AND NOT EXISTS (SELECT 1 FROM device_reservations r WHERE r.device_id = d.id AND r.released_at IS NULL)
 			AND NOT EXISTS (SELECT 1 FROM device_queue_entries o WHERE o.offered_device_id = d.id AND o.ended_at IS NULL)
 		), waiting AS (
@@ -99,7 +102,7 @@ export async function requestInspectionDevice(pool: Pool, actorId: string, input
 		const desk = (await client.query(`SELECT d.desk_label FROM service_desk_assignments d WHERE d.ticket_id = $1 AND ${placedToday('d')} LIMIT 1`, [ticketId])).rows[0]?.desk_label ?? null;
 		const waiting = (await client.query('SELECT 1 FROM device_queue_entries WHERE kind = $1 AND ended_at IS NULL LIMIT 1', [kind])).rowCount;
 		const free = waiting ? null : (await client.query(`SELECT d.id, d.camera_stream FROM inspection_devices d WHERE d.kind = $1 AND d.active
-			AND NOT EXISTS (SELECT 1 FROM device_reservations r WHERE r.device_id = d.id AND r.released_at IS NULL) ORDER BY lower(d.label), d.id LIMIT 1 FOR UPDATE OF d`, [kind])).rows[0];
+			AND NOT EXISTS (SELECT 1 FROM device_reservations r WHERE r.device_id = d.id AND r.released_at IS NULL) ORDER BY ${cameraFirstSql('d')} LIMIT 1 FOR UPDATE OF d`, [kind])).rows[0];
 		if (free) {
 			await client.query(`INSERT INTO device_reservations (id, device_id, ticket_id, item_id, phase, cs_id, desk_label, camera) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 				[id, free.id, ticketId, itemId, phase, actorId, desk, free.camera_stream ? 'checking' : 'off']);

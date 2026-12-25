@@ -19,6 +19,7 @@
 	import CustomerPayout from './CustomerPayout.svelte';
 	import StepHeading, { type StepStatus } from './StepHeading.svelte';
 	import type { DisplayStage } from '../../../lib/service-stage';
+	import type { TransactionState } from './TransactionDetail.svelte';
 	import { rememberClosedService } from '../../../lib/closed-service';
 	import { provideSessionCompleted, provideSessionReadonly } from '../../../lib/session-readonly';
 	let { data } = $props();
@@ -124,7 +125,7 @@
 	// Logam mulia the customer sells is checked once, without cutting or validation (owner, 2026-12-25).
 	const singleCheck = $derived(selected?.lane === 'lm' && !buying);
 	const itemsLabel = $derived(buying ? 'Barang' : 'Cek emas');
-	const sessionTabs: { id: SessionTab; label: string }[] = $derived([{ id: 'customer', label: 'Pelanggan' }, { id: 'items', label: itemsLabel }, ...(buying || singleCheck ? [] : [{ id: 'validation' as const, label: 'Validasi' }]), { id: 'draft', label: 'Tinjau & akad' }]);
+	const sessionTabs: { id: SessionTab; label: string }[] = $derived([{ id: 'customer', label: 'Pelanggan' }, { id: 'items', label: itemsLabel }, ...(buying || singleCheck ? [] : [{ id: 'validation' as const, label: 'Validasi emas' }]), { id: 'draft', label: 'Tinjau & akad' }]);
 	let tab = $state<SessionTab>('customer');
 	$effect(() => { if ((buying || singleCheck) && tab === 'validation') tab = 'items'; });
 	// Height of the session title bar; the tab row sticks right below it.
@@ -132,12 +133,14 @@
 	let customerName = $state('');
 	let payoutDirty = $state(false), cancelOpen = $state(false), cancelChoice = $state(''), cancelDetail = $state(''), cancelError = $state('');
 	// The reason is one of the fixed choices or "Lainnya: <detail>" (specs/modul-cs-pelanggan.md, bagian 7).
-	// From the item list once every item was taken out: open the cancel form at the top, with the reason when it is clear.
+	// The form is a dialog in the middle of the screen, wherever the CS scrolled to (UAT 2026-12-25, T4). From the item
+	// list, once every item was taken out, it opens with the reason when that is clear.
 	async function openCancel(reason: string | null) {
 		cancelOpen = true; cancelError = ''; cancelChoice = reason ?? '';
-		await tick(); const field = document.querySelector<HTMLInputElement>('.cancel-reasons input:checked') ?? document.querySelector<HTMLInputElement>('.cancel-reasons input');
-		field?.focus({ preventScroll: true }); field?.closest('.cancel-panel')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+		await tick(); (document.querySelector<HTMLInputElement>('.cancel-reasons input:checked') ?? document.querySelector<HTMLInputElement>('.cancel-reasons input'))?.focus();
 	}
+	const modal = (node: HTMLDialogElement) => { node.showModal(); };
+	function closeCancel() { if (intakeBusy) return; cancelOpen = false; cancelError = ''; }
 	const cancelReason = $derived(cancelChoice === other ? (cancelDetail.trim() ? `${other}: ${cancelDetail.trim()}` : '') : cancelChoice);
 	const customerDirty = $derived(identityDirty || payoutDirty || intakeDirty || intentDirty);
 	// Pelanggan tab steps: their states for the step headings, and the required ones (purpose, identity, tablet
@@ -161,12 +164,15 @@
 		return done >= total ? { text: `Semua barang selesai ${verb} (${total} barang).`, warn: false }
 			: { text: `${done} dari ${total} barang selesai ${verb}. Lengkapi checklist setiap barang.`, warn: true };
 	});
-	const draftHints: Partial<Record<DisplayStage, string>> = {
-		review: 'Tinjau rincian bersama pelanggan, lalu kirim persetujuan ke tablet.',
-		agreement: 'Rincian sudah disetujui dan ditandatangani pelanggan. Ajukan ke Finance, lalu selesaikan pelayanan setelah pembayaran dikonfirmasi.',
-		done: 'Pelayanan selesai.'
+	// The hint follows the transaction itself (details, signature, Finance), so it never asks for a step already done (UAT 2026-12-25, T8).
+	let transactionState = $state<TransactionState | null>(null);
+	const draftHints: Record<TransactionState, string> = {
+		not_ready: '', unsaved: 'Periksa rincian bersama pelanggan, lalu simpan.', ask_customer: 'Bacakan akad, lalu kirim ke tablet untuk ditandatangani.',
+		waiting_customer: 'Menunggu pelanggan menandatangani di tablet.', declined: 'Pelanggan tidak setuju. Bahas kembali, lalu kirim ulang.', submit: 'Pelanggan sudah menandatangani. Ajukan ke Finance.',
+		waiting_finance: 'Menunggu Finance mengonfirmasi pembayaran. Halaman ini diperbarui otomatis.', account_changed: 'Rekening pelanggan berubah. Kirim ulang persetujuan ke tablet.',
+		paid: 'Pembayaran dikonfirmasi. Kirim invoice, lalu tekan Selesaikan pelayanan.', done: 'Pelayanan selesai.'
 	};
-	const draftBar = $derived(!stageNow ? 'Memuat tahap pelayanan…' : `Tahap pelayanan: ${stageNow.name}. ${(stageNow.key && draftHints[stageNow.key]) || (buying ? 'Rincian ditinjau setelah barang dipilih.' : singleCheck ? 'Rincian ditinjau setelah pemeriksaan XRF dan PMV selesai.' : 'Rincian ditinjau setelah pemeriksaan dan validasi selesai.')}`);
+	const draftBar = $derived(!stageNow ? 'Memuat tahap pelayanan…' : selected?.cancelled_at ? 'Pelayanan ini dibatalkan.' : (transactionState && draftHints[transactionState]) || `Tahap pelayanan: ${stageNow.name}. ${(buying ? 'Rincian ditinjau setelah barang dipilih.' : singleCheck ? 'Rincian ditinjau setelah pemeriksaan XRF dan PMV selesai.' : 'Lengkapi validasi dan kadar final setiap barang dulu.')}`);
 	const requiredDone = $derived(Number(Boolean(selected?.transaction_intent) && !intentDirty) + Number(identityComplete) + Number(customerConfirmed));
 	provideSessionReadonly(() => Boolean(selected?.cancelled_at || selected?.completed_at));
 	provideSessionCompleted(() => { void leaveClosedService('completed'); });
@@ -218,6 +224,7 @@
 
 	async function refresh() { await loadPage(cursors); }
 
+	const intentMutation = 'mutation($ticketId: ID!, $intent: TransactionIntent, $version: Int!) { saveTransactionIntent(ticketId: $ticketId, intent: $intent, version: $version) { transaction_intent intake_version } }';
 	async function selectSession(ticketId: string, openTab: SessionTab = 'customer', confirmed = false) {
 		if (intakeBusy) return;
 		if (!confirmed && selected && document.querySelector('[data-unsaved="true"]') && !(await confirmAction('Perubahan belum disimpan. Muat sesi dan buang perubahan tersebut?'))) return;
@@ -226,6 +233,12 @@
 		try {
 			const result = await graphql('query($ticketId: ID!) { serviceIntake(ticketId: $ticketId) { ticket_id lane number service_date call_name discovery_source gold_ownership gold_origin purchase_place purchase_year item_count intake_version transaction_intent cancelled_at cancel_reason completed_at } }', { ticketId });
 			if (!result.serviceIntake) throw new Error('Session unavailable');
+			// Jewellery is only ever sold to Safar, so its purpose is recorded by itself (UAT 2026-12-25, T10), before the
+			// session shows, so it never counts as an unsaved change. If that fails, the CS chooses it as before.
+			const loaded = result.serviceIntake;
+			if (loaded.lane === 'perhiasan' && !loaded.transaction_intent && !loaded.cancelled_at && !loaded.completed_at) {
+				try { Object.assign(loaded, (await graphql(intentMutation, { ticketId, intent: 'customer_sells', version: loaded.intake_version })).saveTransactionIntent); } catch { /* left for the CS */ }
+			}
 			const changed = selected?.ticket_id !== ticketId;
 			if (changed) { identityDirty = false; payoutDirty = false; cancelOpen = false; cancelChoice = ''; cancelDetail = ''; cancelError = ''; tab = openTab; customerName = ''; }
 			selected = result.serviceIntake;
@@ -304,7 +317,7 @@
 		if (!intentDirty) return 'skipped';
 		intentError = '';
 		try {
-			const result = await graphql('mutation($ticketId: ID!, $intent: TransactionIntent, $version: Int!) { saveTransactionIntent(ticketId: $ticketId, intent: $intent, version: $version) { transaction_intent intake_version } }', { ticketId: selected.ticket_id, intent: intent || null, version: selected.intake_version });
+			const result = await graphql(intentMutation, { ticketId: selected.ticket_id, intent: intent || null, version: selected.intake_version });
 			selected = { ...selected, ...result.saveTransactionIntent };
 			return 'saved';
 		} catch (cause) { intentError = cause instanceof Error && cause.message === 'PAYMENT_CONFIRMED' ? 'Pembayaran sudah dikonfirmasi Finance, jadi keperluan tidak dapat diubah. Minta Finance membatalkan konfirmasinya terlebih dahulu.' : cause instanceof Error && cause.message === 'ITEMS_RECORDED' ? 'Keperluan tidak dapat diubah antara membeli dan menjual setelah barang dicatat, karena barang tidak dapat dihapus. Bila keperluan pelanggan berubah, batalkan pelayanan ini lalu buat nomor antrean baru.' : 'Jenis transaksi belum dapat dipastikan tersimpan atau sesi berubah di tab lain. Muat ulang dan periksa sebelum mencoba lagi.'; return 'failed'; }
@@ -321,7 +334,7 @@
 				ticketId: selected.ticket_id, input: { discovery_source: source || null, gold_ownership: ownership || null, gold_origin: origin || null, purchase_place: purchasePlace.trim() || null, purchase_year: purchaseYear ?? null, item_count: itemCount ?? null, intake_version: selected.intake_version }
 			});
 			selected = { ...selected, ...result.saveServiceIntake };
-			stageRevision++; itemRevision++; // "Barang dibawa" decides when Tinjau informasi and the transaction detail are ready.
+			stageRevision++; itemRevision++; // "Barang dibawa" decides when Tinjau & akad and the transaction detail are ready.
 			return 'saved';
 		} catch {
 			intakeSaveError = 'Data awal belum dapat dipastikan tersimpan atau telah berubah di tab lain. Catat perubahan Anda, lalu muat ulang sesi dan periksa data sebelum menyimpan kembali.';
@@ -505,9 +518,11 @@
 		catch { message = 'Permintaan tertunda tidak dapat dihapus. Periksa penyimpanan browser.'; }
 	}
 
+	// The number a confirmation is about, so the CS sees which one before agreeing.
+	const ticketName = (id: string) => { const ticket = tickets.find((entry) => entry.id === id); return ticket ? number(ticket) : 'ini'; };
 	async function changeAbsence(ticketId: string, action: 'absent' | 'restore') {
 		if (callingId || (pendingAbsence && (pendingAbsence.ticketId !== ticketId || pendingAbsence.action !== action))) return;
-		if (!pendingAbsence && !(await confirmAction(action === 'absent' ? 'Tandai pelanggan tidak hadir? Tindakan ini hanya berlaku sebelum sesi dimulai.' : 'Kembalikan nomor ke status dipanggil?'))) return;
+		if (!pendingAbsence && !(await confirmAction(action === 'absent' ? `Tandai pelanggan ${ticketName(ticketId)} tidak hadir? Tindakan ini hanya berlaku sebelum sesi dimulai.` : `Kembalikan nomor ${ticketName(ticketId)} ke status dipanggil?`))) return;
 		message = ''; serviceMessage = '';
 		try {
 			if (!pendingAbsence) {
@@ -533,7 +548,7 @@
 
 	async function changeCancellation(ticketId: string, action: 'cancel' | 'restore') {
 		if (callingId || (pendingCancellation && (pendingCancellation.ticketId !== ticketId || pendingCancellation.action !== action))) return;
-		if (!pendingCancellation && !(await confirmAction(action === 'cancel' ? 'Batalkan nomor yang masih menunggu?' : 'Kembalikan nomor ke daftar menunggu?'))) return;
+		if (!pendingCancellation && !(await confirmAction(action === 'cancel' ? `Batalkan nomor ${ticketName(ticketId)} yang masih menunggu?` : `Kembalikan nomor ${ticketName(ticketId)} ke daftar menunggu?`))) return;
 		message = ''; serviceMessage = '';
 		try {
 			if (!pendingCancellation) {
@@ -714,7 +729,7 @@
 		</div>
 		<div class="queue-lists">
 		<div class="page-grid queue-grid"><div class="page-panel"><div class="panel-heading" id="pemeriksaan-tertunda"><div><h2>Pemeriksaan tertunda saya</h2><p>Catatan terakhir yang berstatus tertunda, termasuk sesi dari hari sebelumnya. Langkah yang belum dicatat tidak ditampilkan.</p></div><button class="secondary" disabled={inspectionsLoading} onclick={() => loadPendingInspections([null])}>Muat ulang pemeriksaan tertunda</button></div>
-		{#if inspectionsError}<p class="message" role="alert">{inspectionsError}</p>{:else if inspectionsLoading}<p>Memuat pemeriksaan tertunda…</p>{:else if inspections.length === 0}<p class="empty">Tidak ada catatan pemeriksaan tertunda.</p>{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Tanggal antrean</th><th>Barang</th><th>Tahap dan pemeriksaan</th><th>Tindakan</th></tr></thead><tbody>{#each inspections as inspection (inspection.id)}<tr><td>{number(inspection)}</td><td class="nowrap">{shortDay(inspection.service_date)}</td><td>{inspection.description}</td><td>{inspectionKinds[inspection.kind]}, {inspection.phase === 'initial' ? 'pemeriksaan awal' : 'validasi ulang'}</td><td><button class="secondary nowrap" disabled={intakeBusy} onclick={() => selectSession(inspection.ticket_id, inspection.phase === 'validation' ? 'validation' : 'items')} aria-label={`Buka sesi ${number(inspection)} tanggal ${inspection.service_date}`}>Buka sesi</button></td></tr>{/each}</tbody></table></div>{/if}
+		{#if inspectionsError}<p class="message" role="alert">{inspectionsError}</p>{:else if inspectionsLoading}<p>Memuat pemeriksaan tertunda…</p>{:else if inspections.length === 0}<p class="empty">Tidak ada catatan pemeriksaan tertunda.</p>{:else}<div class="table-wrap"><table><thead><tr><th>Nomor</th><th>Tanggal antrean</th><th>Barang</th><th>Tahap dan pemeriksaan</th><th>Tindakan</th></tr></thead><tbody>{#each inspections as inspection (inspection.id)}<tr><td>{number(inspection)}</td><td class="nowrap">{shortDay(inspection.service_date)}</td><td>{inspection.description}</td><td>{inspectionKinds[inspection.kind]}, {inspection.phase === 'initial' ? 'pemeriksaan awal' : 'validasi emas'}</td><td><button class="secondary nowrap" disabled={intakeBusy} onclick={() => selectSession(inspection.ticket_id, inspection.phase === 'validation' ? 'validation' : 'items')} aria-label={`Buka sesi ${number(inspection)} tanggal ${inspection.service_date}`}>Buka sesi</button></td></tr>{/each}</tbody></table></div>{/if}
 		{#if inspectionCursors.length > 1 || nextInspectionCursor}<nav class="pagination" aria-label="Halaman pemeriksaan tertunda"><button class="secondary" disabled={inspectionsLoading || inspectionCursors.length === 1} onclick={() => loadPendingInspections(inspectionCursors.slice(0, -1))}>Sebelumnya</button><span>Halaman {inspectionCursors.length}</span><button class="secondary" disabled={inspectionsLoading || !nextInspectionCursor} onclick={() => nextInspectionCursor && loadPendingInspections([...inspectionCursors, nextInspectionCursor])}>Berikutnya</button></nav>{/if}
 		</div><div class="page-panel"><div class="panel-heading" id="sesi-saya"><div><h2>Sesi saya</h2><p>Daftar sesi yang Anda mulai, termasuk dari hari sebelumnya.</p></div><button class="secondary" disabled={sessionsLoading} onclick={() => loadSessions(sessionCursors)}>Muat ulang sesi</button></div>
 		<!-- Both searches fold away so the session list follows the heading. -->
@@ -747,7 +762,7 @@
 				<div class="session-bar" bind:offsetHeight={barHeight}>
 					<button type="button" class="secondary back" disabled={intakeBusy} onclick={closeSession}><span aria-hidden="true">←</span>Daftar antrean</button>
 					<div class="session-title"><h1>{number(selected)}</h1><p>{#if selected.call_name}<span class="call-greet">Sapa: <strong>{selected.call_name}</strong>,</span>{/if}{#if customerName}<span><button type="button" class="customer-open" title="Lihat detail pelanggan" onclick={() => customerSheet?.show(selected!.ticket_id)}><strong class="customer">{customerName}</strong><span class="visually-hidden">, lihat detail pelanggan</span></button>,</span>{/if}<span class="lane-dot lane-dot-{selected.lane}" aria-hidden="true"></span>{label(selected.lane)}, {longDate(selected.service_date)}{#if selected.cancelled_at} <span class="cancelled-tag">Dibatalkan</span>{:else if selected.completed_at} <span class="cancelled-tag done-tag">Selesai</span>{/if}</p></div>
-					{#if !selected.cancelled_at && !selected.completed_at && !cancelOpen}<button type="button" class="link" disabled={intakeBusy} onclick={() => { cancelOpen = true; cancelError = ''; }}>Batalkan pelayanan ini</button>{/if}
+					{#if !selected.cancelled_at && !selected.completed_at}<button type="button" class="link" disabled={intakeBusy} onclick={() => openCancel(null)}>Batalkan pelayanan ini</button>{/if}
 				</div>
 				{#key selected.ticket_id}<div class="strips"><DeskAssignment ticketId={selected.ticket_id} onPlaced={() => stageRevision++} /><ServiceStage ticketId={selected.ticket_id} {graphql} revision={stageRevision} onStage={(value) => stageNow = value} /></div>{/key}
 				<div class="tabs" role="tablist" aria-label="Langkah pelayanan">
@@ -757,8 +772,8 @@
 			{#if selected.cancelled_at}<div class="cancelled-banner" role="status"><strong>Pelayanan dibatalkan</strong>, {cancelledAt(selected.cancelled_at)}<br />Alasan: {selected.cancel_reason}. Data sesi tetap dapat dilihat, tetapi tidak dapat diubah.</div>{/if}
 			{#if selected.completed_at}<div class="cancelled-banner done-banner" role="status"><strong>Pelayanan selesai</strong>, {cancelledAt(selected.completed_at)}<br />Pembayaran sudah dikonfirmasi Finance. Data sesi tetap dapat dilihat, tetapi tidak dapat diubah.</div>{/if}
 			{#if !selected.cancelled_at && !selected.completed_at && earlierDay(selected.service_date)}<div class="cancelled-banner stale-banner" role="status"><strong>Sesi dari {longDate(selected.service_date)} yang belum diselesaikan</strong><br />Penempatan meja hanya berlaku pada hari layanan, jadi tablet pelanggan tidak lagi menampilkan sesi ini. Bila pelanggan masih dilayani, tampilkan lagi di meja Anda. Bila tidak, batalkan pelayanan ini.</div>{/if}
-			{#if !selected.cancelled_at && cancelOpen}<div class="cancel-session"><form class="cancel-panel" onsubmit={(event) => { event.preventDefault(); void cancelSession(); }}>
-				<h2>Batalkan pelayanan {number(selected)}</h2>
+			{#if !selected.cancelled_at && cancelOpen}<dialog class="cancel-session" aria-labelledby="cancel-title" use:modal oncancel={(event) => { event.preventDefault(); closeCancel(); }}><form class="cancel-panel" onsubmit={(event) => { event.preventDefault(); void cancelSession(); }}>
+				<h2 id="cancel-title">Batalkan pelayanan {number(selected)}</h2>
 				<p>Gunakan bila pelanggan tidak melanjutkan pelayanan. Meja dilepas, tablet pelanggan terputus, dan data sesi menjadi hanya-baca. Pembatalan tidak dapat diurungkan.</p>
 				<fieldset class="cancel-reasons" disabled={intakeBusy}><legend>Alasan pembatalan</legend>
 					{#each cancelReasons.filter((reason) => selected?.lane !== 'lm' ? reason !== pmvMismatchReason : (reason !== 'Tidak berkenan perhiasan dipotong' && reason !== 'Kadar di bawah K6')) as reason (reason)}<label><input type="radio" name="cancel-reason" value={reason} bind:group={cancelChoice} />{reason}</label>{/each}
@@ -766,8 +781,8 @@
 				</fieldset>
 				{#if cancelChoice === other}<label>Alasan lainnya<input bind:value={cancelDetail} maxlength={maxDetailLength} required placeholder="Contoh: pelanggan tidak jadi menjual" disabled={intakeBusy} /></label>{/if}
 				{#if cancelError}<p class="message" role="alert">{cancelError}</p>{/if}
-				<div class="actions"><button class="danger" disabled={intakeBusy}>Batalkan pelayanan</button><button type="button" class="secondary" disabled={intakeBusy} onclick={() => { cancelOpen = false; cancelError = ''; }}>Kembali</button></div>
-			</form></div>{/if}
+				<div class="actions"><button class="danger" disabled={intakeBusy}>Batalkan pelayanan</button><button type="button" class="secondary" disabled={intakeBusy} onclick={closeCancel}>Kembali</button></div>
+			</form></dialog>{/if}
 			<div class="session-layout">
 			<div class="session-main">
 			<div class="tab-panel" class:active={tab === 'customer'} role="tabpanel" id="panel-customer" aria-labelledby="tab-customer">
@@ -775,7 +790,7 @@
 			     the intake questions, the payout account, and the tablet confirmation last. The rest of the session follows the purpose. -->
 			<form class="intake purpose" aria-labelledby="purpose-heading" onsubmit={(event) => event.preventDefault()}>
 				<StepHeading step={1} title="Jenis transaksi" id="purpose-heading" status={intentStatus} />
-				<p>Tentukan lebih dulu: langkah berikutnya mengikuti keperluan ini. Sesi {label(selected.lane)}; pilihan belum mencatat pembayaran atau harga.</p>
+				<p>{selected.lane === 'perhiasan' ? 'Pada jalur perhiasan, pelanggan menjual kepada Safar; keperluan ini terisi otomatis.' : 'Tentukan lebih dulu: langkah berikutnya mengikuti keperluan ini.'}</p>
 				<label>Keperluan pelanggan<select bind:value={intent} disabled={intakeBusy || Boolean(selected.cancelled_at || selected.completed_at)}><option value="">Belum ditentukan</option>{#if selected.lane !== 'perhiasan' || intent === 'customer_buys'}<option value="customer_buys">Pelanggan membeli</option>{/if}<option value="customer_sells">Pelanggan menjual</option></select></label>
 				{#if intentError}<p class="message" role="alert">{intentError}</p>{/if}
 			</form>
@@ -819,7 +834,7 @@
 					<p role="status">{itemsBar.text}</p>
 					<div class="save-actions"><button type="button" onclick={() => openTab(itemsNext)}>Lanjut ke {sessionTabs.find((item) => item.id === itemsNext)?.label} <span aria-hidden="true">→</span></button></div>
 				</div></div>
-			<div class="tab-panel" class:active={tab === 'draft'} role="tabpanel" id="panel-draft" aria-labelledby="tab-draft"><OrderDraft ticketId={selected.ticket_id} lane={selected.lane} intent={selected.transaction_intent} revision={itemRevision} {graphql} />
+			<div class="tab-panel" class:active={tab === 'draft'} role="tabpanel" id="panel-draft" aria-labelledby="tab-draft"><OrderDraft ticketId={selected.ticket_id} lane={selected.lane} intent={selected.transaction_intent} revision={itemRevision} active={tab === 'draft'} {graphql} onState={(value) => transactionState = value} />
 				<div class="step-bar"><p role="status">{draftBar}</p></div></div>{/key}
 			</div>
 			<aside class="session-side" aria-label="Ringkasan pelayanan">
@@ -880,7 +895,8 @@
 	.cancelled-tag.done-tag { background: #dcefe2; color: #1d5233; }
 	.cancelled-banner.done-banner { border-color: #a9d3b6; background: #f3faf5; color: #1d5233; }
 	.cancelled-banner.stale-banner { border-color: #e2c873; background: #fbf3dd; color: #5c3a04; }
-	.cancel-session { margin-top: 16px; }
+	.cancel-session { width: min(560px, calc(100vw - 32px)); max-width: none; max-height: calc(100dvh - 48px); margin: auto; padding: 0; border: 0; border-radius: 16px; background: none; box-shadow: 0 24px 64px rgb(15 23 35 / .28); }
+	.cancel-session::backdrop { background: rgb(15 23 35 / .5); }
 	.admin-workspace .session-bar button.link, .admin-workspace .session-bar button.link:hover:not(:disabled) { min-height: 44px; padding: 6px 4px; border: 0; background: none; color: #8e1e1e; font-weight: 650; text-decoration: underline; text-underline-offset: 4px; }
 	.cancel-panel { display: grid; gap: 12px; padding: 22px; border: 1px solid #dca8a8; border-radius: 16px; background: #fff7f7; }
 	.cancel-panel p { margin: 0; }
@@ -964,20 +980,20 @@
 	.session { --head-top: 92px; }
 	.session-head { display: contents; }
 	.session-bar, .strips, .tabs { padding-inline: 18px; border: 1px solid #e9e1d2; border-block-width: 0; background: #fffcf5; }
-	.session-bar { position: sticky; top: var(--head-top); z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding-block: 14px 12px; border-top-width: 1px; border-radius: 16px 16px 0 0; }
+	.session-bar { position: sticky; top: var(--head-top); z-index: 6; display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px; padding-block: 8px; border-top-width: 1px; border-radius: 16px 16px 0 0; }
 	.admin-workspace .session-bar .back { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px; }
-	.session-title { flex: 1 1 220px; min-width: 0; }
-	.admin-workspace.admin-workspace .session-title h1 { font-size: 1.9rem; line-height: 1.1; font-variant-numeric: lining-nums tabular-nums; }
+	.session-title { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; flex: 1 1 220px; min-width: 0; }
+	.admin-workspace.admin-workspace .session-title h1 { flex: none; font-size: 1.6rem; line-height: 1.1; font-variant-numeric: lining-nums tabular-nums; }
 	/* The name the customer gave at the kiosk, for greeting them; staff only. */
 	.call-name { display: block; margin-top: 2px; color: #526070; font-size: .82rem; font-weight: 600; overflow-wrap: anywhere; }
 	.call-greet strong { color: #182332; }
-	.session-title p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 2px 0 0; color: #526070; font-size: .92rem; }
+	.session-title p { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0; color: #526070; font-size: .92rem; }
 	.session-title .customer { color: #182332; }
 	.admin-workspace.admin-workspace .session-title button.customer-open { min-height: 32px; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: #c89116; text-decoration-thickness: 2px; text-underline-offset: 4px; cursor: pointer; }
 	.admin-workspace.admin-workspace .session-title button.customer-open:hover { text-decoration-color: #182332; }
 	.lane-dot { width: 10px; height: 10px; border-radius: 50%; } .lane-dot-lm { background: #c89116; } .lane-dot-perhiasan { background: #2f4f8f; }
-	.tabs { position: sticky; top: calc(var(--head-top) + var(--bar-h, 0px) - 1px); z-index: 5; display: flex; gap: 4px; margin: 0 0 20px; padding-top: 12px; overflow-x: auto; border-bottom-width: 1px; border-radius: 0 0 16px 16px; box-shadow: 0 6px 18px -14px rgba(24, 35, 50, .45); }
-	.admin-workspace .tabs button.tab { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 8px 16px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: #526070; white-space: nowrap; }
+	.tabs { position: sticky; top: calc(var(--head-top) + var(--bar-h, 0px) - 1px); z-index: 5; display: flex; gap: 4px; margin: 0 0 16px; padding-top: 4px; overflow-x: auto; border-bottom-width: 1px; border-radius: 0 0 16px 16px; box-shadow: 0 6px 18px -14px rgba(24, 35, 50, .45); }
+	.admin-workspace .tabs button.tab { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 6px 16px; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: #526070; white-space: nowrap; }
 	.admin-workspace .tabs button.tab:hover:not(:disabled) { background: #f5efe2; color: #182332; }
 	.admin-workspace .tabs button.tab[aria-selected='true'] { border-bottom-color: #c89116; color: #182332; }
 	.unsaved { width: 8px; height: 8px; border-radius: 50%; background: #c26a12; }
@@ -989,7 +1005,7 @@
 	/* One save for the Pelanggan tab, kept in view at the bottom while the CS fills the sections. */
 	.save-bar, .step-bar { position: sticky; bottom: 0; z-index: 2; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-top: 24px; padding: 14px 18px; border: 1px solid #e9e1d2; border-radius: 14px; background: #fffcf6; box-shadow: 0 -6px 18px rgb(32 43 58 / .08); }
 	.save-bar.dirty, .step-bar.warn { border-color: #c7a65d; }
-	.save-bar p, .step-bar p { margin: 0; color: #526070; }
+	.save-bar p, .step-bar p { flex: 1 1 16rem; margin: 0; color: #526070; }
 	.save-bar.dirty p, .step-bar.warn p { color: #5c3a04; font-weight: 600; }
 	.save-bar p.failed { color: #8e1e1e; font-weight: 600; }
 	.save-actions { display: flex; flex-wrap: wrap; gap: 10px; }
@@ -1007,7 +1023,7 @@
 	@media (max-width: 900px) { .session { --head-top: 88px; } }
 	@media (max-width: 600px) { .session-bar, .tabs { position: static; } .session-bar, .strips, .tabs { padding-inline: 12px; } .session-bar { padding-top: 12px; } .admin-workspace.admin-workspace .session-title h1 { font-size: 1.6rem; } }
 	/* Desk and stage share one row on wide screens; each keeps its own controls. */
-	.strips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding-top: 12px; box-shadow: inset 0 1px #ece4d3; }
+	.strips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 28px; padding-block: 8px 4px; box-shadow: inset 0 1px #ece4d3; }
 	.strips > :global(.desk), .strips > :global(.stage) { flex: 1 1 auto; margin-top: 0; padding-top: 0; border-top: 0; }
 	.strips > :global(.stage) { flex-grow: 0; }
 </style>

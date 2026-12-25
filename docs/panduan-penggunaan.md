@@ -21,7 +21,7 @@ Kios → Panggil nomor → Sesi di meja CS → Pemeriksaan → Persetujuan & aka
      → (akhir hari) Finance tutup kas → Admin cek Ringkasan harian
 ```
 
-Tahap sesi yang tampil di layar CS dan tablet: **Sambutan → Pemeriksaan → Persetujuan → Validasi ulang → Tinjau informasi → Selesai**. Pelayanan beli logam mulia tidak melalui pemeriksaan dan potong.
+Tahap sesi yang tampil di layar CS dan tablet: **Sambutan → Cek emas → Validasi emas → Tinjau & akad → Tanda tangan → Selesai**. Pelayanan beli logam mulia tidak melalui pemeriksaan dan potong.
 
 ## 3. Persiapan sebelum toko buka (Admin)
 
@@ -43,10 +43,10 @@ Pelanggan memilih layanan **Logam mulia** atau **Perhiasan Buyback**, lalu mener
 3. **Sambutan**: isi data awal dan identitas pelanggan (nama dan nomor HP wajib, NIK opsional). Pilih jenis transaksi: pelanggan **menjual** atau **membeli**.
 
 **A. Pelanggan menjual perhiasan (buyback)**
-1. **Pemeriksaan**: catat setiap barang, isi checklist (magnet, berat 2 desimal, XRF, timbangan air) dan **estimasi kadar**. Sistem menampilkan perkiraan harga dari Harga acuan. Foto alat bersifat opsional.
-2. **Persetujuan**: tekan **Minta konfirmasi di tablet**. Pelanggan menyetujui pemotongan barang di tablet.
-3. **Validasi ulang**: setelah barang dipotong, ulangi checklist dan isi **kadar final**. Harga dihitung ulang.
-4. **Tinjau informasi**: simpan rincian transaksi. Untuk pembayaran transfer, catat rekening pelanggan.
+1. **Cek emas**: catat setiap barang, isi checklist (magnet, berat 2 desimal, XRF, timbangan air) dan **estimasi kadar**. Sistem menampilkan perkiraan harga dari Harga acuan. Untuk berat, XRF, dan timbangan air tekan **Pakai timbangan air** atau **Pakai XRF**: foto bukti diambil dari kamera alat. Bila alat tidak tersedia atau bermasalah, pakai **Foto manual**. Bila muncul peringatan Harga acuan belum diperbarui hari ini, pastikan harganya ke admin sebelum menyebut harga.
+2. **Persetujuan potong** (kartu di tab Cek emas): tekan **Kirim ke tablet**. Pelanggan menyetujui dan menandatangani pemotongan barang di tablet.
+3. **Validasi emas**: setelah barang dipotong, ulangi checklist dan isi **kadar final**. Harga dihitung ulang. Rincian baru dapat disimpan setelah keempat pemeriksaan validasi dan kadar final setiap barang lengkap.
+4. **Tinjau & akad**: simpan rincian transaksi. Untuk pembayaran transfer, catat rekening pelanggan.
 5. Kirim akad ke tablet. Pelanggan membaca, memilih cara bayar (tunai/transfer) dan **menandatangani**.
 
 **B. Pelanggan membeli logam mulia**

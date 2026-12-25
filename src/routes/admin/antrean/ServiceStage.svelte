@@ -82,7 +82,7 @@
 <!-- The stage runs by itself from the CS's work; the steps only show it. "Koreksi" opens a small panel for the rare
      case the CS must set it by hand: a target step the session has reached and a reason, saved with one button. -->
 <div class="stage" data-unsaved={Boolean(pending)}>
-	<span class="title" id="stage-title-{ticketId}">Tahap pelayanan</span>
+	<span class="title visually-hidden" id="stage-title-{ticketId}">Tahap pelayanan</span>
 	<ol class="track" aria-labelledby="stage-title-{ticketId}">
 		{#each trackKeys as value, index (value)}
 			<li class:done={index < stageIndex} class:current={index === stageIndex} aria-current={index === stageIndex ? 'step' : undefined}>
@@ -118,12 +118,12 @@
 
 <style>
 	/* A read-only stepper in the session header; corrections open on demand. */
-	.stage { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #ece4d3; }
+	.stage { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #ece4d3; }
 	.title { color: #526070; font-size: .8rem; font-weight: 700; }
 	.track { display: flex; flex-wrap: wrap; align-items: center; row-gap: 8px; margin: 0; padding: 0; list-style: none; }
 	.caption { display: none; }
-	.track li { display: flex; align-items: center; gap: 6px; color: #66707c; font-size: .9rem; font-weight: 600; white-space: nowrap; }
-	.track li:not(:last-child)::after { content: ''; width: 22px; height: 2px; margin: 0 8px; background: #ddd3bf; }
+	.track li { display: flex; align-items: center; gap: 6px; color: #66707c; font-size: .87rem; font-weight: 600; white-space: nowrap; }
+	.track li:not(:last-child)::after { content: ''; width: 10px; height: 2px; margin: 0 5px; background: #ddd3bf; }
 	.track li.done:not(:last-child)::after { background: #b08a3c; }
 	.marker { display: grid; place-items: center; flex: none; width: 24px; height: 24px; border: 2px solid #cfc6b3; border-radius: 50%; background: #fff; font-size: .75rem; font-variant-numeric: tabular-nums; }
 	.marker svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
@@ -133,7 +133,7 @@
 	.source { padding: 2px 8px; border-radius: 999px; background: #f1e3bd; color: #5b430f; font-size: .75rem; font-weight: 700; }
 	.source.manual { background: #e6e9ee; color: #3f4b5a; }
 	/* button.secondary: outranks the admin workspace's shared secondary button (bordered, light fill). */
-	.stage button.secondary.link { min-height: 36px; padding: 4px 10px; border: 0; background: transparent; color: #71520b; font: inherit; font-size: .85rem; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+	.stage button.secondary.link { min-height: 36px; padding: 4px; border: 0; background: transparent; color: #71520b; font: inherit; font-size: .85rem; font-weight: 700; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 	.stage button.secondary.link:hover:not(:disabled) { background: transparent; color: #182332; }
 	.stage button.secondary.link:disabled { opacity: .55; cursor: not-allowed; }
 	/* The correction panel: target steps as radio cards (unavailable ones say why), a required reason, one save button. */

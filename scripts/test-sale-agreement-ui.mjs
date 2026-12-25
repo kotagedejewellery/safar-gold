@@ -124,13 +124,14 @@ try {
 	// Tablet waits at the desk; CS works at that desk and starts a service where the customer sells a ring.
 	login(tablet, accounts.tablet, '/pelanggan');
 	tablet('set', 'viewport', '1280', '800');
-	tablet('wait', '.idle');
+	// A cancelled service leaves a goodbye of two minutes before the idle screen.
+	tablet('wait', '.idle', '--timeout', '150000');
 	login(cs, accounts.cs, '/admin');
 	cs('set', 'viewport', '1440', '1000');
 	cs('wait', '#my-desk');
 	cs('eval', `(() => { const s = document.querySelector('#my-desk'); const o = [...s.options].find((x) => x.textContent.trim().startsWith(${JSON.stringify(desk)})); s.value = o.value; s.dispatchEvent(new Event('change', { bubbles: true })); return true; })()`);
-	cs('click', '.mydesk button');
-	cs('wait', '--text', `Anda bekerja di ${desk}.`);
+	// The desk may still be the CS's from an earlier service; Simpan meja is then already done.
+	if (read(cs, 'document.querySelector(".mydesk button").disabled') !== true) { cs('click', '.mydesk button'); cs('wait', '--text', `Anda bekerja di ${desk}.`); }
 	ticketId = randomUUID();
 	const number = graphql('mutation($id: ID!) { issueTicket(id: $id, lane: perhiasan) { number } }', { id: ticketId }).issueTicket.number;
 	const label = `P-${String(number).padStart(3, '0')}`;
@@ -141,8 +142,9 @@ try {
 	const itemId = randomUUID();
 	graphql('mutation($ticketId: ID!, $id: ID!, $description: String!) { addServiceItem(ticketId: $ticketId, id: $id, description: $description) { id } }', { ticketId, id: itemId, description: 'Cincin uji akad' });
 	graphql('mutation($ticketId: ID!) { openDraftOrder(ticketId: $ticketId) { id } }', { ticketId });
-	graphql('mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id } }', { ticketId, input: { id: randomUUID(), itemId, phase: 'validation', kind: 'magnet', status: 'recorded', note: 'Uji akad' } });
-	const saved = graphql('mutation($ticketId: ID!, $id: ID!, $amounts: [TransactionAmountInput!]!) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: 0, amounts: $amounts) { status } }', { ticketId, id: randomUUID(), amounts: [{ itemId, amount: '3125000' }] });
+	for (const kind of ['magnet', 'weight', 'xrf', 'water']) graphql('mutation($ticketId: ID!, $input: InspectionInput!) { addInspectionNote(ticketId: $ticketId, input: $input) { id } }', { ticketId, input: { id: randomUUID(), itemId, phase: 'validation', kind, status: 'recorded', note: 'Uji akad', ...(kind === 'weight' ? { weight_grams: '2.48' } : {}) } });
+	graphql('mutation($ticketId: ID!, $input: ItemPurityInput!) { saveItemPurity(ticketId: $ticketId, input: $input) { status } }', { ticketId, input: { id: randomUUID(), itemId, phase: 'validation', karat: 'K18' } });
+	const saved = graphql('mutation($ticketId: ID!, $id: ID!, $amounts: [TransactionAmountInput!]!) { saveTransactionVersion(ticketId: $ticketId, id: $id, expectedVersion: 0, amounts: $amounts) { status } }', { ticketId, id: randomUUID(), amounts: [{ itemId, amount: '3125000', note: 'Uji akad' }] });
 	if (saved.saveTransactionVersion.status !== 'saved') throw new Error(`Version not saved: ${saved.saveTransactionVersion.status}`);
 	tablet('wait', '--text', label);
 
@@ -284,7 +286,7 @@ try {
 	if (!read(cs, 'Boolean(document.querySelector(".agreement svg path")?.getAttribute("d")?.length > 10)')) throw new Error('Signature not shown to CS');
 	if (read(cs, 'document.querySelector(".payment button.submit")?.disabled')) throw new Error('Finance submission still blocked after signing');
 	// The session header shows Persetujuan from the signature (the strip reads the stage every 10 seconds) and no Koreksi.
-	cs('wait', '--fn', 'document.querySelector(".stage .track [aria-current=step] .name")?.textContent === "Persetujuan"', '--timeout', '15000');
+	cs('wait', '--fn', 'document.querySelector(".stage .track [aria-current=step] .name")?.textContent === "Tanda tangan"', '--timeout', '15000');
 	if (read(cs, '[...document.querySelectorAll(".stage button")].some((b) => b.textContent.trim() === "Koreksi")')) throw new Error('Koreksi offered while the agreement holds');
 	if (shots) { cs('eval', 'document.querySelector(".stage").scrollIntoView({ block: "center" })'); cs('wait', '300'); cs('screenshot', join(shots, 'cs-stage-agreement-1440.png')); }
 	for (const [width, height] of [['1024', '768'], ['390', '844']]) {

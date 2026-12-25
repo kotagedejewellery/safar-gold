@@ -40,7 +40,7 @@
 		return date === now ? 'hari ini' : date === yesterday.toISOString().slice(0, 10) ? 'kemarin'
 			: new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${date}T00:00:00Z`));
 	}
-	const phases = { initial: 'pemeriksaan awal', revalidation: 'validasi ulang' } as const;
+	const phases = { initial: 'pemeriksaan awal', revalidation: 'validasi emas' } as const;
 	const sessionHref = (ticketId: string) => `/admin/antrean?sesi=${ticketId}`;
 	// Sesi saya lists only what Pelayanan aktif does not already show.
 	const otherSessions = $derived(sessions.filter((session) => !active.some((service) => service.ticket_id === session.ticket_id)));
@@ -237,7 +237,7 @@
 				{#each lanes as lane (lane.lane)}
 					<div class="lane lane-{lane.lane}" class:empty={!lane.next_id}>
 						<span class="mark" aria-hidden="true">{lane.lane === 'lm' ? 'LM' : 'P'}</span>
-						<div class="lane-text"><strong>{laneNames[lane.lane]}</strong><span><b>{lane.waiting}</b> menunggu{#if lane.next_number !== null}{' '}<span class="next">, berikutnya {number({ lane: lane.lane, number: lane.next_number })}</span>{/if}</span></div>
+						<div class="lane-text"><strong>{laneNames[lane.lane]}</strong><span><b>{lane.waiting}</b> menunggu{#if lane.next_number !== null}<span class="next">, berikutnya {number({ lane: lane.lane, number: lane.next_number })}</span>{/if}</span></div>
 						{#if !lane.next_id}<span class="none">Belum ada antrean</span>{/if}
 					</div>
 				{/each}

@@ -7,39 +7,42 @@
 		| { kind: 'queued'; position: number; note: string }
 		| { kind: 'live'; note?: string }
 		// area: the device's display in the photo (x, y, width, height in percent), shown enlarged; a tap shows the whole photo.
-		| { kind: 'fixed'; value: string; photo?: string | null; area?: number[] | null; refused?: boolean };
+		| { kind: 'fixed'; value: string; photo?: string | null; area?: number[] | null; refused?: boolean;
+			// settled: a validated result (or logam mulia's single check); the first check's results are only recorded.
+			settled?: boolean };
 </script>
 
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import QueueIcon from '#lib/QueueIcon.svelte';
-	import DeviceMotion from './DeviceMotion.svelte';
+	import DeviceScene from './DeviceScene.svelte';
 	// The device in use for this service, as the customer sees it: waiting for the CS, waiting in line for a shared
 	// unit, live (the camera, cropped to the device's display, is given as children), or the value fixed with its photo.
-	let { title, unit = null, state, children, onPhoto }: { title: string; unit?: string | null; state: DeviceState; children?: Snippet; onPhoto?: () => void } = $props();
+	// bar: logam mulia, so the check is drawn with a bar instead of a ring.
+	let { title, bar = false, state, children, onPhoto }: { title: string; bar?: boolean; state: DeviceState; children?: Snippet; onPhoto?: () => void } = $props();
 	// The photo's own proportions, read once it loads, keep the enlarged display undistorted (16:9 until then).
 	function fitCrop(img: HTMLImageElement, crop: number[]) {
 		if (img.naturalWidth && img.naturalHeight && img.parentElement) img.parentElement.style.setProperty('--crop', String((crop[2] * img.naturalWidth) / (crop[3] * img.naturalHeight)));
 	}
 	const area = $derived(state.kind === 'fixed' && state.area?.length === 4 ? state.area : null);
-	const badge = $derived(state.kind === 'live' ? 'Siaran langsung' : state.kind === 'fixed' ? 'Ditetapkan' : state.kind === 'queued' ? 'Menunggu alat' : null);
+	const badge = $derived(state.kind === 'live' ? 'Siaran langsung' : state.kind === 'fixed' ? (state.settled ? 'Ditetapkan' : 'Tercatat') : state.kind === 'queued' ? 'Menunggu alat' : null);
 </script>
 
 <section class="device {state.kind}" aria-label={title}>
-	<header><h3>{title}{#if unit}<span>{unit}</span>{/if}</h3>{#if badge}<span class="badge">{badge}</span>{/if}</header>
+	<header><h3>{title}</h3>{#if badge}<span class="badge">{badge}</span>{/if}</header>
 	<div class="screen">
 		{#if state.kind === 'live'}
 			{#if children}{@render children()}{:else}<div class="placeholder"><span class="live-dot" aria-hidden="true"></span>Kamera alat</div>{/if}
 			{#if state.note}<p class="note">{state.note}</p>{/if}
 		{:else if state.kind === 'fixed'}
 			{#if state.photo && area}
-				<button type="button" class="photo" onclick={onPhoto} aria-label="Lihat foto penuh saat ditetapkan"><span class="crop" style={`--crop: ${(area[2] * 16) / (area[3] * 9)}`}><img src={state.photo} alt="" onload={(event) => fitCrop(event.currentTarget as HTMLImageElement, area)} style={`width: ${10000 / area[2]}%; left: ${-area[0] * 100 / area[2]}%; top: ${-area[1] * 100 / area[3]}%`} /></span></button>
-			{:else if state.photo}<button type="button" class="photo" onclick={onPhoto} aria-label="Perbesar foto saat ditetapkan"><img src={state.photo} alt="" /></button>{:else}<div class="placeholder"></div>{/if}
-			<p class="result-tag" class:refused={state.refused}><QueueIcon name={state.refused ? 'alert' : 'check'} /><span><small>Hasil ditetapkan</small><strong>{state.value}</strong></span></p>
+				<button type="button" class="photo" onclick={onPhoto} aria-label="Lihat foto hasil secara penuh"><span class="crop" style={`--crop: ${(area[2] * 16) / (area[3] * 9)}`}><img src={state.photo} alt="" onload={(event) => fitCrop(event.currentTarget as HTMLImageElement, area)} style={`width: ${10000 / area[2]}%; left: ${-area[0] * 100 / area[2]}%; top: ${-area[1] * 100 / area[3]}%`} /></span></button>
+			{:else if state.photo}<button type="button" class="photo" onclick={onPhoto} aria-label="Perbesar foto hasil"><img src={state.photo} alt="" /></button>{:else}<div class="placeholder"></div>{/if}
+			<p class="result-tag" class:refused={state.refused}><QueueIcon name={state.refused ? 'alert' : 'check'} /><span><small>{state.settled ? 'Hasil ditetapkan' : 'Hasil awal, belum final'}</small><strong>{state.value}</strong></span></p>
 		{:else if state.kind === 'queued'}
 			<div class="center"><strong class="position">{state.position}</strong><p>Urutan Anda untuk alat ini</p><span>{state.note}</span></div>
 		{:else}
-			<div class="center" class:done={state.done}>{#if state.motion}<DeviceMotion kind={state.motion} size={64} still={state.still} />{:else}<QueueIcon name={state.done ? 'check' : 'clock'} />{/if}<p>{state.text}</p></div>
+			<div class="center" class:done={state.done} class:at-work={state.motion}>{#if state.motion}<DeviceScene kind={state.motion} still={state.still} {bar} />{:else}<QueueIcon name={state.done ? 'check' : 'clock'} />{/if}<p>{state.text}</p></div>
 		{/if}
 	</div>
 </section>
@@ -48,7 +51,6 @@
 	.device { display: grid; grid-template-rows: auto minmax(0, 1fr); min-height: 0; border: 1px solid var(--t-line); border-radius: var(--t-radius); background: var(--t-card); overflow: hidden; }
 	header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--t-line); }
 	h3 { display: flex; align-items: baseline; gap: 8px; margin: 0; color: var(--t-ink); font-size: 1rem; font-weight: 700; }
-	h3 span { color: var(--t-muted); font-size: .85rem; font-weight: 600; }
 	.badge { padding: 3px 10px; border-radius: 999px; background: var(--t-tint); color: var(--t-muted); font-size: .8rem; font-weight: 700; }
 	.live .badge { background: #fdecec; color: #a12b2b; }
 	.device.fixed .badge { background: var(--t-ok-soft); color: var(--t-ok); }
@@ -74,7 +76,9 @@
 	.result-tag strong { color: var(--t-ink); font-size: 1.35rem; }
 	.center { display: grid; place-content: center; justify-items: center; gap: 6px; padding: 20px; color: var(--t-muted); text-align: center; }
 	.center :global(svg) { width: 30px; height: 30px; color: var(--t-quiet); }
-	.center :global(svg.motion) { width: 64px; height: 64px; margin-bottom: 4px; color: var(--t-ink); }
+	/* The check drawn at work fills the panel on a light desk. */
+	.center.at-work { overflow: hidden; grid-template-columns: minmax(0, 1fr); align-content: center; background: linear-gradient(#fff, #eef1f5); }
+	.center.at-work :global(svg.motion) { width: 100%; height: auto; max-height: 260px; }
 	.center.done :global(svg) { padding: 4px; border-radius: 50%; background: var(--t-ok); color: #fff; stroke-width: 2.6; }
 	.center p { margin: 0; color: var(--t-text); font-weight: 600; }
 	.center span { font-size: .9rem; }
