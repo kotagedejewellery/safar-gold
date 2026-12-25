@@ -12,7 +12,7 @@ const paidOnSql = (day: string) => `SELECT p.* FROM (${requestSql}) p WHERE p.st
 // An item's weight as its documents state it: the validated weight, otherwise the first check's. An item sold from the
 // stock catalog without a weighing takes its weight from the catalog: logam mulia "lm:W" weighs W gram a keping, and
 // Emas murni is counted in gram.
-const itemGramsSql = (inspections: string) => `COALESCE((SELECT (e->>'weight_grams')::numeric FROM jsonb_array_elements(${inspections}) e
+export const itemGramsSql = (inspections: string) => `COALESCE((SELECT (e->>'weight_grams')::numeric FROM jsonb_array_elements(${inspections}) e
 	WHERE e->>'kind' = 'weight' AND e->>'status' = 'recorded' AND e->>'weight_grams' IS NOT NULL ORDER BY e->>'phase' = 'validation' DESC LIMIT 1),
 	CASE WHEN st.catalog_key LIKE 'lm:%' THEN substr(st.catalog_key, 4)::numeric * si.quantity WHEN st.catalog_key = 'pure' THEN si.quantity END)`;
 

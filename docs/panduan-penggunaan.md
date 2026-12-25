@@ -8,10 +8,10 @@ Panduan singkat untuk petugas toko: siapa melakukan apa, dan urutan kerjanya dar
 | --- | --- | --- |
 | **Admin** | Komputer | Dashboard, Pelayanan, Barang & harga, Laporan, Riwayat, Layar TV, Pengaturan |
 | **CS** | Komputer/tablet meja | Dashboard (Meja saya), Antrean, Pelanggan, Riwayat pelayanan |
-| **Finance** | Komputer | Dashboard, Pembayaran, Tutup kas, Riwayat transaksi dan tutup kas |
+| **Finance** | Komputer | Dashboard, Pembayaran, Tutup kas, Laporan keuangan, Audit penjualan, Riwayat transaksi dan tutup kas |
 | **Pelanggan** | Kios dan tablet meja | Ambil nomor, lihat hasil cek dan harga, setuju, tanda tangan, beri nilai |
 
-Setiap petugas masuk dengan akunnya sendiri. Kata sandi diganti di menu akun (pojok kanan atas) → **Akun saya**.
+Setiap petugas masuk dengan akunnya sendiri. Nama, email dan kata sandi diganti di menu akun (pojok kanan atas) → **Akun saya**. Mengganti email memerlukan kata sandi saat ini; setelah itu masuk dengan email baru.
 
 ## 2. Alur besar
 
@@ -39,7 +39,7 @@ Pelanggan memilih layanan **Logam mulia** atau **Perhiasan Buyback**, lalu mener
 
 **Mulai**
 1. Di Dashboard pilih **Meja saya**, supaya tablet meja menampilkan pelayanan Anda.
-2. Tekan **Panggil berikutnya**, lalu **Mulai sesi** saat pelanggan duduk.
+2. Tekan **Siap menerima antrean**. Selama dashboard terbuka dan Anda tidak sedang melayani, nomor berikutnya dipanggil otomatis ke meja Anda dan tampil di TV. Tekan **Mulai sesi** saat pelanggan duduk, atau **Panggil ulang** bila belum datang. Untuk istirahat tekan **Jeda**.
 3. **Sambutan**: isi data awal dan identitas pelanggan (nama dan nomor HP wajib, NIK opsional). Pilih jenis transaksi: pelanggan **menjual** atau **membeli**.
 
 **A. Pelanggan menjual perhiasan (buyback)**
@@ -56,7 +56,7 @@ Pelanggan memilih layanan **Logam mulia** atau **Perhiasan Buyback**, lalu mener
 **Menyelesaikan (A dan B)**
 1. Tekan **Ajukan ke Finance**. Pengajuan baru bisa dikirim setelah pelanggan menandatangani versi terakhir.
 2. Tunggu status **Dibayar** dari Finance.
-3. Tekan **Kirim lewat WhatsApp** untuk invoice, lalu **Selesaikan pelayanan**. Sesi menjadi hanya-baca, meja dilepas, dan stok yang terjual otomatis berkurang.
+3. Tekan **Kirim lewat WhatsApp** untuk invoice, lalu **Selesaikan pelayanan**. Sesi menjadi hanya-baca, meja dilepas, dan stok yang terjual otomatis berkurang. Anda kembali ke dashboard; dokumennya dapat dibuka dari tautan **Buka dokumen**. Nomor berikutnya dipanggil setelah 30 detik, atau langsung bila Anda menekan **Siap sekarang**.
 4. Tablet meminta pelanggan memberi **nilai 1–5** dan komentar. Pelanggan boleh melewatinya. Permintaan ini hanya muncul 15 menit setelah pelayanan selesai.
 
 ## 6. Konfirmasi pembayaran (Finance)
@@ -76,6 +76,10 @@ Pelanggan memilih layanan **Logam mulia** atau **Perhiasan Buyback**, lalu mener
 3. **Cetak** rekap untuk ditandatangani Finance dan Admin/pemilik. Bila perlu, **Unduh CSV**.
 
 Tutup kas setelah pelanggan terakhir dibayar. Sesudah kas hari ini ditutup, pembayaran baru baru dapat dikonfirmasi besok. Tanggal yang terlewat dan masih ada konfirmasinya tampil di Dashboard Finance sebagai **Kas belum ditutup**.
+
+**Finance: Laporan** (Admin juga dapat membukanya)
+- **Laporan keuangan**: penjualan, buyback, tunai dan transfer, logam mulia dan perhiasan, per hari dan per CS. Pilih periode, lalu **Unduh CSV** atau **Cetak / simpan PDF**. Selisih uang bukan laba; GP hanya ada di Ringkasan harian Admin.
+- **Audit penjualan**: periksa bagian **Perlu diperiksa** lebih dulu, tekan satu tanda untuk menyaring daftar, lalu **Lihat** untuk membuka jejak invoice sampai tutup kas dan stok. Halaman ini tidak mengubah data.
 
 **Admin: Laporan**
 - **Ringkasan harian**:

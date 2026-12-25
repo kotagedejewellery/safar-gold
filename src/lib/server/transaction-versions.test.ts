@@ -22,7 +22,7 @@ describe.skipIf(!local)('transaction detail versions', () => {
 			}
 			const [owner, other] = accounts;
 			const number = Math.floor(Math.random() * 1000000000) + 1;
-			for (let i = 0; i < 3; i++) await authPool.query("INSERT INTO queue_tickets (id,service_date,lane,number) VALUES ($1,'1900-01-01','lm',$2)", [tickets[i], number + i]);
+			for (let i = 0; i < 3; i++) await authPool.query("INSERT INTO queue_tickets (id,service_date,lane,number) VALUES ($1,'1900-01-01','perhiasan',$2)", [tickets[i], number + i]);
 			await authPool.query('INSERT INTO service_sessions (ticket_id,owner_id,item_count) VALUES ($1,$2,2)', [tickets[0], owner]);
 			await authPool.query('INSERT INTO service_sessions (ticket_id,owner_id) VALUES ($1,$2)', [tickets[1], owner]);
 			await authPool.query("INSERT INTO service_sessions (ticket_id,owner_id,transaction_intent,cancelled_at,cancel_reason,cancelled_by) VALUES ($1,$2,'customer_buys',now(),'Uji rincian',$2)", [tickets[2], owner]);

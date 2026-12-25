@@ -17,7 +17,7 @@
 	import AkadView from '#lib/tablet/AkadView.svelte';
 	import ChoicePanel, { type ChoiceQuestion } from '#lib/tablet/ChoicePanel.svelte';
 	import PurchaseCalculator, { type Purchase } from '#lib/tablet/PurchaseCalculator.svelte';
-	import { checkDone, checkKinds, checkRunning, inspectionValue, type CustomerInspection } from '../../lib/customer-inspection';
+	import { checkDone, checkRunning, checksFor, inspectionValue, pmvMismatch, type CustomerInspection } from '../../lib/customer-inspection';
 	import { displayStage, type ServiceStage } from '../../lib/service-stage';
 	import { tabletStep, tabletSteps } from '../../lib/tablet/tablet-steps';
 	import { discoverySources, goldOrigins, goldOwnerships, legacyDiscoverySources, other, splitChoice, storedDiscoverySources } from '../../lib/intake-options';
@@ -43,7 +43,7 @@
 	// The shared device in use for this service: which item and check, and its live camera while the camera is ready.
 	type Device = { item_index: number; phase: string; kind: 'weight' | 'water' | 'xrf'; label: string; camera: 'off' | 'checking' | 'ready' | 'none'; stream: { url: string; name: string; token: string; area?: number[] | null } | null };
 	type Agreement = { id: string; intent: 'customer_buys' | 'customer_sells'; version: number; total_rupiah: string; discount_rupiah?: string; items: { description: string; amount_rupiah: string; inspections: CustomerInspection[]; weight_grams?: string | null; purity_percent?: string | null; karat?: string | null; price_key?: string | null; price_label?: string | null; per_gram_rupiah?: string | null; formula_rupiah?: string | null }[]; akad: string; akad_parts?: import('../../lib/akad').AkadPart[][] | null; declaration: string | null; decision: 'agree' | 'decline' | null; payout: { bank: string; account: string; name: string } | null; safar_account?: { bank: string; account: string; name: string } | null; payment_method: 'cash' | 'transfer' | null; customer_name?: string | null };
-	type Confirmation = { id: string; status: 'open'; name: string; phone: string; nik_masked: string | null; wording: string } | { id: string; status: 'answered'; identity_correct: boolean; whatsapp_consent: boolean | null; fix_fields: string[] | null } | null;
+	type Confirmation = { id: string; status: 'open'; name: string; phone: string; nik_masked: string | null; payout?: { bank: string; account: string; name: string } | null; wording: string } | { id: string; status: 'answered'; identity_correct: boolean; whatsapp_consent: boolean | null; fix_fields: string[] | null } | null;
 	type Review = { ticket_id: string; lane: string; number: number; cs_name: string; reviewed: boolean; whatsapp: boolean };
 	// The tablet shows the service placed at its desk; with none, the review request for the service just completed there.
 	let latest = $state<View | { review: Review } | null>(untrack(() => data.view as View | { review: Review } | null));
@@ -62,7 +62,7 @@
 	// Only the invoice is shared by WhatsApp; the handover form is printed and signed at the desk.
 	const documentsNote = (whatsapp: boolean) => whatsapp ? 'Invoice dikirim CS ke WhatsApp Anda. Berita acara serah terima ditandatangani di meja.' : 'Minta salinan cetak invoice kepada CS. Berita acara serah terima ditandatangani di meja.';
 	function ticketNumber(lane: string, number: number) { return `${lane === 'lm' ? 'LM' : 'P'}-${String(number).padStart(3, '0')}`; }
-	const kind = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
+	const kind = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF', pmv: 'PMV' };
 	const dateFormat = new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 	function longDate(value: string) {
 		const date = new Date(`${String(value).slice(0, 10)}T00:00:00Z`);
@@ -71,7 +71,7 @@
 	// The customer's choices on the identity card; they reset when the CS sends a new request.
 	let identityChoice = $state(''), whatsappChoice = $state(''), fixChoice = $state<string[]>([]), choiceFor = $state('');
 	$effect(() => { const id = view?.customer_confirmation?.id ?? ''; if (id !== choiceFor) { choiceFor = id; identityChoice = ''; whatsappChoice = ''; fixChoice = []; } });
-	const fieldNames: Record<string, string> = { name: 'Nama', phone: 'Nomor HP', nik: 'NIK' };
+	const fieldNames: Record<string, string> = { name: 'Nama', phone: 'Nomor HP', nik: 'NIK', account: 'Rekening' };
 	// A refusal is final once sent, so on a touch screen it asks once more; agreeing is already guarded by the signature.
 	let declining = $state<'consent' | 'agreement' | null>(null);
 	// Only one question has the screen at a time: the identity check, then a consent, then the transaction.
@@ -122,15 +122,17 @@
 	const sells = $derived(view?.transaction_intent === 'customer_sells');
 	// After the signature: the agreed amount and method, and whether Finance has confirmed the money.
 	const agreedDeal = $derived(view?.agreed && decidedAgreement?.decision === 'agree' ? decidedAgreement : null);
-	const money = $derived(agreedDeal ? { intent: agreedDeal.intent, total: agreedDeal.total_rupiah, method: agreedDeal.payment_method, account: agreedDeal.safar_account ?? null, paid: view?.payment?.paid === true && view.payment.total_rupiah === agreedDeal.total_rupiah } : null);
+	const money = $derived(agreedDeal ? { intent: agreedDeal.intent, total: agreedDeal.total_rupiah, method: agreedDeal.payment_method, account: agreedDeal.safar_account ?? null, payout: agreedDeal.payout ?? null, paid: view?.payment?.paid === true && view.payment.total_rupiah === agreedDeal.total_rupiah } : null);
 	// Buying logam mulia: the bought sizes and keping, drawn as bars on the thank-you screen.
 	const handoverBars = $derived(money?.intent === 'customer_buys' ? (view?.items ?? []).filter((item) => item.lm_weight).map((item) => ({ weight: item.lm_weight, quantity: item.quantity })) : []);
-	const stage = $derived(view ? displayStage(view.service_stage, view.agreed, false) : null);
+	const stage = $derived(view ? displayStage(view.service_stage, view.agreed, false, view.lane === 'lm' ? 'lm' : 'perhiasan') : null);
 	const steps = $derived(tabletSteps(view?.transaction_intent ?? null, view?.lane ?? null));
 	// A logam mulia customer whose purpose is not recorded yet: the welcome names no buying or selling steps.
 	const undecided = $derived(Boolean(view && view.lane === 'lm' && !view.transaction_intent));
-	// Logam mulia is never cut and is priced by its buyback category, not by a karat group.
+	// Logam mulia is never cut, is checked once by XRF and PMV, and is priced by its buyback category, not by a karat group.
 	const lm = $derived(view?.lane === 'lm');
+	// The checks of this lane, in the desk's order.
+	const checkKinds = $derived(checksFor(lm ? 'lm' : 'perhiasan'));
 	// While a buying customer picks on the calculator, the tablet is at "Pilih barang" (the stored stage is still welcome).
 	const picking = $derived(Boolean(buying && view?.purchase && view.items.length === 0 && (stage === 'welcome' || stage === 'inspection' || !stage)));
 	const step = $derived(picking ? 1 : tabletStep(stage, view?.transaction_intent ?? null, { consent: view?.inspection_consent_request ? (view.inspection_consent_request.decision ?? 'open') : null, paid: money?.paid, lane: view?.lane ?? null }));
@@ -156,7 +158,7 @@
 		// An item counts as checked (or validated) once every check of that phase is done, not after the first one; a check put
 		// off with a reason counts as done, as on the CS checklist.
 		const doneIn = (phase: 'initial' | 'validation') => item.inspections.filter((entry) => entry.phase === phase && checkDone(entry));
-		const complete = (phase: 'initial' | 'validation') => checkKinds.every((k) => doneIn(phase).some((entry) => entry.kind === k));
+		const complete = (phase: 'initial' | 'validation') => (lm ? ['weight', ...checkKinds] : checkKinds).every((k) => doneIn(phase).some((entry) => entry.kind === k));
 		const active = itemActive(item, index);
 		const status: ResultRow['status'] = active ? (stage === 'validation' ? 'validating' : 'checking') : complete('validation') ? 'validated' : doneIn('validation').length ? 'validating'
 			: complete('initial') ? 'checked' : doneIn('initial').length ? 'checking' : 'waiting';
@@ -169,7 +171,7 @@
 		return { description: item.description, category: item.category ?? null, status, weight: { initial: value('initial', 'weight'), validation: value('validation', 'weight') },
 			purity: { initial: estimate?.initial.purity ?? value('initial', 'xrf'), validation: estimate?.validation.purity ?? value('validation', 'xrf') }, price,
 			// The karat of the latest priced phase: the karat picked as Kadar final, otherwise the one the estimate falls in.
-			karat: priced?.rejected ? 'Di bawah K6' : karatText(estimate && (estimate.validation.karat !== null ? estimate.validation : estimate.initial)), rejected: Boolean(priced?.rejected) };
+			karat: priced?.rejected && !lm ? 'Di bawah K6' : karatText(estimate && (estimate.validation.karat !== null ? estimate.validation : estimate.initial)), rejected: Boolean(priced?.rejected), pmv: recorded(item.inspections, 'initial', 'pmv')?.customer_result ?? null };
 	}));
 	// The item in focus: the one at the device, otherwise one with a check under way, otherwise the last recorded.
 	const focusIndex = $derived.by(() => {
@@ -190,7 +192,7 @@
 		const active = (device?.item_index === focusIndex && deviceCheck === k) || checkRunning(entry);
 		const state: StripCheck['state'] = active ? 'active' : entry?.status === 'recorded' ? 'done' : entry?.deferred ? 'deferred' : 'waiting';
 		const shown = entry?.status === 'recorded' ? inspectionValue(entry) : null;
-		return { label: kind[k], state, value: shown === 'Dicatat' ? entry?.customer_result ?? null : shown, device: k };
+		return { label: kind[k], state, value: shown === 'Dicatat' ? entry?.customer_result ?? null : shown, device: k, refused: shown === pmvMismatch };
 	}) : []);
 	// With no device at the item, the middle panel says what the item is at in the desk's order: the check under way drawn
 	// at work, otherwise the next check drawn still, otherwise that every check is done.
@@ -210,10 +212,10 @@
 		: device.camera === 'checking' ? { kind: 'idle', text: 'Menyiapkan kamera alat…', motion: drawn(deviceCheck ?? device.kind) }
 		: { kind: 'idle', text: 'Pemeriksaan ini berjalan tanpa kamera. Hasilnya tetap dicatat petugas.', motion: drawn(deviceCheck ?? device.kind) });
 	// The latest fixed result of the item in focus that has an evidence photo, shown with that photo: the later steps of
-	// the desk's order first (water test, XRF, then the weight).
+	// the desk's order first (water test, PMV, XRF, then the weight).
 	const fixed = $derived.by(() => {
 		if (!focus) return null;
-		for (const phase of ['validation', 'initial'] as const) for (const k of ['water', 'xrf', 'weight'] as const) {
+		for (const phase of ['validation', 'initial'] as const) for (const k of ['water', 'pmv', 'xrf', 'weight'] as const) {
 			const entry = recorded(focus.inspections, phase, k);
 			if (entry?.photo_id) return { title: kind[k], value: inspectionValue(entry) === 'Dicatat' ? (entry.customer_result?.trim() || 'Dicatat') : inspectionValue(entry), photo: entry.photo_id, area: entry.photo_area ?? null, phase };
 		}
@@ -322,6 +324,7 @@
 						<div><dt>Nama</dt><dd>{confirmation.name}</dd></div>
 						<div><dt>Nomor HP</dt><dd>{confirmation.phone}</dd></div>
 						<div><dt>NIK</dt><dd>{confirmation.nik_masked ?? 'Tidak dicatat'}</dd></div>
+						{#if confirmation.payout}<div><dt>Rekening tujuan</dt><dd>{confirmation.payout.bank} · <span class="account-number">{confirmation.payout.account}</span><small>Atas nama {confirmation.payout.name}</small></dd></div>{/if}
 					</dl>
 					{#if form?.confirmMessage}<p class="error" role="alert">{form.confirmMessage}</p>{/if}
 					<form method="POST" action="?/confirm"><input type="hidden" name="requestId" value={confirmation.id} />
@@ -335,7 +338,7 @@
 							</fieldset>
 						{:else if identityChoice === 'fix'}
 							<fieldset><legend>Bagian mana yang perlu diperbaiki?</legend>
-								<div class="choices fields">{#each ['name', 'phone', 'nik'] as field (field)}<label class:chosen={fixChoice.includes(field)}><input type="checkbox" name="fix" value={field} bind:group={fixChoice} />{fieldNames[field]}</label>{/each}</div>
+								<div class="choices fields">{#each confirmation.payout ? ['name', 'phone', 'nik', 'account'] : ['name', 'phone', 'nik'] as field (field)}<label class:chosen={fixChoice.includes(field)}><input type="checkbox" name="fix" value={field} bind:group={fixChoice} />{fieldNames[field]}</label>{/each}</div>
 							</fieldset>
 							<p class="decision">Petugas akan memperbaikinya bersama Anda, lalu meminta Anda memeriksa kembali.</p>
 						{/if}
@@ -399,7 +402,7 @@
 								<TotalCard label={totalLabel} amount={agreement.total_rupiah} note={summary}
 									rows={sale && agreement.payout ? [{ label: 'Bank', value: agreement.payout.bank }, { label: 'Nomor rekening', value: agreement.payout.account }, { label: 'Atas nama', value: agreement.payout.name }]
 										: !sale && agreement.safar_account ? [{ label: 'Bank Safar Gold', value: agreement.safar_account.bank }, { label: 'Nomor rekening', value: agreement.safar_account.account }, { label: 'Atas nama', value: agreement.safar_account.name }] : []} />
-								{#if sale && agreement.payout}<p class="hint">Rekening diisi petugas. Beri tahu petugas bila ada yang tidak sesuai.</p>{/if}
+								{#if sale && agreement.payout}<p class="hint">Pembayaran ditransfer ke rekening ini. Periksa nomor dan namanya; beri tahu petugas bila ada yang tidak sesuai.</p>{/if}
 								{#if !sale && agreement.safar_account}<p class="hint">Transfer ke rekening Safar Gold ini setelah Anda menandatangani. Rekening ini juga tercantum pada dokumen persetujuan.</p>{/if}
 								{#if agreement.declaration}
 									<!-- The statement reads in full first; the one tick below it confirms it (owner, 2026-12-24). -->
@@ -459,9 +462,9 @@
 								<li><strong>Pilih barang</strong><span>Barang dari stok Safar Gold</span></li>
 								<li><strong>Tinjau & akad</strong><span>Rincian, harga dan tanda tangan</span></li>
 							{:else}
-								<li><strong>Cek emas</strong><span>Magnet, berat, XRF dan uji air</span></li>
-								{#if !lm}<li><strong>Persetujuan potong</strong><span>Bila perhiasan perlu dipotong untuk diperiksa</span></li>{/if}
-								<li><strong>Validasi emas</strong><span>{lm ? 'Pemeriksaan ulang berat dan kadar XRF' : 'Pemeriksaan ulang untuk kadar final'}</span></li>
+								<li><strong>Cek emas</strong><span>{lm ? 'Satu kali dengan XRF dan PMV, tanpa dipotong' : 'Magnet, berat, XRF dan uji air'}</span></li>
+								{#if !lm}<li><strong>Persetujuan potong</strong><span>Bila perhiasan perlu dipotong untuk diperiksa</span></li>
+								<li><strong>Validasi emas</strong><span>Pemeriksaan ulang untuk kadar final</span></li>{/if}
 								<li><strong>Tinjau & akad</strong><span>Harga final, dokumen dan tanda tangan</span></li>
 							{/if}
 						</ol>
@@ -486,6 +489,12 @@
 							<dl><div><dt>Bank</dt><dd>{money.account.bank}</dd></div><div><dt>Nomor rekening</dt><dd class="account">{money.account.account}</dd></div><div><dt>Atas nama</dt><dd>{money.account.name}</dd></div><div><dt>Jumlah</dt><dd>{rupiah(money.total)}</dd></div></dl>
 							<p>Tunjukkan bukti transfer kepada petugas setelah mentransfer.</p>
 						</section>
+					{:else if money.intent === 'customer_sells' && money.method === 'transfer' && money.payout}
+						<!-- Signed: the account Safar pays to, masked, since the customer already checked it in full. -->
+						<section class="transfer-to" aria-label="Rekening tujuan Anda">
+							<h2>{money.paid ? 'Ditransfer ke rekening Anda' : 'Akan ditransfer ke rekening Anda'}</h2>
+							<dl><div><dt>Bank</dt><dd>{money.payout.bank}</dd></div><div><dt>Nomor rekening</dt><dd class="account">{money.payout.account}</dd></div><div><dt>Atas nama</dt><dd>{money.payout.name}</dd></div></dl>
+						</section>
 					{/if}
 				</div>
 			{:else if buying}
@@ -509,7 +518,7 @@
 				{#if view.items.length === 0}
 					<p class="empty">{view.removed?.length ? 'Barang yang diperiksa tidak dapat dilanjutkan ke transaksi. Petugas akan menjelaskan langkah berikutnya.' : 'Belum ada barang yang dicatat. Barang Anda tampil di sini setelah dicatat petugas.'}</p>
 				{:else}
-					<ItemResults {rows} validation={validationShown} current={stage === 'review' ? -1 : focusIndex} />
+					<ItemResults {rows} {lm} validation={validationShown} current={stage === 'review' ? -1 : focusIndex} />
 					{#if stage === 'review'}
 						<p class="note" role="status">{declinedAgreement ? `Jawaban Anda tercatat: tidak setuju atas rincian versi ${declinedAgreement.version}. Transaksi belum dilanjutkan; petugas akan membahasnya kembali bersama Anda.` : 'Petugas sedang menyiapkan rincian harga. Rinciannya tampil di layar ini untuk Anda setujui.'}</p>
 					{:else if focus}
@@ -528,7 +537,7 @@
 								{/if}
 							</DevicePanel>
 							{#if fixed}
-								<DevicePanel title={`Hasil terakhir · ${fixed.title}`} unit={fixed.phase === 'validation' ? 'Validasi' : 'Awal'} state={{ kind: 'fixed', value: fixed.value, photo: `/pelanggan/foto/${fixed.photo}`, area: fixed.area }} onPhoto={() => openPhoto(fixed.photo, `Foto saat ditetapkan: ${fixed.title}, ${focus.description}`)} />
+								<DevicePanel title={`Hasil terakhir · ${fixed.title}`} unit={fixed.phase === 'validation' ? 'Validasi' : lm ? null : 'Awal'} state={{ kind: 'fixed', value: fixed.value, photo: `/pelanggan/foto/${fixed.photo}`, area: fixed.area, refused: fixed.value === pmvMismatch }} onPhoto={() => openPhoto(fixed.photo, `Foto saat ditetapkan: ${fixed.title}, ${focus.description}`)} />
 							{:else}
 								<DevicePanel title="Hasil ditetapkan" state={{ kind: 'idle', text: 'Foto saat hasil ditetapkan tampil di sini.' }} />
 							{/if}
@@ -621,7 +630,8 @@
 </dialog>
 
 <style>
-	:global(body) { margin: 0; background: #faf8f3; }
+	/* Tied to this page being on screen: after a client-side move its stylesheet stays, and must not colour the next page. */
+	:global(body:has(.tablet-ui)) { margin: 0; background: #faf8f3; }
 	.page { display: flex; flex-direction: column; }
 	main { display: grid; align-content: start; gap: 18px; width: 100%; max-width: 1440px; margin: 0 auto; padding: 22px clamp(16px, 2.5vw, 32px) 40px; }
 	.centered main { flex: 1; align-content: center; justify-items: center; }
@@ -697,6 +707,7 @@
 	.reading:global([data-overflow='more']) + .read-more { display: block; }
 	.identity { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px 32px; margin: 0; padding: 18px 20px; border: 1px solid var(--t-line); border-radius: var(--t-radius); background: var(--t-card); }
 	.identity dt { color: var(--t-muted); font-size: .9rem; } .identity dd { margin: 2px 0 0; color: var(--t-ink); font-size: 1.2rem; font-weight: 700; overflow-wrap: anywhere; }
+	.identity .account-number { font-variant-numeric: tabular-nums; } .identity dd small { display: block; margin-top: 2px; color: var(--t-muted); font-size: .9rem; font-weight: 400; }
 	fieldset { margin: 14px 0 0; padding: 0; border: 0; } legend { margin-bottom: 10px; color: var(--t-ink); font-size: 1.15rem; font-weight: 700; }
 	.consent-text { margin-bottom: 12px; color: var(--t-text); white-space: pre-wrap; }
 	.choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

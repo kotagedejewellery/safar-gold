@@ -11,27 +11,27 @@
 	let version = $state(0), ready = $state(false), loading = $state(true), busy = $state(false), storageError = $state(false);
 	let auto = $state(false), agreed = $state(false), completed = $state(false), correcting = $state(false);
 	// What the correction may pick: the intent's steps, each allowed only once the session has reached it.
-	let intent = $state<Intent>(null), hasItem = $state(false), reviewReady = $state(false);
+	let intent = $state<Intent>(null), lane = $state<'lm' | 'perhiasan' | null>(null), hasItem = $state(false), reviewReady = $state(false);
 	let choice = $state<ServiceStage | ''>(''), reason = $state(''), tried = $state(false);
 	let pending = $state<Pending | null>(null), message = $state(''), error = $state(''), loadFailed = $state(false);
 	let key = $derived(`safar-service-stage-${ticketId}`);
 	// The track shows the intent's steps (five when the customer buys); Persetujuan and Selesai come from the signed
 	// agreement and completion, never from Koreksi.
-	const trackKeys = $derived(stageTrack(intent));
+	const trackKeys = $derived(stageTrack(intent, lane));
 	const stageKeys = $derived((Object.keys(serviceStages) as ServiceStage[]).filter((key) => trackKeys.includes(key)));
 	const reasonProblem = $derived(reason.trim().length < 3 ? 'Tulis alasan koreksi (minimal 3 karakter).' : reason.trim().length > 200 ? 'Alasan maksimal 200 karakter.' : '');
-	const shown = $derived(displayStage(stage, agreed, completed));
+	const shown = $derived(displayStage(stage, agreed, completed, lane));
 	$effect(() => { onStage?.(!ready ? null : shown ? { key: shown, name: stageName(shown, intent) } : { key: null, name: 'Belum dimulai' }); });
 	const stageIndex = $derived(shown ? trackKeys.indexOf(shown) : -1);
 	// The stage follows saves from other tabs and automatic advances (desk tablet, items, inspections) by itself; a failed load is the only time a manual reload is offered.
 	async function refresh(quiet = false) {
 		if (!quiet) loading = true;
 		try {
-			const state = (await graphql('query($ticketId: ID!) { serviceStage(ticketId: $ticketId) { stage version auto agreed completed intent has_item review_ready } }', { ticketId })).serviceStage;
+			const state = (await graphql('query($ticketId: ID!) { serviceStage(ticketId: $ticketId) { stage version auto agreed completed intent lane has_item review_ready } }', { ticketId })).serviceStage;
 			if (!state) throw new Error('Unavailable');
 			if (ready && state.version !== version && !busy) message = '';
 			stage = state.stage; version = state.version; auto = state.auto; agreed = state.agreed; completed = state.completed; ready = true;
-			intent = state.intent; hasItem = state.has_item; reviewReady = state.review_ready;
+			intent = state.intent; lane = state.lane; hasItem = state.has_item; reviewReady = state.review_ready;
 			if (loadFailed) { loadFailed = false; error = ''; }
 		} catch { if (!quiet || !ready) { ready = false; loadFailed = true; error = 'Tahap tidak dapat dimuat. Periksa koneksi atau sesi Anda, lalu muat ulang.'; } }
 		finally { loading = false; }
@@ -40,7 +40,7 @@
 	async function save() {
 		if (!pending) {
 			tried = true;
-			if (!choice || choice === stage || reasonProblem || correctionProblem(choice, intent, hasItem, reviewReady)) return;
+			if (!choice || choice === stage || reasonProblem || correctionProblem(choice, intent, lane, hasItem, reviewReady)) return;
 		}
 		if (busy || storageError || loading || (!pending && !ready)) return;
 		error = ''; message = '';
@@ -101,7 +101,7 @@
 				<p class="hint">Tahap biasanya berjalan otomatis dan tampil di tablet pelanggan. Koreksi dicatat bersama alasan Anda.</p>
 				<div class="options">
 					{#each stageKeys as value (value)}
-						{@const problem = value === stage ? 'Tahap saat ini.' : correctionProblem(value, intent, hasItem, reviewReady)}
+						{@const problem = value === stage ? 'Tahap saat ini.' : correctionProblem(value, intent, lane, hasItem, reviewReady)}
 						<label class="option" class:off={!!problem}><input type="radio" name="stage-{ticketId}" bind:group={choice} {value} disabled={!!problem} /><span><strong>{stageName(value, intent)}</strong>{#if problem}<small>{problem}</small>{/if}</span></label>
 					{/each}
 				</div>

@@ -109,6 +109,7 @@ export async function createSaleAgreementRequest(pool: Pool, actor: string, inpu
 	finally { client.release(); }
 }
 
+// The account Safar pays to reads in full until the customer answers, so they can check it; afterwards only its last digits.
 // What the desk tablet shows: the newest request from the session's CS to this tablet, while its version is still
 // current or once it has been answered.
 export const saleAgreementViewSql = (d: string, p: string, s: string) => `(SELECT jsonb_build_object('id', r.id, 'intent', v.intent, 'version', v.version, 'total_rupiah', v.total_rupiah::text, 'discount_rupiah', v.discount_rupiah::text, 'payment_method', r.payment_method,
@@ -117,7 +118,7 @@ export const saleAgreementViewSql = (d: string, p: string, s: string) => `(SELEC
 	'akad', akad.body, 'declaration', decl.body, 'decision', dec.decision, 'salutation', r.salutation, 'payout_bank', r.payout_bank, 'payout_name', r.payout_account_name,
 	'safar_bank', r.safar_bank, 'safar_name', r.safar_account_name, 'customer_name', ${s}.customer_name, 'akad_name', r.customer_name,
 	'safar_account', CASE WHEN r.safar_account_number IS NOT NULL THEN jsonb_build_object('bank', r.safar_bank, 'account', r.safar_account_number, 'name', r.safar_account_name) END,
-	'payout', CASE WHEN r.payout_account_number IS NOT NULL THEN jsonb_build_object('bank', r.payout_bank, 'account', '•••• ' || right(r.payout_account_number, 4), 'name', r.payout_account_name) END)
+	'payout', CASE WHEN r.payout_account_number IS NOT NULL THEN jsonb_build_object('bank', r.payout_bank, 'account', CASE WHEN dec.decision IS NULL THEN r.payout_account_number ELSE '•••• ' || right(r.payout_account_number, 4) END, 'name', r.payout_account_name) END)
 	FROM (SELECT * FROM sale_agreement_requests WHERE ticket_id = ${d}.ticket_id ORDER BY sequence DESC LIMIT 1) r
 	JOIN transaction_versions v ON v.id = r.version_id
 	JOIN inspection_consent_publications akad ON akad.id = r.akad_publication_id

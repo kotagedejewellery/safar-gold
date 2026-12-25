@@ -1,6 +1,7 @@
 <script lang="ts">
 	import '#lib/admin-workspace.css';
 	import PasswordInput from '#lib/PasswordInput.svelte';
+	import { invalidateAll } from '$app/navigation';
 	import { tick } from 'svelte';
 	let { data } = $props();
 	let currentPassword = $state('');
@@ -22,6 +23,51 @@
 		next: !attempted ? '' : !newPassword ? 'Isi kata sandi baru.' : newPassword.length < minimum ? `Kata sandi baru minimal ${minimum} karakter, baru ${newPassword.length} karakter.` : newPassword === currentPassword ? 'Kata sandi baru harus berbeda dari kata sandi saat ini.' : '',
 		confirm: !attempted ? '' : !confirmPassword ? 'Ulangi kata sandi baru.' : confirmPassword !== newPassword ? 'Konfirmasi tidak cocok dengan kata sandi baru.' : ''
 	});
+	// Profile: the name saves at once; a new email also needs the current password, as it is what the account signs in with.
+	let name = $state(''), email = $state(''), emailPassword = $state('');
+	$effect.pre(() => { name = data.user.name; email = data.user.email; });
+	let profileAttempted = $state(false), profilePending = $state(false), profileMessage = $state(''), profileError = $state(''), profileEnded = $state(false);
+	let takenEmail = $state<string | null>(null), rejectedEmailPassword = $state<string | null>(null);
+	const newEmail = $derived(email.trim().toLowerCase());
+	const emailChanged = $derived(newEmail !== data.user.email.toLowerCase());
+	const profileChanged = $derived(name.trim() !== data.user.name || emailChanged);
+	const profileId = { name: 'account-name', email: 'account-email', password: 'account-email-password' } as const;
+	const profileErrors = $derived({
+		name: profileAttempted && !name.trim() ? 'Isi nama.' : '',
+		email: takenEmail !== null && takenEmail === newEmail ? 'Email sudah dipakai akun lain.' : profileAttempted && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail) ? 'Isi email yang valid, misalnya nama@contoh.com.' : '',
+		password: !emailChanged ? '' : rejectedEmailPassword !== null && rejectedEmailPassword === emailPassword ? 'Kata sandi saat ini salah.' : profileAttempted && !emailPassword ? 'Isi kata sandi saat ini untuk mengganti email.' : ''
+	});
+
+	async function saveProfile(event: SubmitEvent) {
+		event.preventDefault();
+		if (profilePending || !profileChanged) return;
+		profileMessage = ''; profileError = ''; profileEnded = false; profileAttempted = true;
+		const first = (['name', 'email', 'password'] as const).find((field) => profileErrors[field]);
+		if (first) { document.getElementById(profileId[first])?.focus(); return; }
+		let focus = '';
+		profilePending = true;
+		try {
+			const response = await fetch('/api/auth/own-account', {
+				method: 'POST', headers: { 'content-type': 'application/json' },
+				body: JSON.stringify({ name: name.trim(), email: newEmail, ...(emailChanged ? { password: emailPassword } : {}) })
+			});
+			const body = await response.json().catch(() => null) as { code?: string; emailChanged?: boolean } | null;
+			if (!response.ok) {
+				if (body?.code === 'INVALID_PASSWORD') { rejectedEmailPassword = emailPassword; focus = profileId.password; }
+				else if (body?.code === 'EMAIL_TAKEN') { takenEmail = newEmail; focus = profileId.email; }
+				else if (response.status === 401) profileEnded = true;
+				else profileError = response.status === 429 ? 'Terlalu banyak percobaan. Tunggu sebentar lalu coba lagi.' : 'Profil tidak dapat disimpan. Periksa isian lalu coba lagi.';
+				return;
+			}
+			emailPassword = ''; profileAttempted = false; takenEmail = null; rejectedEmailPassword = null;
+			await invalidateAll();
+			profileMessage = body?.emailChanged ? 'Profil disimpan. Mulai sekarang masuk dengan email baru; perangkat lain telah keluar.' : 'Profil disimpan.';
+		} catch { profileError = 'Hasil perubahan belum dapat dipastikan. Periksa koneksi, lalu muat ulang halaman ini.'; }
+		finally {
+			profilePending = false;
+			if (focus) { await tick(); document.getElementById(focus)?.focus(); }
+		}
+	}
 	const matches = $derived(confirmPassword.length > 0 && confirmPassword === newPassword && newPassword.length >= minimum);
 
 	async function changePassword(event: SubmitEvent) {
@@ -60,10 +106,10 @@
 </script>
 
 <svelte:head><title>Akun saya — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main data-unsaved={Boolean(currentPassword || newPassword || confirmPassword)}>
+<main data-unsaved={Boolean(currentPassword || newPassword || confirmPassword || profileChanged)}>
 	<section class="admin-workspace">
 		<h1>Akun saya</h1>
-		<p>Lihat profil Anda dan ubah kata sandi untuk masuk ke Safar Gold.</p>
+		<p>Ubah nama, email dan kata sandi yang Anda pakai di Safar Gold.</p>
 		<div class="account-grid">
 			<div class="page-panel" id="keamanan">
 				<h2>Ubah kata sandi</h2>
@@ -91,15 +137,33 @@
 					<button type="submit" disabled={passwordPending}>{passwordPending ? 'Menyimpan…' : 'Simpan kata sandi'}</button>
 				</form>
 			</div>
-			<aside class="page-panel profile" aria-labelledby="profile-title">
+			<section class="page-panel profile" id="profil" aria-labelledby="profile-title">
 				<h2 id="profile-title">Profil</h2>
-				<dl>
-					<div><dt>Nama</dt><dd>{data.user.name}</dd></div>
-					<div><dt>Peran</dt><dd>{roleName[data.user.role ?? ''] ?? data.user.role}</dd></div>
-					<div><dt>Email</dt><dd>{data.user.email}</dd></div>
-				</dl>
-				{#if data.user.role !== 'admin'}<p class="note">Nama dan email diubah oleh admin.</p>{/if}
-			</aside>
+				<form novalidate onsubmit={saveProfile}>
+					<div class="field">
+						<label for={profileId.name}>Nama</label>
+						<input id={profileId.name} autocomplete="name" maxlength="200" required disabled={profilePending} aria-invalid={profileErrors.name ? 'true' : undefined} aria-describedby={profileErrors.name ? 'account-name-error' : undefined} bind:value={name} />
+						{#if profileErrors.name}<p class="field-error" id="account-name-error">{profileErrors.name}</p>{/if}
+					</div>
+					<div class="field">
+						<label for={profileId.email}>Email untuk masuk</label>
+						<input id={profileId.email} type="email" autocomplete="email" maxlength="254" required disabled={profilePending} aria-invalid={profileErrors.email ? 'true' : undefined} aria-describedby={profileErrors.email ? 'account-email-error' : undefined} bind:value={email} />
+						{#if profileErrors.email}<p class="field-error" id="account-email-error">{profileErrors.email}</p>{/if}
+					</div>
+					{#if emailChanged}
+						<div class="field">
+							<PasswordInput id={profileId.password} label="Kata sandi saat ini" autocomplete="current-password" required disabled={profilePending} invalid={Boolean(profileErrors.password)} describedby={profileErrors.password ? 'account-email-password-error' : 'account-email-hint'} bind:value={emailPassword} />
+							{#if profileErrors.password}<p class="field-error" id="account-email-password-error">{profileErrors.password}</p>{/if}
+							<p class="note" id="account-email-hint">Setelah email diganti, perangkat lain yang masuk dengan akun ini akan keluar. Kata sandi tidak berubah.</p>
+						</div>
+					{/if}
+					<p class="note">Peran: <strong>{roleName[data.user.role ?? ''] ?? data.user.role}</strong></p>
+					{#if profileEnded}<p class="error" role="alert">Sesi Anda berakhir. <a href="/login">Masuk lagi</a> untuk mengubah profil.</p>{/if}
+					{#if profileError}<p class="error" role="alert">{profileError}</p>{/if}
+					{#if profileMessage}<p class="success" role="status">{profileMessage}</p>{/if}
+					<button type="submit" disabled={profilePending || !profileChanged}>{profilePending ? 'Menyimpan…' : 'Simpan profil'}</button>
+				</form>
+			</section>
 		</div>
 	</section>
 </main>
@@ -114,7 +178,11 @@
 	h2 { margin: 0 0 16px; }
 	form { display: grid; gap: 16px; }
 	.field { display: grid; gap: 6px; }
-	form p, .profile p { margin: 0; line-height: 1.5; }
+	form p { margin: 0; line-height: 1.5; }
+	.profile label { color: #182332; font-weight: 600; }
+	.profile input { width: 100%; min-height: 48px; padding: 10px 12px; font: inherit; }
+	:global(.admin-workspace.admin-workspace) .profile.profile input[aria-invalid='true'] { border-color: #b42318; }
+	.note strong { color: #182332; }
 	.hint, .note { color: #526070; font-size: .9375rem; }
 	.hint { font-variant-numeric: tabular-nums; }
 	.field-error.field-error { color: #8e1e1e; font-size: .9375rem; font-weight: 600; }
@@ -124,9 +192,4 @@
 	.error { border: 1px solid #dca8a8; color: #8e1e1e; background: #fff7f7; }
 	.error a { color: inherit; font-weight: 700; text-underline-offset: 3px; }
 	.success { border: 1px solid #a9c5ab; color: #28542e; background: #f4fbf4; }
-	dl { display: grid; gap: 14px; margin: 0; }
-	dl + .note { margin-top: 16px; }
-	dl div { display: grid; gap: 2px; }
-	dt { color: #526070; font-size: .875rem; }
-	dd { margin: 0; color: #182332; font-weight: 650; overflow-wrap: anywhere; }
 </style>

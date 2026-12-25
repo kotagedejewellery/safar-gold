@@ -1,12 +1,13 @@
 <script lang="ts" module>
-	export type MotionKind = 'magnet' | 'weight' | 'xrf' | 'water';
+	export type MotionKind = 'magnet' | 'weight' | 'xrf' | 'pmv' | 'water';
 </script>
 
 <script lang="ts">
 	// A small line drawing of a check at work, in the desk's order (owner, 2026-12-24). Magnet: the magnet comes down to
 	// the piece and back while its field pulses; the piece stays still (no result is implied). Berat: the piece comes
 	// down onto the water scale's pan, the pan dips and settles, the display blinks. XRF: a beam goes down from the head
-	// to the piece and the reading comes back up in three short waves. Timbangan air: the piece hangs in water, the
+	// to the piece and the reading comes back up in three short waves. PMV: the probe rests on the bar and its signal goes
+	// through the inside of the bar and back. Timbangan air: the piece hangs in water, the
 	// surface ripples and the piece settles as the scale steadies. Transform, opacity and a dash offset only, one 1.6 s
 	// loop; once: the same motion played a single time (1.2 s) when the check is just done. It stands still when the
 	// tablet asks for reduced motion. Decorative: the state is said in text beside it.
@@ -42,6 +43,11 @@
 		<path class="wave w2" d="M17 29q7 -5.5 14 0" />
 		<path class="wave w3" d="M15 25q9 -7 18 0" />
 		<ellipse class="piece" cx="24" cy="39" rx="8" ry="3" />
+		<path d="M9 45h30" />
+	{:else if kind === 'pmv'}
+		<g class="probe"><path d="M24 4v7" /><rect x="17" y="11" width="14" height="9" rx="2.5" /></g>
+		<rect class="piece" x="8" y="24" width="32" height="16" rx="3" />
+		<path class="through" d="M20 28v7h8v-7" stroke-dasharray="22" stroke-width="2.2" />
 		<path d="M9 45h30" />
 	{:else}
 		<defs><clipPath id={clip}><rect x="12" y="22" width="24" height="22" /></clipPath></defs>
@@ -82,16 +88,21 @@
 	.w2 { animation-delay: .12s; } .w3 { animation-delay: .24s; }
 	@keyframes beam { 0% { stroke-dashoffset: 12; opacity: 0; } 8% { opacity: 1; } 35% { stroke-dashoffset: 0; opacity: 1; } 45%, 100% { stroke-dashoffset: 0; opacity: 0; } }
 	@keyframes wave { 0%, 30% { opacity: 0; transform: translateY(3px); } 45% { opacity: 1; } 75%, 100% { opacity: 0; transform: translateY(-3px); } }
+	/* PMV: the probe comes down onto the bar (0–25%), its signal runs inside the bar and out again (25–80%). */
+	.probe { animation: rest var(--loop) cubic-bezier(.33, 1, .68, 1) var(--count); }
+	.through { animation: through var(--loop) ease-in-out var(--count); }
+	@keyframes rest { 0%, 100% { transform: translateY(-3px); } 25%, 85% { transform: translateY(1px); } }
+	@keyframes through { 0%, 25% { stroke-dashoffset: 22; opacity: 1; } 65% { stroke-dashoffset: 0; opacity: 1; } 85%, 100% { stroke-dashoffset: 0; opacity: 0; } }
 	/* Water scale: one wavelength of ripple per loop, and the hanging piece bobbing less each time until it rests. */
 	.surface { fill: rgb(96 132 190 / .28); animation: ripple var(--loop) linear var(--count); }
 	.hang { animation: settle var(--loop) ease-out var(--count); }
 	@keyframes ripple { to { transform: translateX(-12px); } }
 	@keyframes settle { 0% { transform: translateY(-2.5px); } 25% { transform: translateY(1.8px); } 50% { transform: translateY(-.9px); } 75% { transform: translateY(.4px); } 100% { transform: translateY(-2.5px); } }
 	@media (prefers-reduced-motion: reduce) {
-		.magnet-body, .field, .drop, .pan, .digits, .beam, .wave, .surface, .hang { animation: none; }
+		.magnet-body, .field, .drop, .pan, .digits, .beam, .wave, .probe, .through, .surface, .hang { animation: none; }
 		.wave, .field { opacity: 1; }
 	}
-	/* At rest: the drawing without its motion, the device's parts in place (field, beam and waves hidden). */
-	.still :is(.magnet-body, .field, .drop, .pan, .digits, .beam, .wave, .surface, .hang) { animation: none; }
-	.still :is(.field, .beam, .wave) { opacity: 0; }
+	/* At rest: the drawing without its motion, the device's parts in place (field, beam, waves and signal hidden). */
+	.still :is(.magnet-body, .field, .drop, .pan, .digits, .beam, .wave, .probe, .through, .surface, .hang) { animation: none; }
+	.still :is(.field, .beam, .wave, .through) { opacity: 0; }
 </style>

@@ -3,7 +3,7 @@
 	import DeviceStatus from './DeviceStatus.svelte';
 	import { serviceDate as day } from '../../lib/customer-format';
 	import { displayStage, serviceStages, stageName, type Intent } from '../../lib/service-stage';
-	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean; transaction_intent?: Intent }) => { const shown = displayStage(service.service_stage, service.agreed, false); return shown ? stageName(shown, service.transaction_intent ?? null) : 'Belum dimulai'; };
+	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean; lane: 'lm' | 'perhiasan'; transaction_intent?: Intent }) => { const shown = displayStage(service.service_stage, service.agreed, false, service.lane); return shown ? stageName(shown, service.transaction_intent ?? null) : 'Belum dimulai'; };
 	// Store-wide services in progress: the CS desk's "Pelayanan aktif" for every CS, without customer identity.
 	type Lane = 'lm' | 'perhiasan';
 	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; cs_name: string | null; session_started: boolean; desk_label: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; transaction_intent: Intent; since: string | null };

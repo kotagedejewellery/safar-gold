@@ -1,18 +1,28 @@
 import { randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
 import { correctionProblem, serviceStages, type ServiceStage } from '../service-stage';
+import { pmvMatch, pmvMismatch } from '../customer-inspection';
 import { agreedSql } from './sale-agreements';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // Tinjau informasi is reached when the customer buys, once an item is chosen and the draft order is prepared; otherwise
 // when the declared items are all recorded, each has a validation result and none of the latest results is pending.
+// Logam mulia the customer sells is checked once (owner, 2026-12-25): each item needs its weight, its XRF percent and a
+// PMV that matches. An item validated under the rule before that stays ready, so older sessions keep their version.
+const lmNoteSql = (kind: string, field: string) => `(SELECT ${field} FROM inspection_notes n WHERE n.item_id = i.id AND n.phase = 'initial' AND n.kind = '${kind}' ORDER BY n.created_at DESC, n.id DESC LIMIT 1)`;
+const lmItemReadySql = `(${lmNoteSql('pmv', 'n.customer_result')} IS DISTINCT FROM '${pmvMismatch}' AND (
+	(COALESCE(${lmNoteSql('weight', 'n.weight_grams IS NOT NULL')}, false) AND COALESCE(${lmNoteSql('xrf', 'n.purity_percent IS NOT NULL')}, false) AND COALESCE(${lmNoteSql('pmv', 'n.customer_result')}, '') = '${pmvMatch}')
+	OR (EXISTS (SELECT 1 FROM inspection_notes n WHERE n.item_id = i.id AND n.phase = 'validation')
+		AND NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (n.phase, n.kind) n.status FROM inspection_notes n WHERE n.item_id = i.id ORDER BY n.phase, n.kind, n.created_at DESC, n.id DESC) latest WHERE latest.status = 'pending'))))`;
+const laneSql = (s: string) => `(SELECT t.lane FROM queue_tickets t WHERE t.id = ${s}.ticket_id)`;
 export const reviewReadySql = (s: string) => `(CASE WHEN ${s}.transaction_intent = 'customer_buys' THEN EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id AND i.removed_at IS NULL)
 	AND EXISTS (SELECT 1 FROM order_drafts o WHERE o.ticket_id = ${s}.ticket_id) ELSE (EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id AND i.removed_at IS NULL)
 	AND (${s}.item_count IS NULL OR (SELECT count(*) FROM service_items i WHERE i.ticket_id = ${s}.ticket_id AND (i.removed_at IS NULL OR i.removal_reason IS DISTINCT FROM 'Salah catat')) >= ${s}.item_count)
-	AND NOT EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id AND i.removed_at IS NULL AND NOT EXISTS (SELECT 1 FROM inspection_notes n WHERE n.item_id = i.id AND n.phase = 'validation'))
+	AND CASE WHEN ${laneSql(s)} = 'lm' THEN NOT EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id AND i.removed_at IS NULL AND NOT ${lmItemReadySql})
+	ELSE NOT EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = ${s}.ticket_id AND i.removed_at IS NULL AND NOT EXISTS (SELECT 1 FROM inspection_notes n WHERE n.item_id = i.id AND n.phase = 'validation'))
 	AND NOT EXISTS (SELECT 1 FROM (SELECT DISTINCT ON (n.item_id, n.phase, n.kind) n.status FROM inspection_notes n JOIN service_items i ON i.id = n.item_id
-	  WHERE i.ticket_id = ${s}.ticket_id AND i.removed_at IS NULL ORDER BY n.item_id, n.phase, n.kind, n.created_at DESC, n.id DESC) latest WHERE latest.status = 'pending')) END)`;
+	  WHERE i.ticket_id = ${s}.ticket_id AND i.removed_at IS NULL ORDER BY n.item_id, n.phase, n.kind, n.created_at DESC, n.id DESC) latest WHERE latest.status = 'pending') END) END)`;
 const latestAutoSql = (s: string) => `COALESCE((SELECT e.source = 'auto' FROM service_stage_events e WHERE e.ticket_id = ${s}.ticket_id ORDER BY e.result_version DESC, e.created_at DESC LIMIT 1), false)`;
 
 // auto: the latest change was made automatically (otherwise the CS corrected it). agreed and completed add the two
@@ -21,7 +31,7 @@ const latestAutoSql = (s: string) => `COALESCE((SELECT e.source = 'auto' FROM se
 export async function getServiceStage(pool: Pool, ticketId: string, actorId: string) {
 	if (!uuid.test(ticketId)) throw new Error('Invalid session');
 	const result = await pool.query(`SELECT s.service_stage AS stage, s.stage_version AS version, ${latestAutoSql('s')} AS auto,
-		${agreedSql('s')} AS agreed, s.completed_at IS NOT NULL AS completed, s.transaction_intent AS intent,
+		${agreedSql('s')} AS agreed, s.completed_at IS NOT NULL AS completed, s.transaction_intent AS intent, ${laneSql('s')} AS lane,
 		EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = s.ticket_id AND i.removed_at IS NULL) AS has_item, ${reviewReadySql('s')} AS review_ready
 		FROM service_sessions s WHERE s.ticket_id = $1 AND s.owner_id = $2`, [ticketId, actorId]);
 	return result.rows[0] ?? null;
@@ -36,7 +46,7 @@ const position = (stage: string | null) => (stage === null ? -1 : stageOrder.ind
 // re-checks the review (the declared item count changed). Cancelled sessions are left alone.
 export async function advanceStage(client: PoolClient, ticketId: string, actorId: string, trigger: Trigger) {
 	const result = await client.query(`SELECT s.service_stage AS stage, ${latestAutoSql('s')} AS auto, ${reviewReadySql('s')} AS ready,
-		EXISTS (SELECT 1 FROM inspection_notes n JOIN service_items i ON i.id = n.item_id WHERE i.ticket_id = s.ticket_id AND i.removed_at IS NULL AND n.phase = 'validation') AS has_validation,
+		EXISTS (SELECT 1 FROM inspection_notes n JOIN service_items i ON i.id = n.item_id WHERE i.ticket_id = s.ticket_id AND i.removed_at IS NULL AND n.phase = 'validation' AND ${laneSql('s')} <> 'lm') AS has_validation,
 		EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = s.ticket_id AND i.removed_at IS NULL) AS has_item
 		FROM service_sessions s WHERE s.ticket_id = $1 AND s.owner_id = $2 AND s.cancelled_at IS NULL AND s.completed_at IS NULL FOR NO KEY UPDATE OF s`, [ticketId, actorId]);
 	if (!result.rows.length) return;
@@ -63,7 +73,7 @@ export async function advanceStageNow(pool: Pool, ticketId: string, actorId: str
 }
 
 // A correction by hand names its reason and only picks a step the session has reached: Validasi ulang (never when the
-// customer buys) needs an item, Tinjau informasi a ready review. Otherwise the result is "not_allowed".
+// customer buys or for logam mulia) needs an item, Tinjau informasi a ready review. Otherwise the result is "not_allowed".
 export async function saveServiceStage(pool: Pool, ticketId: string, actorId: string, id: string, stage: string, version: number, reason: string) {
 	if (!uuid.test(ticketId) || !uuid.test(id) || !Object.hasOwn(serviceStages, stage) || !Number.isInteger(version) || version < 0 || version >= 2147483647 ||
 		typeof reason !== 'string' || reason.trim().length < 3 || reason.trim().length > 200) throw new Error('Invalid stage request');
@@ -71,7 +81,7 @@ export async function saveServiceStage(pool: Pool, ticketId: string, actorId: st
 	const client = await pool.connect();
 	try {
 		await client.query('BEGIN');
-		const session = await client.query(`SELECT s.service_stage, s.stage_version, s.transaction_intent AS intent, ${reviewReadySql('s')} AS ready,
+		const session = await client.query(`SELECT s.service_stage, s.stage_version, s.transaction_intent AS intent, ${laneSql('s')} AS lane, ${reviewReadySql('s')} AS ready,
 			EXISTS (SELECT 1 FROM service_items i WHERE i.ticket_id = s.ticket_id AND i.removed_at IS NULL) AS has_item
 			FROM service_sessions s WHERE s.ticket_id = $1 AND s.owner_id = $2 AND s.cancelled_at IS NULL AND s.completed_at IS NULL FOR UPDATE OF s`, [ticketId, actorId]);
 		if (!session.rows.length) throw new Error('Session unavailable');
@@ -86,8 +96,8 @@ export async function saveServiceStage(pool: Pool, ticketId: string, actorId: st
 			await client.query('COMMIT');
 			return { status: 'conflict', stage: session.rows[0].service_stage, version: session.rows[0].stage_version };
 		}
-		const { intent, ready, has_item: hasItem } = session.rows[0];
-		if (correctionProblem(stage as ServiceStage, intent, hasItem, ready)) {
+		const { intent, lane, ready, has_item: hasItem } = session.rows[0];
+		if (correctionProblem(stage as ServiceStage, intent, lane, hasItem, ready)) {
 			await client.query('COMMIT');
 			return { status: 'not_allowed', stage: session.rows[0].service_stage, version: session.rows[0].stage_version };
 		}

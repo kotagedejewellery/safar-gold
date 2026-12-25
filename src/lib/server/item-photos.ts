@@ -11,7 +11,7 @@ export async function listItemPhotos(pool: Pool, ticketId: string, actorId: stri
 	return result.rows;
 }
 
-// noteId: the photo is the evidence of that recorded weight, water-scale or XRF note of the same item.
+// noteId: the photo is the evidence of that recorded weight, water-scale, XRF or PMV note of the same item.
 // source 'camera' marks an evidence photo the CS screen took from the device camera; it is only accepted for a note.
 export async function saveItemPhoto(pool: Pool, ticketId: string, actorId: string, itemId: string, id: string, type: string, content: Buffer, noteId: string | null = null, source = 'upload') {
 	if (![ticketId, itemId, id].every((value) => uuid.test(value)) || (noteId !== null && !uuid.test(noteId)) || !['upload', 'camera'].includes(source) || (source === 'camera' && noteId === null) || !content.length || content.length > photoLimit) throw new Error('Invalid photo');
@@ -27,7 +27,7 @@ export async function saveItemPhoto(pool: Pool, ticketId: string, actorId: strin
 	const cancelled = await client.query('SELECT 1 FROM photo_request_cancellations WHERE id = $1', [id]);
 	if (cancelled.rowCount) throw new Error('Photo request cancelled');
 	if (noteId !== null) {
-		const note = await client.query(`SELECT 1 FROM inspection_notes WHERE id = $1 AND item_id = $2 AND status = 'recorded' AND kind IN ('weight', 'water', 'xrf')`, [noteId, itemId]);
+		const note = await client.query(`SELECT 1 FROM inspection_notes WHERE id = $1 AND item_id = $2 AND status = 'recorded' AND kind IN ('weight', 'water', 'xrf', 'pmv')`, [noteId, itemId]);
 		if (!note.rowCount) throw new Error('Photo unavailable');
 	}
 	// A device camera's photo keeps the device's display area: the device whose reservation this CS released by

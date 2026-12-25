@@ -147,7 +147,7 @@
 	const confirmationText = (value: NonNullable<Confirmation>) => ({
 		pending: 'Menunggu jawaban pelanggan di tablet.',
 		confirmed: `Dikonfirmasi pelanggan${value.answered_at ? ` ${recordedAt(value.answered_at)}` : ''}. Izin WhatsApp: ${value.whatsapp_consent ? 'Bersedia' : 'Tidak bersedia'}.`,
-		needs_fix: `Pelanggan meminta perbaikan ${value.fix_fields?.length ? value.fix_fields.map((field) => ({ name: 'nama', phone: 'nomor HP', nik: 'NIK' })[field] ?? field).join(', ') : 'data'}. Perbaiki bersama pelanggan, simpan, lalu minta konfirmasi ulang.`,
+		needs_fix: `Pelanggan meminta perbaikan ${value.fix_fields?.length ? value.fix_fields.map((field) => ({ name: 'nama', phone: 'nomor HP', nik: 'NIK', account: 'rekening' })[field] ?? field).join(', ') : 'data'}. Perbaiki bersama pelanggan, simpan, lalu minta konfirmasi ulang.`,
 		stale: 'Permintaan sebelumnya tidak berlaku lagi karena data atau tablet berubah. Minta konfirmasi ulang.',
 		changed: 'Data berubah setelah dikonfirmasi pelanggan. Minta konfirmasi ulang.'
 	})[value.state];

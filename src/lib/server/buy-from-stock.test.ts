@@ -57,7 +57,7 @@ describe.skipIf(!local)('customer buying from stock', () => {
 			await expect(addServiceItem(authPool, sells, owner, sold, 'LM Antam 5 gr', null, 'tidak-ada')).rejects.toThrow('Invalid item');
 			expect(await addServiceItem(authPool, sells, owner, sold, 'LM Antam 5 gr', null, row.key)).toEqual({ id: sold, description: 'LM Antam 5 gr' });
 			expect(await addServiceItem(authPool, sells, owner, sold, 'LM Antam 5 gr', null, row.key)).toEqual({ id: sold, description: 'LM Antam 5 gr' });
-			await expect(addServiceItem(authPool, sells, owner, sold, 'LM Antam 5 gr', null, null)).rejects.toThrow('Item unavailable');
+			await expect(addServiceItem(authPool, sells, owner, sold, 'LM Antam 5 gr', null, null)).rejects.toThrow('Buyback category required');
 			expect(await listServiceItems(authPool, sells, owner)).toEqual([expect.objectContaining({ id: sold, buyback_key: row.key, buyback_label: row.label })]);
 
 			// No checks when the customer buys; the intent cannot change once an item is recorded.

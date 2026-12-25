@@ -196,6 +196,10 @@ try {
 	cs('wait', '--text', 'Selesaikan pelayanan');
 	cs('eval', '[...document.querySelectorAll(".payment button")].find((b) => b.textContent.trim() === "Selesaikan pelayanan").click()');
 	confirmDialog(cs);
+	// The CS is back on the dashboard with a short note; a reload stays there and does not open the closed session again.
+	cs('wait', '--fn', 'location.pathname === "/admin" && location.search === "" && document.querySelector(".toast")?.textContent.includes("selesai")', '--timeout', '15000');
+	cs('click', '.toast a');
+	cs('wait', '--fn', 'location.search.includes("sesi=") && location.search.includes("tab=draft") && document.querySelector("#tab-draft")?.getAttribute("aria-selected") === "true"');
 	cs('wait', '.done-banner');
 	if (read(cs, 'document.body.innerText').includes('Batalkan pelayanan ini')) throw new Error('A completed service can still be cancelled');
 	finance('reload');

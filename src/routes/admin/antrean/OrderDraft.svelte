@@ -2,10 +2,10 @@
 	import TransactionDetail from './TransactionDetail.svelte';
 	import { sessionReadonly } from '../../../lib/session-readonly';
 	const readonly = sessionReadonly();
-	let { ticketId, intent, revision, graphql }: { ticketId: string; intent: string | null; revision: number; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
-	type Inspection = { phase: 'initial' | 'validation'; kind: 'magnet' | 'weight' | 'water' | 'xrf'; status: 'pending' | 'recorded'; weight_grams: string | null; purity_percent: string | null; customer_result: string | null };
+	let { ticketId, lane = null, intent, revision, graphql }: { ticketId: string; lane?: string | null; intent: string | null; revision: number; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
+	type Inspection = { phase: 'initial' | 'validation'; kind: 'magnet' | 'weight' | 'water' | 'xrf' | 'pmv'; status: 'pending' | 'recorded'; weight_grams: string | null; purity_percent: string | null; customer_result: string | null };
 	type Draft = { id: string; intent: 'customer_buys' | 'customer_sells' | null; items: { id: string; description: string; inspections: Inspection[] }[] };
-	const kinds = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
+	const kinds = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF', pmv: 'PMV' };
 	let draft = $state<Draft | null>(null);
 	let loading = $state(true);
 	let busy = $state(false);
@@ -44,13 +44,13 @@
 		<!-- Goods a customer buys come from stock and are not checked; a closed session no longer changes. -->
 		<p>{draft.intent === 'customer_buys' ? (readonly() ? 'Barang yang dibeli pelanggan dari stok pada sesi ini.' : 'Barang pilihan pelanggan dari stok. Daftar masih dapat berubah sampai pelanggan menyetujui rinciannya.')
 			: readonly() ? 'Hasil pemeriksaan yang tercatat pada sesi ini.' : 'Daftar dan hasil terbaru masih dapat berubah. Hasil ini bukan keputusan akhir pemeriksaan atau persetujuan transaksi.'}</p>
-		{#if draft.items.length === 0}<p>Belum ada barang yang dicatat pada sesi.</p>{:else}<ul>{#each draft.items as item (item.id)}<li><strong>{item.description}</strong>{#if draft.intent === 'customer_buys'}{:else if item.inspections.length === 0}<p>Belum ada catatan pemeriksaan.</p>{:else}<ul>{#each item.inspections as entry (`${entry.phase}-${entry.kind}`)}<li>{entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · {entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}{#if entry.weight_grams !== null}{' '}· {comma(entry.weight_grams)} gram{/if}{#if entry.purity_percent !== null}{' '}· {comma(entry.purity_percent)}%{/if}{#if entry.customer_result}{' '}· {entry.customer_result}{/if}</li>{/each}</ul>{/if}</li>{/each}</ul>{/if}
+		{#if draft.items.length === 0}<p>Belum ada barang yang dicatat pada sesi.</p>{:else}<ul>{#each draft.items as item (item.id)}<li><strong>{item.description}</strong>{#if draft.intent === 'customer_buys'}{:else if item.inspections.length === 0}<p>Belum ada catatan pemeriksaan.</p>{:else}<ul>{#each item.inspections as entry (`${entry.phase}-${entry.kind}`)}<li>{lane === 'lm' && entry.phase === 'initial' ? 'Pemeriksaan' : entry.phase === 'initial' ? 'Awal' : 'Validasi ulang'} · {kinds[entry.kind]} · {entry.status === 'pending' ? 'Tertunda' : 'Hasil dicatat'}{#if entry.weight_grams !== null}{' '}· {comma(entry.weight_grams)} gram{/if}{#if entry.purity_percent !== null}{' '}· {comma(entry.purity_percent)}%{/if}{#if entry.customer_result}{' '}· {entry.customer_result}{/if}</li>{/each}</ul>{/if}</li>{/each}</ul>{/if}
 	{:else if !error}<p>{intent ? 'Jenis transaksi sudah dipilih. Anda dapat menyiapkan draf.' : 'Simpan keperluan pelanggan terlebih dahulu untuk membuat draf.'}</p>
 		<button disabled={busy || !intent || readonly()} onclick={open}>{busy ? 'Menyiapkan…' : 'Siapkan draf order'}</button>
 	{/if}
 	<button class="secondary" disabled={loading || busy} onclick={refresh}>Muat ulang draf</button>
 	<!-- Outside the loading branch so typed amounts survive the draft's refresh after each item or check. -->
-	{#if draft}<TransactionDetail {ticketId} intent={draft.intent} items={draft.items} revision={reloads} {graphql} />{/if}
+	{#if draft}<TransactionDetail {ticketId} {lane} intent={draft.intent} items={draft.items} revision={reloads} {graphql} />{/if}
 </div>
 
 <style>

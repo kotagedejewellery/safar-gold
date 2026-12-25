@@ -1,6 +1,7 @@
 import type { Pool } from 'pg';
 import { isSessionPaid, refuseWhenPaid } from './payment-lock';
 import { advanceStage } from './service-stage';
+import { readyAfterService } from './queue-availability';
 import { deductSoldStock, StockShortError } from './sold-stock';
 import { goldOrigins, goldOwnerships, storedDiscoverySources, validChoice } from '../intake-options';
 
@@ -135,6 +136,7 @@ export async function cancelServiceSession(pool: Pool, ticketId: string, ownerId
 		);
 		if (!result.rows.length) throw new Error('Session unavailable');
 		await client.query('UPDATE service_desk_assignments SET released_at = now() WHERE ticket_id = $1 AND released_at IS NULL', [ticketId]);
+		await readyAfterService(client, ownerId);
 		await client.query('COMMIT');
 		return result.rows[0];
 	} catch (error) { await client.query('ROLLBACK'); throw error; }
@@ -162,6 +164,7 @@ export async function completeServiceSession(pool: Pool, ticketId: string, owner
 		}
 		const result = await client.query('UPDATE service_sessions SET completed_at = now(), completed_by = $2 WHERE ticket_id = $1 RETURNING completed_at::text AS completed_at', [ticketId, ownerId]);
 		await client.query('UPDATE service_desk_assignments SET released_at = now() WHERE ticket_id = $1 AND released_at IS NULL', [ticketId]);
+		await readyAfterService(client, ownerId);
 		await client.query('COMMIT');
 		return { status: 'completed', completed_at: result.rows[0].completed_at };
 	} catch (error) { await client.query('ROLLBACK'); throw error; }

@@ -112,6 +112,11 @@ describe('market price fetching', () => {
 		expect(sent.url).toBe('http://scrapling-api:8080/v1/fetch');
 		expect(new Headers(sent.init?.headers).get('x-api-key')).toBe('scraper-key');
 		expect(JSON.parse(String(sent.init?.body))).toMatchObject({ url: 'https://www.logammulia.com', mode: 'stealth', output: 'markdown' });
+		// The API is told to wait for a price per gram, not for its label, which the page shows first.
+		const [, pattern, flags] = JSON.parse(String(sent.init?.body)).wait_selector.match(/^text=\/(.+)\/(\w*)$/);
+		const shown = new RegExp(pattern, flags);
+		expect(['Rp 2,442,000/gr', 'Rp 2.442.000 / gram'].every((text) => shown.test(text))).toBe(true);
+		expect(['Harga Beli Emas', 'Rp 2,000', 'Rp 0/gr', 'Rp 31,450/gr'].some((text) => shown.test(text))).toBe(false);
 		const failure = async (status: number, body: unknown = { detail: 'x' }) => {
 			calls = 0;
 			const error = await fetchAntamViaScraper('http://scrapling-api:8080', 'scraper-key', answer(status, body), noPause).then(() => null, (caught: MarketError) => caught);
@@ -124,10 +129,17 @@ describe('market price fetching', () => {
 		// All browsers busy (503) or the fetch failed (502): passing faults, retried.
 		expect(await failure(503)).toEqual(['provider_failed', 503, 3]);
 		expect(await failure(502)).toEqual(['provider_failed', 502, 3]);
-		// Logam Mulia refused the browser: retried, never read as a changed page; a changed page is not retried.
+		// Logam Mulia refused the browser: retried, never read as a changed page.
 		expect(await failure(200, { status: 403, content: ['Access Denied'] })).toEqual(['source_blocked', 403, 3]);
-		expect(await failure(200, { status: 200, content: ['# Halaman baru'] })).toEqual(['parse_failed', null, 1]);
+		expect(await failure(200, { status: 200, content: ['# Halaman baru'] })).toEqual(['parse_failed', null, 2]);
+		// Read before the price was drawn (December 2026: 200 with no content, or the label without its figure): one more try.
+		expect(await failure(200, { status: 200, content: [] })).toEqual(['source_incomplete', null, 2]);
+		expect(await failure(200, { status: 200, content: ['Harga Hari Ini\n\nHarga Beli Emas\n\nHarga Jual Emas'] })).toEqual(['source_incomplete', null, 2]);
 		expect(await failure(200, { status: 200 })).toEqual(['provider_rejected', null, 3]);
+		// A page read too early once is read again within the same run.
+		let first = true;
+		const late = (async () => { const content = first ? [] : [scraperPage]; first = false; return json({ status: 200, content }); }) as unknown as typeof fetch;
+		expect(await fetchAntamViaScraper('http://scrapling-api:8080', 'scraper-key', late, noPause)).toEqual(scraperAntam);
 	});
 	it('uses the Scraper API for Antam when both of its settings are set, else Firecrawl', () => {
 		expect(antamProvider({ SCRAPER_API_URL: 'http://scrapling-api:8080/', SCRAPER_API_KEY: ' k ', FIRECRAWL_API_KEY: 'f' })).toEqual({ kind: 'scraper-api', url: 'http://scrapling-api:8080', key: 'k' });

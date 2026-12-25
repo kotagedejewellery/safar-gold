@@ -162,7 +162,7 @@
 </script>
 
 <svelte:head><title>Kios antrean | Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main class:showing-ticket={connection === 'active' && ready && !!ticket}>
+<main class="kiosk-page" class:showing-ticket={connection === 'active' && ready && !!ticket}>
 	<header><div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong></div><div class="header-tools"><span>Layanan antrean</span><button class="staff-button" onclick={() => { staffError = ''; staffDialog.showModal(); }}><QueueIcon name="user" /> Petugas</button></div></header>
 	<img class="watermark" src={logo} alt="" aria-hidden="true" />
 	<img class="watermark watermark-top" src={logo} alt="" aria-hidden="true" />
@@ -226,7 +226,8 @@
 	@font-face { font-family: 'Safar Playfair'; src: url('../../lib/assets/fonts/playfair-display-latin.woff2') format('woff2'); font-style: normal; font-weight: 600 700; font-display: swap; }
 	@font-face { font-family: 'Safar Manrope'; src: url('../../lib/assets/fonts/manrope-latin.woff2') format('woff2'); font-style: normal; font-weight: 400 700; font-display: swap; }
 	:global(*) { box-sizing: border-box; }
-	:global(body) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
+	/* Tied to this page being on screen: after a client-side move its stylesheet stays, and must not colour the next page. */
+	:global(body:has(.kiosk-page)) { margin: 0; background: #f8f6f0; color: #1a1a1a; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	main { position: relative; isolation: isolate; overflow-x: clip; min-height: 100dvh; display: flex; flex-direction: column; }
 	/* Every screen sits in the middle of the space under the header, so short tablets fit and tall ones have no empty lower half. */
 	section { flex: 1 0 auto; width: 100%; display: flex; flex-direction: column; justify-content: center; }
@@ -301,7 +302,7 @@
 	@media (max-height: 650px) and (orientation: landscape) { section { padding-top: 10px; padding-bottom: 10px; } .ticket-view h1 { margin-bottom: 8px; } .ticket { padding: 16px; } .number { margin: 8px 0; } .ticket-instruction { margin-top: 10px; padding-top: 10px; } .print-help { margin-top: 8px; } .actions { margin-top: 8px; } }
 	@page { margin: 0; }
 	@media print {
-		:global(body) { background: #fff; color: #000; font-family: system-ui, sans-serif; }
+		:global(body:has(.kiosk-page)) { background: #fff; color: #000; font-family: system-ui, sans-serif; }
 		header, dialog, .actions, .print-help, .watermark, .ticket-view h1, .greeting { display: none; }
 		main.showing-ticket { display: block; min-height: 0; }
 		.showing-ticket section { display: block; width: 100%; padding: 0; }

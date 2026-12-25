@@ -1,5 +1,6 @@
 import { tabletPurchase } from './purchase';
 import { priceItems } from './item-pricing';
+import { pmvMismatchReason } from '../intake-options';
 import { belowK6, type ItemPrice } from '../item-price';
 import { createHash } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -89,7 +90,7 @@ export async function customerView(pool: Pool, token: string) {
 		 -- Items the customer sells that were taken out (Bukan emas, …) with the results shown to the customer; a wrong entry
 		 -- (Salah catat) was never the customer's item and stays off the tablet.
 		 CASE WHEN s.transaction_intent = 'customer_sells' THEN COALESCE((SELECT jsonb_agg(jsonb_build_object('description', i.description, 'reason', i.removal_reason,
-		   'results', COALESCE((SELECT jsonb_agg(n.customer_result ORDER BY n.created_at) FROM (SELECT DISTINCT ON (phase, kind) customer_result, created_at
+		   'results', COALESCE((SELECT jsonb_agg(CASE WHEN n.kind = 'pmv' THEN 'PMV: ' || n.customer_result ELSE n.customer_result END ORDER BY n.created_at) FROM (SELECT DISTINCT ON (phase, kind) kind, customer_result, created_at
 		     FROM inspection_notes WHERE item_id = i.id ORDER BY phase, kind, created_at DESC, id DESC) n WHERE n.customer_result IS NOT NULL), '[]'::jsonb))
 		   ORDER BY i.removed_at, i.id) FROM service_items i WHERE i.ticket_id = d.ticket_id AND i.removed_at IS NOT NULL
 		   AND i.removal_reason IS DISTINCT FROM 'Salah catat'), '[]'::jsonb) ELSE '[]'::jsonb END AS removed
@@ -106,7 +107,7 @@ export async function customerView(pool: Pool, token: string) {
 	if (row.sale_agreement?.akad) { const akad = filledAkad(row.sale_agreement.akad, row.sale_agreement); row.sale_agreement = { ...row.sale_agreement, akad: akad.text, akad_parts: akad.parts }; }
 	// The CS's own wording (Lainnya: …) stays internal; the tablet names only why the item left the sale.
 	row.removed = (row.removed as { description: string; reason: string | null; results: string[] }[]).map((item) => ({ ...item,
-		reason: item.reason === 'Bukan emas' ? 'Bukan emas' : item.reason === 'Pelanggan batal menjual barang ini' ? 'Tidak jadi dijual' : 'Dikeluarkan dari transaksi' }));
+		reason: item.reason === 'Bukan emas' || item.reason === pmvMismatchReason ? item.reason : item.reason === 'Pelanggan batal menjual barang ini' ? 'Tidak jadi dijual' : 'Dikeluarkan dari transaksi' }));
 	return { ...row, customer_confirmation: tabletConfirmation(row.customer_confirmation), device: await tabletDevice(pool, ticketId), device_queue: await tabletQueue(pool, ticketId), estimates: await tabletEstimates(pool, ticketId, row.transaction_intent), purchase: await tabletPurchase(pool, ticketId, row.transaction_intent) };
 }
 
@@ -116,11 +117,12 @@ async function tabletEstimates(pool: Pool, ticketId: string, intent: string | nu
 	if (intent !== 'customer_sells') return null;
 	const { items } = await priceItems(pool, ticketId);
 	// A Kadar final picked as a karat sends no percent (its price reads the range's lower bound, which nobody measured).
-	// The picked karat shows even while Harga acuan has no price for it. rejected: below K6, not bought (Rp 0).
+	// The picked karat shows even while Harga acuan has no price for it. rejected: below K6, or logam mulia
+	// PMV finds not matching: not bought (Rp 0).
 	const phase = (entry: { purity: string | null; karat: string | null; price: ItemPrice }) => ({ purity: entry.karat ? null : entry.purity,
 		karat: entry.karat && entry.karat !== 'below' ? (entry.karat === 'pure' ? 24 : Number(entry.karat.slice(1))) : entry.price.ok ? entry.price.karat : null,
 		pure: entry.karat === 'pure', amount: entry.price.ok ? entry.price.amount : null, rejected: belowK6(entry.price) });
-	return items.map((item) => ({ initial: phase(item.initial), validation: phase(item.validation) }));
+	return items.map((item) => ({ initial: item.rejected ? { ...phase(item.initial), amount: null, rejected: true } : phase(item.initial), validation: phase(item.validation) }));
 }
 
 // A photo of an item of the service placed at this tablet's desk today: the item's own photos and the evidence of

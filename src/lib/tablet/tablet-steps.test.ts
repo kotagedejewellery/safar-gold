@@ -27,13 +27,14 @@ describe('tablet steps', () => {
 		expect(tabletSteps('customer_sells', 'perhiasan')).toHaveLength(6);
 		expect(tabletStep('welcome', null)).toBe(0);
 	});
-	it('leaves out the cut consent when the customer sells logam mulia', () => {
-		expect(tabletSteps('customer_sells', 'lm')).toEqual(['Selamat datang', 'Cek emas', 'Validasi emas', 'Tinjau & akad', 'Selesai']);
+	it('leaves out the cut consent and the validation when the customer sells logam mulia', () => {
+		expect(tabletSteps('customer_sells', 'lm')).toEqual(['Selamat datang', 'Cek emas', 'Tinjau & akad', 'Selesai']);
 		const lm = { lane: 'lm' };
 		expect(tabletStep('inspection', 'customer_sells', { ...lm, consent: 'open' })).toBe(1);
-		expect(tabletStep('validation', 'customer_sells', lm)).toBe(2);
-		expect(tabletStep('agreement', 'customer_sells', lm)).toBe(3);
-		expect(tabletStep('agreement', 'customer_sells', { ...lm, paid: true })).toBe(4);
+		expect(tabletStep('validation', 'customer_sells', lm)).toBe(1);
+		expect(tabletStep('review', 'customer_sells', lm)).toBe(2);
+		expect(tabletStep('agreement', 'customer_sells', lm)).toBe(2);
+		expect(tabletStep('agreement', 'customer_sells', { ...lm, paid: true })).toBe(3);
 		expect(tabletStep('review', 'customer_buys', lm)).toBe(2);
 	});
 });

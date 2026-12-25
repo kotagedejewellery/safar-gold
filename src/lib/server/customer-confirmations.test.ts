@@ -47,6 +47,10 @@ describe.skipIf(!local)('customer confirmation on the desk tablet', () => {
 			expect((await customerConfirmationStatus(authPool, owner, tickets[0]))?.confirmation?.state).toBe('pending');
 			expect(await customerConfirmationStatus(authPool, other, tickets[0])).toBeNull();
 
+			// A customer who sells also checks the account Safar pays to, in full; without one saved nothing is shown.
+			expect((await customerView(authPool, token)).customer_confirmation.payout).toBeNull();
+			await authPool.query("UPDATE service_sessions SET transaction_intent = 'customer_sells', payout_bank = 'BCA', payout_account_number = '1234567890', payout_account_name = 'Pemilik Rekening' WHERE ticket_id = $1", [tickets[0]]);
+			expect((await customerView(authPool, token)).customer_confirmation.payout).toEqual({ bank: 'BCA', account: '1234567890', name: 'Pemilik Rekening' });
 			// The tablet shows the identity with the NIK masked; the full NIK never reaches it, nor another tablet.
 			const view = await customerView(authPool, token);
 			expect(view.customer_confirmation).toMatchObject({ id: requests[0], status: 'open', name: 'Pelanggan Uji', phone: '081234567890' });
@@ -86,7 +90,7 @@ describe.skipIf(!local)('customer confirmation on the desk tablet', () => {
 			expect((await customerConfirmationStatus(authPool, owner, tickets[0]))).toMatchObject({ version: 4, confirmation: { state: 'confirmed', whatsapp_consent: true } });
 			const answered = await customerView(authPool, token);
 			expect(answered.customer_confirmation).toEqual({ id: requests[0], status: 'answered', identity_correct: true, whatsapp_consent: true, fix_fields: null });
-			expect(JSON.stringify(answered)).not.toContain('Pelanggan Uji');
+			expect(JSON.stringify(answered)).not.toMatch(/Pelanggan Uji|1234567890|Pemilik Rekening/);
 
 			// Changing the identity afterwards voids the confirmation.
 			await authPool.query("UPDATE service_sessions SET customer_phone = '081299999999', identity_version = identity_version + 1 WHERE ticket_id = $1", [tickets[0]]);
@@ -106,12 +110,12 @@ describe.skipIf(!local)('customer confirmation on the desk tablet', () => {
 			await expect(answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '', ['alamat'])).rejects.toThrow('Fields required');
 			await expect(answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '', ['nik', 'nik'])).rejects.toThrow('Fields required');
 			await expect(answerCustomerConfirmation(authPool, token, tablet, requests[2], 'correct', 'yes', ['nik'])).rejects.toThrow('Fields required');
-			await answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '', ['nik', 'name']);
-			await answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '', ['name', 'nik']);
+			await answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '', ['account', 'nik', 'name']);
+			await answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '', ['name', 'nik', 'account']);
 			await expect(answerCustomerConfirmation(authPool, token, tablet, requests[2], 'fix', '', ['phone'])).rejects.toThrow('Already answered');
-			expect((await customerConfirmationStatus(authPool, owner, tickets[0]))).toMatchObject({ version: 6, confirmation: { state: 'needs_fix', whatsapp_consent: null, fix_fields: ['name', 'nik'] } });
+			expect((await customerConfirmationStatus(authPool, owner, tickets[0]))).toMatchObject({ version: 6, confirmation: { state: 'needs_fix', whatsapp_consent: null, fix_fields: ['name', 'nik', 'account'] } });
 			expect((await authPool.query('SELECT count(*)::int AS n FROM whatsapp_consent_events WHERE ticket_id = $1', [tickets[0]])).rows[0].n).toBe(1);
-			expect((await customerView(authPool, token)).customer_confirmation).toEqual({ id: requests[2], status: 'answered', identity_correct: false, whatsapp_consent: null, fix_fields: ['name', 'nik'] });
+			expect((await customerView(authPool, token)).customer_confirmation).toEqual({ id: requests[2], status: 'answered', identity_correct: false, whatsapp_consent: null, fix_fields: ['name', 'nik', 'account'] });
 			// Once the CS saves the corrected data, the "perlu diperbaiki" answer leaves the tablet too.
 			await authPool.query("UPDATE service_sessions SET customer_name = 'Pelanggan Uji Benar', identity_version = identity_version + 1 WHERE ticket_id = $1", [tickets[0]]);
 			expect((await customerView(authPool, token)).customer_confirmation).toBeNull();

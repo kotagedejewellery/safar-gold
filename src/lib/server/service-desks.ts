@@ -2,6 +2,7 @@ import type { Pool } from 'pg';
 import { advanceStageNow } from './service-stage';
 import { connectDeskTablet, disconnectTablet } from './customer-pairing';
 import { placedToday } from './desk-day';
+import { readyAfterService } from './queue-availability';
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -69,6 +70,7 @@ export async function releaseDesk(pool: Pool, ticketId: string, actorId: string,
 		 RETURNING d.id, d.desk_label, d.assigned_at::text AS assigned_at, d.released_at::text AS released_at`, [id, ticketId, actorId]
 	);
 	if (!result.rows.length) throw new Error('Desk unavailable');
+	await readyAfterService(pool, actorId);
 	return result.rows[0];
 }
 
@@ -138,8 +140,11 @@ export async function selectMyDesk(pool: Pool, actorId: string, deskId: string |
 	try {
 		await client.query('BEGIN');
 		const previous = await client.query('SELECT k.id, k.label FROM cs_desk_selections c JOIN service_desks k ON k.id = c.desk_id WHERE c.user_id = $1 FOR UPDATE OF c', [actorId]);
-		if (previous.rowCount && previous.rows[0].id !== deskId)
+		if (previous.rowCount && previous.rows[0].id !== deskId) {
 			await client.query('UPDATE service_desk_assignments SET released_at = now() WHERE released_at IS NULL AND lower(btrim(desk_label)) = lower(btrim($1))', [previous.rows[0].label]);
+			// Time to show a running service at the new desk before the next number is called there.
+			await readyAfterService(client, actorId);
+		}
 		if (deskId === null) await client.query('DELETE FROM cs_desk_selections WHERE user_id = $1', [actorId]);
 		else {
 			const desk = await client.query('SELECT label FROM service_desks WHERE id = $1 FOR UPDATE', [deskId]);

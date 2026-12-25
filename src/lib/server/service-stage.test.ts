@@ -20,7 +20,7 @@ describe.skipIf(!local)('automatic service stage', () => {
 			}
 			const [owner, other] = accounts;
 			const number = Math.floor(Math.random() * 1000000000) + 1;
-			for (let i = 0; i < 2; i++) await authPool.query("INSERT INTO queue_tickets (id,service_date,lane,number) VALUES ($1,'1900-01-01','lm',$2)", [tickets[i], number + i]);
+			for (let i = 0; i < 2; i++) await authPool.query("INSERT INTO queue_tickets (id,service_date,lane,number) VALUES ($1,'1900-01-01','perhiasan',$2)", [tickets[i], number + i]);
 			await authPool.query('INSERT INTO service_sessions (ticket_id,owner_id,item_count) VALUES ($1,$2,2)', [tickets[0], owner]);
 			await authPool.query("INSERT INTO service_sessions (ticket_id,owner_id,cancelled_at,cancel_reason,cancelled_by) VALUES ($1,$2,now(),'Uji tahap',$2)", [tickets[1], owner]);
 			const state = () => getServiceStage(authPool, tickets[0], owner);

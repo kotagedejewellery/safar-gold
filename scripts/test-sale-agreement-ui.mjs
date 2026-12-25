@@ -165,7 +165,7 @@ try {
 	const consent = graphql('query($ticketId: ID!) { inspectionConsentContext(ticketId: $ticketId) { request { decision signature } } }', { ticketId }).inspectionConsentContext.request;
 	if (consent.decision !== 'agree' || !consent.signature || JSON.parse(consent.signature).length < 1) throw new Error(`Consent signature not stored: ${JSON.stringify(consent)}`);
 
-	// The payout account is set before sending, so the request carries it and the tablet shows it masked.
+	// The payout account is set before sending, so the request carries it and the tablet shows it in full until signed.
 	await pool.query("UPDATE service_sessions SET payout_bank = 'BCA', payout_account_number = '1234567890', payout_account_name = 'Pelanggan Uji' WHERE ticket_id = $1", [ticketId]);
 
 	// CS: reads the akad, cannot submit to Finance yet, and cannot send before the customer confirmed the identity
@@ -188,13 +188,12 @@ try {
 	cs('wait', '--text', 'Menunggu jawaban pelanggan di tablet');
 	if (shots) cs('screenshot', join(shots, 'cs-agreement-waiting-1440.png'));
 
-	// Tablet (V3), in three steps: Rincian transaksi (lines, total, masked account, method, declaration), the akad read by
+	// Tablet (V3), in three steps: Rincian transaksi (lines, total, account in full, method, declaration), the akad read by
 	// the CS, then the signature. Moving on needs the declaration ticked; the customer declines first.
 	const agreementButton = (label) => `[...document.querySelectorAll(".agreement button")].find((b) => b.textContent.trim() === ${JSON.stringify(label)})`;
 	tablet('wait', '--text', 'Rincian transaksi');
 	let text = tabletText();
-	for (const expected of ['Anda menjual barang berikut kepada Safar Gold.', 'Cincin uji akad', 'Total dibayarkan ke Anda', 'Rp 3.125.000', 'BCA', '•••• 7890', 'Pelanggan Uji', 'Cara pembayaran', 'Transfer ke rekening Anda', `Pernyataan ${marker}`]) if (!text.toLowerCase().includes(expected.toLowerCase())) throw new Error(`Tablet misses "${expected}": ${text}`);
-	if (text.includes('1234567890')) throw new Error('The tablet shows the full account number');
+	for (const expected of ['Anda menjual barang berikut kepada Safar Gold.', 'Cincin uji akad', 'Total dibayarkan ke Anda', 'Rp 3.125.000', 'BCA', '1234567890', 'Pelanggan Uji', 'Cara pembayaran', 'Transfer ke rekening Anda', `Pernyataan ${marker}`]) if (!text.toLowerCase().includes(expected.toLowerCase())) throw new Error(`Tablet misses "${expected}": ${text}`);
 	if (!read(tablet, `${agreementButton('Lanjut ke akad')}.disabled`) || !text.includes('Centang pernyataan untuk melanjutkan.')) throw new Error('Moving on offered before the declaration was ticked');
 	// Declining asks once more; "Kembali" keeps the agreement open.
 	if (read(tablet, 'Boolean(document.querySelector(\'.agreement button[value="decline"]\'))')) throw new Error('Decline sent without a second confirmation');
@@ -262,7 +261,7 @@ try {
 	if (read(tablet, 'document.querySelectorAll(".tablet-header nav li").length') !== 6) throw new Error('The tablet steps do not show six steps');
 	tablet('wait', '--text', 'Safar sedang memproses pembayaran Rp 3.125.000 kepada Anda.');
 	text = tabletText();
-	for (const expected of ['Transfer ke rekening Anda', 'Safar sedang memproses pembayaran kepada Anda']) if (!text.includes(expected)) throw new Error(`Payment progress misses "${expected}" (step ${tabletStep()}): ${text}`);
+	for (const expected of ['Transfer ke rekening Anda', 'Safar sedang memproses pembayaran kepada Anda', 'Akan ditransfer ke rekening Anda', '•••• 7890']) if (!text.includes(expected)) throw new Error(`Payment progress misses "${expected}" (step ${tabletStep()}): ${text}`);
 	if (shots) tablet('screenshot', join(shots, 'tablet-stage-agreement-1280.png'));
 	tablet('set', 'viewport', '390', '844');
 	tablet('wait', '400');

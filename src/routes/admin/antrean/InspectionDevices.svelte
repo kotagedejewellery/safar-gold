@@ -10,9 +10,9 @@
 	type QueueKind = { kind: string; waiting: number; units: number; held_by: string[] };
 	type Place = { id: string; kind: string; item_id: string; phase: string; offered_device_id: string | null; offered_label: string | null; offer_seconds: number | null; position: number };
 	export type Held = { reservationId: string; itemId: string; phase: string; kind: string; address: CameraAddress | null };
-	let { ticketId, items, graphql, itemId, phase, readonly, onreserved, held = $bindable(null) }: {
+	let { ticketId, items, graphql, itemId, phase, single = false, readonly, onreserved, held = $bindable(null) }: {
 		ticketId: string; items: { id: string; description: string }[]; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>;
-		itemId: string; phase: string; readonly: boolean; onreserved: (use: { itemId: string; phase: string; kind: string }) => void; held?: Held | null;
+		itemId: string; phase: string; single?: boolean; readonly: boolean; onreserved: (use: { itemId: string; phase: string; kind: string }) => void; held?: Held | null;
 	} = $props();
 
 	const kinds: Record<string, string> = { weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
@@ -37,13 +37,14 @@
 		held = here && r ? { reservationId: r.id, itemId: r.item_id, phase: r.phase, kind: here.kind, address: r.camera === 'ready' ? addressOf(here) : null } : null;
 	});
 	const describe = (id: string) => items.find((item) => item.id === id)?.description ?? 'barang';
-	const phaseName = (value: string) => value === 'initial' ? 'pemeriksaan awal' : 'validasi ulang';
+	const phaseName = (value: string) => single && value === 'initial' ? 'pemeriksaan' : value === 'initial' ? 'pemeriksaan awal' : 'validasi ulang';
 	const minutes = (since: string) => Math.max(0, Math.floor((now - Date.parse(since)) / 60000));
 
 	export async function load() {
 		try {
 			const before = mine?.reservation ? { id: mine.reservation.id, label: mine.label } : null;
-			devices = (await graphql(`{ inspectionDevices { ${fields} } }`)).inspectionDevices;
+			// Logam mulia is not weighed or tested in water, so its session offers the XRF units only (and a device still held).
+			devices = ((await graphql(`{ inspectionDevices { ${fields} } }`)).inspectionDevices as Device[]).filter((device) => !single || device.kind === 'xrf' || device.reservation?.mine);
 			setQueue((await graphql(`{ inspectionDeviceQueue { ${queueFields} } }`)).inspectionDeviceQueue);
 			loadError = false;
 			if (before && !devices.some((device) => device.reservation?.id === before.id)) await explainEnd(before);
@@ -65,7 +66,7 @@
 
 	function setQueue(state: { kinds: QueueKind[]; mine: Place | null }) {
 		now = Date.now();
-		queueKinds = state.kinds;
+		queueKinds = state.kinds.filter((entry) => !single || entry.kind === 'xrf');
 		// An offer that ran out while this screen only polled (not after Ambil alat or Tidak jadi, which set busy).
 		const before = place;
 		if (before?.offered_device_id && !state.mine && !busy) message = `Waktu mengambil ${before.offered_label ?? 'alat'} habis; alat ditawarkan ke meja berikutnya. Minta alat lagi bila masih diperlukan.`;

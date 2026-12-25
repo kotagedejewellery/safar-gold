@@ -9,7 +9,9 @@
 		category?: string | null;
 		/** The karat the price rests on ("17K", "Murni"); otherwise it is read from the latest purity. */
 		karat?: string | null;
-		/** Below K6: Safar does not buy the item, its price is Rp 0 (owner, 2026-12-24). */
+		/** Logam mulia: the PMV verdict (Sesuai or Tidak sesuai) once recorded. */
+		pmv?: string | null;
+		/** Below K6, or refused by PMV: Safar does not buy the item, its price is Rp 0 (owner, 2026-12-24). */
 		rejected?: boolean;
 	};
 </script>
@@ -18,8 +20,9 @@
 	import { karatOf } from '../karat';
 	// The items as one compact table. In validation the weight reads "first check → re-check" and the purity is shown only
 	// as the karat (Kadar final is picked as a karat, owner 2026-12-24); before it, the estimated purity in percent. The
-	// karat column follows the latest priced purity, or for logam mulia its buyback category. A price column shows once prices are known.
-	let { rows, validation = false, current = -1 }: { rows: ResultRow[]; validation?: boolean; current?: number } = $props();
+	// karat column follows the latest priced purity. Logam mulia (lm) shows its XRF percent, its PMV verdict and its buyback
+	// category in place of the karat. A price column shows once prices are known.
+	let { rows, validation = false, current = -1, lm = false }: { rows: ResultRow[]; validation?: boolean; current?: number; lm?: boolean } = $props();
 	const labels: Record<ResultRow['status'], string> = { waiting: 'Menunggu', checking: 'Sedang diperiksa', checked: 'Diperiksa', validating: 'Sedang divalidasi', validated: 'Divalidasi' };
 	const decimal = (value: string) => value.replace('.', ',');
 	const grams = (value: string | null | undefined) => value ? `${decimal(value)} g` : null;
@@ -41,9 +44,10 @@
 		<thead>
 			<tr><th scope="col" class="no">No</th><th scope="col">Barang</th><th scope="col">Status</th>
 				<th scope="col" class="num">{validation ? 'Berat awal → validasi' : 'Berat'}</th>
-				{#if !validation}<th scope="col" class="num">Estimasi kadar</th>{/if}
-				<th scope="col" class="num">Karat</th>
-				{#if showPrice}<th scope="col" class="num">{validation ? 'Harga' : 'Perkiraan harga'}</th>{/if}</tr>
+				{#if !validation}<th scope="col" class="num">{lm ? 'Kadar XRF' : 'Estimasi kadar'}</th>{/if}
+				{#if lm}<th scope="col" class="num">PMV</th>{/if}
+				<th scope="col" class="num">{lm ? 'Kategori' : 'Karat'}</th>
+				{#if showPrice}<th scope="col" class="num">{validation || lm ? 'Harga' : 'Perkiraan harga'}</th>{/if}</tr>
 		</thead>
 		<tbody>
 			{#each rows as row, index}
@@ -55,6 +59,7 @@
 					<td><span class="status {row.status}">{labels[row.status]}</span></td>
 					{@render pair(grams(row.weight.initial), grams(row.weight.validation))}
 					{#if !validation}{@render pair(percent(row.purity.initial), null)}{/if}
+					{#if lm}<td class="num"><strong class:quiet={!row.pmv} class:refused-value={row.rejected}>{row.pmv ?? '—'}</strong></td>{/if}
 					<td class="num">{#if row.category}<span class="karat">{row.category}</span>{:else if karat}<span class="karat" class:rejected={row.rejected}>{karat}</span>{:else}<span class="quiet">—</span>{/if}</td>
 					{#if showPrice}<td class="num"><strong>{row.price ? rupiah(row.price) : '—'}</strong>{#if row.rejected}<small class="refused">Tidak diterima</small>{/if}</td>{/if}
 				</tr>
@@ -87,6 +92,7 @@
 	.status.validated { background: var(--t-ok-soft); color: var(--t-ok); }
 	.karat { display: inline-block; min-width: 44px; padding: 3px 10px; border-radius: 999px; background: var(--t-ink); color: #fff; font-size: .85rem; font-weight: 700; text-align: center; }
 	.karat.rejected { background: #f6e3df; color: #8e1e1e; }
+	.refused-value { color: #8e1e1e; }
 	.refused { display: block; margin-top: 2px; color: #8e1e1e; font-size: .8rem; font-weight: 700; }
 	@keyframes blink { 50% { opacity: .3; } }
 </style>

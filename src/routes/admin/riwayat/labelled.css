@@ -1,0 +1,26 @@
+/* Tables with many amounts (Laporan keuangan, Audit penjualan): tighter sides on a laptop, and one card per row, each
+   value beside its data-label, once the content is narrower than the columns need, so nothing scrolls sideways. */
+@container admin-content (max-width: 1040px) {
+	.admin-workspace.admin-workspace.riwayat .labelled :is(th, td) { padding-inline: 10px; }
+}
+@media screen {
+	@container admin-content (max-width: 860px) {
+		.riwayat .labelled thead { display: none; }
+		.riwayat .labelled tr { display: grid; grid-template-columns: minmax(0, 1fr); gap: 4px 12px; padding: 12px 14px; border-bottom: 1px solid #eeeae2; }
+		.admin-workspace.admin-workspace.riwayat .labelled td { padding: 0; border: 0; }
+		.admin-workspace.admin-workspace.riwayat .labelled td[data-label] { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 12px; grid-column: 1 / -1; text-align: right; }
+		.riwayat .labelled td[data-label]::before { content: attr(data-label); color: #526070; font-size: .8rem; font-weight: 650; text-align: left; }
+		.riwayat .labelled td[data-label] small { flex-basis: 100%; }
+		.riwayat .labelled .row-actions { justify-content: flex-start; }
+	}
+}
+/* On paper the columns stay, in smaller type. */
+@media print {
+	.admin-workspace.admin-workspace.riwayat .labelled { font-size: 8.5pt; }
+	.admin-workspace.admin-workspace.riwayat .labelled :is(th, td) { padding: 5px 6px; }
+	/* Paper is narrow enough for riwayat.css's phone layout: the table is put back. */
+	.riwayat .labelled thead { display: table-header-group; }
+	.riwayat .labelled tr { display: table-row; break-inside: avoid; }
+	.admin-workspace.admin-workspace.riwayat .labelled td { display: table-cell; padding: 5px 6px; border-bottom: 1px solid #eeeae2; }
+	.riwayat .labelled td small { font-size: 7.5pt; }
+}

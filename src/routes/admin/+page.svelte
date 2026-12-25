@@ -4,6 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import CSDesk from './CSDesk.svelte';
+	import DeskStatuses from './DeskStatuses.svelte';
 	import AdminActiveServices from './AdminActiveServices.svelte';
 	import FinanceSummary from './FinanceSummary.svelte';
 	import PaidUnfinished from './PaidUnfinished.svelte';
@@ -16,12 +17,12 @@
 <svelte:head><title>Sistem operasional — Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
 <main class="dashboard" class:admin-dashboard={data.user.role === 'admin'}>
 	<section class="intro">
-		<div>{#if data.user.role === 'admin'}<h1>Operasional toko</h1><p>Selamat datang, {data.user.name}. Pantau antrean, pelayanan berjalan dan pemeriksaan toko dalam satu tempat.</p>{:else}<h1>Selamat datang, {data.user.name}</h1><p>{data.user.role === 'cs' ? 'Panggil nomor berikutnya dan lanjutkan pelayanan Anda dari sini.' : 'Konfirmasi pembayaran yang diajukan CS, lalu tutup kas di akhir hari.'}</p>{/if}</div>
+		<div>{#if data.user.role === 'admin'}<h1>Operasional toko</h1><p>Selamat datang, {data.user.name}. Pantau antrean, pelayanan berjalan dan pemeriksaan toko dalam satu tempat.</p>{:else}<h1>Selamat datang, {data.user.name}</h1><p>{data.user.role === 'cs' ? 'Nomor berikutnya dipanggil otomatis ke meja Anda saat Anda siap.' : 'Konfirmasi pembayaran yang diajukan CS, lalu tutup kas di akhir hari.'}</p>{/if}</div>
 		{#if data.user.role === 'admin'}<a class="intro-action" href="/admin/antrean">Kelola antrean <span aria-hidden="true">→</span></a>{/if}
 	</section>
 	{#if data.user.role === 'admin'}
 		<PaidUnfinished />
-		<QueueSummary><AdminActiveServices onTransfer={(request) => goto(`/admin/pengalihan-sesi?tanggal=${request.date}&jalur=${request.lane}&nomor=${request.number}`)} /></QueueSummary>
+		<QueueSummary><DeskStatuses /><AdminActiveServices onTransfer={(request) => goto(`/admin/pengalihan-sesi?tanggal=${request.date}&jalur=${request.lane}&nomor=${request.number}`)} /></QueueSummary>
 	{:else if data.user.role === 'cs'}
 		<CSDesk />
 	{:else}

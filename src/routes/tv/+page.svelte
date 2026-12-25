@@ -117,7 +117,7 @@
 </script>
 
 <svelte:head><title>TV antrean | Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main>
+<main class="tv-page">
 	<header>
 		<div class="brand"><img src={logo} alt="" /><strong>Safar Gold</strong><span class="divider" aria-hidden="true"></span><span>Informasi antrean</span></div>
 		<div class="header-side">
@@ -193,7 +193,8 @@
 	@font-face { font-family: 'Safar Playfair'; src: url('../../lib/assets/fonts/playfair-display-latin.woff2') format('woff2'); font-style: normal; font-weight: 600 700; font-display: swap; }
 	@font-face { font-family: 'Safar Manrope'; src: url('../../lib/assets/fonts/manrope-latin.woff2') format('woff2'); font-style: normal; font-weight: 400 700; font-display: swap; }
 	:global(*) { box-sizing: border-box; }
-	:global(body) { margin: 0; background: #152534; font-family: 'Safar Manrope', system-ui, sans-serif; }
+	/* Tied to this page being on screen: after a client-side move its stylesheet stays, and must not colour the next page. */
+	:global(body:has(.tv-page)) { margin: 0; background: #152534; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	main { height: 100dvh; display: grid; grid-template-rows: auto minmax(0, 1fr); overflow: hidden; background: #f8f6f0; color: #202b3a; }
 	main ::selection { background: #c89116; color: #182332; }
 	header { min-height: 66px; display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 10px clamp(20px, 3vw, 48px); border-bottom: 1px solid #a78a4d; background: #152534; color: #fff9ef; }

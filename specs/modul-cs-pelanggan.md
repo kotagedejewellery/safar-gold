@@ -31,11 +31,20 @@ Dokumen ini melengkapi [inspection-consent.md](inspection-consent.md) dan [safar
 | 10 | Pembacaan akad, pelanggan menyatakan setuju dan menandatangani di tablet | Persetujuan (akad) | Ada; naskah menjadi templat terisi otomatis (bagian 9) |
 | 11 | Invoice masuk ke Finance, pembayaran dikonfirmasi | Selesai | Ada |
 
-Label stepper di tablet diusulkan mengikuti bahasa pelanggan: Selamat datang · Cek emas · Persetujuan potong · Validasi emas · Tinjau & akad · Selesai. Nama tahap di server tidak berubah.
+Label stepper di tablet diusulkan mengikuti bahasa pelanggan: Selamat datang · Cek emas · Persetujuan potong · Validasi emas · Tinjau & akad · Selesai. Nama tahap di server tidak berubah. Untuk logam mulia, lihat bagian 3.
+
+### Pembagian antrean otomatis (keputusan pemilik 2026-12-25, migrasi 097)
+
+- CS memilih meja, lalu menekan "Siap menerima antrean". Status berlaku pada hari itu saja; setiap hari CS menekannya lagi.
+- Nomor yang paling dulu diambil (LM dan perhiasan dalam satu urutan) dipanggil ke CS siap yang paling lama menunggu, atas akunnya dan ke mejanya. Bila semua CS sibuk, nomor tetap menunggu.
+- CS tidak menerima nomor saat pelanggannya masih ditunggu, saat melayani, saat jeda, atau saat dashboardnya tidak terbuka (lebih dari 45 detik). "Selesai di meja" membebaskan CS; menunggu Finance tidak.
+- Setelah pelayanan selesai, dibatalkan, tidak hadir, atau meja dilepas, nomor berikutnya dipanggil setelah 30 detik; "Siap sekarang" mempercepatnya. Setelah selesai atau batal CS kembali ke dashboard dan sesi yang ditutup tidak terbuka lagi.
+- "Mulai sesi", "Panggil ulang" dan "Tandai tidak hadir" tetap manual. Memanggil nomor tertentu di luar urutan tetap dapat dilakukan dari halaman Antrean, dengan konfirmasi, hanya saat CS tidak melayani. CS wajib punya meja untuk memanggil.
+- Riwayat nomor membedakan "Dipanggil otomatis" dari "Dipanggil". Admin melihat status semua meja di dashboard.
 
 ## 3. Checklist pemeriksaan per barang
 
-Berlaku untuk pemeriksaan awal dan validasi ulang. Satu kartu per barang, berisi empat butir:
+Berlaku untuk pemeriksaan awal dan validasi ulang perhiasan; logam mulia dijelaskan di akhir bagian ini. Satu kartu per barang, berisi empat butir:
 
 | Pemeriksaan | Isian CS | Foto |
 |---|---|---|
@@ -48,7 +57,25 @@ Urutan butir mengikuti urutan kerja di meja (keputusan pemilik 2026-12-24): Magn
 
 Di bawah keempat butir itu CS mengisi **satu kadar per barang**: "Estimasi kadar awal" pada pemeriksaan awal, dan "Kadar final" pada validasi ulang. Estimasi kadar awal (dan kadar logam mulia) diisi dalam persen dengan 2 desimal; sistem menampilkan karatnya (bagian 4). Revisi pemilik (2026-12-24): "Kadar final" perhiasan dipilih langsung sebagai karat dari dropdown (Murni, K24 sampai K6, baris perhiasan Harga acuan) dan disimpan sebagai karat, tanpa persen. Harga memakai karat itu; berat murni untuk olah memakai batas bawah rentang karatnya (Murni 99,99%). Dokumen dan tablet menyebut karatnya, bukan persen. Revisi pemilik (2026-12-24): Safar tidak menerima emas di bawah K6. Dropdown Kadar final memuat pilihan terakhir "Di bawah K6 (tidak diterima)"; barang itu (dan barang yang estimasi kadarnya di bawah 25%) berharga Rp 0 dengan tanda "Tidak diterima" di kartu CS dan tabel tablet, nominalnya tidak dapat diisi manual, dan rincian transaksi tidak dapat disimpan (juga ditolak server) sampai barang dikeluarkan dengan alasan "Kadar di bawah K6" dari kartunya. Bila semua barang dikeluarkan karena itu, CS menutup pelayanan dengan alasan "Kadar di bawah K6".
 
-Perubahan dari sistem sekarang:
+### Logam mulia yang dijual pelanggan: satu kali cek, XRF dan PMV (keputusan pemilik 2026-12-25, migrasi 096)
+
+Menggantikan keputusan 18 Desember 2026 pada P5. Perhiasan tidak berubah.
+
+- **Satu kali pengecekan, tanpa potong.** Tidak ada persetujuan potong dan validasi ulang. Tab CS: Pelanggan · Cek emas · Tinjau & akad. Tahap di tablet: Selamat datang · Cek emas · Tinjau & akad · Selesai. Sesi lama yang sudah divalidasi tetap terbaca dan tetap berlaku.
+- **Pemeriksaan: XRF, lalu PMV.** XRF mencatat kadar dalam persen (2 desimal). PMV mencatat "Sesuai" atau "Tidak sesuai". Keduanya disertai foto layar alat; XRF dapat memakai kamera alat, PMV selalu foto. Magnet dan timbangan air tidak dipakai.
+- **Berat wajib, tetapi bukan pemeriksaan.** CS mengisinya dari kemasan atau sertifikat, tanpa foto.
+- **Kategori buyback wajib** untuk setiap barang (ditolak server bila kosong), dari baris Buyback LM pada Harga acuan. Harga = berat × harga per gram kategori; kadar XRF dan PMV adalah bukti dan tidak mengubah harga.
+- **PMV "Tidak sesuai":** Safar tidak membeli barang itu. Harganya Rp 0 dengan tanda "Tidak diterima", dan rincian tidak dapat disimpan sampai barang dikeluarkan dengan alasan "Hasil PMV tidak sesuai".
+- Kategori diatur admin di Harga acuan (paling banyak 12 baris) dan berlaku mulai terbitan berikutnya. Merek di luar RM memakai satu baris "Merek lain"; tidak ada harga per merek.
+
+### Rekening pelanggan di tablet (keputusan pemilik 2026-12-25)
+
+- Layar "Periksa data Anda" menampilkan bank, nomor lengkap dan nama pemilik rekening bila pelanggan menjual dan rekening sudah diisi. Pelanggan dapat memilih "Rekening" sebagai bagian yang perlu diperbaiki.
+- Rincian transaksi menampilkan nomor lengkap sampai pelanggan menjawab. Sesudahnya tablet hanya menampilkan empat digit terakhir.
+- Rekening tidak ditampilkan bila belum diisi, dan layar persetujuan tidak menampilkannya bila pembayaran tunai.
+
+### Perubahan dari sistem saat kebutuhan disusun
+
 - Saat ini CS mengisi pemeriksaan satu per satu (pilih barang, jenis dan status), dan catatan internal wajib diisi bila tidak ada angka hasil. Pada checklist, centang sudah cukup sebagai hasil. Catatan internal tetap tersedia tetapi tidak wajib.
 - Saat ini kadar disimpan pada catatan XRF (`inspection_notes.purity_percent`). Kadar pindah ke tingkat barang per tahap (awal/final). Data lama tidak diubah: kadar XRF lama tetap dibaca sebagai cadangan oleh `inspectionBasis`. Penyimpanan kadar baru memerlukan migrasi yang hanya menambah kolom atau tabel.
 - Saat ini berat menerima desimal berapa pun. Berat baru dibatasi 2 desimal; data lama tidak diubah.
@@ -233,7 +260,7 @@ UI/UX dapat dikerjakan dengan usulan bawaan ini. Jawaban pemilik akan mengubah p
 | P2 | Kadar di bawah 25% (di bawah K6), atau bukan emas (magnet menempel)? | Keputusan pemilik (2026-12-18): bila semua barang bukan emas, CS membatalkan pelayanan dengan alasan "Barang bukan emas" (terhitung di Ringkasan harian). Bila hanya sebagian, barang itu dikeluarkan dengan alasan "Bukan emas" (bagian 9c) dan barang lain tetap diproses. Revisi pemilik (2026-12-24): barang di bawah K6 tidak diterima, harga Rp 0, wajib dikeluarkan dengan alasan "Kadar di bawah K6" sebelum rincian disimpan; bila semua, pelayanan ditutup dengan alasan "Kadar di bawah K6" |
 | P3 | Bolehkah CS mengubah harga hasil rumus (negosiasi)? | Boleh, dengan alasan wajib; tablet hanya menampilkan harga akhir |
 | P4 | Harga acuan mana yang dipakai bila ada terbitan baru di tengah pelayanan? | Terbitan yang dipakai saat preview dikunci untuk sesi itu; CS dapat memperbarui ke terbitan terbaru secara sadar |
-| P5 | Apakah jalur Logam mulia (tidak dipotong) memakai checklist yang sama? | Ya. Keputusan pemilik (2026-12-18): semua barang yang dijual pelanggan ke Safar, termasuk logam mulia, tetap melalui checklist, kesediaan potong, dan validasi ulang seperti perhiasan; harga dari baris Buyback LM |
+| P5 | Apakah jalur Logam mulia (tidak dipotong) memakai checklist yang sama? | Ya. Keputusan pemilik (2026-12-18): semua barang yang dijual pelanggan ke Safar, termasuk logam mulia, tetap melalui checklist, kesediaan potong, dan validasi ulang seperti perhiasan; harga dari baris Buyback LM. **Diganti (2026-12-25):** logam mulia cukup satu kali cek dengan XRF dan PMV, tanpa potong dan validasi ulang (bagian 3) |
 | P6 | Apakah perlu pembacaan angka otomatis (OCR) dari kamera alat? | Tidak pada tahap ini; potong area layar dan perbesar saja |
 | P7 | Apakah pelanggan boleh memilih sendiri di tablet? | Tidak; tablet hanya menampilkan, CS yang memilih (K6) |
 | P8 | Data sumber tahu lama: dipetakan ke daftar baru atau dibiarkan? | Dibiarkan apa adanya |

@@ -7,7 +7,7 @@
 	let nextCursor = $state<string | null>(null);
 	let loading = $state(true);
 	let error = $state('');
-	const labels: Record<string, string> = { call: 'Dipanggil', recall: 'Dipanggil ulang', absent: 'Tidak hadir', absence_restored: 'Status tidak hadir dipulihkan', cancelled: 'Dibatalkan', cancellation_restored: 'Antrean dipulihkan' };
+	const labels: Record<string, string> = { call: 'Dipanggil', auto_call: 'Dipanggil otomatis', recall: 'Dipanggil ulang', absent: 'Tidak hadir', absence_restored: 'Status tidak hadir dipulihkan', cancelled: 'Dibatalkan', cancellation_restored: 'Antrean dipulihkan' };
 	async function load(next: (string | null)[]) {
 		loading = true; error = '';
 		try {

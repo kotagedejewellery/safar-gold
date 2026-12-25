@@ -9,11 +9,13 @@ export const storedDiscoverySources = [...discoverySources, ...legacyDiscoverySo
 // Asal usul perolehan (P9), part of the Pernyataan asal barang when the customer sells.
 export const goldOrigins = ['Beli', 'Warisan'] as const;
 // Why a customer stopped (bagian 7). Stored in the session's cancel reason as the label or "Lainnya: <detail>".
-export const cancelReasons = ['Harga kurang sesuai', 'Tidak berkenan perhiasan dipotong', 'Hanya cek saja', 'Barang bukan emas', 'Kadar di bawah K6'] as const;
+export const cancelReasons = ['Harga kurang sesuai', 'Tidak berkenan perhiasan dipotong', 'Hanya cek saja', 'Barang bukan emas', 'Kadar di bawah K6', 'Hasil PMV tidak sesuai'] as const;
 // Why the CS takes an item out of a selling session (spec bagian 9c). Stored as the label or "Lainnya: <detail>".
-export const removalReasons = ['Bukan emas', 'Kadar di bawah K6', 'Pelanggan batal menjual barang ini', 'Salah catat'] as const;
+export const removalReasons = ['Bukan emas', 'Kadar di bawah K6', 'Hasil PMV tidak sesuai', 'Pelanggan batal menjual barang ini', 'Salah catat'] as const;
 /** The reason an item below K6 leaves the transaction: Safar does not buy it (owner, 2026-12-24). */
 export const belowK6Reason = 'Kadar di bawah K6';
+/** The reason a logam mulia item leaves the transaction when PMV finds it not matching (owner, 2026-12-25). */
+export const pmvMismatchReason = 'Hasil PMV tidak sesuai';
 // Jenis barang for a jewellery item the customer sells (UAT 24 December 2026). The item keeps one plain name in its
 // existing description: the kind, or the typed name for "Lainnya", then an optional note after " · ".
 export const jewelleryKinds = ['Cincin', 'Gelang', 'Kalung', 'Liontin', 'Anting', 'Giwang', 'Bros'] as const;

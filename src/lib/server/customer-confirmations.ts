@@ -13,7 +13,7 @@ const digest = (token: string) => createHash('sha256').update(token).digest('hex
 
 export type ConfirmationState = 'pending' | 'confirmed' | 'needs_fix' | 'stale' | 'changed';
 export type ConfirmationStatus = { state: ConfirmationState; whatsapp_consent: boolean | null; answered_at: string | null; requested_at: string; fix_fields: string[] | null } | null;
-export const fixFields = ['name', 'phone', 'nik'] as const;
+export const fixFields = ['name', 'phone', 'nik', 'account'] as const;
 
 // True while the customer has confirmed, on the tablet, the identity saved now (the 'confirmed' state below): the CS
 // owner's newest request was answered "correct" and the identity has not changed since. A signed agreement needs it.
@@ -76,26 +76,30 @@ export const confirmationViewSql = (deskAlias: string, pairingAlias: string, ses
 	'answered', a.request_id IS NOT NULL, 'identity_correct', a.identity_correct, 'whatsapp_consent', a.whatsapp_consent, 'fix_fields', a.fix_fields, 'wording_version', r.wording_version,
 	'current', r.identity_version = ${sessionAlias}.identity_version,
 	'answer_current', COALESCE(a.confirmed_identity_version, r.identity_version) = ${sessionAlias}.identity_version,
-	'name', ${sessionAlias}.customer_name, 'phone', ${sessionAlias}.customer_phone, 'nik', ${sessionAlias}.customer_nik)
+	'name', ${sessionAlias}.customer_name, 'phone', ${sessionAlias}.customer_phone, 'nik', ${sessionAlias}.customer_nik,
+	-- The account Safar pays a selling customer to (owner, 2026-12-25), checked by the customer with the identity.
+	'payout', CASE WHEN ${sessionAlias}.transaction_intent = 'customer_sells' AND ${sessionAlias}.payout_account_number IS NOT NULL THEN jsonb_build_object('bank', ${sessionAlias}.payout_bank, 'account', ${sessionAlias}.payout_account_number, 'name', ${sessionAlias}.payout_account_name) END)
 	FROM (SELECT * FROM customer_confirmation_requests WHERE ticket_id = ${deskAlias}.ticket_id ORDER BY sequence DESC LIMIT 1) r
 	LEFT JOIN customer_confirmation_answers a ON a.request_id = r.id
 	WHERE r.assignment_id = ${deskAlias}.id AND r.device_hash = ${pairingAlias}.device_hash AND r.created_by = ${sessionAlias}.owner_id)`;
 
-type RawConfirmation = { id: string; answered: boolean; identity_correct: boolean | null; whatsapp_consent: boolean | null; fix_fields?: string[] | null; wording_version: string; current: boolean; answer_current: boolean; name: string | null; phone: string | null; nik: string | null } | null;
-export type TabletConfirmation = { id: string; status: 'open'; name: string; phone: string; nik_masked: string | null; wording: string }
+type Payout = { bank: string; account: string; name: string } | null;
+type RawConfirmation = { id: string; answered: boolean; identity_correct: boolean | null; whatsapp_consent: boolean | null; fix_fields?: string[] | null; wording_version: string; current: boolean; answer_current: boolean; name: string | null; phone: string | null; nik: string | null; payout?: Payout } | null;
+export type TabletConfirmation = { id: string; status: 'open'; name: string; phone: string; nik_masked: string | null; payout: Payout; wording: string }
 	| { id: string; status: 'answered'; identity_correct: boolean; whatsapp_consent: boolean | null; fix_fields: string[] | null } | null;
 
-// What the tablet may show: identity only while the request is open and current (NIK masked), and
+// What the tablet may show: identity only while the request is open and current (NIK masked, the
+// account in full because the customer must be able to check it), and
 // afterwards just the answer, so personal data does not stay on the desk screen. The answer goes as soon as the CS
 // saves a different identity or WhatsApp answer, so the tablet never claims a confirmation the data no longer has.
 export function tabletConfirmation(raw: RawConfirmation): TabletConfirmation {
 	if (!raw) return null;
 	if (raw.answered) return !raw.answer_current ? null : { id: raw.id, status: 'answered', identity_correct: raw.identity_correct === true, whatsapp_consent: raw.whatsapp_consent, fix_fields: raw.fix_fields ?? null };
 	if (!raw.current || raw.wording_version !== whatsappConsentWording.version || !raw.name || !raw.phone) return null;
-	return { id: raw.id, status: 'open', name: raw.name, phone: raw.phone, nik_masked: raw.nik ? maskNik(raw.nik) : null, wording: whatsappConsentWording.text };
+	return { id: raw.id, status: 'open', name: raw.name, phone: raw.phone, nik_masked: raw.nik ? maskNik(raw.nik) : null, payout: raw.payout ?? null, wording: whatsappConsentWording.text };
 }
 
-// "Perlu diperbaiki" names at least one wrong field (name, phone, NIK), so the CS knows what to correct.
+// "Perlu diperbaiki" names at least one wrong field (name, phone, NIK, account), so the CS knows what to correct.
 export async function answerCustomerConfirmation(pool: Pool, token: string, tabletUserId: string, requestId: string, identity: string, whatsapp: string, fieldsInput: string[] = []) {
 	if (!/^[A-Za-z0-9_-]{43}$/.test(token) || !uuid.test(requestId) || !['correct', 'fix'].includes(identity) || (identity === 'correct' ? !['yes', 'no'].includes(whatsapp) : whatsapp !== '')) throw new Error('Request unavailable');
 	const correct = identity === 'correct', consent = correct ? whatsapp === 'yes' : null;

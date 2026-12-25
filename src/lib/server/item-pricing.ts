@@ -1,6 +1,7 @@
 import type { Pool, PoolClient } from 'pg';
 import { itemPrice, type ItemPrice } from '../item-price';
 import { isKaratChoice, karatChoices } from '../karat';
+import { pmvMismatch, type Lane } from '../customer-inspection';
 import type { PriceTable } from '../reference-price-formula';
 import { advanceStage } from './service-stage';
 import { refuseWhenPaid } from './payment-lock';
@@ -18,18 +19,21 @@ export function validItemPurity(value: unknown): value is string {
 
 type Queryable = Pool | PoolClient;
 type Phase = 'initial' | 'validation';
-const latestNoteSql = (item: string, phase: string, kind: string) => `(SELECT jsonb_build_object('status', n.status, 'note', n.note, 'weight_grams', n.weight_grams::text, 'purity_percent', n.purity_percent::text)
+const latestNoteSql = (item: string, phase: string, kind: string) => `(SELECT jsonb_build_object('status', n.status, 'note', n.note, 'weight_grams', n.weight_grams::text, 'purity_percent', n.purity_percent::text, 'result', n.customer_result)
 	FROM inspection_notes n WHERE n.item_id = ${item} AND n.phase = ${phase} AND n.kind = '${kind}' ORDER BY n.created_at DESC, n.id DESC LIMIT 1)`;
 // A karat picked as Kadar final reads as the lower bound of its range for the price (karatChoices), and is kept apart.
 const karatLowSql = (column: string) => `CASE ${column} ${karatChoices.map((choice) => `WHEN '${choice.value}' THEN '${choice.low}'`).join(' ')} END`;
 const latestAssessmentSql = (item: string, phase: string, value: string) => `(SELECT ${value} FROM item_purity_assessments a WHERE a.item_id = ${item} AND a.phase = ${phase} ORDER BY a.created_at DESC, a.id DESC LIMIT 1)`;
-type Note = { status: string; note: string; weight_grams: string | null; purity_percent: string | null } | null;
-type PhaseRow = { magnet: Note; weight: Note; water: Note; xrf: Note; purity: string | null; karat?: string | null };
+type Note = { status: string; note: string; weight_grams: string | null; purity_percent: string | null; result: string | null } | null;
+type PhaseRow = { magnet: Note; weight: Note; water: Note; xrf: Note; pmv: Note; purity: string | null; karat?: string | null };
 
-/** The checklist of one phase is complete: every check recorded or waiting with a reason, and the weight recorded with its grams. */
-export function checklistComplete(row: PhaseRow) {
+/**
+ * The checklist of one phase is complete: every check of the lane (jewellery: magnet, water and XRF; logam mulia: XRF
+ * and PMV) recorded or waiting with a reason, and the weight recorded with its grams.
+ */
+export function checklistComplete(row: PhaseRow, lane: Lane) {
 	const done = (note: Note) => note !== null && (note.status === 'recorded' || note.note.trim().length > 0);
-	return done(row.magnet) && done(row.water) && done(row.xrf) && row.weight?.status === 'recorded' && row.weight.weight_grams !== null;
+	return (lane === 'lm' ? done(row.pmv) : done(row.magnet) && done(row.water)) && done(row.xrf) && row.weight?.status === 'recorded' && row.weight.weight_grams !== null;
 }
 /**
  * Weight and purity of one phase: the recorded weight, and the purity set for the item, otherwise its XRF result.
@@ -44,11 +48,11 @@ function phaseBasis(row: PhaseRow) {
 }
 
 const phaseSql = (item: string, phase: string) => `jsonb_build_object('magnet', ${latestNoteSql(item, phase, 'magnet')}, 'weight', ${latestNoteSql(item, phase, 'weight')},
-	'water', ${latestNoteSql(item, phase, 'water')}, 'xrf', ${latestNoteSql(item, phase, 'xrf')},
+	'water', ${latestNoteSql(item, phase, 'water')}, 'xrf', ${latestNoteSql(item, phase, 'xrf')}, 'pmv', ${latestNoteSql(item, phase, 'pmv')},
 	'purity', ${latestAssessmentSql(item, phase, `COALESCE(a.purity_percent::text, ${karatLowSql('a.karat')})`)}, 'karat', ${latestAssessmentSql(item, phase, 'a.karat')})`;
 async function sessionItems(client: Queryable, ticketId: string) {
-	return (await client.query(`SELECT i.id, i.description, i.buyback_key, ${phaseSql('i.id', "'initial'")} AS initial, ${phaseSql('i.id', "'validation'")} AS validation
-		FROM service_items i WHERE i.ticket_id = $1 AND i.removed_at IS NULL ORDER BY i.created_at, i.id`, [ticketId])).rows as { id: string; description: string; buyback_key: string | null; initial: PhaseRow; validation: PhaseRow }[];
+	return (await client.query(`SELECT i.id, i.description, i.buyback_key, t.lane, ${phaseSql('i.id', "'initial'")} AS initial, ${phaseSql('i.id', "'validation'")} AS validation
+		FROM service_items i JOIN queue_tickets t ON t.id = i.ticket_id WHERE i.ticket_id = $1 AND i.removed_at IS NULL ORDER BY i.created_at, i.id`, [ticketId])).rows as { id: string; description: string; buyback_key: string | null; lane: Lane; initial: PhaseRow; validation: PhaseRow }[];
 }
 
 /** The weight and purity an item's amount rests on: the final (validation) values, otherwise the first check's, each on its own. */
@@ -84,8 +88,10 @@ export async function priceItems(client: Queryable, ticketId: string) {
 			const price = (weight: string | null, purity: string | null): ItemPrice => itemPrice({ weight, purity, buybackKey: item.buyback_key }, table);
 			return {
 				item_id: item.id, description: item.description, buyback_key: item.buyback_key,
-				initial: { ...first, checklist_complete: checklistComplete(item.initial), price: price(first.weight, first.purity) },
-				validation: { ...final, checklist_complete: checklistComplete(item.validation), price: price(final.weight, final.purity) },
+				// PMV found the item not matching: Safar does not buy it, it leaves the transaction.
+				rejected: item.initial.pmv?.status === 'recorded' && item.initial.pmv.result === pmvMismatch,
+				initial: { ...first, checklist_complete: checklistComplete(item.initial, item.lane), price: price(first.weight, first.purity) },
+				validation: { ...final, checklist_complete: checklistComplete(item.validation, item.lane), price: price(final.weight, final.purity) },
 				basis: { ...basis, price: price(basis.weight, basis.purity) }
 			};
 		})
@@ -137,11 +143,11 @@ export async function saveItemPurity(pool: Pool, ticketId: string, actorId: stri
 			return { status: 'saved', id: input.id, item_id: row.item_id, phase, purity_percent: row.purity_percent, karat: row.karat, created_at: row.created_at };
 		}
 		await refuseWhenPaid(client, ticketId);
-		const item = (await client.query(`SELECT i.id, i.buyback_key, ${phaseSql('i.id', '$2')} AS checks FROM service_items i WHERE i.id = $1 AND i.ticket_id = $3 AND i.removed_at IS NULL`, [input.itemId, phase, ticketId])).rows[0];
+		const item = (await client.query(`SELECT i.id, t.lane, ${phaseSql('i.id', '$2')} AS checks FROM service_items i JOIN queue_tickets t ON t.id = i.ticket_id WHERE i.id = $1 AND i.ticket_id = $3 AND i.removed_at IS NULL`, [input.itemId, phase, ticketId])).rows[0];
 		if (!item) throw new Error('Inspection unavailable');
-		// Logam mulia is priced by its buyback category: its purity stays the XRF percent.
-		if (karat !== null && item.buyback_key) throw new Error('Invalid purity');
-		if (!checklistComplete(item.checks)) { await client.query('COMMIT'); return { status: 'checklist_incomplete', id: input.id, item_id: item.id, phase, purity_percent: null, karat: null, created_at: null }; }
+		// Logam mulia is priced by its buyback category: its purity is the percent of its XRF check.
+		if (item.lane === 'lm') throw new Error('Invalid purity');
+		if (!checklistComplete(item.checks, item.lane)) { await client.query('COMMIT'); return { status: 'checklist_incomplete', id: input.id, item_id: item.id, phase, purity_percent: null, karat: null, created_at: null }; }
 		const row = (await client.query(`INSERT INTO item_purity_assessments (id, item_id, actor_id, phase, purity_percent, karat) VALUES ($1, $2, $3, $4, $5::numeric, $6)
 			RETURNING purity_percent::text AS purity_percent, karat, created_at::text AS created_at`, [input.id, item.id, actorId, phase, purity, karat])).rows[0];
 		await fixSessionPublication(client, ticketId);

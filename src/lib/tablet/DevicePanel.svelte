@@ -7,7 +7,7 @@
 		| { kind: 'queued'; position: number; note: string }
 		| { kind: 'live'; note?: string }
 		// area: the device's display in the photo (x, y, width, height in percent), shown enlarged; a tap shows the whole photo.
-		| { kind: 'fixed'; value: string; photo?: string | null; area?: number[] | null };
+		| { kind: 'fixed'; value: string; photo?: string | null; area?: number[] | null; refused?: boolean };
 </script>
 
 <script lang="ts">
@@ -35,7 +35,7 @@
 			{#if state.photo && area}
 				<button type="button" class="photo" onclick={onPhoto} aria-label="Lihat foto penuh saat ditetapkan"><span class="crop" style={`--crop: ${(area[2] * 16) / (area[3] * 9)}`}><img src={state.photo} alt="" onload={(event) => fitCrop(event.currentTarget as HTMLImageElement, area)} style={`width: ${10000 / area[2]}%; left: ${-area[0] * 100 / area[2]}%; top: ${-area[1] * 100 / area[3]}%`} /></span></button>
 			{:else if state.photo}<button type="button" class="photo" onclick={onPhoto} aria-label="Perbesar foto saat ditetapkan"><img src={state.photo} alt="" /></button>{:else}<div class="placeholder"></div>{/if}
-			<p class="result-tag"><QueueIcon name="check" /><span><small>Hasil ditetapkan</small><strong>{state.value}</strong></span></p>
+			<p class="result-tag" class:refused={state.refused}><QueueIcon name={state.refused ? 'alert' : 'check'} /><span><small>Hasil ditetapkan</small><strong>{state.value}</strong></span></p>
 		{:else if state.kind === 'queued'}
 			<div class="center"><strong class="position">{state.position}</strong><p>Urutan Anda untuk alat ini</p><span>{state.note}</span></div>
 		{:else}
@@ -68,6 +68,7 @@
 	.note { position: absolute; left: 12px; bottom: 12px; margin: 0; padding: 4px 10px; border-radius: 999px; background: rgb(17 22 29 / .72); color: #fff; font-size: .85rem; }
 	.result-tag { position: absolute; left: 12px; bottom: 12px; display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 14px 8px 10px; border-radius: 12px; background: rgb(255 255 255 / .94); box-shadow: 0 4px 14px rgb(0 0 0 / .18); }
 	.result-tag :global(svg) { width: 22px; height: 22px; padding: 3px; border-radius: 50%; background: var(--t-ok); color: #fff; stroke-width: 2.6; }
+	.result-tag.refused :global(svg) { background: #8e1e1e; } .result-tag.refused strong { color: #8e1e1e; }
 	.result-tag span { display: grid; line-height: 1.15; }
 	.result-tag small { color: var(--t-muted); font-size: .75rem; font-weight: 700; }
 	.result-tag strong { color: var(--t-ink); font-size: 1.35rem; }

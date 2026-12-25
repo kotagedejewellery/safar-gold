@@ -27,8 +27,8 @@ function ref(snapshot, label) {
 	if (!match) throw new Error(`Element not found: ${label}`);
 	return `@${match[1]}`;
 }
-function graphql(query, variables = {}) {
-	const body = JSON.parse(value('cs', `fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(${JSON.stringify({ query, variables })}) }).then((r) => r.json()).then((r) => JSON.stringify(r))`));
+function graphql(query, variables = {}, who = 'cs') {
+	const body = JSON.parse(value(who, `fetch('/api/graphql', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(${JSON.stringify({ query, variables })}) }).then((r) => r.json()).then((r) => JSON.stringify(r))`));
 	if (body.errors) throw new Error(`GraphQL failed: ${JSON.stringify(body.errors)}`);
 	return body.data;
 }
@@ -41,32 +41,39 @@ function signIn(who, email, password) {
 	run(who, 'click', ref(snapshot, 'button "Masuk"'));
 	run(who, 'wait', '--url', '**/admin');
 }
-function newService(start) {
+function newService() {
 	const id = randomUUID();
 	const ticket = graphql('mutation($id: ID!) { issueTicket(id: $id, lane: perhiasan) { number service_date } }', { id }).issueTicket;
+	// A CS calls only from a desk, one customer at a time: the desk this CS had before is put back at the end.
+	const desks = graphql('{ myDesk { desk { id } desks { id held_by } } }').myDesk;
+	if (!desks.desk) { graphql('mutation($deskId: ID) { selectMyDesk(deskId: $deskId) { desk { id } } }', { deskId: desks.desks.find((desk) => !desk.held_by).id }); leaveDesk = true; }
 	graphql('mutation($id: ID!) { callTicket(id: $id) { id } }', { id });
-	if (start) graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id } }', { ticketId: id });
+	graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id } }', { ticketId: id });
 	return { id, number: ticket.number, date: ticket.service_date, label: `P-${String(ticket.number).padStart(3, '0')}` };
 }
 const rowText = (label) => `[...document.querySelectorAll('.running li')].find((row) => row.querySelector('.num strong')?.textContent === '${label}')?.textContent ?? ''`;
 
+let leaveDesk = false, calledId = null;
 try {
 	signIn('cs', csEmail, csPassword);
 	const csName = JSON.parse(value('cs', `fetch('/api/auth/get-session').then((r) => r.json()).then((r) => JSON.stringify(r.user.name))`));
-	const cancelled = newService(true);
+	const cancelled = newService();
 	graphql('mutation($ticketId: ID!, $reason: String!) { cancelServiceSession(ticketId: $ticketId, reason: $reason) { cancel_reason } }', { ticketId: cancelled.id, reason: 'Uji admin: pelanggan pulang' });
-	const running = newService(true);
+	const running = newService();
 
 	signIn('admin', adminEmail, adminPassword);
 	run('admin', 'set', 'viewport', '1440', '1000');
 	run('admin', 'wait', '--fn', `(${rowText(running.label)}).length > 0`);
 	const row = value('admin', rowText(running.label));
-	if (!row.includes(csName) || !row.includes('Belum di meja') || !row.includes('Berjalan')) throw new Error(`Unexpected running row: ${row}`);
+	if (!row.includes(csName) || !row.includes('Tahap: Sambutan') || !row.includes('Berjalan')) throw new Error(`Unexpected running row: ${row}`);
 	if (value('admin', rowText(cancelled.label))) throw new Error('A cancelled service is listed as running');
 	if (!value('admin', 'document.querySelector(".totals").textContent').includes('pelayanan dibatalkan')) throw new Error('Summary does not show cancelled services');
 
-	// Auto refresh: a number the CS calls now appears without reloading the admin page.
-	const called = newService(false);
+	// Auto refresh: a number called now (by the administrator, the CS being busy) appears without reloading the page.
+	const waiting = randomUUID();
+	const called = { label: `P-${String(graphql('mutation($id: ID!) { issueTicket(id: $id, lane: perhiasan) { number } }', { id: waiting }, 'admin').issueTicket.number).padStart(3, '0')}` };
+	graphql('mutation($id: ID!) { callTicket(id: $id) { id } }', { id: waiting }, 'admin');
+	calledId = waiting;
 	run('admin', 'wait', '--fn', `(${rowText(called.label)}).includes('Dipanggil, sesi belum dimulai')`);
 
 	// "Alihkan" opens the Pengalihan sesi page with that session already looked up.
@@ -88,6 +95,8 @@ try {
 	if (value('admin', 'document.documentElement.scrollWidth') > 390) throw new Error('Admin dashboard overflows at 390px');
 	console.log('Admin running UI passed: running services with CS name, cancelled services excluded and counted, auto refresh, transfer prefill, cancelled transfer blocked, 390px layout.');
 } finally {
+	try { if (calledId) graphql('mutation($t: ID!, $r: ID!) { setAbsence(ticketId: $t, requestId: $r, action: absent) { id } }', { t: calledId, r: randomUUID() }, 'admin'); } catch { /* the admin may not be signed in */ }
+	try { if (leaveDesk) graphql('mutation { selectMyDesk(deskId: null) { desk { id } } }'); } catch { /* the CS may not be signed in */ }
 	browser('cs', 'close');
 	browser('admin', 'close');
 }

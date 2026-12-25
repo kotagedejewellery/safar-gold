@@ -162,6 +162,8 @@ try {
 	cs('fill', '.identity input[maxlength="200"]', 'Pelanggan Perjalanan Uji');
 	cs('fill', '.identity input[type="tel"]', '0812-0000-2222');
 	cs('click', '.consent-fallback summary');
+	// The sticky save bar may cover the choice where the click scrolls it to; centre it first.
+	cs('eval', 'document.querySelector(".consent input[value=yes]").scrollIntoView({ block: "center" })');
 	cs('click', '.consent input[value="yes"]');
 	cs('wait', '.payout');
 	setField(cs, 'Nama bank', 'BCA');
@@ -224,7 +226,7 @@ try {
 	// V3, in three steps: the details with the declaration, the akad read by the CS, then the signature.
 	tablet('wait', '--text', 'Rincian transaksi');
 	const offer = text(tablet);
-	for (const expected of ['Gelang perjalanan uji', 'Rp 6.250.000', 'BCA', '•••• 3210', 'Transfer ke rekening Anda']) expect(offer.includes(expected), `Tablet misses "${expected}": ${offer}`);
+	for (const expected of ['Gelang perjalanan uji', 'Rp 6.250.000', 'BCA', '9876543210', 'Transfer ke rekening Anda']) expect(offer.includes(expected), `Tablet misses "${expected}": ${offer}`);
 	tablet('eval', 'document.querySelector(".declare").scrollIntoView({ block: "center" })');
 	tablet('wait', '300');
 	tablet('check', '.declare input');
@@ -268,6 +270,10 @@ try {
 	cs('wait', '--text', 'Dibayar transfer');
 	pressText(cs, '.payment', 'Selesaikan pelayanan');
 	confirmDialog(cs);
+	// The CS is back on the dashboard with a short note; a reload stays there and does not open the closed session again.
+	cs('wait', '--fn', 'location.pathname === "/admin" && location.search === "" && document.querySelector(".toast")?.textContent.includes("selesai")', '--timeout', '15000');
+	cs('click', '.toast a');
+	cs('wait', '--fn', 'location.search.includes("sesi=") && location.search.includes("tab=draft") && document.querySelector("#tab-draft")?.getAttribute("aria-selected") === "true"');
 	cs('wait', '.done-banner');
 	cs('wait', '--fn', 'document.querySelector(".stage .track [aria-current=step] .name")?.textContent === "Selesai"', '--timeout', '15000');
 	const header = text(cs, '.stage');

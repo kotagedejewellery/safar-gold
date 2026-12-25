@@ -74,11 +74,12 @@ export async function addServiceItem(pool: Pool, ticketId: string, ownerId: stri
 		// The session's prices are fixed with its first item, so the amounts follow one Harga acuan publication.
 		await fixSessionPublication(client, ticketId);
 	} else if (stock || !text) throw new Error('Invalid item');
-	// A logam mulia item the customer sells may carry the Harga acuan buyback row it is bought under (RM 3-5 gr, Retro,
-	// …); the row's label is kept as it reads now.
+	// A logam mulia item the customer sells carries the Harga acuan buyback row it is bought under (RM 3-5 gr, Retro,
+	// …), which gives its price; the row's label is kept as it reads now.
 	let buybackLabel: string | null = null;
+	const lane = (await client.query('SELECT lane FROM queue_tickets WHERE id = $1', [ticketId])).rows[0]?.lane;
+	if (!buys && lane === 'lm' && buybackKey === null) throw new Error('Buyback category required');
 	if (buybackKey !== null) {
-		const lane = (await client.query('SELECT lane FROM queue_tickets WHERE id = $1', [ticketId])).rows[0]?.lane;
 		buybackLabel = (await buybackCategories(pool)).find((row) => row.key === buybackKey)?.label ?? null;
 		if (buys || lane !== 'lm' || !buybackLabel) throw new Error('Invalid item');
 	}

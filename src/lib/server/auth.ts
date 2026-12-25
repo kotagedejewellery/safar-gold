@@ -52,5 +52,40 @@ export const auth = betterAuth({
 				if (session?.user.role === 'customer_tablet') throw new APIError('FORBIDDEN', { message: 'Use device logout' });
 			})
 		}] }
+	}, {
+		// Akun saya: staff change their own name, and their sign-in email after giving their current password. A changed
+		// email signs the account out everywhere else. Kiosks and desk tablets are changed by an admin in Pengguna.
+		id: 'own-account',
+		rateLimit: [{ pathMatcher: (path) => path === '/own-account', window: 60, max: 10 }],
+		endpoints: {
+			updateOwnAccount: createAuthEndpoint('/own-account', { method: 'POST', requireHeaders: true }, async (ctx) => {
+				const session = await getSessionFromCtx(ctx, { disableCookieCache: true });
+				if (!session || !['admin', 'cs', 'finance'].includes((session.user as { role?: string | null }).role ?? '')) throw new APIError('UNAUTHORIZED');
+				const body = (ctx.body ?? {}) as Record<string, unknown>;
+				const name = typeof body.name === 'string' ? body.name.trim() : '', email = typeof body.email === 'string' ? body.email.trim().toLowerCase() : '';
+				if (!name || name.length > 200 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) throw new APIError('BAD_REQUEST', { code: 'INVALID_ACCOUNT', message: 'Invalid account' });
+				const emailChanged = email !== session.user.email.toLowerCase();
+				if (emailChanged) {
+					const account = await ctx.context.internalAdapter.findCredentialAccount(session.user.id);
+					if (typeof body.password !== 'string' || !body.password || body.password.length > 128 || !account?.password || !await ctx.context.password.verify({ hash: account.password, password: body.password })) {
+						throw new APIError('BAD_REQUEST', { code: 'INVALID_PASSWORD', message: 'Invalid password' });
+					}
+				}
+				const client = await authPool.connect();
+				try {
+					await client.query('BEGIN');
+					if (emailChanged) {
+						// One change of a given address at a time, so two accounts never take it in different letter cases.
+						await client.query("SELECT pg_advisory_xact_lock(hashtextextended('account-email:' || $1, 0))", [email]);
+						if ((await client.query('SELECT 1 FROM "user" WHERE lower(email) = $1 AND id <> $2', [email, session.user.id])).rowCount) throw new APIError('CONFLICT', { code: 'EMAIL_TAKEN', message: 'Email taken' });
+						await client.query('UPDATE "user" SET name = $2, email = $3, "updatedAt" = now() WHERE id = $1', [session.user.id, name, email]);
+						await client.query('DELETE FROM "session" WHERE "userId" = $1 AND id <> $2', [session.user.id, session.session.id]);
+					} else await client.query('UPDATE "user" SET name = $2, "updatedAt" = now() WHERE id = $1', [session.user.id, name]);
+					await client.query('COMMIT');
+				} catch (error) { await client.query('ROLLBACK'); throw error; }
+				finally { client.release(); }
+				return ctx.json({ name, email, emailChanged });
+			})
+		}
 	}]
 });

@@ -103,7 +103,7 @@ try {
 
 	// The review: the send button says why it waits.
 	show({ review: { ticket_id: 'layout-review', lane: 'perhiasan', number: 14, cs_name: 'CS Uji', reviewed: false, whatsapp: false } }, 'Bagaimana pelayanan kami');
-	check('document.querySelector("#rating-hint")?.textContent === "Pilih nilai 1 sampai 5 untuk mengirim penilaian."', 'Unavailable review button not explained');
+	check('document.querySelector("#rating-hint")?.textContent === "Pilih nilai 1 sampai 5 untuk Pelayanan, Kecepatan dan Penampilan."', 'Unavailable review button not explained');
 
 	// Offline: icon and the time of the last answer from the server.
 	show(service, 'Kalung uji tata letak');

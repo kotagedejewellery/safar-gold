@@ -49,6 +49,8 @@
 		{ href: '/admin/pembayaran', label: 'Pembayaran', roles: ['finance', 'admin'] },
 		{ href: '/admin/tutup-kas', label: 'Tutup kas', roles: ['finance', 'admin'] },
 		{ href: '/admin/ringkasan-harian', label: 'Ringkasan harian', roles: ['admin'] },
+		{ href: '/admin/laporan-keuangan', label: 'Laporan keuangan', roles: ['finance', 'admin'] },
+		{ href: '/admin/audit-penjualan', label: 'Audit penjualan', roles: ['finance', 'admin'] },
 		{ href: '/admin/diskon', label: 'Diskon', roles: ['admin'] },
 		{ href: '/admin/users', label: 'Pengguna', roles: ['admin'] },
 		{ href: '/admin/meja', label: 'Meja & tablet', roles: ['admin'] },
@@ -76,7 +78,7 @@
 		{ label: 'Pelayanan', section: 'Operasional', icon: '/admin/antrean', paths: ['/admin/antrean', '/admin/pelanggan', '/admin/pengalihan-sesi'] },
 		{ label: 'Keuangan', section: 'Operasional', icon: '/admin/pembayaran', paths: ['/admin/pembayaran', '/admin/tutup-kas', '/admin/rekening-safar'] },
 		{ label: 'Barang & harga', section: 'Operasional', icon: '/admin/stok', paths: ['/admin/harga', '/admin/stok'] },
-		{ label: 'Laporan', section: 'Analisis', icon: '/admin/ringkasan-harian', paths: ['/admin/ringkasan-harian', '/admin/penilaian-cs', '/admin/diskon'] },
+		{ label: 'Laporan', section: 'Analisis', icon: '/admin/ringkasan-harian', paths: ['/admin/ringkasan-harian', '/admin/laporan-keuangan', '/admin/audit-penjualan', '/admin/penilaian-cs', '/admin/diskon'] },
 		{ label: 'Riwayat', section: 'Analisis', icon: '/admin/riwayat', paths: ['/admin/riwayat/pelayanan', '/admin/riwayat/transaksi', '/admin/riwayat/tutup-kas', '/admin/riwayat/stok', '/admin/riwayat/harga', '/admin/riwayat/pengalihan'] },
 		{ label: 'Layar TV', section: 'Sistem', icon: '/admin/video', paths: ['/admin/tampilan-harga', '/admin/video'] },
 		{ label: 'Pengaturan', section: 'Sistem', icon: '/admin/pengaturan', paths: ['/admin/users', '/admin/meja', '/admin/naskah-persetujuan'] }
@@ -457,5 +459,5 @@
 	}
 	@media (max-width: 540px) { .account-name, .alarm-label { display: none; } .topbar { gap: 8px; padding-inline: 12px; } .crumb { font-size: .78rem; } .crumb span { margin: 0 4px; } }
 	@media (prefers-reduced-motion: reduce) { aside, .rail-control .submenu-indicator { transition: none; } }
-	@media print { aside, .topbar, .scrim { display: none !important; } .shell { display: block; min-height: 0; padding: 0; } }
+	@media print { aside, .topbar, .scrim, .alarm-notice { display: none !important; } .shell { display: block; min-height: 0; padding: 0; } }
 </style>

@@ -83,7 +83,8 @@
 <style>
 	@font-face { font-family: 'Safar Playfair'; src: url('../../lib/assets/fonts/playfair-display-latin.woff2') format('woff2'); font-style: normal; font-weight: 600 700; font-display: swap; }
 	@font-face { font-family: 'Safar Manrope'; src: url('../../lib/assets/fonts/manrope-latin.woff2') format('woff2'); font-style: normal; font-weight: 400 700; font-display: swap; }
-	:global(body) { margin: 0; color: #182332; background: #122331; font-family: 'Safar Manrope', system-ui, sans-serif; }
+	/* Tied to this page being on screen: after a client-side move its stylesheet stays, and must not colour the next page. */
+	:global(body:has(.login-shell)) { margin: 0; color: #182332; background: #122331; font-family: 'Safar Manrope', system-ui, sans-serif; }
 	:global(*) { box-sizing: border-box; }
 	::selection { background: #e7c77f; color: #182332; }
 	/* The gold photograph spans the whole screen; the login card stands on it as a full-height panel. */

@@ -47,7 +47,7 @@
 	});
 </script>
 <svelte:head><title>Video TV | Safar Gold</title><meta name="robots" content="noindex" /></svelte:head>
-<main class:cursor-idle={cursorIdle}>
+<main class="tv-video-page" class:cursor-idle={cursorIdle}>
 	{#if playlist && !playlist.paused && !empty && !failed}
 		{#key mount}
 			<div class="screen" class:shown={playing} class:portrait={playlist.orientation === 'portrait'} class:landscape={playlist.orientation !== 'portrait'}>
@@ -79,7 +79,8 @@
 <style>
 	@font-face { font-family: 'Safar Playfair'; src: url('../../../lib/assets/fonts/playfair-display-latin.woff2') format('woff2'); font-style: normal; font-weight: 600 700; font-display: swap; }
 	@font-face { font-family: 'Safar Manrope'; src: url('../../../lib/assets/fonts/manrope-latin.woff2') format('woff2'); font-style: normal; font-weight: 400 700; font-display: swap; }
-	:global(body) { margin: 0; background: var(--video-dark); color: var(--video-paper); font-family: 'Safar Manrope', var(--video-sans); }
+	/* Tied to this page being on screen: after a client-side move its stylesheet stays, and must not colour the next page. */
+	:global(body:has(.tv-video-page)) { margin: 0; background: var(--video-dark); color: var(--video-paper); font-family: 'Safar Manrope', var(--video-sans); }
 	main { position: relative; min-height: 100svh; display: grid; place-items: center; overflow: hidden; }
 	main.cursor-idle, main.cursor-idle * { cursor: none; }
 	/* No browser controls: nobody operates a shop-floor screen. Zones are placed by the template in percent of the screen. */

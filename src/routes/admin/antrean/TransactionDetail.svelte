@@ -11,7 +11,7 @@
 	const readonly = sessionReadonly();
 	const onCompleted = sessionCompleted();
 	const confirmAction = getContext<((message: string) => Promise<boolean>) | undefined>('safar-admin-confirm') ?? (async (message: string) => confirm(message));
-	type Inspection = { phase: 'initial' | 'validation'; kind: 'magnet' | 'weight' | 'water' | 'xrf'; status: 'pending' | 'recorded'; weight_grams: string | null; purity_percent: string | null };
+	type Inspection = { phase: 'initial' | 'validation'; kind: 'magnet' | 'weight' | 'water' | 'xrf' | 'pmv'; status: 'pending' | 'recorded'; weight_grams: string | null; purity_percent: string | null };
 	type Item = { id: string; description: string; inspections: Inspection[] };
 	type Version = { id: string; version: number; intent: 'customer_buys' | 'customer_sells'; total_rupiah: string; discount_rupiah: string; discount_reason: string | null; created_at: string; author: string; status: 'current' | 'stale' | 'superseded';
 		items: { item_id: string; description: string; amount_rupiah: string; inspections: Inspection[]; weight_grams: string | null; purity_percent: string | null; formula_rupiah: string | null; price_note: string | null }[] };
@@ -26,7 +26,7 @@
 	type Formula = { weight: string | null; purity: string | null; karat?: string | null; price: { ok: boolean; key?: string | null; label: string | null; karat: number | null; per_gram: string | null; amount: string | null; problem: string | null } };
 	// When the customer buys, logam mulia from stock is locked to Harga acuan: price per keping × keping (purchasePricing).
 	type BuyLine = { item_id: string; locked: boolean; quantity: string | null; price: { label: string; per_unit: string } | null; amount: string | null; lm_weight?: string | null };
-	let { ticketId, intent, items, revision, graphql }: { ticketId: string; intent: 'customer_buys' | 'customer_sells' | null; items: Item[]; revision: number; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
+	let { ticketId, lane = null, intent, items, revision, graphql }: { ticketId: string; lane?: string | null; intent: 'customer_buys' | 'customer_sells' | null; items: Item[]; revision: number; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any> } = $props();
 
 	const query = 'query($ticketId: ID!) { transactionDetail(ticketId: $ticketId) { ready latest_version versions { id version intent total_rupiah discount_rupiah discount_reason created_at author status items { item_id description amount_rupiah weight_grams purity_percent formula_rupiah price_note inspections { phase kind status weight_grams purity_percent } } } payment { id invoice_number version status submitted_at completed_at last_event { action method reference note reason actor_name created_at } } agreement { akad { id body } declaration { id body } identity_confirmed has_payout_account payout_bank payout_account_name customer_name request { salutation akad_text akad_parts { text value } id version_id version created_at with_declaration decision declared decided_at signature connected payout_bank payout_account_number payout_account_name payout_current payment_method } } sharing { whatsapp_ready links { id kind document_id created_at expires_at expired access_count last_accessed_at created_by_name } } } }';
 	const submitMutation = 'mutation($ticketId: ID!, $id: ID!, $versionId: ID!) { submitPayment(ticketId: $ticketId, id: $id, versionId: $versionId) { status invoice_number } }';
@@ -40,13 +40,14 @@
 	let detail = $state<Detail | null>(null);
 	let amounts = $state<Record<string, string>>({});
 	let notes = $state<Record<string, string>>({});
-	let formulas = $state<Record<string, Formula>>({});
+	let formulas = $state<Record<string, Formula>>({}), pmvRejected = $state<string[]>([]);
 	let pricedAt = $state<string | null>(null);
 	let bought = $state<Record<string, BuyLine>>({});
 	const locked = (itemId: string) => Boolean(bought[itemId]?.locked);
 	const lmSale = $derived(items.length > 0 && items.every((item) => formulas[item.id]?.price.key?.startsWith('buyback:')));
-	// An item below K6 is not bought (owner, 2026-12-24): Rp 0, no amount can be typed, and it must leave the transaction.
-	const rejected = (itemId: string) => Boolean(formulas[itemId] && belowK6(formulas[itemId].price));
+	// An item below K6, or logam mulia PMV finds not matching, is not bought: Rp 0, no amount can be typed, and it must leave the transaction.
+	const refusedByPmv = (itemId: string) => pmvRejected.includes(itemId);
+	const rejected = (itemId: string) => refusedByPmv(itemId) || Boolean(formulas[itemId] && belowK6(formulas[itemId].price));
 	const anyRejected = $derived(items.some((item) => rejected(item.id)));
 	const formulaAmount = (itemId: string) => formulas[itemId]?.price.ok ? formulas[itemId].price.amount : null;
 	// An amount other than the Harga acuan price needs the CS's reason (P3).
@@ -216,7 +217,7 @@
 		const version = ++refreshVersion;
 		try {
 			const [result, pricing] = await Promise.all([graphql(query, { ticketId }).then((data) => data.transactionDetail as Detail | null),
-				intent === 'customer_sells' ? graphql(`query($ticketId: ID!) { sessionPricing(ticketId: $ticketId) { publication { published_at } items { item_id basis { weight purity karat price { ok key label karat per_gram amount problem } } } } }`, { ticketId })
+				intent === 'customer_sells' ? graphql(`query($ticketId: ID!) { sessionPricing(ticketId: $ticketId) { publication { published_at } items { item_id rejected basis { weight purity karat price { ok key label karat per_gram amount problem } } } } }`, { ticketId })
 					.then((data) => data.sessionPricing).catch(() => null)
 				: intent === 'customer_buys' ? graphql(`query($ticketId: ID!) { purchasePricing(ticketId: $ticketId) { publication { published_at } items { item_id locked quantity price { label per_unit } amount lm_weight } } }`, { ticketId })
 					.then((data) => data.purchasePricing).catch(() => null) : Promise.resolve(null)]);
@@ -225,6 +226,7 @@
 			detail = result;
 			if (paymentMessage && messageFor !== null && result?.payment?.status !== messageFor) paymentMessage = '';
 			formulas = intent === 'customer_sells' ? Object.fromEntries((pricing?.items ?? []).map((entry: { item_id: string; basis: Formula }) => [entry.item_id, entry.basis])) : {};
+			pmvRejected = intent === 'customer_sells' ? (pricing?.items ?? []).filter((entry: { rejected: boolean }) => entry.rejected).map((entry: { item_id: string }) => entry.item_id) : [];
 			bought = intent === 'customer_buys' ? Object.fromEntries((pricing?.items ?? []).map((entry: BuyLine) => [entry.item_id, entry])) : {};
 			pricedAt = pricing?.publication?.published_at ?? null;
 			// A locked amount is always the Harga acuan amount; the CS cannot type another.
@@ -318,7 +320,7 @@
 		<h3 id="detail-title-{ticketId}">Rincian transaksi</h3>
 		<span class="manual">{intent === 'customer_sells' || (intent === 'customer_buys' && items.length > 0 && items.every((item) => locked(item.id))) ? 'Harga acuan' : intent === 'customer_buys' && items.some((item) => locked(item.id)) ? 'Harga acuan dan nominal CS' : 'Nominal manual'}</span>
 	</div>
-	<p>{intent === 'customer_sells' ? `Nominal terisi dari Harga acuan${pricedAt ? ` terbitan ${when(pricedAt)}` : ''}: ${lmSale ? "berat × harga buyback per gram kategori logam mulianya (kadar XRF dicatat sebagai bukti, tidak mengubah harga)" : "berat × harga per gram golongan kadarnya (kadar final, bila belum ada kadar awal)"}. Nominal lain perlu alasan.` : intent === 'customer_buys' ? `Nominal logam mulia mengikuti Harga acuan${pricedAt ? ` terbitan ${when(pricedAt)}` : ''}: harga jual per keping × jumlah keping, tanpa nominal lain. Barang stok lainnya diisi CS.` : 'Nominal diisi CS per barang.'} Setiap simpan menjadi versi baru yang tidak dapat diubah; versi ini belum berarti persetujuan pelanggan atau pembayaran.</p>
+	<p>{intent === 'customer_sells' ? `Nominal terisi dari Harga acuan${pricedAt ? ` terbitan ${when(pricedAt)}` : ''}: ${lmSale ? "berat × harga buyback per gram kategori logam mulianya (kadar XRF dan hasil PMV dicatat sebagai bukti, tidak mengubah harga)" : "berat × harga per gram golongan kadarnya (kadar final, bila belum ada kadar awal)"}. Nominal lain perlu alasan.` : intent === 'customer_buys' ? `Nominal logam mulia mengikuti Harga acuan${pricedAt ? ` terbitan ${when(pricedAt)}` : ''}: harga jual per keping × jumlah keping, tanpa nominal lain. Barang stok lainnya diisi CS.` : 'Nominal diisi CS per barang.'} Setiap simpan menjadi versi baru yang tidak dapat diubah; versi ini belum berarti persetujuan pelanggan atau pembayaran.</p>
 	{#if intent}<p class="direction">{intent === 'customer_sells' ? 'Pelanggan menjual: Safar membayar pelanggan.' : 'Pelanggan membeli: pelanggan membayar Safar.'}</p>{/if}
 	{#if loading}<p>Memuat rincian…</p>
 	{:else if detail}
@@ -329,8 +331,8 @@
 					{@const formula = formulas[item.id]}
 					<li>
 						<div><strong>{item.description}</strong>{#if intent !== 'customer_buys'}<span>{formula && (formula.weight || formula.purity) ? [formula.weight && `${formula.weight.replace('.', ',')} gram`, (formula.karat ? (formula.karat === 'below' ? karatChoiceText(formula.karat) : karatChoiceText(formula.karat).toLowerCase()) : formula.purity && `kadar ${formula.purity.replace('.', ',')}%`)].filter(Boolean).join(' · ') : basis(item.inspections)}</span>
-							{#if formula?.price.ok}<span class="formula">{formula.price.label} · {rupiah(formula.price.per_gram ?? '')}/gram = {rupiah(formula.price.amount ?? '')}{#if needsReason(item.id) && !readonly() && !paid} <button type="button" class="link" disabled={busy || !!pending} onclick={() => { touched.add(item.id); amounts[item.id] = formula.price.amount!; notes[item.id] = ''; message = ''; }}>Pakai harga acuan</button>{/if}</span>
-							{:else if formula && intent === 'customer_sells' && rejected(item.id)}<span class="formula rejected"><strong>Tidak diterima · Rp 0.</strong> Kadar di bawah K6: keluarkan barang ini dari transaksi di tab Cek emas atau Validasi.</span>
+							{#if formula?.price.ok && !refusedByPmv(item.id)}<span class="formula">{formula.price.label} · {rupiah(formula.price.per_gram ?? '')}/gram = {rupiah(formula.price.amount ?? '')}{#if needsReason(item.id) && !readonly() && !paid} <button type="button" class="link" disabled={busy || !!pending} onclick={() => { touched.add(item.id); amounts[item.id] = formula.price.amount!; notes[item.id] = ''; message = ''; }}>Pakai harga acuan</button>{/if}</span>
+							{:else if formula && intent === 'customer_sells' && rejected(item.id)}<span class="formula rejected"><strong>Tidak diterima · Rp 0.</strong> {refusedByPmv(item.id) ? 'Hasil PMV tidak sesuai: keluarkan barang ini dari transaksi di tab Cek emas.' : 'Kadar di bawah K6: keluarkan barang ini dari transaksi di tab Cek emas atau Validasi.'}</span>
 							{:else if formula && intent === 'customer_sells'}<span class="formula">Tanpa harga otomatis: {formula.price.problem === 'no_purity' ? 'kadar belum diisi' : formula.price.problem === 'no_weight' ? 'berat belum dicatat' : 'harga golongan ini belum ada'}. Isi nominal manual.</span>{/if}
 						{:else if bought[item.id]?.locked}{@const line = bought[item.id]}{#if line.price && line.amount}<span class="formula">{line.price.label} · {rupiah(line.price.per_unit)} per keping × {line.quantity} = {rupiah(line.amount)}</span>{:else}<span class="formula">Harga acuan sesi ini belum memuat harga jual ukuran ini. Minta admin menerbitkan harganya.</span>{/if}{/if}</div>
 						<label><span class="visually-hidden">Nominal {item.description}</span><span class="currency" aria-hidden="true">Rp</span><input inputmode="numeric" autocomplete="off" placeholder="0" value={grouped(amounts[item.id] ?? '')} oninput={(event) => type(item.id, event)} disabled={busy || !!pending || paid || readonly() || locked(item.id) || rejected(item.id)} /></label>
@@ -353,8 +355,8 @@
 			{/if}
 			<p class="total"><span>Total</span><strong>{rupiah(total.toString()) || 'Rp 0'}</strong></p>
 		{/if}
-		{#if anyRejected && !readonly() && !paid}<p class="hint" role="status">Rincian dapat disimpan setelah barang dengan kadar di bawah K6 dikeluarkan dari transaksi.</p>{/if}
-		{#if !detail.ready && !readonly()}<p class="hint" role="status">{intent === 'customer_sells' ? 'Rincian dapat disimpan setelah jumlah barang mencapai "Barang dibawa" (barang yang dikeluarkan ikut dihitung, kecuali salah catat), setiap barang memiliki hasil validasi ulang, dan tidak ada pemeriksaan tertunda.' : intent === 'customer_buys' ? 'Catat minimal satu barang untuk menyimpan rincian.' : 'Simpan keperluan pelanggan terlebih dahulu.'}</p>{/if}
+		{#if anyRejected && !readonly() && !paid}<p class="hint" role="status">Rincian dapat disimpan setelah {pmvRejected.length ? 'barang yang tidak sesuai menurut PMV' : 'barang dengan kadar di bawah K6'} dikeluarkan dari transaksi.</p>{/if}
+		{#if !detail.ready && !readonly()}<p class="hint" role="status">{intent === 'customer_sells' ? 'Rincian dapat disimpan setelah jumlah barang mencapai "Barang dibawa" (barang yang dikeluarkan ikut dihitung, kecuali salah catat), ' + (lane === 'lm' ? 'dan setiap barang memiliki berat, kadar XRF dan hasil PMV yang sesuai.' : 'setiap barang memiliki hasil validasi ulang, dan tidak ada pemeriksaan tertunda.') : intent === 'customer_buys' ? 'Catat minimal satu barang untuk menyimpan rincian.' : 'Simpan keperluan pelanggan terlebih dahulu.'}</p>{/if}
 		{#if message}<p class="message" role="status">{message}</p>{/if}
 		{#if error}<p class="error" role="alert">{error}{#if pending && !busy} <button type="button" class="secondary" disabled={storageError || readonly()} onclick={save}>Coba lagi</button>{/if}</p>{/if}
 		{#if !readonly() && !paid}<button type="button" disabled={busy || !!pending || !detail.ready || !complete || unchanged} onclick={save}>{busy ? 'Menyimpan…' : `Simpan rincian (versi ${detail.latest_version + 1})`}</button>{#if unchanged && !busy}<span class="saved">Nominal sama dengan versi {detail.latest_version}.</span>{/if}{/if}

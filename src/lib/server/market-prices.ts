@@ -15,7 +15,7 @@ const SLOT_ATTEMPTS = 2;
 const FRANKFURTER_URL = 'https://api.frankfurter.dev/v1/latest?base=USD&symbols=IDR';
 
 export type ErrorType = 'not_configured' | 'network' | 'timeout' | 'provider_http' | 'provider_rejected' | 'source_blocked' | 'invalid_data' | 'parse_failed'
-	| 'provider_auth' | 'provider_quota' | 'provider_forbidden' | 'provider_rate_limited' | 'source_timeout' | 'provider_failed';
+	| 'provider_auth' | 'provider_quota' | 'provider_forbidden' | 'provider_rate_limited' | 'source_timeout' | 'source_incomplete' | 'provider_failed';
 // httpStatus and code: the provider's HTTP status and its bare machine error code, kept with the attempt; never its message.
 export class MarketError extends Error {
 	constructor(readonly type: ErrorType, readonly httpStatus: number | null = null, readonly code: string | null = null) { super(type); }
@@ -205,6 +205,9 @@ export async function fetchAntam(apiKey: string, fetcher: Fetch = fetch, pause =
 
 // The Scraper API's own wait for the page, in seconds; the app waits longer, as the API adds browser start-up and its queue.
 const SCRAPER_TIMEOUT = 45;
+// logammulia.com draws its prices with JavaScript about two seconds after the page and its network have settled, so the
+// API waits for the first amount per gram itself ("Rp 2,442,000/gr"); its label alone appears before the figure.
+const PRICE_SHOWN = String.raw`text=/Rp\s*\d{1,3}([.,]\d{3}){2}\s*\/\s*gr/i`;
 // The Scraper API's answers by HTTP status. 503 means its browsers are all busy and 400 that it refused the URL.
 function scraperError(status: number) {
 	const type: ErrorType = status === 401 ? 'provider_auth' : status === 400 ? 'provider_forbidden' : status === 429 ? 'provider_rate_limited'
@@ -214,8 +217,9 @@ function scraperError(status: number) {
 
 /** The Antam page through the Scraper API's stealth browser (logammulia.com renders its prices with JavaScript). */
 export async function fetchAntamViaScraper(baseUrl: string, apiKey: string, fetcher: Fetch = fetch, pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))): Promise<AntamData> {
-	const body = JSON.stringify({ url: 'https://www.logammulia.com', mode: 'stealth', network_idle: true, output: 'markdown', timeout: SCRAPER_TIMEOUT });
+	const body = JSON.stringify({ url: 'https://www.logammulia.com', mode: 'stealth', wait_selector: PRICE_SHOWN, output: 'markdown', timeout: SCRAPER_TIMEOUT });
 	let last: MarketError = new MarketError('network');
+	let unread = false;
 	for (let attempt = 0; attempt < 3; attempt++) {
 		if (attempt) await pause(attempt * 1500);
 		try {
@@ -226,9 +230,14 @@ export async function fetchAntamViaScraper(baseUrl: string, apiKey: string, fetc
 			// The API answers 200 with the page's own status: Logam Mulia refusing the browser is a refusal to retry.
 			if (typeof data.status === 'number' && data.status >= 400) { last = blocked(data.status); continue; }
 			const markdown = data.content.filter((chunk): chunk is string => typeof chunk === 'string').join('\n');
-			if (!markdown) { last = new MarketError('provider_rejected'); continue; }
 			const quote = parseAntamPrice(markdown);
-			if (quote === null) throw new MarketError('parse_failed');
+			if (quote === null) {
+				// The API answers with what it has when the wait runs out: an empty page, or the price block without its figure,
+				// had not finished drawing; any other page has probably changed. Either way one more try, no more: each waits long.
+				const error = new MarketError(!markdown || /Harga Beli Emas/i.test(markdown) ? 'source_incomplete' : 'parse_failed');
+				if (unread) throw error;
+				unread = true; last = error; continue;
+			}
 			const text = (value: number | null) => (value === null ? null : String(value));
 			return { idr_per_gram: String(quote.buy), buyback_idr_per_gram: text(quote.buyback), source_updated_at: quote.updatedAt, change_idr_per_gram: text(quote.buyChange), buyback_change_idr_per_gram: text(quote.buybackChange) };
 		} catch (error) {

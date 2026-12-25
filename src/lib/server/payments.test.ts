@@ -69,7 +69,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 		try {
 			const owner = await account('cs', accounts), other = await account('cs', accounts), finance = await account('finance', accounts), admin = await account('admin', accounts);
 			const number = Math.floor(Math.random() * 1000000000) + 1;
-			for (let i = 0; i < 3; i++) await authPool.query("INSERT INTO queue_tickets (id,service_date,lane,number) VALUES ($1,'1900-01-01','lm',$2)", [tickets[i], number + i]);
+			for (let i = 0; i < 3; i++) await authPool.query("INSERT INTO queue_tickets (id,service_date,lane,number) VALUES ($1,'1900-01-01',$3,$2)", [tickets[i], number + i, i === 1 ? 'perhiasan' : 'lm']);
 			for (const ticket of tickets) await authPool.query('INSERT INTO service_sessions (ticket_id,owner_id) VALUES ($1,$2)', [ticket, owner.id]);
 			const [buys, sells, late] = tickets;
 			const version = async (ticket: string) => (await listTransactionVersions(authPool, ticket, owner.id))!.versions[0];
@@ -419,7 +419,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			// The tablet shows the version's lines, total, akad and declaration.
 			expect((await customerView(authPool, token)).sale_agreement).toMatchObject({ id: input.id, intent: 'customer_sells', version: 1, total_rupiah: '1500000',
 				items: [{ description: 'Cincin uji', amount_rupiah: '1500000', formula_rupiah: null }], akad: 'Akad uji: bukan redaksi resmi.', declaration: 'Pernyataan uji: bukan redaksi resmi.', decision: null,
-				payout: { bank: 'BCA', account: '•••• 7890', name: 'Pelanggan Uji' }, payment_method: 'transfer', akad_parts: null });
+				payout: { bank: 'BCA', account: '1234567890', name: 'Pelanggan Uji' }, payment_method: 'transfer', akad_parts: null });
 			expect(await customerView(authPool, otherToken)).toBeNull();
 
 			// Agreeing needs this tablet, a real signature and the declaration ticked.
@@ -440,7 +440,7 @@ describe.skipIf(!local)('Finance payment confirmation', () => {
 			await expect(agreeForm('agree', { declared: 'yes', signature }, tablet.cookie)).rejects.toMatchObject({ status: 303, location: '/pelanggan' });
 			await decideSaleAgreement(authPool, token, input.id, 'agree', true, signature);
 			await expect(decideSaleAgreement(authPool, token, input.id, 'decline', false, null)).rejects.toThrow('Already decided');
-			expect((await customerView(authPool, token)).sale_agreement).toMatchObject({ id: input.id, decision: 'agree' });
+			expect((await customerView(authPool, token)).sale_agreement).toMatchObject({ id: input.id, decision: 'agree', payout: { bank: 'BCA', account: '•••• 7890' } });
 			expect(await getServiceStage(authPool, sells, owner.id)).toMatchObject({ agreed: true, completed: false });
 			expect((await customerView(authPool, token)).agreed).toBe(true);
 			const state = await saleAgreementState(authPool, sells, owner.id);

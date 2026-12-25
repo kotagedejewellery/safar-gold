@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkOrderSql, checkStatus, deviceKindOf, inspectionComparison, inspectionValue, type CustomerInspection } from './customer-inspection';
+import { checkAllowed, checkOrderSql, checksFor, checkStatus, deviceKindOf, inspectionComparison, inspectionValue, type CustomerInspection } from './customer-inspection';
 
 describe('customer inspection comparison', () => {
 	it('pairs the recorded phases by kind and distinguishes missing and pending results', () => {
@@ -25,9 +25,18 @@ describe('check order', () => {
 		const base = { weight_grams: null, purity_percent: null, customer_result: null, status: 'recorded' as const, phase: 'initial' as const };
 		const kinds = (['water', 'xrf', 'weight', 'magnet'] as const).map((kind) => ({ ...base, kind }));
 		expect(inspectionComparison(kinds).map((row) => row.kind)).toEqual(['magnet', 'weight', 'xrf', 'water']);
-		expect(checkOrderSql('n.kind')).toBe("array_position(ARRAY['magnet','weight','xrf','water']::text[], n.kind::text)");
+		expect(checkOrderSql('n.kind')).toBe("array_position(ARRAY['magnet','weight','xrf','pmv','water']::text[], n.kind::text)");
 		expect(deviceKindOf('weight')).toBe('water');
 		expect(deviceKindOf('xrf')).toBe('xrf');
+	});
+	it('checks logam mulia once by XRF and PMV, and jewellery by its four checks twice', () => {
+		expect(checksFor('lm')).toEqual(['xrf', 'pmv']);
+		expect(checksFor('perhiasan')).toEqual(['magnet', 'weight', 'xrf', 'water']);
+		expect(['magnet', 'weight', 'xrf', 'pmv', 'water'].filter((kind) => checkAllowed('lm', 'initial', kind))).toEqual(['weight', 'xrf', 'pmv']);
+		expect(checkAllowed('lm', 'validation', 'xrf')).toBe(false);
+		expect(checkAllowed('perhiasan', 'validation', 'xrf')).toBe(true);
+		expect(checkAllowed('perhiasan', 'initial', 'pmv')).toBe(false);
+		expect(inspectionValue({ phase: 'initial', kind: 'pmv', status: 'recorded', weight_grams: null, purity_percent: null, customer_result: 'Sesuai' })).toBe('Sesuai');
 	});
 });
 

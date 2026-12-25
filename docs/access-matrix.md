@@ -6,6 +6,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | --- | --- | --- | --- | --- | --- | --- |
 | Halaman operasional | Ya | Ya | Ya | Tidak | Tidak | Tidak |
 | Ubah kata sandi sendiri (Akun saya) | Ya | Ya | Ya | Tidak | Tidak | Tidak |
+| Ubah nama sendiri, dan email masuk sendiri dengan kata sandi saat ini (Akun saya; mengganti email mengeluarkan perangkat lain) | Ya | Ya | Ya | Tidak | Tidak | Tidak |
 | Kelola akun dan status CS, Finance, kios, tablet pelanggan (buat, ubah nama dan email, atur ulang kata sandi, nonaktifkan; peran tetap dan akun admin lain tidak dapat diubah) di Pengguna; daftarkan meja pelayanan di Meja & tablet | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Kelola antrean dan lihat riwayat antrean hari ini | Ya | Ya | Tidak | Tidak | Tidak | Tidak |
 | Ambil nomor melalui kios | Tidak melalui operasi kios | Tidak melalui operasi kios | Tidak | Ya | Melalui perangkat kios | Tidak |
@@ -16,7 +17,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Menu Pelanggan dan kunjungan sebelumnya (dikelompokkan dari NIK atau nomor HP yang sama) | Tidak | Sesi milik CS sendiri; NIK disamarkan di daftar dan dibuka per permintaan | Tidak | Tidak | Tidak | Tidak |
 | Catat izin dihubungi lewat WhatsApp | Tidak | CS pemilik sesi; jawaban terakhir dan riwayat perubahan dicatat dengan waktu dan CS | Tidak | Tidak | Pelanggan menjawab sendiri di tablet yang terpasang atas permintaan CS; tercatat dengan akun tablet dan permintaannya | Tidak |
 | Minta pelanggan memeriksa identitas dan menjawab izin WhatsApp di tablet; lihat hasilnya | Tidak | CS pemilik sesi, setelah identitas disimpan dan sesi tampil di tablet meja | Tidak | Tidak | Tablet yang terpasang: nama, nomor HP dan NIK tersamar selama permintaan terbuka dan masih sesuai data tersimpan | Tidak |
-| Rekening pelanggan untuk pembayaran (bank, nomor, nama pemilik) | Tidak | CS pemilik sesi | Ya, hanya pada pengajuan pembayaran kepada pelanggan (halaman Pembayaran) | Tidak | Tidak | Tidak |
+| Rekening pelanggan untuk pembayaran (bank, nomor, nama pemilik) | Tidak | CS pemilik sesi | Ya, hanya pada pengajuan pembayaran kepada pelanggan (halaman Pembayaran) | Tidak | Tablet yang terpasang: lengkap saat pelanggan memeriksa data dan rincian transaksi, lalu empat digit terakhir | Tidak |
 | Rincian transaksi: nominal manual per barang disimpan sebagai versi, dengan riwayat versi | Sesi sendiri | Sesi sendiri | Versi yang diajukan, di halaman Pembayaran | Tidak | Tidak | Tidak |
 | Kirim rincian versi terbaru beserta akad (dan pernyataan asal barang bila pelanggan menjual) dan cara pembayaran (tunai/transfer) ke tablet untuk disetujui dan ditandatangani, hanya setelah pelanggan mengonfirmasi identitas terkini di tablet; lihat jawaban dan tanda tangannya | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
 | Setujui atau tolak rincian transaksi, centang pernyataan asal barang, dan bubuhkan tanda tangan | Tidak | Tidak | Tidak | Tidak | Tablet yang terpasang, hanya permintaan terbaru sesi untuk versi yang masih berlaku | Tidak |
@@ -32,6 +33,7 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Tutup kas harian (rekap tetap, tidak dapat dibuka kembali; setelahnya konfirmasi pada tanggal itu tidak dapat dicatat atau dibatalkan; hari ini selalu dapat ditutup, tanggal lampau hanya bila ada konfirmasi) | Tidak | Tidak | Ya | Tidak | Tidak | Tidak |
 | Lihat rekap dan riwayat tutup kas, cetak dan unduh CSV (tanpa data pelanggan) | Hanya-baca | Tidak | Ya | Tidak | Tidak | Tidak |
 | Lihat daftar "Dibayar, belum diselesaikan" di dasbor (pembayaran terkonfirmasi yang pelayanannya belum diselesaikan) | Ya, tanpa nama pelanggan | Tidak | Ya | Tidak | Tidak | Tidak |
+| Lihat Laporan keuangan (penjualan, buyback, metode, diskon, gramasi, per hari dan per CS; tanpa GP dan data pelanggan) dan Audit penjualan (jejak setiap invoice, tanda yang perlu diperiksa, kas per hari), cetak dan unduh CSV | Hanya-baca, tanpa nama pelanggan | Tidak | Hanya-baca; nama pelanggan hanya di rincian jejak, tidak di CSV | Tidak | Tidak | Tidak |
 | Lihat Ringkasan harian: omzet penjualan, buyback, gramasi, rata-rata per gram, selisih tunai, pelayanan, per CS dan tren 30 hari (tanpa data pelanggan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Isi dan ubah GP per transaksi yang sudah dibayar, serta melihat GP, margin dan riwayatnya (Ringkasan harian) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Batalkan pelayanan dengan alasan (sesi menjadi hanya-baca, meja dilepas) | Sesi sendiri | Sesi sendiri | Tidak | Tidak | Tidak | Tidak |
@@ -49,6 +51,8 @@ Status: peta implementasi untuk pengembangan, bukan persetujuan matriks akses pr
 | Lihat harga acuan terbaru | Ya | Ya | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya, melalui endpoint publik | Ya |
 | Lihat ringkasan antrean admin | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Pelayanan berjalan semua CS (nomor, nama CS, meja, tablet, tahap, durasi; tanpa identitas pelanggan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
+| Menerima antrean otomatis (Siap/Jeda) | Tidak | Ya, status sendiri; wajib memilih meja | Tidak | Tidak | Tidak | Tidak |
+| Status semua meja (CS, siap/jeda/melayani, nomor; tanpa data pelanggan) | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Meja kerja dashboard: nomor berikutnya per jalur dan pelayanan aktif | Ya, melalui GraphQL (dashboard admin tidak menampilkannya) | Ya; pelayanan aktif hanya milik sendiri | Tidak | Tidak | Tidak | Tidak |
 | Kelola stok manual dan lihat riwayat | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
 | Lihat stok logam mulia per ukuran Harga acuan dan emas murni, catat stok masuk dan hitung fisik (opname) sekaligus, catat emas murni keluar atau timbang ulang (`adminStockCatalog`, `saveStockBatch`); barang katalog ditolak oleh tambah/kurangi manual | Ya | Tidak | Tidak | Tidak | Tidak | Tidak |
@@ -81,7 +85,7 @@ Pada 2 Desember 2026, pengujian lokal dengan data sintetis memeriksa bahwa admin
 ## Belum ditetapkan atau belum diimplementasikan
 
 - Hak akses dan koreksi transaksi, tanda tangan, dokumen final dan konfirmasi pembayaran masih memerlukan keputusan Safar. Nama dan nomor HP wajib saat identitas disimpan, NIK opsional; ketiganya hanya dapat dibaca dan diubah CS pemilik, dan pengalihan sesi memindahkan akses kepada CS pengganti. Keputusan Safar (Desember 2026): CS hanya melihat pelanggan dari sesinya sendiri; data pelanggan bersama antar-CS tidak dibuat.
-- Safar telah menyetujui review bernilai 1–5 dengan komentar opsional dan hasil hanya dapat dilihat admin. Review belum diimplementasikan dan menunggu penyelesaian pelayanan yang sah. Hak akses laporan transaksi/stok belum ditentukan. Fitur Finance (konfirmasi pembayaran, tutup kas, riwayat transaksi) tersedia sesuai baris di tabel atas.
+- Safar telah menyetujui review bernilai 1–5 dengan komentar opsional dan hasil hanya dapat dilihat admin. Review belum diimplementasikan dan menunggu penyelesaian pelayanan yang sah. Hak akses laporan transaksi untuk Finance dan admin ditetapkan pada 25 Desember 2026 (GP tetap hanya admin); hak akses laporan stok belum ditentukan. Fitur Finance (konfirmasi pembayaran, tutup kas, riwayat transaksi) tersedia sesuai baris di tabel atas.
 - Stok manual tersedia sebagai fondasi terpisah: sesuai keputusan Safar, admin menetapkan satuan setiap barang dan mencatat penambahan/pengurangan dengan riwayat; saldo tidak boleh negatif. Koreksi manual menyimpan pembalik dan pengganti dengan riwayat dan pratinjau. Pelayanan pelanggan membeli kini mengurangi stok saat pelayanan berbayar diselesaikan (pergerakan "Penjualan" yang tidak dapat dikoreksi dari halaman Stok); hasil pengolahan dari serah terima dapat masuk sebagai pergerakan "Hasil pengolahan" yang juga tidak dapat dikoreksi, secara bawaan ke Emas murni dan hanya ke barang bersatuan gram; menu kini bernama "Stok" dengan tab Stok barang, Barang masuk dan Serah terima (khusus admin); aturan penggunaan, ketelitian per satuan dan kesiapan operasional tetap perlu ditinjau.
 - Admin dapat mengalihkan sesi ke CS lain dengan riwayat dan pemasangan tablet ulang; cakupan dan kriteria pengujian dicatat di [spesifikasi pengalihan](../specs/session-transfer.md). Akses umum admin terhadap detail sesi milik orang lain belum tersedia.
 - Tinjau ulang autentikasi, pencabutan sesi, pembatasan percobaan dan perlindungan terhadap penyalahgunaan pada lingkungan produksi. Keberadaan pemeriksaan akses di kode bukan bukti audit keamanan menyeluruh.

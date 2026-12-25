@@ -442,7 +442,7 @@ export async function handoverPdf(pool: Pool, paymentId: string, ownerId: string
 	return { bytes: await out.done(), filename: `bast-${ticket}-${row.invoice_number}.pdf` };
 }
 
-const kinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
+const kinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF', pmv: 'PMV' };
 const decimal = (value: string) => value.replace('.', ',');
 
 // The check report of one session: each item with its photos and, per stage and check, the latest result the CS
@@ -501,14 +501,18 @@ export async function reportPdf(pool: Pool, ticketId: string, ownerId: string | 
 				purity.karat ? karatChoiceText(purity.karat) : `${decimal(purity.purity_percent!)}%${karat !== null ? ` · ${karat} karat` : ''}`,
 				{ note: `Dicatat ${purity.actor}, ${wib(purity.created_at)}` });
 		};
+		// Logam mulia is checked once (owner, 2026-12-25), so its report names no first and second check, and its weight is the
+		// one on the packaging; an item validated before that prints as it was recorded.
+		const once = row.lane === 'lm' && item.checks.some((check: { kind: string }) => check.kind === 'pmv') && !item.checks.some((check: { phase: string }) => check.phase === 'validation');
 		for (const [index, check] of item.checks.entries()) {
 			if (index > 0 && item.checks[index - 1].phase !== check.phase) purityRow(item.checks[index - 1].phase);
 			const value = check.status === 'pending' ? 'Sedang diperiksa'
 				: check.kind === 'weight' && check.weight_grams ? `${decimal(check.weight_grams)} gram`
 				: check.kind === 'xrf' && check.purity_percent ? `${decimal(check.purity_percent)}%`
+				: check.kind === 'pmv' ? check.customer_result
 				: 'Dicatat';
-			const note = [check.customer_result, check.status === 'recorded' ? `Dicatat ${check.actor}, ${wib(check.created_at)}` : ''].filter(Boolean).join('. ');
-			out.row(`${check.phase === 'initial' ? 'Pemeriksaan awal' : 'Validasi ulang'}: ${kinds[check.kind]}`, value, { note });
+			const note = [check.kind === 'pmv' ? '' : check.customer_result, check.status === 'recorded' ? `Dicatat ${check.actor}, ${wib(check.created_at)}` : ''].filter(Boolean).join('. ');
+			out.row(`${once ? 'Pemeriksaan' : check.phase === 'initial' ? 'Pemeriksaan awal' : 'Validasi ulang'}: ${kinds[check.kind]}${once && check.kind === 'weight' ? ' (kemasan atau sertifikat)' : ''}`, value, { note });
 			if (check.photo_id) out.photos([{ image: await image(check.photo_id), caption: `${check.photo_source === 'camera' ? 'Foto kamera alat' : 'Foto unggahan CS'}: ${kinds[check.kind]}` }], 110);
 		}
 		purityRow(item.checks[item.checks.length - 1].phase);

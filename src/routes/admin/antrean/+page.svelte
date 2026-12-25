@@ -6,7 +6,7 @@
 	import { REMIND_SECONDS, callRefusalText, callSummary, waitedSeconds } from '../../../lib/queue-call';
 	import { goto } from '$app/navigation';
 	const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-	import { cancelReasons, discoverySources, goldOrigins, goldOwnerships, joinChoice, legacyDiscoverySources, maxDetailLength, other, splitChoice, storedDiscoverySources } from '../../../lib/intake-options';
+	import { cancelReasons, discoverySources, goldOrigins, goldOwnerships, joinChoice, legacyDiscoverySources, maxDetailLength, other, pmvMismatchReason, splitChoice, storedDiscoverySources } from '../../../lib/intake-options';
 	import ServiceItems from './ServiceItems.svelte';
 	import DeskAssignment from './DeskAssignment.svelte';
 	import QueueHistory from './QueueHistory.svelte';
@@ -19,6 +19,7 @@
 	import CustomerPayout from './CustomerPayout.svelte';
 	import StepHeading, { type StepStatus } from './StepHeading.svelte';
 	import type { DisplayStage } from '../../../lib/service-stage';
+	import { rememberClosedService } from '../../../lib/closed-service';
 	import { provideSessionCompleted, provideSessionReadonly } from '../../../lib/session-readonly';
 	let { data } = $props();
 	type Lane = 'lm' | 'perhiasan';
@@ -89,7 +90,7 @@
 	let inspections = $state<PendingInspection[]>([]), inspectionCursors = $state<(string | null)[]>([null]);
 	let nextInspectionCursor = $state<string | null>(null), inspectionsLoading = $state(true), inspectionsError = $state('');
 	let inspectionRequest = 0;
-	const inspectionKinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
+	const inspectionKinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF', pmv: 'PMV' };
 	let selected = $state<Intake | null>(null);
 	let identityDirty = $state(false);
 	let itemRevision = $state(0);
@@ -120,10 +121,12 @@
 	type SessionTab = 'customer' | 'items' | 'validation' | 'draft';
 	// A buying session has no inspection, so its items tab is named after what it holds and has no validation.
 	const buying = $derived(selected?.transaction_intent === 'customer_buys');
+	// Logam mulia the customer sells is checked once, without cutting or validation (owner, 2026-12-25).
+	const singleCheck = $derived(selected?.lane === 'lm' && !buying);
 	const itemsLabel = $derived(buying ? 'Barang' : 'Cek emas');
-	const sessionTabs: { id: SessionTab; label: string }[] = $derived([{ id: 'customer', label: 'Pelanggan' }, { id: 'items', label: itemsLabel }, ...(buying ? [] : [{ id: 'validation' as const, label: 'Validasi' }]), { id: 'draft', label: 'Tinjau & akad' }]);
+	const sessionTabs: { id: SessionTab; label: string }[] = $derived([{ id: 'customer', label: 'Pelanggan' }, { id: 'items', label: itemsLabel }, ...(buying || singleCheck ? [] : [{ id: 'validation' as const, label: 'Validasi' }]), { id: 'draft', label: 'Tinjau & akad' }]);
 	let tab = $state<SessionTab>('customer');
-	$effect(() => { if (buying && tab === 'validation') tab = 'items'; });
+	$effect(() => { if ((buying || singleCheck) && tab === 'validation') tab = 'items'; });
 	// Height of the session title bar; the tab row sticks right below it.
 	let barHeight = $state(0);
 	let customerName = $state('');
@@ -147,7 +150,7 @@
 	// It never locks; an unfinished step only says so (owner decision, UAT 24 December 2026). Tinjau & akad is last and has no next tab.
 	let itemsProgress = $state<{ total: number; done: number | null } | null>(null);
 	let stageNow = $state<{ key: DisplayStage | null; name: string } | null>(null);
-	const itemsNext = $derived<SessionTab>(tab === 'items' && !buying ? 'validation' : 'draft');
+	const itemsNext = $derived<SessionTab>(tab === 'items' && !buying && !singleCheck ? 'validation' : 'draft');
 	const itemsBar = $derived.by<{ text: string; warn: boolean }>(() => {
 		if (!itemsProgress) return { text: 'Memuat barang…', warn: false };
 		const { total, done } = itemsProgress;
@@ -163,14 +166,24 @@
 		agreement: 'Rincian sudah disetujui dan ditandatangani pelanggan. Ajukan ke Finance, lalu selesaikan pelayanan setelah pembayaran dikonfirmasi.',
 		done: 'Pelayanan selesai.'
 	};
-	const draftBar = $derived(!stageNow ? 'Memuat tahap pelayanan…' : `Tahap pelayanan: ${stageNow.name}. ${(stageNow.key && draftHints[stageNow.key]) || (buying ? 'Rincian ditinjau setelah barang dipilih.' : 'Rincian ditinjau setelah pemeriksaan dan validasi selesai.')}`);
+	const draftBar = $derived(!stageNow ? 'Memuat tahap pelayanan…' : `Tahap pelayanan: ${stageNow.name}. ${(stageNow.key && draftHints[stageNow.key]) || (buying ? 'Rincian ditinjau setelah barang dipilih.' : singleCheck ? 'Rincian ditinjau setelah pemeriksaan XRF dan PMV selesai.' : 'Rincian ditinjau setelah pemeriksaan dan validasi selesai.')}`);
 	const requiredDone = $derived(Number(Boolean(selected?.transaction_intent) && !intentDirty) + Number(identityComplete) + Number(customerConfirmed));
 	provideSessionReadonly(() => Boolean(selected?.cancelled_at || selected?.completed_at));
-	provideSessionCompleted((completedAt) => {
-		if (selected) selected = { ...selected, completed_at: completedAt };
-		stageRevision++; // the stage strip shows Selesai at once
-		void loadSessions(sessionCursors); void refresh();
-	});
+	provideSessionCompleted(() => { void leaveClosedService('completed'); });
+	// A finished or cancelled service is left at once: a CS returns to the dashboard for the next number, an admin to the
+	// list. The address is replaced, so neither a reload nor Back opens the closed session again.
+	async function leaveClosedService(outcome: 'completed' | 'cancelled') {
+		if (!selected) return;
+		const label = number(selected);
+		if (isCs) rememberClosedService({ ticket_id: selected.ticket_id, label, outcome });
+		leaveSession();
+		await tick(); // the session's forms are gone before the page asks about unsaved changes
+		await goto(isCs ? '/admin' : '/admin/antrean', { replaceState: true }).catch(() => undefined);
+		if (isCs) return;
+		serviceMessage = `Pelayanan ${label} ${outcome === 'completed' ? 'selesai' : 'dibatalkan'}. Datanya tetap dapat dilihat dari Sesi saya.`;
+		void loadSessions(sessionCursors); void loadPendingInspections([null]); void refresh();
+		window.scrollTo({ top: 0 });
+	}
 	const cancelledAt = (value: string) => new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value));
 	const storageKey = 'safar-queue-pending';
 	const recallStorageKey = 'safar-queue-recall-pending';
@@ -280,10 +293,8 @@
 		if (!(await confirmAction(`Batalkan pelayanan ${number(selected)}? Meja dilepas, tablet pelanggan terputus, dan data sesi tidak dapat diubah lagi.`))) return;
 		intakeBusy = true; cancelError = '';
 		try {
-			const result = await graphql('mutation($ticketId: ID!, $reason: String!) { cancelServiceSession(ticketId: $ticketId, reason: $reason) { cancelled_at cancel_reason } }', { ticketId: selected.ticket_id, reason: cancelReason });
-			selected = { ...selected, ...result.cancelServiceSession };
-			cancelOpen = false; cancelChoice = ''; cancelDetail = ''; identityDirty = false; payoutDirty = false;
-			void loadSessions(sessionCursors); void loadPendingInspections([null]); void refresh();
+			await graphql('mutation($ticketId: ID!, $reason: String!) { cancelServiceSession(ticketId: $ticketId, reason: $reason) { cancelled_at cancel_reason } }', { ticketId: selected.ticket_id, reason: cancelReason });
+			await leaveClosedService('cancelled');
 		} catch (cause) { cancelError = cause instanceof Error && cause.message === 'PAYMENT_CONFIRMED' ? 'Pelayanan tidak dapat dibatalkan karena pembayarannya sudah dikonfirmasi Finance. Minta Finance membatalkan konfirmasi terlebih dahulu.' : 'Pembatalan belum dapat dipastikan. Muat ulang sesi dan periksa statusnya sebelum mencoba lagi.'; }
 		finally { intakeBusy = false; }
 	}
@@ -439,7 +450,7 @@
 			if (ticket && !ticket.is_next && !(await confirmAction(`${number(ticket)} bukan nomor berikutnya${next ? ` (berikutnya ${number(next)})` : ''}. Tetap panggil di luar urutan?`))) return;
 			// Without a desk the TV calls the customer to no desk: ask first, so the CS can choose one on the dashboard.
 			const mine = await graphql('{ myDesk { desk { id } desks { id } } }').then((data) => data.myDesk).catch(() => null);
-			if (mine && !mine.desk && mine.desks.length && !(await confirmAction('Anda belum memilih meja, sehingga panggilan di TV tidak menyebut meja. Tetap panggil? Pilih Batal untuk memilih meja di dashboard terlebih dahulu.'))) {
+			if (mine && !mine.desk && mine.desks.length && !isCs && !(await confirmAction('Anda belum memilih meja, sehingga panggilan di TV tidak menyebut meja. Tetap panggil? Pilih Batal untuk memilih meja di dashboard terlebih dahulu.'))) {
 				serviceMessage = 'Nomor belum dipanggil. Pilih meja Anda di dashboard, lalu panggil lagi.';
 				return;
 			}
@@ -605,7 +616,7 @@
 		void loadPendingInspections([null]);
 		// Deep link from the CS dashboard; the server still enforces session ownership.
 		const linked = new URL(location.href).searchParams.get('sesi');
-		if (linked && uuidPattern.test(linked)) void selectSession(linked).then(async () => { await tick(); if (!selected) document.getElementById('sesi-saya')?.scrollIntoView(); });
+		if (linked && uuidPattern.test(linked)) void selectSession(linked, new URL(location.href).searchParams.get('tab') === 'draft' ? 'draft' : 'customer').then(async () => { await tick(); if (!selected) document.getElementById('sesi-saya')?.scrollIntoView(); });
 		window.addEventListener('popstate', onHistory);
 		return () => window.removeEventListener('popstate', onHistory);
 	});
@@ -750,7 +761,7 @@
 				<h2>Batalkan pelayanan {number(selected)}</h2>
 				<p>Gunakan bila pelanggan tidak melanjutkan pelayanan. Meja dilepas, tablet pelanggan terputus, dan data sesi menjadi hanya-baca. Pembatalan tidak dapat diurungkan.</p>
 				<fieldset class="cancel-reasons" disabled={intakeBusy}><legend>Alasan pembatalan</legend>
-					{#each cancelReasons.filter((reason) => selected?.lane !== 'lm' || (reason !== 'Tidak berkenan perhiasan dipotong' && reason !== 'Kadar di bawah K6')) as reason (reason)}<label><input type="radio" name="cancel-reason" value={reason} bind:group={cancelChoice} />{reason}</label>{/each}
+					{#each cancelReasons.filter((reason) => selected?.lane !== 'lm' ? reason !== pmvMismatchReason : (reason !== 'Tidak berkenan perhiasan dipotong' && reason !== 'Kadar di bawah K6')) as reason (reason)}<label><input type="radio" name="cancel-reason" value={reason} bind:group={cancelChoice} />{reason}</label>{/each}
 					<label><input type="radio" name="cancel-reason" value={other} bind:group={cancelChoice} />Lainnya</label>
 				</fieldset>
 				{#if cancelChoice === other}<label>Alasan lainnya<input bind:value={cancelDetail} maxlength={maxDetailLength} required placeholder="Contoh: pelanggan tidak jadi menjual" disabled={intakeBusy} /></label>{/if}
@@ -808,7 +819,7 @@
 					<p role="status">{itemsBar.text}</p>
 					<div class="save-actions"><button type="button" onclick={() => openTab(itemsNext)}>Lanjut ke {sessionTabs.find((item) => item.id === itemsNext)?.label} <span aria-hidden="true">→</span></button></div>
 				</div></div>
-			<div class="tab-panel" class:active={tab === 'draft'} role="tabpanel" id="panel-draft" aria-labelledby="tab-draft"><OrderDraft ticketId={selected.ticket_id} intent={selected.transaction_intent} revision={itemRevision} {graphql} />
+			<div class="tab-panel" class:active={tab === 'draft'} role="tabpanel" id="panel-draft" aria-labelledby="tab-draft"><OrderDraft ticketId={selected.ticket_id} lane={selected.lane} intent={selected.transaction_intent} revision={itemRevision} {graphql} />
 				<div class="step-bar"><p role="status">{draftBar}</p></div></div>{/key}
 			</div>
 			<aside class="session-side" aria-label="Ringkasan pelayanan">
@@ -917,6 +928,11 @@
 	.admin-workspace .session-list button.secondary { min-height: 40px; padding: 8px 14px; font-size: .875rem; }
 	.admin-workspace button.secondary.show-all { margin-top: 12px; }
 	@container admin-content (max-width: 520px) { .session-list li { grid-template-columns: 1fr auto; } .session-meta { grid-column: 1; grid-row: 2; } .session-list li button { grid-row: 1 / span 2; grid-column: 2; } }
+	/* On a laptop (1280px with the menu open) the five columns fit only with tighter sides. */
+	@container admin-content (max-width: 1040px) {
+		.admin-workspace.admin-workspace .today-table th, .admin-workspace.admin-workspace .today-table td { padding-inline: 10px; }
+		.admin-workspace .row-actions button.secondary, .admin-workspace .row-actions button.secondary.recall-button { padding-inline: 10px; }
+	}
 	/* Cards once the content is narrower than the table needs (portrait tablets included), so no row scrolls sideways. */
 	@container admin-content (max-width: 900px) {
 		.today-table thead { display: none; }

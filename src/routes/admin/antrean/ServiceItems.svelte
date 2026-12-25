@@ -8,7 +8,7 @@
 	import { barsFor } from '../../../lib/lm-bar';
 	import InspectionConsentRequest from './InspectionConsentRequest.svelte';
 	import TemporarySignedNotes from './TemporarySignedNotes.svelte';
-	import { belowK6Reason, jewelleryKinds, joinChoice, joinItemName, maxDetailLength, other, removalReasons, splitItemName } from '../../../lib/intake-options';
+	import { belowK6Reason, jewelleryKinds, joinChoice, joinItemName, maxDetailLength, other, pmvMismatchReason, removalReasons, splitItemName } from '../../../lib/intake-options';
 	let { ticketId, graphql, onItemsChanged, onInspectionChanged, onCloseSession, intent = null, lane = null, stage = 'initial', onProgress }: { ticketId: string; graphql: (query: string, variables?: Record<string, unknown>) => Promise<any>; onItemsChanged: () => void; onInspectionChanged: () => void; onCloseSession?: (reason: string | null) => void; intent?: 'customer_buys' | 'customer_sells' | null; lane?: 'lm' | 'perhiasan' | null; stage?: 'initial' | 'validation';
 		/** The items in the session and how many have finished this tab's phase (all of them when the customer buys); null while unknown. */
 		onProgress?: (progress: { total: number; done: number | null } | null) => void } = $props();
@@ -16,8 +16,8 @@
 	// When the customer buys, the CS picks products from stock with a quantity, and nothing is checked.
 	const buys = $derived(intent === 'customer_buys');
 	type Pending = { id: string; description: string; stockItemId?: string; quantity?: string; buybackKey?: string | null };
-	// A logam mulia item the customer sells takes the Harga acuan buyback row it is bought under (RM 3-5 gr, Retro, …),
-	// with that row's latest price per gram shown only as a reference.
+	// A logam mulia item the customer sells takes the Harga acuan buyback row it is bought under (RM 3-5 gr, Retro, …);
+	// it is required, because that row's price per gram gives the item's price (owner, 2026-12-25).
 	const sellsLm = $derived(!buys && lane === 'lm');
 	// A jewellery item the customer sells is named from a fixed list of kinds (or "Lainnya" with its own name) and an
 	// optional note; logam mulia and purchases from stock keep their own fields.
@@ -29,7 +29,7 @@
 	async function loadCategories() {
 		categoryError = '';
 		try { categories = (await graphql('{ buybackCategories { key label per_gram } }')).buybackCategories; }
-		catch { categoryError = 'Kategori buyback tidak dapat dimuat. Barang tetap dapat dicatat; admin dapat melengkapinya di Barang masuk.'; }
+		catch { categoryError = 'Kategori buyback tidak dapat dimuat. Kategori wajib untuk mencatat barang; muat ulang kategori.'; }
 	}
 	$effect(() => { if (sellsLm) void loadCategories(); });
 	type Stock = { id: string; name: string; unit: string; balance: string; catalog_key: string | null; price: string | null };
@@ -160,7 +160,7 @@
 		try {
 			if (!pending) {
 				const next: Pending = buys ? { id: crypto.randomUUID(), description: '', stockItemId, quantity: quantity.trim() } : { id: crypto.randomUUID(), description: typedName, buybackKey: sellsLm && buybackKey ? buybackKey : null };
-				if (buys ? !stockItemId || !quantityValid || overBalance : !next.description || (sellsLm && categories.length > 0 && !buybackKey)) return;
+				if (buys ? !stockItemId || !quantityValid || overBalance : !next.description || (sellsLm && !buybackKey)) return;
 				sessionStorage.setItem(key, JSON.stringify(next));
 				pending = next;
 			}
@@ -181,7 +181,8 @@
 				sessionStorage.removeItem(key); pending = null;
 				error = code === 'STOCK_INSUFFICIENT' ? 'Stok tidak cukup untuk jumlah ini, termasuk barang yang sama di sesi ini dan sesi lain yang masih terbuka hari ini. Daftar stok dimuat ulang; periksa sisanya.' : 'Keperluan pelanggan berubah menjadi membeli. Pilih barang dari stok.';
 				await loadStock();
-			} else error = 'Hasil belum dapat dipastikan. Gunakan Coba lagi untuk barang yang sama pada tab ini.';
+			} else if (code === 'CATEGORY_REQUIRED') { sessionStorage.removeItem(key); pending = null; error = 'Pilih kategori buyback logam mulia, lalu tambahkan lagi.'; await loadCategories(); }
+			else error = 'Hasil belum dapat dipastikan. Gunakan Coba lagi untuk barang yang sama pada tab ini.';
 		}
 		finally { busy = false; }
 	}
@@ -206,20 +207,20 @@
 
 <div class="items" data-unsaved={Boolean(description || kindChoice || itemNote || pending || (buys && stockItemId) || (sellsLm && buybackKey))}>
 	<h3>{buys ? 'Barang yang dibeli' : 'Barang dalam sesi'}</h3>
-	<p>{stage === 'validation' ? (sellsLm ? 'Ulangi pemeriksaan setiap logam mulia, lalu catat kadar XRF validasi. Barang ditambah di tab Cek emas.' : 'Ulangi pemeriksaan setiap barang (setelah dipotong bila pelanggan menyetujuinya), lalu catat kadar final. Barang ditambah di tab Cek emas.') : buys ? 'Pilih barang dari stok beserta jumlahnya. Stok berkurang saat pelayanan diselesaikan setelah pembayaran dikonfirmasi Finance.' : 'Jumlah pada data awal adalah keterangan pelanggan; catat setiap barang secara terpisah di sini.'}</p>
+	<p>{stage === 'validation' ? ('Ulangi pemeriksaan setiap barang (setelah dipotong bila pelanggan menyetujuinya), lalu catat kadar final. Barang ditambah di tab Cek emas.') : buys ? 'Pilih barang dari stok beserta jumlahnya. Stok berkurang saat pelayanan diselesaikan setelah pembayaran dikonfirmasi Finance.' : 'Jumlah pada data awal adalah keterangan pelanggan; catat setiap barang secara terpisah di sini.'}</p>
 	{#if error}<p class="error" role="alert">{error}</p>{/if}
 	{#if listError}<p class="error" role="alert">{listError}</p>{/if}
 	{#if notice}<p role="status">{notice}</p>{/if}
 	{#if loading}<p>Memuat barang…</p>{:else if !listError && items.length === 0}<p>{buys ? 'Belum ada barang yang dipilih.' : 'Belum ada barang yang dicatat.'}</p>{:else if !listError}<ul class="item-list">{#each items as item (item.id)}<li class:lm-row={buys && item.lm_weight} class:fresh={fresh.has(item.id)}><div class="item-row"><span class="item-name">{#if buys && item.lm_weight}<i class="lm-thumb"><LmBar weight={item.lm_weight} scale={2} maxHeight={40} /></i>{/if}{item.description}{#if item.buyback_label}<span class="category">{' '}· {item.buyback_label}</span>{/if}</span>{#if stage === 'initial' && !readonly() && confirming !== item.id}<button type="button" class="secondary small" disabled={removing} onclick={() => startRemoval(item.id)} aria-label="Hapus {item.description}">Hapus</button>{/if}</div>
 		{#if stage === 'initial' && !readonly() && confirming === item.id}<div class="remove-confirm">
 			{#if buys}<span>Hapus barang ini?</span>
-			{:else}<fieldset class="remove-reasons" disabled={removing}><legend>Alasan barang dikeluarkan</legend>{#each removalReasons.filter((reason) => !sellsLm || reason !== belowK6Reason) as reason (reason)}<label><input type="radio" name="remove-reason-{item.id}" value={reason} bind:group={reasonChoice} />{reason}</label>{/each}<label><input type="radio" name="remove-reason-{item.id}" value={other} bind:group={reasonChoice} />{other}</label></fieldset>
+			{:else}<fieldset class="remove-reasons" disabled={removing}><legend>Alasan barang dikeluarkan</legend>{#each removalReasons.filter((reason) => reason !== (sellsLm ? belowK6Reason : pmvMismatchReason)) as reason (reason)}<label><input type="radio" name="remove-reason-{item.id}" value={reason} bind:group={reasonChoice} />{reason}</label>{/each}<label><input type="radio" name="remove-reason-{item.id}" value={other} bind:group={reasonChoice} />{other}</label></fieldset>
 				{#if reasonChoice === other}<label class="detail">Alasan lainnya<input bind:value={reasonDetail} maxlength={maxDetailLength} required disabled={removing} /></label>{/if}{/if}
 			<div class="actions"><button type="button" class="danger" disabled={removing} onclick={() => remove(item.id)}>{removing ? 'Menghapus…' : buys ? 'Ya, hapus' : 'Keluarkan barang'}</button><button type="button" class="secondary small" disabled={removing} onclick={() => { confirming = null; }}>Batal</button></div>
 		</div>{/if}</li>{/each}</ul>{#if stage === 'initial' && !readonly()}<p class="hint">Barang dapat dihapus selama pelanggan belum menyetujui transaksi.</p>{/if}{/if}
 	{#if !buys && !loading && !listError && items.length === 0 && removed.length && !readonly() && onCloseSession}
 		<div class="close-all"><p><strong>Semua barang dikeluarkan dari transaksi.</strong> Bila pelanggan tidak membawa barang lain, tutup pelayanan dengan alasannya.</p>
-			<button type="button" class="secondary" onclick={() => onCloseSession?.(removed.every((row) => row.removal_reason === 'Bukan emas') ? 'Barang bukan emas' : removed.every((row) => row.removal_reason === belowK6Reason) ? belowK6Reason : null)}>Tutup pelayanan</button></div>
+			<button type="button" class="secondary" onclick={() => onCloseSession?.(removed.every((row) => row.removal_reason === 'Bukan emas') ? 'Barang bukan emas' : removed.every((row) => row.removal_reason === belowK6Reason) ? belowK6Reason : removed.every((row) => row.removal_reason === pmvMismatchReason) ? pmvMismatchReason : null)}>Tutup pelayanan</button></div>
 	{/if}
 	{#if !buys && removed.length}
 		<section class="removed" aria-labelledby="removed-title-{ticketId}">
@@ -265,17 +266,17 @@
 				<label>Nama atau keterangan barang<input required maxlength="200" bind:value={description} disabled={busy || storageError || pending !== null || readonly()} /></label>
 			{/if}
 			{#if sellsLm}
-				{#if categoryError}<p class="hint">{categoryError}</p>{/if}
+				{#if categoryError}<p class="error" role="alert">{categoryError} <button type="button" class="secondary small" onclick={loadCategories}>Muat ulang kategori</button></p>{/if}
 				{#if categories.length}<label>Kategori buyback (Harga acuan)<select bind:value={buybackKey} required disabled={busy || storageError || pending !== null || readonly()}><option value="">Pilih kategori</option>{#each categories as row (row.key)}<option value={row.key}>{row.label}</option>{/each}</select></label>
-				{#if category}<p class="price-ref">{category.per_gram ? `Harga acuan buyback ${category.label} ${rupiah(category.per_gram)} per gram.` : `Belum ada harga acuan ${category.label} yang terbit.`} Hanya rujukan; harga transaksi tetap diisi seperti biasa.</p>{/if}{/if}
+				{#if category}<p class="price-ref">{category.per_gram ? `Harga acuan buyback ${category.label} ${rupiah(category.per_gram)} per gram.` : `Belum ada harga acuan ${category.label} yang terbit; minta admin menerbitkannya di Harga acuan.`}{category.per_gram ? ' Harga barang = berat × harga ini.' : ''}</p>{/if}{/if}
 			{/if}
 		{/if}
-		<div class="actions"><button disabled={busy || storageError || readonly() || (buys && !pending && (!stockItemId || !quantityValid || overBalance)) || (sellsLm && !pending && categories.length > 0 && !buybackKey) || (jewellery && !pending && !typedName)}>{pending ? 'Coba lagi' : buys ? 'Tambah ke pembelian' : 'Tambah barang'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={() => { void refresh(); if (buys) void loadStock(); }}>Muat ulang barang</button></div>
+		<div class="actions"><button disabled={busy || storageError || readonly() || (buys && !pending && (!stockItemId || !quantityValid || overBalance)) || (sellsLm && !pending && !buybackKey) || (jewellery && !pending && !typedName)}>{pending ? 'Coba lagi' : buys ? 'Tambah ke pembelian' : 'Tambah barang'}</button><button type="button" class="secondary" disabled={loading || busy} onclick={() => { void refresh(); if (buys) void loadStock(); }}>Muat ulang barang</button></div>
 	</form>{/if}
 	<!-- In the order of the work: photo, the checklist, then the cut consent before validation; the nota copy is rarely needed. -->
 	{#if !buys}
 		{#if stage === 'initial'}<ItemPhotos {ticketId} {items} />{/if}
-		<InspectionNotes {ticketId} {items} {graphql} {onInspectionChanged} {stage} onProgress={(value) => checked = value} onReject={(itemId) => remove(itemId, belowK6Reason)} />
+		<InspectionNotes {ticketId} {items} {graphql} {onInspectionChanged} {stage} single={sellsLm} onProgress={(value) => checked = value} onReject={(itemId) => remove(itemId, sellsLm ? pmvMismatchReason : belowK6Reason)} />
 		{#if stage === 'initial'}
 			<InspectionConsentRequest {ticketId} {items} {graphql} />
 			<TemporarySignedNotes {ticketId} />

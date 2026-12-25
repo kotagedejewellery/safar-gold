@@ -1,6 +1,7 @@
 import { createSchema, createYoga } from 'graphql-yoga';
 import { GraphQLError } from 'graphql';
-import { adminActiveServices, callTicket, issueTicket, myQueueDesk, listTodayTickets, listTodayTicketPage, queueHistory, recallTicket, setAbsence, setCancellation, todayQueueSummary, type QueueLane } from './queue';
+import { deskStatuses, myAvailability, seenAtDashboard, setAvailability } from './queue-availability';
+import { adminActiveServices, assignWaitingNumbers, callTicket, issueTicket, myQueueDesk, listTodayTickets, listTodayTicketPage, queueHistory, recallTicket, setAbsence, setCancellation, todayQueueSummary, type QueueLane } from './queue';
 import { cancelServiceSession, completeServiceSession, findServiceSession, getServiceIntake, listServiceSessions, openServiceSession, saveServiceIntake, saveTransactionIntent } from './service-session';
 import { addServiceItem, listServiceItems, saleStockItems } from './service-items';
 import { addInspectionNote, listInspectionNotes, listPendingInspections, pendingInspectionSummary, type InspectionInput } from './inspection';
@@ -38,7 +39,7 @@ async function queueAccess(request: Request) {
 	if (session.user.role !== 'admin' && session.user.role !== 'cs') {
 		throw new GraphQLError('Akses tidak tersedia.', { extensions: { code: 'FORBIDDEN' } });
 	}
-	return { pool: authPool, actorId: session.user.id };
+	return { pool: authPool, actorId: session.user.id, role: session.user.role };
 }
 
 async function kioskAccess(request: Request) {
@@ -54,13 +55,14 @@ async function kioskAccess(request: Request) {
 const paidError = (error: unknown) => error instanceof Error && error.message === 'Payment confirmed'
 	? new GraphQLError('Pembayaran sudah dikonfirmasi Finance.', { extensions: { code: 'PAYMENT_CONFIRMED' } }) : error;
 // Refusals the CS can act on when the customer buys from stock, as codes the session page explains.
-const buyingCodes: Record<string, string> = { 'Items recorded': 'ITEMS_RECORDED', 'Stock insufficient': 'STOCK_INSUFFICIENT', 'Stock item required': 'STOCK_REQUIRED' };
+const buyingCodes: Record<string, string> = { 'Items recorded': 'ITEMS_RECORDED', 'Stock insufficient': 'STOCK_INSUFFICIENT', 'Stock item required': 'STOCK_REQUIRED', 'Buyback category required': 'CATEGORY_REQUIRED' };
 const sessionError = (error: unknown) => error instanceof Error && buyingCodes[error.message]
 	? new GraphQLError(error.message, { extensions: { code: buyingCodes[error.message] } }) : paidError(error);
 
 // A CS calls one customer at a time; the queue pages explain these codes.
 const callRefusals: Record<string, { code: string; message: string }> = {
 	'Caller awaiting customer': { code: 'CALLER_AWAITING_CUSTOMER', message: 'Nomor yang Anda panggil sebelumnya belum dimulai.' },
+	'Caller without desk': { code: 'CALLER_WITHOUT_DESK', message: 'Pilih meja Anda terlebih dahulu.' },
 	'Caller serving at desk': { code: 'CALLER_SERVING', message: 'Anda masih melayani pelanggan di meja.' }
 };
 
@@ -126,7 +128,7 @@ export const yoga = createYoga({
 			extend type Mutation { requestInspectionDevice(id: ID!, kind: String!, ticketId: ID!, itemId: ID!, phase: String!): DeviceRequestResult!, claimDeviceOffer(entryId: ID!, reservationId: ID!): DeviceRequestResult!, touchDeviceQueue(id: ID!): Boolean!, leaveDeviceQueue(id: ID!): Boolean! }
 			type PriceView { ok: Boolean!, key: String, label: String, karat: Int, per_gram: String, amount: String, problem: String }
 			type ItemPhasePrice { weight: String, purity: String, karat: String, checklist_complete: Boolean, price: PriceView! }
-			type ItemPricing { item_id: ID!, description: String!, buyback_key: String, initial: ItemPhasePrice!, validation: ItemPhasePrice!, basis: ItemPhasePrice! }
+			type ItemPricing { item_id: ID!, description: String!, buyback_key: String, rejected: Boolean!, initial: ItemPhasePrice!, validation: ItemPhasePrice!, basis: ItemPhasePrice! }
 			type PricePublicationRef { id: ID!, published_at: String! }
 			type SessionPricing { publication: PricePublicationRef, fixed: Boolean!, newer: Boolean!, items: [ItemPricing!]! }
 			input ItemPurityInput { id: ID!, itemId: ID!, phase: InspectionPhase!, purity: String, karat: String }
@@ -155,8 +157,11 @@ export const yoga = createYoga({
 			type QueueDeskLane { lane: QueueLane!, waiting: Int!, next_id: ID, next_number: Int }
 			type QueueDeskService { ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, call_name: String, session_started: Boolean!, desk_label: String, called_desk: String, tablet_connected: Boolean!, service_stage: ServiceStage, agreed: Boolean!, transaction_intent: TransactionIntent, identity_complete: Boolean!, recall_count: Int, called_seconds_ago: Int }
 			type QueueDeskAbsent { ticket_id: ID!, lane: QueueLane!, number: Int! }
-			type QueueDesk { lanes: [QueueDeskLane!]!, active: [QueueDeskService!]!, absent: [QueueDeskAbsent!]! }
-			type ServiceStageState { stage: ServiceStage, version: Int!, auto: Boolean!, agreed: Boolean!, completed: Boolean!, intent: TransactionIntent, has_item: Boolean!, review_ready: Boolean! }
+			type QueueDesk { lanes: [QueueDeskLane!]!, active: [QueueDeskService!]!, absent: [QueueDeskAbsent!]!, availability: QueueAvailability! }
+			enum QueueState { no_desk paused soon ready awaiting serving empty }
+			type QueueAvailability { state: QueueState!, accepting: Boolean!, ready_in: Int }
+			type DeskStatus { id: ID!, label: String!, has_tablet: Boolean!, cs_name: String, state: QueueState!, lane: QueueLane, number: Int }
+			type ServiceStageState { stage: ServiceStage, version: Int!, auto: Boolean!, agreed: Boolean!, completed: Boolean!, intent: TransactionIntent, lane: QueueLane!, has_item: Boolean!, review_ready: Boolean! }
 			type ServiceStageResult { status: String!, stage: ServiceStage, version: Int! }
 			type DeskAssignment { id: ID!, desk_label: String!, assigned_at: String!, released_at: String, tablet_connected: Boolean }
 			type ServiceDesk { id: ID!, label: String!, has_tablet: Boolean!, held_by: String, showing: String }
@@ -249,7 +254,7 @@ export const yoga = createYoga({
 			type ServiceItem { id: ID!, description: String!, stock_item_id: ID, quantity: String, unit: String, buyback_key: String, buyback_label: String, lm_weight: String }
 			type SaleStockItem { id: ID!, name: String!, unit: String!, balance: String!, catalog_key: String, price: String }
 			enum InspectionPhase { initial validation }
-			enum InspectionKind { magnet weight water xrf }
+			enum InspectionKind { magnet weight water xrf pmv }
 			enum InspectionStatus { pending recorded }
 			type InspectionNote { id: ID!, item_id: ID!, phase: InspectionPhase!, kind: InspectionKind!, status: InspectionStatus!, note: String!, weight_grams: String, customer_result: String, purity_percent: String, created_at: String!, item_description: String }
 			type PendingInspection { id: ID!, ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, description: String!, phase: InspectionPhase!, kind: InspectionKind!, created_at: String! }
@@ -310,8 +315,8 @@ export const yoga = createYoga({
 			extend type Mutation { fixStockIntake(input: IntakeFixInput!): IntakeItem, createProcessingHandover(input: ProcessingHandoverInput!): ProcessingHandoverCreated!, recordProcessingResult(input: ProcessingResultInput!): ProcessingHandover, cancelProcessingHandover(id: ID!, reason: String!): ProcessingHandover }
 			type AdminActiveService { ticket_id: ID!, lane: QueueLane!, number: Int!, service_date: String!, cs_name: String, session_started: Boolean!, desk_label: String, tablet_connected: Boolean!, service_stage: ServiceStage, agreed: Boolean!, transaction_intent: TransactionIntent, since: String }
 			type AdminActiveServicePage { services: [AdminActiveService!]!, truncated: Boolean! }
-			type Query { myDesk: MyDesk!, adminActiveServices: AdminActiveServicePage!, inspectionConsentHistory(ticketId: ID!, after: ID): InspectionConsentHistoryPage!, inspectionConsentContext(ticketId: ID!): InspectionConsentContext, adminInspectionConsentPublication(kind: String): InspectionConsentPublication, adminInspectionConsentDrafts(kind: String): [InspectionConsentDraft!]!, adminPendingInspectionSummary: PendingInspectionSummary!, adminTransferSession(date: String!, lane: QueueLane!, number: Int!): TransferSession, adminTransferRecipient(email: String!): TransferRecipient, adminTransferRecipients: [TransferRecipient!]!, adminTransferHistory(ticketId: ID!): [TransferEvent!]!, service: String!, todayTickets: [QueueTicket!]!, todayTicketPage(after: ID): QueueTicketPage!, queueHistory(ticketId: ID!, after: ID): QueueHistoryPage!, myServiceSessions(after: ID): ServiceSessionPage!, myServiceSessionByTicket(date: String!, lane: QueueLane!, number: Int!): ServiceSessionEntry, myPendingInspections(after: ID): PendingInspectionPage!, myQueueDesk: QueueDesk!, serviceIntake(ticketId: ID!): ServiceIntake, serviceStage(ticketId: ID!): ServiceStageState, serviceItems(ticketId: ID!): [ServiceItem!]!, saleStockItems(ticketId: ID): [SaleStockItem!]!, inspectionNotes(ticketId: ID!): [InspectionNote!]!, activeDesk(ticketId: ID!): DeskAssignment, draftOrder(ticketId: ID!): DraftOrder, draftOrderItems(ticketId: ID!): [ServiceItem!]!, adminReferencePrices: ReferencePrices, adminReferenceFormula: ReferenceFormula!, adminPriceDisplay: PriceDisplay!, staffReferencePrices: ReferencePrices, adminMarketPrices: MarketPrices!, adminReferencePriceHistory(after: ID): ReferencePriceHistoryPage!, adminTodayQueueSummary: QueueSummary!, adminQueueSummary(serviceDate: String!): QueueSummary! }
-			type Mutation { resolveInspectionConsentRequest(id: ID!, ticketId: ID!): String!, createInspectionConsentRequest(id: ID!, ticketId: ID!, itemId: ID!, publicationId: ID!, action: String!): InspectionConsentRequestCreated!, publishInspectionConsentDraft(id: ID!, draftId: ID!, expectedId: ID, kind: String): String!, saveInspectionConsentDraft(id: ID!, body: String!, kind: String): InspectionConsentDraft!, resolveSessionTransfer(id: ID!, ticketId: ID!, previousOwnerId: ID!, newOwnerId: ID!, expectedVersion: Int!): String!, transferServiceSession(id: ID!, ticketId: ID!, previousOwnerId: ID!, newOwnerId: ID!, expectedVersion: Int!): TransferResult!, issueTicket(id: ID!, lane: QueueLane!): QueueTicket!, issueKioskTicket(id: ID!, lane: QueueLane!, callName: String): QueueTicket!, callTicket(id: ID!): QueueTicket!, recallTicket(ticketId: ID!, requestId: ID!): QueueTicket!, setAbsence(ticketId: ID!, requestId: ID!, action: AbsenceAction!): QueueTicket!, setCancellation(ticketId: ID!, requestId: ID!, action: CancellationAction!): QueueTicket!, openServiceSession(ticketId: ID!): ServiceSession!, cancelServiceSession(ticketId: ID!, reason: String!): CancelledSession!, saveServiceIntake(ticketId: ID!, input: ServiceIntakeInput!): SavedIntake!, saveTransactionIntent(ticketId: ID!, intent: TransactionIntent, version: Int!): SavedTransactionIntent!, saveServiceStage(ticketId: ID!, id: ID!, stage: ServiceStage!, version: Int!, reason: String!): ServiceStageResult!, openDraftOrder(ticketId: ID!): DraftOrder!, addServiceItem(ticketId: ID!, id: ID!, description: String!, stockItemId: ID, quantity: String, buybackKey: String): ServiceItem!, addInspectionNote(ticketId: ID!, input: InspectionInput!): InspectionNote!, releaseDesk(ticketId: ID!, id: ID!): DeskAssignment!, selectMyDesk(deskId: ID): MyDesk!, placeSessionAtMyDesk(ticketId: ID!, id: ID!): DeskAssignment, publishReferencePrices(id: ID!, expectedId: ID, entries: [ReferencePriceInput!]!): PublishReferencePricesResult!, saveReferenceFormula(id: ID!, expectedId: ID, parameters: ReferenceFormulaInput!): SaveReferenceFormulaResult!, savePriceDisplay(id: ID!, expectedId: ID, settings: PriceDisplayInput!): SavePriceDisplayResult!, publishFormulaPrices(id: ID!, expectedId: ID, formulaId: ID, inputs: ReferencePriceInputsInput!): PublishReferencePricesResult!, refreshMarketPrices(source: MarketSource!): MarketRefreshResult! }
+			type Query { myDesk: MyDesk!, adminDeskStatuses: [DeskStatus!]!, adminActiveServices: AdminActiveServicePage!, inspectionConsentHistory(ticketId: ID!, after: ID): InspectionConsentHistoryPage!, inspectionConsentContext(ticketId: ID!): InspectionConsentContext, adminInspectionConsentPublication(kind: String): InspectionConsentPublication, adminInspectionConsentDrafts(kind: String): [InspectionConsentDraft!]!, adminPendingInspectionSummary: PendingInspectionSummary!, adminTransferSession(date: String!, lane: QueueLane!, number: Int!): TransferSession, adminTransferRecipient(email: String!): TransferRecipient, adminTransferRecipients: [TransferRecipient!]!, adminTransferHistory(ticketId: ID!): [TransferEvent!]!, service: String!, todayTickets: [QueueTicket!]!, todayTicketPage(after: ID): QueueTicketPage!, queueHistory(ticketId: ID!, after: ID): QueueHistoryPage!, myServiceSessions(after: ID): ServiceSessionPage!, myServiceSessionByTicket(date: String!, lane: QueueLane!, number: Int!): ServiceSessionEntry, myPendingInspections(after: ID): PendingInspectionPage!, myQueueDesk: QueueDesk!, serviceIntake(ticketId: ID!): ServiceIntake, serviceStage(ticketId: ID!): ServiceStageState, serviceItems(ticketId: ID!): [ServiceItem!]!, saleStockItems(ticketId: ID): [SaleStockItem!]!, inspectionNotes(ticketId: ID!): [InspectionNote!]!, activeDesk(ticketId: ID!): DeskAssignment, draftOrder(ticketId: ID!): DraftOrder, draftOrderItems(ticketId: ID!): [ServiceItem!]!, adminReferencePrices: ReferencePrices, adminReferenceFormula: ReferenceFormula!, adminPriceDisplay: PriceDisplay!, staffReferencePrices: ReferencePrices, adminMarketPrices: MarketPrices!, adminReferencePriceHistory(after: ID): ReferencePriceHistoryPage!, adminTodayQueueSummary: QueueSummary!, adminQueueSummary(serviceDate: String!): QueueSummary! }
+			type Mutation { setQueueAvailability(accepting: Boolean!): QueueAvailability!, resolveInspectionConsentRequest(id: ID!, ticketId: ID!): String!, createInspectionConsentRequest(id: ID!, ticketId: ID!, itemId: ID!, publicationId: ID!, action: String!): InspectionConsentRequestCreated!, publishInspectionConsentDraft(id: ID!, draftId: ID!, expectedId: ID, kind: String): String!, saveInspectionConsentDraft(id: ID!, body: String!, kind: String): InspectionConsentDraft!, resolveSessionTransfer(id: ID!, ticketId: ID!, previousOwnerId: ID!, newOwnerId: ID!, expectedVersion: Int!): String!, transferServiceSession(id: ID!, ticketId: ID!, previousOwnerId: ID!, newOwnerId: ID!, expectedVersion: Int!): TransferResult!, issueTicket(id: ID!, lane: QueueLane!): QueueTicket!, issueKioskTicket(id: ID!, lane: QueueLane!, callName: String): QueueTicket!, callTicket(id: ID!): QueueTicket!, recallTicket(ticketId: ID!, requestId: ID!): QueueTicket!, setAbsence(ticketId: ID!, requestId: ID!, action: AbsenceAction!): QueueTicket!, setCancellation(ticketId: ID!, requestId: ID!, action: CancellationAction!): QueueTicket!, openServiceSession(ticketId: ID!): ServiceSession!, cancelServiceSession(ticketId: ID!, reason: String!): CancelledSession!, saveServiceIntake(ticketId: ID!, input: ServiceIntakeInput!): SavedIntake!, saveTransactionIntent(ticketId: ID!, intent: TransactionIntent, version: Int!): SavedTransactionIntent!, saveServiceStage(ticketId: ID!, id: ID!, stage: ServiceStage!, version: Int!, reason: String!): ServiceStageResult!, openDraftOrder(ticketId: ID!): DraftOrder!, addServiceItem(ticketId: ID!, id: ID!, description: String!, stockItemId: ID, quantity: String, buybackKey: String): ServiceItem!, addInspectionNote(ticketId: ID!, input: InspectionInput!): InspectionNote!, releaseDesk(ticketId: ID!, id: ID!): DeskAssignment!, selectMyDesk(deskId: ID): MyDesk!, placeSessionAtMyDesk(ticketId: ID!, id: ID!): DeskAssignment, publishReferencePrices(id: ID!, expectedId: ID, entries: [ReferencePriceInput!]!): PublishReferencePricesResult!, saveReferenceFormula(id: ID!, expectedId: ID, parameters: ReferenceFormulaInput!): SaveReferenceFormulaResult!, savePriceDisplay(id: ID!, expectedId: ID, settings: PriceDisplayInput!): SavePriceDisplayResult!, publishFormulaPrices(id: ID!, expectedId: ID, formulaId: ID, inputs: ReferencePriceInputsInput!): PublishReferencePricesResult!, refreshMarketPrices(source: MarketSource!): MarketRefreshResult! }
 		`,
 		resolvers: {
 			Query: {
@@ -358,6 +363,7 @@ export const yoga = createYoga({
 				adminInspectionConsentPublication: async (_: unknown, args: { kind?: string | null }, { request }: { request: Request }) => currentInspectionConsentPublication((await adminAccess(request)).pool, args.kind),
 				adminInspectionConsentDrafts: async (_: unknown, args: { kind?: string | null }, { request }: { request: Request }) => listInspectionConsentDrafts((await adminAccess(request)).pool, args.kind),
 				adminPendingInspectionSummary: async (_: unknown, _args: unknown, { request }: { request: Request }) => pendingInspectionSummary((await adminAccess(request)).pool),
+				adminDeskStatuses: async (_: unknown, _args: unknown, { request }: { request: Request }) => deskStatuses((await adminAccess(request)).pool),
 				adminActiveServices: async (_: unknown, _args: unknown, { request }: { request: Request }) => adminActiveServices((await adminAccess(request)).pool),
 				adminTransferSession: async (_: unknown, args: { date: string; lane: string; number: number }, { request }: { request: Request }) => findTransferSession((await adminAccess(request)).pool, args.date, args.lane, args.number),
 				adminTransferRecipient: async (_: unknown, args: { email: string }, { request }: { request: Request }) => findTransferRecipient((await adminAccess(request)).pool, args.email),
@@ -365,7 +371,12 @@ export const yoga = createYoga({
 				adminTransferHistory: async (_: unknown, args: { ticketId: string }, { request }: { request: Request }) => transferHistory((await adminAccess(request)).pool, args.ticketId),
 				serviceStage: async (_parent: unknown, { ticketId }: { ticketId: string }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return getServiceStage(pool, ticketId, actorId); },
 				myServiceSessionByTicket: async (_parent: unknown, { date, lane, number }: { date: string; lane: QueueLane; number: number }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return findServiceSession(pool, actorId, date, lane, number); },
-				myQueueDesk: async (_parent: unknown, _args: unknown, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return myQueueDesk(pool, actorId); },
+				myQueueDesk: async (_parent: unknown, _args: unknown, { request }: { request: Request }) => {
+					const { pool, actorId, role } = await queueAccess(request);
+					// An open CS dashboard keeps its CS available and hands waiting numbers to the CS who are ready.
+					if (role === 'cs') await seenAtDashboard(pool, actorId).then(() => assignWaitingNumbers(pool)).catch((error) => console.error('Queue assignment failed', error instanceof Error ? error.message : error));
+					return myQueueDesk(pool, actorId);
+				},
 				myPendingInspections: async (_parent: unknown, { after }: { after?: string | null }, { request }: { request: Request }) => { const { pool, actorId } = await queueAccess(request); return listPendingInspections(pool, actorId, after ?? null); },
 				adminTodayQueueSummary: async (_parent: unknown, _args: unknown, { request }: { request: Request }) => todayQueueSummary((await adminAccess(request)).pool),
 				adminQueueSummary: async (_parent: unknown, { serviceDate }: { serviceDate: string }, { request }: { request: Request }) => todayQueueSummary((await adminAccess(request)).pool, serviceDate),
@@ -506,9 +517,17 @@ export const yoga = createYoga({
 					if (!current.rows[0]?.today) throw new Error('Ticket belongs to a previous day');
 					return ticket;
 				},
+				setQueueAvailability: async (_parent: unknown, { accepting }: { accepting: boolean }, { request }: { request: Request }) => {
+					const { pool, actorId, role } = await queueAccess(request);
+					if (role !== 'cs') throw new GraphQLError('Akses tidak tersedia.', { extensions: { code: 'FORBIDDEN' } });
+					await setAvailability(pool, actorId, accepting).catch((error) => { throw error instanceof Error && error.message === 'No desk selected' ? new GraphQLError('Pilih meja Anda terlebih dahulu.', { extensions: { code: 'CALLER_WITHOUT_DESK' } }) : error; });
+					return myAvailability(pool, actorId);
+				},
 				callTicket: async (_parent: unknown, { id }: { id: string }, { request }: { request: Request }) => {
-					const { pool, actorId } = await queueAccess(request);
-					return callTicket(pool, id, actorId).catch((error) => {
+					const { pool, actorId, role } = await queueAccess(request);
+					// The TV sends the customer to the CS's desk, so a CS chooses one first (when the shop has desks).
+					const desk = role === 'cs' && (await pool.query('SELECT EXISTS (SELECT 1 FROM service_desks) AND NOT EXISTS (SELECT 1 FROM cs_desk_selections WHERE user_id = $1) AS missing', [actorId])).rows[0].missing;
+					return (desk ? Promise.reject(new Error('Caller without desk')) : callTicket(pool, id, actorId)).catch((error) => {
 						const refusal = error instanceof Error ? callRefusals[error.message] : undefined;
 						throw refusal ? new GraphQLError(refusal.message, { extensions: { code: refusal.code } }) : error;
 					});

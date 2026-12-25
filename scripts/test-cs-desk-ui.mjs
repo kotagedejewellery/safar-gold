@@ -58,7 +58,7 @@ function cancelLeftovers() {
 		adminGraphql('mutation($ticketId: ID!, $requestId: ID!) { setCancellation(ticketId: $ticketId, requestId: $requestId, action: cancel) { id } }', { ticketId: ticket.id, requestId: randomUUID() });
 }
 let csDeskBefore; // the CS's desk selection before this script, restored at the end
-const lmButton = () => runCs('eval', 'document.querySelector(".lane-lm .call")?.textContent ?? ""').trim().replace(/^"|"$/g, '');
+const press = (text) => { runCs('wait', '--fn', `[...document.querySelectorAll('.ready button')].some((b) => b.textContent.trim() === ${JSON.stringify(text)} && !b.disabled)`); runCs('eval', `[...document.querySelectorAll('.ready button')].find((b) => b.textContent.trim() === ${JSON.stringify(text)}).click()`); };
 
 try {
 	login(runAdmin, adminEmail, adminPassword);
@@ -73,34 +73,18 @@ try {
 	const deskLabel = deskState.desks.find((entry) => entry.id === desk.id).label;
 	runCs('open', new URL('/admin', origin).href);
 	runCs('set', 'viewport', '1440', '1000');
-	runCs('wait', '--text', 'Panggil berikutnya');
-	runCs('wait', '.lane-lm .call:not([disabled])');
+	runCs('wait', '--text', 'Siap menerima antrean');
+	runCs('wait', '.lane-lm');
 	// With a desk chosen, the desk card is not highlighted and no separate desk reminder follows the lanes; lane text uses commas.
 	const deskView = JSON.parse(JSON.parse(runCs('eval', 'JSON.stringify({ needs: Boolean(document.querySelector(".mydesk.needs")), lanes: document.querySelector(".lanes")?.textContent ?? "", note: document.body.innerText.includes("Pilih meja Anda di atas"), role: Boolean(document.querySelector(".intro .role")) })')));
 	if (deskView.needs || deskView.note || deskView.lanes.includes('·') || deskView.role) throw new Error(`Desk card or lane text wrong: ${JSON.stringify(deskView)}`);
 
-	// Another CS calls the number shown on this dashboard first.
-	let conflict = false;
-	for (let attempt = 0; attempt < 3 && !conflict; attempt++) {
-		const label = lmButton();
-		const shown = label.replace('Panggil ', '');
-		const desk = adminGraphql('{ myQueueDesk { lanes { lane next_id next_number } } }').myQueueDesk.lanes.find((lane) => lane.lane === 'lm');
-		if (`LM-${String(desk.next_number).padStart(3, '0')}` !== shown) { runCs('wait', '1000'); continue; }
-		adminGraphql('mutation($id: ID!) { callTicket(id: $id) { id } }', { id: desk.next_id });
-		if (lmButton() !== label) { issueLm(); continue; } // the dashboard refreshed in between; try again
-		runCs('click', '.lane-lm .call');
-		runCs('wait', '--text', `${shown} sudah dipanggil petugas lain`);
-		conflict = true;
-	}
-	if (!conflict) throw new Error('Could not reproduce a number called by another CS');
-	if (runCs('eval', 'Boolean(document.querySelector(".toast"))').includes('true')) throw new Error('Conflict must not show the called toast');
-
-	// Normal call: the toast only reports it; the session starts from the number's row in Pelayanan aktif.
-	issueLm();
-	runCs('wait', '1000');
-	const label = lmButton(), shown = label.replace('Panggil ', '');
-	runCs('click', '.lane-lm .call');
-	runCs('wait', '--text', `${shown} dipanggil`);
+	// Until the CS says they are ready nothing is called; then the waiting number is called to their desk by itself.
+	runCs('wait', '6000');
+	if (runCs('eval', 'Boolean(document.querySelector(".toast"))').includes('true')) throw new Error('A number was called while the CS had not said they were ready');
+	press('Siap menerima antrean');
+	runCs('wait', '--fn', `document.querySelector('.toast')?.textContent.includes(${JSON.stringify(`dipanggil ke ${deskLabel}`)})`, '--timeout', '15000');
+	const shown = JSON.parse(runCs('eval', 'document.querySelector(".toast strong").textContent').trim()).split(' ')[0];
 	let snapshot = runCs('snapshot', '-i');
 	if (runCs('eval', 'document.querySelectorAll(".toast button").length').trim() !== '0') throw new Error('The called toast must not offer a second start button');
 	if (!runCs('eval', '[...document.querySelectorAll(".service strong")].map((e) => e.textContent).join(",")').includes(shown)) throw new Error('Called number must appear in active services');
@@ -138,6 +122,10 @@ try {
 	const href = runCs('eval', `[...document.querySelectorAll(".service")].find((e) => e.querySelector("strong")?.textContent === ${JSON.stringify(shown)})?.querySelector("a.go")?.getAttribute("href") ?? ""`);
 	if (!/\/admin\/antrean\?sesi=[0-9a-f-]{36}/.test(href)) throw new Error(`Started session must link to the session, got ${href}`);
 
+	// The CS takes a break after this service, so freeing the desk calls nobody.
+	press('Jeda setelah ini');
+	runCs('wait', '--text', 'Setelah ini Anda jeda');
+
 	// A CS still serving at the desk cannot call another number: "Selesai di meja" frees the desk first.
 	const startedId = href.match(/sesi=([0-9a-f-]{36})/)[1];
 	const assignment = pageGraphql(runCs, 'query($ticketId: ID!) { activeDesk(ticketId: $ticketId) { id } }', { ticketId: startedId }).data?.activeDesk;
@@ -165,13 +153,14 @@ try {
 	runCs('network', 'route', '**/api/graphql', '--abort');
 	runCs('open', new URL('/admin', origin).href);
 	runCs('wait', '--text', 'Antrean belum dapat dimuat');
-	if (runCs('eval', 'document.querySelectorAll(".lane .call").length').trim() !== '0') throw new Error('Queue numbers must be hidden after a load error');
+	if (runCs('eval', 'document.querySelectorAll(".lane, .ready").length').trim() !== '0') throw new Error('Queue numbers must be hidden after a load error');
 	runCs('network', 'unroute', '**/api/graphql');
 	snapshot = runCs('snapshot', '-i');
 	runCs('click', ref(snapshot, 'button "Coba lagi"'));
-	runCs('wait', '.lane-lm .call');
-	console.log('CS desk UI passed: call conflict, call to the desk and start session, desk kept while called, Antrean call notice, deep link, active service link, 390px layout, and load error.');
+	runCs('wait', '.lane-lm');
+	console.log('CS desk UI passed: nothing called before the CS is ready, automatic call to the desk and start session, a break after the service, desk kept while called, Antrean call notice, deep link, active service link, 390px layout, and load error.');
 } finally {
+	try { pageGraphql(runCs, 'mutation { setQueueAvailability(accepting: false) { state } }'); } catch { /* not signed in */ }
 	if (csDeskBefore !== undefined) try { selectDesk(runCs, csDeskBefore); } catch (error) { console.error(`Could not restore the CS desk: ${error.message}`); }
 	try { cancelLeftovers(); } catch (error) { console.error(`Could not cancel leftover test numbers: ${error.message}`); }
 	browser(cs, 'close');

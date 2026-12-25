@@ -18,5 +18,6 @@ export function callSummary(recallCount: number | null | undefined, seconds: num
 /** Why a new call was refused: the CS still has a customer on the way or at the desk (one customer at a time). */
 export const callRefusalText: Record<string, string> = {
 	CALLER_AWAITING_CUSTOMER: 'Nomor yang Anda panggil sebelumnya belum dimulai. Mulai sesinya saat pelanggan tiba, panggil ulang, atau tandai tidak hadir, lalu panggil nomor berikutnya.',
-	CALLER_SERVING: 'Anda masih melayani pelanggan di meja. Tekan "Selesai di meja" pada sesi itu, lalu panggil nomor berikutnya.'
+	CALLER_SERVING: 'Anda masih melayani pelanggan di meja. Selesaikan atau batalkan pelayanan itu, atau tekan "Selesai di meja" pada sesinya, lalu panggil nomor berikutnya.',
+	CALLER_WITHOUT_DESK: 'Pilih meja Anda di dashboard terlebih dahulu, supaya TV menyebut meja yang dituju pelanggan.'
 };

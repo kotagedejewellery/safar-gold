@@ -1,6 +1,7 @@
-import type { Pool } from 'pg';
+import type { Pool, PoolClient } from 'pg';
 import { placedToday } from './desk-day';
 import { agreedSql } from './sale-agreements';
+import { awaitingSql, lockCaller, myAvailability, readyAfterService, readyCs, servingSql } from './queue-availability';
 import { callNameProblem, normalizeCallName } from '../call-name';
 
 export type QueueLane = 'lm' | 'perhiasan';
@@ -96,7 +97,7 @@ export async function queueHistory(pool: Pool, ticketId: string, after: string |
 	if (!new RegExp(`^${uuid}$`, 'i').test(ticketId) || (after !== null && !new RegExp(`^(call:[0-9]+|(?:recall|absence|cancellation):${uuid})$`, 'i').test(after))) throw new Error('Invalid history cursor');
 	const result = await pool.query(
 		`WITH events AS (
-		 SELECT 'call:' || id::text AS event_id, 'call' AS action, actor_id, called_at AS event_time FROM queue_call_events WHERE ticket_id = $1
+		 SELECT 'call:' || id::text AS event_id, CASE WHEN automatic THEN 'auto_call' ELSE 'call' END AS action, actor_id, called_at AS event_time FROM queue_call_events WHERE ticket_id = $1
 		 UNION ALL SELECT 'recall:' || id::text, 'recall', actor_id, called_at FROM queue_recall_events WHERE ticket_id = $1
 		 UNION ALL SELECT 'absence:' || id::text, CASE action WHEN 'absent' THEN 'absent' ELSE 'absence_restored' END, actor_id, created_at FROM queue_absence_events WHERE ticket_id = $1
 		 UNION ALL SELECT 'cancellation:' || id::text, CASE action WHEN 'cancel' THEN 'cancelled' ELSE 'cancellation_restored' END, actor_id, created_at FROM queue_cancellation_events WHERE ticket_id = $1
@@ -221,6 +222,7 @@ export async function setAbsence(pool: Pool, ticketId: string, requestId: string
 			const target = action === 'absent' ? 'absent' : 'called';
 			await client.query('INSERT INTO queue_absence_events (id, ticket_id, actor_id, action) VALUES ($1, $2, $3, $4)', [requestId, ticketId, actorId, action]);
 			await client.query('UPDATE queue_tickets SET status = $2 WHERE id = $1', [ticketId, target]);
+			if (action === 'absent') await readyAfterService(client, actorId);
 			ticket.rows[0].status = target;
 		}
 		await client.query('COMMIT');
@@ -285,48 +287,87 @@ export async function listTodayTicketPage(pool: Pool, after: string | null, acto
 	return { tickets, nextCursor: result.rows.length > 100 ? tickets[tickets.length - 1].id : null };
 }
 
+/**
+ * Calls the longest-waiting numbers for the CS who are ready, one each: the number taken first goes to the CS who has been
+ * free the longest, whatever the lane. With every CS busy or paused the numbers keep waiting. Runs whenever a CS dashboard
+ * refreshes; one run at a time, so a number is never given to two CS.
+ */
+export async function assignWaitingNumbers(pool: Pool) {
+	const waiting = `SELECT id FROM queue_tickets WHERE status = 'waiting' AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date ORDER BY created_at, number, id LIMIT 1`;
+	if (!(await pool.query(waiting)).rowCount || !(await readyCs(pool)).length) return [];
+	const calls: { id: string; user_id: string; desk_label: string | null }[] = [];
+	for (let call = await assignOne(pool, waiting); call; call = await assignOne(pool, waiting)) calls.push(call);
+	return calls;
+}
+
+// One number per transaction: the TV audio lock taken with a call is let go before another CS's lock is waited for, so
+// this never deadlocks with a CS calling by hand (their own lock first, then the audio lock).
+async function assignOne(pool: Pool, waiting: string) {
+	const client = await pool.connect();
+	try {
+		await client.query('BEGIN');
+		await client.query("SELECT pg_advisory_xact_lock(hashtextextended('safar-queue-assign', 0))");
+		let call: { id: string; user_id: string; desk_label: string | null } | null = null;
+		for (const user of await readyCs(client)) {
+			// Checked again under the CS's lock: they may have paused or called a number meanwhile.
+			await lockCaller(client, user);
+			if (!(await readyCs(client, user)).length) continue;
+			let ticket, called;
+			// A number called by hand at this very moment is skipped; the next one is tried.
+			do {
+				ticket = (await client.query(waiting)).rows[0];
+				called = ticket && await markCalled(client, ticket.id, user, true);
+			} while (ticket && !called);
+			if (called) call = { id: called.id, user_id: user, desk_label: called.desk_label };
+			break;
+		}
+		await client.query('COMMIT');
+		return call;
+	} catch (error) { await client.query('ROLLBACK'); throw error; }
+	finally { client.release(); }
+}
+
+// Marks a waiting number as called by this CS and announces it once with the desk the CS works at. Null when it no longer waits.
+async function markCalled(client: PoolClient, id: string, actorId: string, automatic: boolean) {
+	const result = await client.query(
+		`UPDATE queue_tickets SET status = 'called', called_by = $2
+		 WHERE id = $1 AND status = 'waiting' AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
+		 RETURNING id, lane, number, service_date::text AS service_date, status`, [id, actorId]
+	);
+	if (!result.rows.length) return null;
+	const desk = await client.query('SELECT k.label FROM cs_desk_selections c JOIN service_desks k ON k.id = c.desk_id WHERE c.user_id = $1', [actorId]);
+	const deskLabel: string | null = desk.rows[0]?.label ?? null;
+	await client.query(`INSERT INTO queue_call_events (ticket_id, actor_id, desk_label${automatic ? ', automatic' : ''}) VALUES ($1, $2, $3${automatic ? ', true' : ''})`, [id, actorId, deskLabel]);
+	await client.query("SELECT pg_advisory_xact_lock(hashtextextended('safar-queue-audio', 0))");
+	await client.query('INSERT INTO queue_audio_events (ticket_id, service_date, lane, number, desk_label) SELECT id, service_date, lane, number, $2 FROM queue_tickets WHERE id = $1', [id, deskLabel]);
+	return { ...result.rows[0], desk_label: deskLabel };
+}
+
 export async function callTicket(pool: Pool, id: string, actorId: string) {
 	if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) throw new Error('Invalid ticket identifier');
 	const client = await pool.connect();
 	try {
 		await client.query('BEGIN');
 		// One customer at a time per CS: a new number is called only when no number this CS called is still on its way
-		// and no session of this CS is still placed at a desk. The lock per CS keeps two tabs from calling at once.
-		await client.query("SELECT pg_advisory_xact_lock(hashtextextended('safar-queue-call:' || $1, 0))", [actorId]);
+		// and no session of this CS is still being served. The lock per CS keeps two tabs from calling at once.
+		await lockCaller(client, actorId);
 		const target = await client.query(`SELECT 1 FROM queue_tickets WHERE id = $1 AND status = 'waiting' AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date`, [id]);
 		if (target.rowCount) {
-			const awaiting = await client.query(
-				`SELECT 1 FROM queue_tickets t WHERE t.called_by = $1 AND t.status = 'called' AND t.id <> $2
-				 AND t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date AND NOT EXISTS (SELECT 1 FROM service_sessions s WHERE s.ticket_id = t.id) LIMIT 1`, [actorId, id]);
-			if (awaiting.rowCount) throw new Error('Caller awaiting customer');
-			const serving = await client.query(
-				`SELECT 1 FROM service_sessions s JOIN service_desk_assignments d ON d.ticket_id = s.ticket_id AND ${placedToday('d')}
-				 WHERE s.owner_id = $1 AND s.cancelled_at IS NULL AND s.completed_at IS NULL LIMIT 1`, [actorId]);
-			if (serving.rowCount) throw new Error('Caller serving at desk');
+			const busy = (await client.query(`SELECT ${awaitingSql('$1')} AS awaiting, ${servingSql('$1')} AS serving`, [actorId])).rows[0];
+			if (busy.awaiting) throw new Error('Caller awaiting customer');
+			if (busy.serving) throw new Error('Caller serving at desk');
 		}
-		const result = await client.query(
-			`UPDATE queue_tickets SET status = 'called', called_by = $2
-			 WHERE id = $1 AND status = 'waiting' AND service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
-			 RETURNING id, lane, number, service_date::text AS service_date, status`, [id, actorId]
-		);
-		if (result.rows.length) {
-			// The number is called to the desk this CS works at, so the TV says where to go in one announcement.
-			const desk = await client.query('SELECT k.label FROM cs_desk_selections c JOIN service_desks k ON k.id = c.desk_id WHERE c.user_id = $1', [actorId]);
-			const deskLabel: string | null = desk.rows[0]?.label ?? null;
-			await client.query('INSERT INTO queue_call_events (ticket_id, actor_id, desk_label) VALUES ($1, $2, $3)', [id, actorId, deskLabel]);
-			await client.query("SELECT pg_advisory_xact_lock(hashtextextended('safar-queue-audio', 0))");
-			await client.query('INSERT INTO queue_audio_events (ticket_id, service_date, lane, number, desk_label) SELECT id, service_date, lane, number, $2 FROM queue_tickets WHERE id = $1', [id, deskLabel]);
-			result.rows[0].desk_label = deskLabel;
-		} else {
+		let called = await markCalled(client, id, actorId, false);
+		if (!called) {
 			const existing = await client.query(
 				`SELECT t.id, t.lane, t.number, t.service_date::text AS service_date, t.status, ${announcedDesk('t.id')} AS desk_label FROM queue_tickets t
 				 WHERE t.id = $1 AND t.status = 'called' AND t.called_by = $2 AND t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date`, [id, actorId]
 			);
 			if (!existing.rows.length) throw new Error('Ticket unavailable');
-			result.rows = existing.rows;
+			called = existing.rows[0];
 		}
 		await client.query('COMMIT');
-		return result.rows[0];
+		return called;
 	} catch (error) {
 		await client.query('ROLLBACK');
 		throw error;
@@ -376,7 +417,7 @@ export async function myQueueDesk(pool: Pool, actorId: string) {
 		 WHERE t.called_by = $1 AND t.status = 'absent' AND t.service_date = (now() AT TIME ZONE 'Asia/Jakarta')::date
 		 ORDER BY (SELECT max(a.created_at) FROM queue_absence_events a WHERE a.ticket_id = t.id) DESC NULLS LAST, t.id LIMIT 5`, [actorId]
 	);
-	return { lanes: lanes.rows, active: active.rows, absent: absent.rows };
+	return { lanes: lanes.rows, active: active.rows, absent: absent.rows, availability: await myAvailability(pool, actorId) };
 }
 
 // Store-wide view of services in progress for admins: same rules as a CS's active services, across all CS,

@@ -35,6 +35,14 @@ function graphql(query, variables = {}) {
 function newSession() {
 	const id = randomUUID();
 	const ticket = graphql('mutation($id: ID!) { issueTicket(id: $id, lane: perhiasan) { number } }', { id }).issueTicket;
+	// A CS calls only from a desk; the desk this CS had before is put back at the end.
+	const desks = graphql('{ myDesk { desk { id } desks { id held_by } } }').myDesk;
+	if (!desks.desk) { graphql('mutation($deskId: ID) { selectMyDesk(deskId: $deskId) { desk { id } } }', { deskId: desks.desks.find((desk) => !desk.held_by).id }); leaveDesk = true; }
+	// The earlier visit leaves the desk first: a CS serves one customer at a time.
+	for (const { ticket_id } of graphql('{ myQueueDesk { active { ticket_id session_started } } }').myQueueDesk.active.filter((service) => service.session_started)) {
+		const placed = graphql('query($t: ID!) { activeDesk(ticketId: $t) { id } }', { t: ticket_id }).activeDesk;
+		if (placed) graphql('mutation($t: ID!, $id: ID!) { releaseDesk(ticketId: $t, id: $id) { id } }', { t: ticket_id, id: placed.id });
+	}
 	graphql('mutation($id: ID!) { callTicket(id: $id) { id } }', { id });
 	graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id } }', { ticketId: id });
 	return { id, label: `P-${String(ticket.number).padStart(3, '0')}` };
@@ -47,6 +55,7 @@ const local = `0857${String(randomInt(10_000_000, 99_999_999))}`;
 const international = `+62 ${local.slice(1, 4)} ${local.slice(4, 8)} ${local.slice(8)}`;
 const nik = `33${String(randomInt(10_000_000, 99_999_999))}${String(randomInt(100_000, 999_999))}`;
 
+let leaveDesk = false;
 try {
 	run('open', new URL('/login', origin).href);
 	waitForLoginHydration(run);
@@ -84,6 +93,8 @@ try {
 	if (!value('document.querySelector(".consent blockquote")?.textContent ?? ""').startsWith('Apakah Bapak/Ibu bersedia dihubungi Safar Gold')) throw new Error('Standard WhatsApp wording missing');
 	// The spoken WhatsApp answer is a folded fallback in the last step (Konfirmasi di tablet).
 	run('click', '.consent-fallback summary');
+	// Centred first: the sticky save bar may cover it.
+	run('eval', 'document.querySelector(".consent input[value=yes]").scrollIntoView({ block: "center" })');
 	run('click', '.consent input[value="yes"]');
 	run('eval', `[...document.querySelectorAll('.save-bar button')].find((b) => b.textContent.trim() === 'Simpan perubahan').click()`);
 	run('wait', '--fn', `document.querySelector('.save-bar p')?.textContent.startsWith('Tersimpan:') && document.querySelector('.save-bar p').textContent.includes('identitas pelanggan')`);
@@ -117,12 +128,12 @@ try {
 	run('press', 'Escape');
 	run('wait', '--fn', `!document.querySelector('dialog.customer-sheet')?.open`);
 
-	// Dashboard marks the session whose identity is still empty.
+	// Dashboard marks the session whose identity is still empty; the earlier visit left the desk and is no longer active.
 	run('open', new URL('/admin', origin).href);
 	run('wait', '.service');
 	const rows = value('JSON.stringify([...document.querySelectorAll(".service")].map((e) => [e.querySelector("strong")?.textContent, e.textContent.includes("Identitas belum lengkap")]))');
 	const marks = Object.fromEntries(JSON.parse(rows));
-	if (marks[third.label] !== true || marks[second.label] !== false) throw new Error(`Identity markers wrong: ${rows}`);
+	if (marks[third.label] !== true || second.label in marks) throw new Error(`Identity markers wrong: ${rows}`);
 
 	// Pelanggan page: one customer, two visits, masked NIK that can be revealed and hidden again.
 	run('open', new URL('/admin/pelanggan', origin).href);
@@ -195,5 +206,6 @@ try {
 	if (value('document.querySelectorAll(".customers > li").length') !== 0) throw new Error('Erased customer is still listed');
 	console.log('CS customer UI passed: mandatory identity, consent, intake options, returning profile, detail sheet from the session and the list, dashboard marker, Pelanggan search, NIK reveal, no erasure while a visit runs, cancelled visit read in place, and erasure on request.');
 } finally {
+	try { if (leaveDesk) graphql('mutation { selectMyDesk(deskId: null) { desk { id } } }'); } catch { /* the CS may not be signed in */ }
 	browser('close');
 }

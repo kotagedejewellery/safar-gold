@@ -39,9 +39,12 @@ it('speaks to a buying customer about the chosen items and to each side about wh
 
 it('shows Persetujuan and Selesai over the stored stage', async () => {
 	const { displayStage } = await import('./service-stage');
-	expect(displayStage('review', false, false)).toBe('review');
-	expect(displayStage(null, false, false)).toBe(null);
-	expect(displayStage('review', true, false)).toBe('agreement');
-	expect(displayStage('review', true, true)).toBe('done');
-	expect(displayStage('validation', false, true)).toBe('done');
+	expect(displayStage('review', false, false, 'perhiasan')).toBe('review');
+	expect(displayStage(null, false, false, null)).toBe(null);
+	expect(displayStage('review', true, false, 'lm')).toBe('agreement');
+	expect(displayStage('review', true, true, 'lm')).toBe('done');
+	expect(displayStage('validation', false, true, 'perhiasan')).toBe('done');
+	// Logam mulia has one check: a session left at the old second one reads as Pemeriksaan.
+	expect(displayStage('validation', false, false, 'lm')).toBe('inspection');
+	expect(displayStage('validation', false, false, 'perhiasan')).toBe('validation');
 });

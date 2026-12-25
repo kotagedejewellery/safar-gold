@@ -47,7 +47,7 @@
 		network: 'Server tidak dapat terhubung ke penyedia.',
 		timeout: 'Penyedia tidak menjawab tepat waktu.',
 		provider_http: 'Penyedia menolak permintaan. Periksa kunci API dan kuota paket.',
-		provider_rejected: 'Penyedia tidak mengirim data. Periksa kunci API dan kuota paket.',
+		provider_rejected: 'Jawaban penyedia tidak berisi data. Coba lagi nanti.',
 		invalid_data: 'Data dari penyedia tidak wajar sehingga tidak disimpan.',
 		source_blocked: 'Logam Mulia menolak akses layanan pengambil data. Coba lagi nanti.',
 		provider_auth: 'Kunci API ditolak penyedia. Periksa kunci API di server.',
@@ -55,6 +55,7 @@
 		provider_forbidden: 'Penyedia menolak membuka halaman ini: situsnya tidak didukung atau butuh fitur paket lain.',
 		provider_rate_limited: 'Penyedia membatasi permintaan yang terlalu sering. Coba lagi beberapa menit lagi.',
 		source_timeout: 'Halaman Logam Mulia tidak selesai dimuat penyedia tepat waktu. Coba lagi nanti.',
+		source_incomplete: 'Halaman Logam Mulia terbuka, tetapi harganya belum tampil saat diambil. Coba lagi beberapa menit lagi.',
 		provider_failed: 'Penyedia sedang gangguan dan gagal memuat halaman. Coba lagi nanti.',
 		parse_failed: 'Harga tidak ditemukan di halaman Logam Mulia. Tampilan situsnya mungkin berubah.'
 	};

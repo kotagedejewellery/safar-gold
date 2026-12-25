@@ -3,29 +3,32 @@
 	import DeviceStatus from './DeviceStatus.svelte';
 	import { ABSENT_AFTER_RECALLS, REMIND_SECONDS, callRefusalText, callSummary, waitedSeconds } from '../../lib/queue-call';
 	import { goto } from '$app/navigation';
+	import { takeClosedService, type ClosedService } from '../../lib/closed-service';
 	const confirmAction = getContext<(message: string) => Promise<boolean>>('safar-admin-confirm');
 	import { displayStage, serviceStages, stageName, type Intent } from '../../lib/service-stage';
-	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean; transaction_intent?: Intent }) => { const shown = displayStage(service.service_stage, service.agreed, false); return shown ? stageName(shown, service.transaction_intent ?? null) : 'Belum dimulai'; };
+	const stageLabel = (service: { service_stage: keyof typeof serviceStages | null; agreed: boolean; lane: 'lm' | 'perhiasan'; transaction_intent?: Intent }) => { const shown = displayStage(service.service_stage, service.agreed, false, service.lane); return shown ? stageName(shown, service.transaction_intent ?? null) : 'Belum dimulai'; };
 	type Lane = 'lm' | 'perhiasan';
 	type DeskLane = { lane: Lane; waiting: number; next_id: string | null; next_number: number | null };
 	type Service = { ticket_id: string; lane: Lane; number: number; service_date: string; call_name: string | null; session_started: boolean; desk_label: string | null; called_desk: string | null; tablet_connected: boolean; service_stage: keyof typeof serviceStages | null; agreed: boolean; transaction_intent: Intent; identity_complete: boolean; recall_count: number | null; called_seconds_ago: number | null };
 	type Absent = { ticket_id: string; lane: Lane; number: number };
 	type Session = { ticket_id: string; lane: Lane; number: number; service_date: string; cancelled: boolean; completed: boolean };
 	type Inspection = { id: string; ticket_id: string; lane: Lane; number: number; service_date: string; description: string; phase: 'initial' | 'revalidation'; kind: string };
+	type Availability = { state: 'no_desk' | 'paused' | 'soon' | 'ready' | 'awaiting' | 'serving'; accepting: boolean; ready_in: number | null };
 	type Called = { ticket_id: string; label: string; desk: string | null };
 	type ServiceDesk = { id: string; label: string; has_tablet: boolean; held_by: string | null; showing: string | null };
 
-	const query = `{ myQueueDesk { lanes { lane waiting next_id next_number } active { ticket_id lane number service_date call_name session_started desk_label called_desk tablet_connected service_stage agreed transaction_intent identity_complete recall_count called_seconds_ago } absent { ticket_id lane number } }
+	const query = `{ myQueueDesk { lanes { lane waiting next_id next_number } active { ticket_id lane number service_date call_name session_started desk_label called_desk tablet_connected service_stage agreed transaction_intent identity_complete recall_count called_seconds_ago } absent { ticket_id lane number } availability { state accepting ready_in } }
 		myServiceSessions { sessions { ticket_id lane number service_date cancelled completed } nextCursor }
 		myPendingInspections { inspections { id ticket_id lane number service_date description phase kind } nextCursor } }`;
-	const kinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF' };
+	const kinds: Record<string, string> = { magnet: 'Magnet', weight: 'Berat', water: 'Timbangan air', xrf: 'XRF', pmv: 'PMV' };
 	const laneNames: Record<Lane, string> = { lm: 'Logam mulia', perhiasan: 'Perhiasan' };
 
 	let lanes = $state<DeskLane[] | null>(null), active = $state<Service[]>([]), absent = $state<Absent[]>([]), sessions = $state<Session[]>([]), inspections = $state<Inspection[]>([]);
 	let moreSessions = $state(false), moreInspections = $state(false);
 	let loading = $state(true), loadError = $state(false), inFlight = false;
-	let callingId = $state<string | null>(null), startingId = $state<string | null>(null);
-	let called = $state<Called | null>(null), notice = $state(''), actionError = $state('');
+	let availability = $state<Availability | null>(null), availabilityBusy = $state(false), closed = $state<ClosedService | null>(null);
+	let startingId = $state<string | null>(null);
+	let called = $state<Called | null>(null), actionError = $state('');
 	let unplaced = $state<{ ticket_id: string; label: string; desk: string } | null>(null);
 	let deskInfo = $state<{ desk: ServiceDesk | null; desks: ServiceDesk[] } | null>(null), deskChoice = $state(''), deskBusy = $state(false), deskError = $state(''), deskSaved = $state('');
 	const deskQuery = 'desk { id label has_tablet held_by showing } desks { id label has_tablet held_by }';
@@ -56,13 +59,17 @@
 		inFlight = true;
 		try {
 			const data = await graphql(query);
+			// A number the queue just assigned to this CS is announced here as on the TV.
+			const fresh = lanes && (data.myQueueDesk.active as Service[]).find((service) => !service.session_started && !active.some((known) => known.ticket_id === service.ticket_id) && !absent.some((known) => known.ticket_id === service.ticket_id));
+			if (fresh) { called = { ticket_id: fresh.ticket_id, label: number(fresh), desk: fresh.called_desk }; closed = null; queueMessage = ''; actionError = ''; }
+			availability = data.myQueueDesk.availability;
 			lanes = data.myQueueDesk.lanes; active = data.myQueueDesk.active; absent = data.myQueueDesk.absent; loadedAt = Date.now();
 			sessions = data.myServiceSessions.sessions; moreSessions = Boolean(data.myServiceSessions.nextCursor);
 			inspections = data.myPendingInspections.inspections; moreInspections = Boolean(data.myPendingInspections.nextCursor);
 			loadError = false;
 		} catch {
 			// Never show stale numbers: a CS could otherwise call a ticket that is no longer next.
-			lanes = null; active = []; absent = []; sessions = []; inspections = []; loadError = true;
+			lanes = null; availability = null; active = []; absent = []; sessions = []; inspections = []; loadError = true;
 		} finally { inFlight = false; loading = false; }
 	}
 
@@ -81,6 +88,7 @@
 		try {
 			deskInfo = (await graphql(`mutation($deskId: ID) { selectMyDesk(deskId: $deskId) { ${deskQuery} } }`, { deskId: deskChoice || null })).selectMyDesk;
 			deskChoice = deskInfo?.desk?.id ?? '';
+			await load();
 			deskSaved = deskInfo?.desk ? `Anda bekerja di ${deskInfo.desk.label}.` : 'Meja dilepas.';
 		} catch (error) {
 			deskError = error instanceof Error && error.message === 'DESK_AWAITING_CUSTOMER'
@@ -91,30 +99,28 @@
 		finally { deskBusy = false; }
 	}
 
-	async function call(lane: DeskLane) {
-		if (callingId || !lane.next_id || lane.next_number === null) return;
-		const id = lane.next_id, label = number({ lane: lane.lane, number: lane.next_number });
-		callingId = id; notice = ''; actionError = ''; called = null;
-		try {
-			const result = await graphql('mutation($id: ID!) { callTicket(id: $id) { id desk_label } }', { id });
-			called = { ticket_id: id, label, desk: result.callTicket.desk_label ?? null };
-			await load();
-		} catch (error) {
-			await load();
-			const refusal = callRefusalText[error instanceof Error ? error.message : ''];
-			if (refusal) { actionError = refusal; return; }
-			// The response may have been lost after the call succeeded; the refreshed list tells us which case happened.
-			const mine = active.find((service) => service.ticket_id === id);
-			if (mine) called = { ticket_id: id, label, desk: mine.called_desk };
-			else if (lanes && lanes.find((entry) => entry.lane === lane.lane)?.next_id !== id) {
-				const next = lanes.find((entry) => entry.lane === lane.lane);
-				notice = `${label} sudah dipanggil petugas lain. Daftar diperbarui${next?.next_number != null ? `; nomor berikutnya ${number({ lane: lane.lane, number: next.next_number })}` : ''}.`;
-			} else actionError = `Pemanggilan ${label} belum dapat dipastikan. Periksa koneksi, lalu coba lagi.`;
-		} finally { callingId = null; }
+	let loadedAt = $state(Date.now()), clock = $state(Date.now());
+	// Taking numbers or pausing. While the CS is ready the server calls the next number to their desk by itself.
+	const nextIn = $derived(availability?.state === 'soon' ? Math.max(0, (availability.ready_in ?? 0) - Math.floor(Math.max(0, clock - loadedAt) / 1000)) : 0);
+	const readyText = $derived.by(() => {
+		const state = availability?.state, desk = deskInfo?.desk?.label ?? 'meja Anda', after = availability?.accepting ? 'Nomor berikutnya dipanggil setelah pelayanan ini selesai.' : 'Setelah ini Anda jeda dan tidak menerima nomor baru.';
+		if (state === 'no_desk') return { title: 'Meja belum dipilih', detail: 'Pilih meja di atas untuk mulai menerima antrean.' };
+		if (state === 'soon') return { title: `Nomor berikutnya dalam ${nextIn} detik`, detail: `Nomor yang menunggu dipanggil otomatis ke ${desk}.` };
+		if (state === 'ready') return { title: 'Siap menerima antrean', detail: `Nomor berikutnya dipanggil otomatis ke ${desk}.` };
+		if (state === 'awaiting') return { title: 'Menunggu pelanggan tiba', detail: after };
+		if (state === 'serving') return { title: 'Sedang melayani', detail: after };
+		return { title: 'Jeda', detail: 'Nomor baru tidak dipanggil ke meja Anda.' };
+	});
+	async function setAccepting(accepting: boolean) {
+		if (availabilityBusy) return;
+		availabilityBusy = true; actionError = '';
+		try { availability = (await graphql('mutation($accepting: Boolean!) { setQueueAvailability(accepting: $accepting) { state accepting ready_in } }', { accepting })).setQueueAvailability; }
+		catch (error) { actionError = callRefusalText[error instanceof Error ? error.message : ''] ?? 'Status belum dapat disimpan. Periksa koneksi, lalu coba lagi.'; }
+		finally { availabilityBusy = false; }
+		await load();
 	}
 
 	// A called customer who has not come: the row turns amber and suggests a recall, then offers the absence.
-	let loadedAt = $state(Date.now()), clock = $state(Date.now());
 	const late = (service: Service) => !service.session_started && (waitedSeconds(service.called_seconds_ago, loadedAt, clock) ?? 0) >= REMIND_SECONDS;
 	const callLine = (service: Service) => callSummary(service.recall_count, waitedSeconds(service.called_seconds_ago, loadedAt, clock));
 	// Recall and absence reuse the request id kept in the tab (shared with the Antrean page), so a retry after a lost
@@ -135,7 +141,7 @@
 	async function recall(service: Service) {
 		if (queueBusy || (pendingRecall && pendingRecall.ticketId !== service.ticket_id)) return;
 		const label = number(service);
-		actionError = ''; notice = ''; called = null; queueMessage = '';
+		actionError = ''; called = null; queueMessage = '';
 		try {
 			if (!pendingRecall) { pendingRecall = { ticketId: service.ticket_id, requestId: crypto.randomUUID() }; sessionStorage.setItem(recallKey, JSON.stringify(pendingRecall)); }
 		} catch { actionError = 'Penyimpanan browser tidak tersedia. Panggilan ulang belum dikirim.'; pendingRecall = null; return; }
@@ -152,7 +158,7 @@
 		if (!pendingAbsence && !(await confirmAction(action === 'absent'
 			? `Tandai ${label} tidak hadir? Nomor keluar dari Pelayanan aktif dan dapat dipulihkan bila pelanggan datang.`
 			: `Pulihkan ${label} ke status dipanggil? Nomor kembali ke Pelayanan aktif tanpa dibacakan di TV.`))) return;
-		actionError = ''; notice = ''; called = null; queueMessage = '';
+		actionError = ''; called = null; queueMessage = '';
 		try {
 			if (!pendingAbsence) { pendingAbsence = { ticketId, requestId: crypto.randomUUID(), action }; sessionStorage.setItem(absenceKey, JSON.stringify(pendingAbsence)); }
 		} catch { actionError = 'Penyimpanan browser tidak tersedia. Perubahan belum dikirim.'; pendingAbsence = null; return; }
@@ -180,9 +186,10 @@
 	}
 
 	onMount(() => {
+		closed = takeClosedService();
 		void load(); void loadDesk(); readPending();
-		const timer = setInterval(() => { if (!document.hidden && !callingId && !startingId && !queueBusy) void load(); }, 10000);
-		const ticking = setInterval(() => { clock = Date.now(); }, 15000);
+		const timer = setInterval(() => { if (!document.hidden && !availabilityBusy && !startingId && !queueBusy) void load(); }, 5000);
+		const ticking = setInterval(() => { clock = Date.now(); if (availability?.state === 'soon' && nextIn === 0 && !document.hidden && !availabilityBusy) void load(); }, 1000);
 		const visible = () => { if (!document.hidden) void load(); };
 		document.addEventListener('visibilitychange', visible);
 		return () => { clearInterval(timer); clearInterval(ticking); document.removeEventListener('visibilitychange', visible); };
@@ -208,32 +215,42 @@
 	</section>
 
 	<section aria-labelledby="desk-call-title">
-		<div class="sec"><h2 id="desk-call-title">Panggil berikutnya</h2><small>Diperbarui otomatis setiap 10 detik</small></div>
+		<div class="sec"><h2 id="desk-call-title">Antrean</h2><small>Nomor dipanggil ke meja Anda selama dashboard ini terbuka</small></div>
 		{#if loadError}
 			<div class="state error" role="alert"><p>Antrean belum dapat dimuat. Nomor disembunyikan sampai data terbaru tersedia.</p><button class="secondary" onclick={() => { loading = true; void load(); }} disabled={loading}>Coba lagi</button></div>
 		{:else if loading || !lanes}
 			<p class="state" role="status">Memuat antrean…</p>
 		{:else}
+			{#if availability}
+				<div class="ready {availability.state}">
+					<div><strong>{readyText.title}</strong><span>{readyText.detail}</span></div>
+					<div class="ready-actions">
+						{#if availability.state === 'soon'}<button class="go" disabled={availabilityBusy} onclick={() => setAccepting(true)}>Siap sekarang</button>{/if}
+						{#if availability.state !== 'no_desk'}
+							{#if availability.accepting && availability.state !== 'paused'}<button class="secondary" disabled={availabilityBusy} onclick={() => setAccepting(false)}>{availability.state === 'awaiting' || availability.state === 'serving' ? 'Jeda setelah ini' : 'Jeda'}</button>
+							{:else}<button class="go" disabled={availabilityBusy} onclick={() => setAccepting(true)}>Siap menerima antrean</button>{/if}
+						{/if}
+					</div>
+				</div>
+			{/if}
 			<div class="lanes">
 				{#each lanes as lane (lane.lane)}
 					<div class="lane lane-{lane.lane}" class:empty={!lane.next_id}>
 						<span class="mark" aria-hidden="true">{lane.lane === 'lm' ? 'LM' : 'P'}</span>
 						<div class="lane-text"><strong>{laneNames[lane.lane]}</strong><span><b>{lane.waiting}</b> menunggu{#if lane.next_number !== null}{' '}<span class="next">, berikutnya {number({ lane: lane.lane, number: lane.next_number })}</span>{/if}</span></div>
-						{#if lane.next_id && lane.next_number !== null}
-							<button class="call" disabled={callingId !== null} onclick={() => call(lane)}>{callingId === lane.next_id ? 'Memanggil…' : `Panggil ${number({ lane: lane.lane, number: lane.next_number })}`}</button>
-						{:else}
-							<span class="none">Belum ada antrean</span>
-						{/if}
+						{#if !lane.next_id}<span class="none">Belum ada antrean</span>{/if}
 					</div>
 				{/each}
 			</div>
+		{/if}
+		{#if closed}
+			<div class="toast" role="status"><span><strong>Pelayanan {closed.label} {closed.outcome === 'completed' ? 'selesai' : 'dibatalkan'}.</strong> Meja dan tablet sudah dilepas.</span><a href={`${sessionHref(closed.ticket_id)}&tab=draft`}>{closed.outcome === 'completed' ? 'Buka dokumen' : 'Lihat sesi'}</a></div>
 		{/if}
 		<!-- One call announces the number with the CS's desk; the session is started from Pelayanan aktif below. -->
 		{#if called}
 			<div class="toast" role="status"><span><strong>{called.label} dipanggil{called.desk ? ` ke ${called.desk}` : ''}</strong> dan tampil di TV. Mulai sesi dari Pelayanan aktif saat pelanggan tiba di meja.</span></div>
 		{/if}
 		{#if queueMessage}<div class="toast" role="status"><span><strong>{queueMessage}</strong></span></div>{/if}
-		{#if notice}<p class="state" role="status">{notice}</p>{/if}
 		{#if unplaced}<p class="state error" role="alert"><span>Sesi {unplaced.label} sudah dibuka, tetapi belum tampil di tablet {unplaced.desk}. <a href={sessionHref(unplaced.ticket_id)}>Buka sesi {unplaced.label}</a>, lalu tekan "Tampilkan di {unplaced.desk}".</span></p>{/if}
 		{#if actionError}<p class="state error" role="alert">{actionError}</p>{/if}
 	</section>
@@ -242,7 +259,7 @@
 		<div class="sec"><h2 id="desk-active-title">Pelayanan aktif</h2><small>Nomor yang Anda panggil hari ini dan sesi Anda yang menempati meja</small></div>
 		{#if !loadError && !loading}
 			{#if active.length === 0}
-				<p class="state">Belum ada pelayanan aktif. Panggil nomor lalu mulai sesi; pelayanan tampil di tablet meja Anda.</p>
+				<p class="state">Belum ada pelayanan aktif. Nomor yang dipanggil ke meja Anda tampil di sini; mulai sesi saat pelanggan tiba.</p>
 			{:else}
 				<ul class="active">
 					{#each active as service (service.ticket_id)}
@@ -317,10 +334,12 @@
 	.lane-lm .mark { background: #c89116; color: #182332; } .lane-perhiasan .mark { background: #2f4f8f; color: #fffcf6; }
 	.lane-text { display: grid; gap: 2px; min-width: 0; } .lane-text strong { color: #182332; font-size: 1.05rem; }
 	.lane-text span { color: #3f4b5a; font-size: .875rem; } .lane-text .next { white-space: nowrap; } .lane-text b { margin-right: 4px; color: #182332; font-size: 1.5rem; font-variant-numeric: tabular-nums; }
-	.call { min-height: 54px; padding: 12px 20px; border: 0; border-radius: 10px; font: inherit; font-weight: 800; white-space: nowrap; cursor: pointer; }
-	.lane-lm .call { background: #c89116; color: #182332; } .lane-lm .call:hover:not(:disabled) { background: #d9a42e; }
-	.lane-perhiasan .call { background: #2f4f8f; color: #fffcf6; } .lane-perhiasan .call:hover:not(:disabled) { background: #3b5ea3; }
-	.call:disabled { cursor: not-allowed; opacity: .6; }
+	.ready { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 20px; margin-bottom: 12px; padding: 16px 20px; border: 1px solid #e2c873; border-radius: 14px; background: #fdf6e3; }
+	.ready > div:first-child { display: grid; gap: 2px; } .ready strong { color: #182332; font-size: 1.1rem; font-variant-numeric: tabular-nums; } .ready span { color: #3f4b5a; font-size: .9rem; }
+	.ready.ready:not(.paused, .soon, .awaiting, .serving, .no_desk) { border-color: #a9d3b6; background: #eef7f0; }
+	.ready.awaiting, .ready.serving { border-color: #e9e1d2; background: #fffcf6; }
+	.ready-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+	.toast a { color: #f0d79c; font-weight: 700; text-underline-offset: 4px; }
 	.none { color: #3f4b5a; font-size: .95rem; font-weight: 650; white-space: nowrap; }
 	.lane.empty { padding-block: 14px; } .lane.empty .mark { width: 44px; height: 44px; }
 	.toast { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-top: 12px; padding: 14px 18px; border-radius: 12px; background: #182332; color: #fffcf6; }
@@ -367,7 +386,7 @@
 		.mydesk form { display: grid; } .mydesk select { min-width: 0; width: 100%; }
 	}
 	@container desk (max-width: 420px) {
-		.lane { grid-template-columns: auto minmax(0, 1fr); } .call, .none { grid-column: 1 / -1; } .call { width: 100%; }
+		.lane { grid-template-columns: auto minmax(0, 1fr); } .none { grid-column: 1 / -1; }
 		.panel li { grid-template-columns: 1fr auto; } .panel li span { grid-column: 1 / -1; grid-row: 2; }
 	}
 </style>

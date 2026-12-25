@@ -33,6 +33,7 @@ function graphql(query, variables = {}) {
 	return body.data;
 }
 
+let leaveDesk = false;
 try {
 	run('open', new URL('/login', origin).href);
 	waitForLoginHydration(run);
@@ -45,6 +46,9 @@ try {
 	const id = randomUUID();
 	const number = graphql('mutation($id: ID!) { issueTicket(id: $id, lane: perhiasan) { number } }', { id }).issueTicket.number;
 	const label = `P-${String(number).padStart(3, '0')}`;
+	// A CS calls only from a desk; the desk this CS had before is put back at the end.
+	const desks = graphql('{ myDesk { desk { id } desks { id held_by } } }').myDesk;
+	if (!desks.desk) { graphql('mutation($deskId: ID) { selectMyDesk(deskId: $deskId) { desk { id } } }', { deskId: desks.desks.find((desk) => !desk.held_by).id }); leaveDesk = true; }
 	graphql('mutation($id: ID!) { callTicket(id: $id) { id } }', { id });
 	graphql('mutation($ticketId: ID!) { openServiceSession(ticketId: $ticketId) { ticket_id } }', { ticketId: id });
 	const version = graphql('query($ticketId: ID!) { serviceIntake(ticketId: $ticketId) { intake_version } }', { ticketId: id }).serviceIntake.intake_version;
@@ -96,7 +100,15 @@ try {
 	snapshot = run('snapshot', '-i');
 	if (!snapshot.includes('Lanjutkan')) throw new Error('Cancellation confirmation did not open');
 	run('click', ref(snapshot, 'button "Lanjutkan"'));
+	// The CS is back on the dashboard with a short note; Back and a reload do not open the closed session again.
+	run('wait', '--fn', 'location.pathname === "/admin" && location.search === "" && document.querySelector(".toast")?.textContent.includes("dibatalkan")', '--timeout', '15000');
+	const closedHref = value('document.querySelector(".toast a").getAttribute("href")');
+	run('reload');
+	run('wait', '[aria-labelledby="desk-sessions-title"]');
+	if (value('location.pathname + location.search') !== '/admin' || value('Boolean(document.querySelector(".session-head"))')) throw new Error('A reload opened the cancelled session again');
+	run('open', new URL(closedHref, origin).href);
 	run('wait', '.cancelled-banner');
+	run('wait', '--fn', 'Boolean(document.querySelector(".identity input[maxlength]"))');
 	const banner = value('document.querySelector(".cancelled-banner").textContent');
 	if (!banner.includes('Pelayanan dibatalkan') || !banner.includes('Pelanggan tidak jadi menjual (uji)')) throw new Error(`Unexpected banner: ${banner}`);
 	// Saving controls are gone or disabled; moving on to the next tab stays usable.
@@ -120,5 +132,6 @@ try {
 	if (value(`[...document.querySelectorAll('[aria-labelledby="desk-active-title"] li')].some((row) => row.textContent.includes('${label}'))`)) throw new Error(`Cancelled ${label} is still an active service`);
 	console.log('CS cancel UI passed: payout account for a selling customer, account kept visible after the intent changes, cancellation with reason and confirmation, only saving controls disabled, ticket marked and not recallable, server refusal, session list and dashboard markers, 390px layout.');
 } finally {
+	try { if (leaveDesk) graphql('mutation { selectMyDesk(deskId: null) { desk { id } } }'); } catch { /* the CS may not be signed in */ }
 	browser('close');
 }
